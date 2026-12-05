@@ -129,9 +129,9 @@ the verifier are made only with the owner in a session, never by a chat approval
 Only the owner's own login counts for the guard (no app password, no other admin). It covers explicit changes only: protected
 services keep following the packages and recipes they roll on. A push to the recipe repositories, or a package commit by anyone who
 may publish packages, reaches them with no further step, and shared base packages reach every image, so no file lock closes that path.
-Which way this goes is the owner's choice:
-- **The gate holds against product staff** (default): every product member is kept out of everything that publishes (the platform's
+The owner chose the first (2026-12-06):
+- **The gate holds against product staff** (chosen): every product member is kept out of everything that publishes (the platform's
   package and admin groups, write to the recipe repositories and to release tags). Anything touching the chat service, the forge, the
   verifier or the platform is approved only with the owner in a session.
-- **The gate holds against maintainers too**: the protected services stop following rolling updates, and the owner applies each of
+- (not chosen) **The gate holds against maintainers too**: the protected services stop following rolling updates, and the owner applies each of
   their upgrades from his own login.
