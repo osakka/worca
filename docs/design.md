@@ -84,9 +84,17 @@ Chat likewise: the first login makes the account, which then sets its own displa
 Members talk to each other on tickets, never in chat. Chat is for the owner: a room per product family and a general room; the assistant
 sits in every room; a product's PM, architect and delivery manager sit in its room. Support rooms come when a product has outside users.
 
+The owner also talks with staff directly: a private room with each member, rooms with a few members the owner picks, and one room
+with everyone. What a member should take from such a talk becomes a written change, never something it quietly remembers (see Memory).
+
 ## Memory
 No member keeps private memory. What a role knows is written down: PRODUCT.md, the architecture doc, the backlog, the repo. Every job
 starts fresh from them, so any member, or any model, can pick it up.
+
+Lessons from talks with the owner are written down the same way. Who a member is (its personality and skills) lives in its entry in
+the organisation file; what a role knows lives in its role's handbook and the product's docs. A member drafts the change from the
+talk, or the owner writes it; either way it changes nothing until the owner approves it, and then every later job starts from it.
+Chat text never changes a member by itself: in a shared room others write too, and an approved, written change can be read and undone.
 
 ## Every system through MCP
 A member touches the outside world only through MCP tools; the only direct work is in its own job's scratch clone (edit, build, test).
