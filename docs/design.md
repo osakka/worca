@@ -111,7 +111,8 @@ the assistant (the only one that may hold anything of the owner's). Each member 
   exactly `approve` (exactly `reject` rejects). Reactions, edits and redacted events never count.
 - **Once, and in time**: the verifier keeps its own state per proposal (hash, posted, used). An approval is used once and expires.
 - **At apply time** the verifier recomputes the hash and applies that exact content on that base, never "the current main".
-- **The room**: created by the owner (so he holds the highest power), invite-only, members exactly the owner and the verifier's account.
+- **The room**: created by the owner (so he holds the highest power), invite-only, unencrypted, members exactly the owner and the
+  verifier's account.
   The verifier refuses to run otherwise, and a room that stops being fit approves nothing until it is fit again.
 - **How it reads**: every event after the proposal, page by page (the chat server in use has no relations endpoint). An edit anywhere
   voids what it edits, so all pages are read before deciding. "Approve" in any case counts; the reply shapes are the ones the real
@@ -126,7 +127,11 @@ chat service, the forge and the verifier are protected, and only the owner may c
 already does for admin accounts). Until that guard is live, approvals in chat are not used, and changes to those services and to
 the verifier are made only with the owner in a session, never by a chat approval.
 Only the owner's own login counts for the guard (no app password, no other admin). It covers explicit changes only: protected
-services keep following the packages and recipes they roll on (the owner's choice). So whatever can publish into those packages or
-recipes still reaches them, and the supply path needs its own lock: the recipe and package entries the protected services follow
-live where only the owner may push (the forge's protected file patterns, the owner the only one allowed), and no member or
-maintainer can publish a package those services take.
+services keep following the packages and recipes they roll on. A push to the recipe repositories, or a package commit by anyone who
+may publish packages, reaches them with no further step, and shared base packages reach every image, so no file lock closes that path.
+Which way this goes is the owner's choice:
+- **The gate holds against product staff** (default): every product member is kept out of everything that publishes (the platform's
+  package and admin groups, write to the recipe repositories and to release tags). Anything touching the chat service, the forge, the
+  verifier or the platform is approved only with the owner in a session.
+- **The gate holds against maintainers too**: the protected services stop following rolling updates, and the owner applies each of
+  their upgrades from his own login.

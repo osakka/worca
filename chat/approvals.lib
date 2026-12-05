@@ -1,7 +1,8 @@
 # approvals.lib: the approvals room verifier (docs/design.md, "The approvals room"). Sourced by the dispatcher and the generator after
 # matrix.lib. No model reads, relays or interprets an approval: only this code posts proposals and only this code decides.
 #   ap_init URL USER PWFILE TOKENFILE ROOM_ID OWNER STATE_DIR [TTL_SECONDS]   (ROOM_ID is the pinned !id, never an alias; TTL default 86400)
-#   ap_room_ok            0 when the room is fit: created by OWNER, invite-only, joined members exactly OWNER and this account; else
+#   ap_room_ok            0 when the room is fit: created by OWNER, invite-only, unencrypted, joined members exactly OWNER and this
+#                         account; else
 #                         AP_REASON says why
 #   ap_propose PID REPO BASE SHA256 TEXT
 #                         posts the proposal (written by this code: PID, repo, base commit, content hash, then TEXT) and records it;
@@ -33,7 +34,7 @@ ap_whoami() {
 }
 
 ap_room_ok() {
-	local i n t creator="" rule="" joined="" others=0 sk mem
+	local i n t creator="" rule="" joined="" others=0 sk mem enc=""
 	ap_whoami || return 1
 	mx_call get "/_matrix/client/v3/rooms/$(mx_pe "$AP_ROOM")/state"
 	[[ $MX_RS == 200 ]] || { AP_REASON="cannot read the room's state (HTTP $MX_RS)"; return 1; }
@@ -44,6 +45,7 @@ ap_room_ok() {
 		case $t in
 			m.room.create) creator=${AP_J[s][$i][sender]} ;;
 			m.room.join_rules) rule=${AP_J[s][$i][content][join_rule]-} ;;
+			m.room.encryption) enc=${AP_J[s][$i][content][algorithm]-on} ;;
 			m.room.member)
 				sk=${AP_J[s][$i][state_key]}; mem=${AP_J[s][$i][content][membership]-}
 				[[ $mem == join || $mem == invite ]] || continue
@@ -52,6 +54,7 @@ ap_room_ok() {
 	done
 	[[ $creator == "$AP_OWNER" ]] || { AP_REASON="the room was not created by the owner (created by '$creator')"; return 1; }
 	[[ $rule == invite ]] || { AP_REASON="the room is not invite-only (join rule '$rule')"; return 1; }
+	[[ -z $enc ]] || { AP_REASON="the room is encrypted (the verifier reads plain events only)"; return 1; }
 	(( others == 0 )) || { AP_REASON="the room has members other than the owner and this account"; return 1; }
 	[[ $joined == *" $AP_OWNER"* && $joined == *" $AP_ME"* ]] || { AP_REASON="the owner and this account must both have joined"; return 1; }
 	return 0

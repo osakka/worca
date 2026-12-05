@@ -36,9 +36,9 @@ thread() { add "$ROOM" "$1" "{\"msgtype\":\"m.text\",\"body\":\"$3\",\"m.relates
 edited() { add "$ROOM" "$1" "{\"msgtype\":\"m.text\",\"body\":\"* $3\",\"m.new_content\":{\"msgtype\":\"m.text\",\"body\":\"$3\"},\"m.relates_to\":{\"event_id\":\"$2\",\"rel_type\":\"m.replace\"}}"; }
 plain() { add "$ROOM" "$1" "{\"msgtype\":\"m.text\",\"body\":\"$2\"}"; }
 member() { printf '{"type":"m.room.member","state_key":"%s","sender":"%s","content":{"membership":"%s"}}' "$1" "$1" "${2:-join}"; }
-room_state() {  # CREATOR JOIN-RULE [EXTRA-MEMBER]
+room_state() {  # CREATOR JOIN-RULE [EXTRA-MEMBER] [encrypted]
 	printf '[{"type":"m.room.create","state_key":"","sender":"%s","content":{"room_version":"12"}},{"type":"m.room.join_rules","state_key":"","sender":"%s","content":{"join_rule":"%s"}},%s,%s%s]' \
-		"$1" "$1" "$2" "$(member "$OWNER")" "$(member "$ME")" "${3:+,$(member "$3")}" > "$L/state-r1"
+		"$1" "$1" "$2" "$(member "$OWNER")" "$(member "$ME")" "${3:+,$(member "$3")}${4:+,{\"type\":\"m.room.encryption\",\"state_key\":\"\",\"sender\":\"$1\",\"content\":{\"algorithm\":\"m.megolm.v1.aes-sha2\"\}\}}" > "$L/state-r1"
 }
 
 echo "approvals tests in $T"
@@ -58,6 +58,8 @@ room_state "$OWNER" public
 expect "3 a room anyone may join is refused" 1 "refused: the room is not invite-only" room
 room_state "$OWNER" invite '@mira:chat.test'
 expect "4 a room with a third member is refused" 1 "refused: the room has members other" room
+room_state "$OWNER" invite "" encrypted
+expect "4b an encrypted room is refused (its replies could not be read)" 1 "refused: the room is encrypted" room
 room_state "$OWNER" invite
 ROOM='#approvals:chat.test' expect "5 an alias instead of the pinned room id is refused" 2 "APPROVALS_ROOM must be a room id" room
 OWNER=owner expect "6 an owner that is not a full user id is refused" 2 "APPROVALS_OWNER must be a full user id" room
