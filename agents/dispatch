@@ -262,7 +262,8 @@ pass() {
 				*) continue ;;
 			esac
 			who=$(setter "$repo" "$num" "$act")
-			if [[ $act == "${JB_CFG["ready_label"]}" ]]; then
+			if [[ $act == "${JB_CFG["ready_label"]}" ]] || { [[ $act == agent:approved ]] && jb_owner_lands "$proj"; }; then
+				# agent:ready, and agent:approved on a repo where only the owner lands, count only from the owner
 				[[ $who == "$owner" ]] || { echo "  $proj #$num: $act set by '${who:-unknown}' (not the owner): ignored"; continue; }
 			else
 				[[ $who == "$owner" || $who == "$worker" ]] || { echo "  $proj #$num: $act set by '${who:-unknown}' (not trusted): ignored"; continue; }

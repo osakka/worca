@@ -35,6 +35,9 @@ jb_works_on() {
 	for ((i = 0; i < $(json len JB_TB ".members.$h.repos"); i++)); do [[ ${JB_TB[members][$h][repos][$i]} == "$repo" ]] && return 0; done
 	return 1
 }
+# whether PROJECT lands only with the owner's approval (projects.json: "owner_lands": true; for a repo whose main publishes or deploys):
+# QA's approval then only says the change is ready for the owner, and agent:approved counts only when the owner set it
+jb_owner_lands() { [[ ${JB_CFG["projects"][$1]["owner_lands"]-false} == true ]]; }
 # whether HANDLE's role may call TOOL
 jb_may() {
 	local h=$1 tool=$2 i

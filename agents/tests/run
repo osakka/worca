@@ -364,6 +364,23 @@ dispatch
 check "27 an assignee who does not work on the repo is passed over" '[[ $(comments 27) == *"for ada"* ]]'
 done_with 27
 
+# ---- 28. a repo where only the owner lands: QA's approval waits for the owner; the dispatcher's own approval does not count ----
+relabel() { local v; v=$(< "$T/forge/issue-$1.json"); v=${v%%,\"labels\"*}; printf '%s,"labels":[{"name":"%s"}]}\n' "$v" "$2" > "$T/forge/issue-$1.json"; printf '[{"type":"label","label":{"name":"%s"},"user":{"login":"%s"}}]' "$2" "$3" > "$T/forge/timeline-$1.json"; }
+cp "$T/projects.json" "$T/projects.keep"
+v=$(< "$T/projects.json") f='"repo":"o/r",' r='"repo":"o/r","owner_lands":true,'
+[[ $v == *"$f"* ]] || bad "28 test bug: no o/r project"
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+issue 28 '[[change]]' agent:ready owner
+round
+check "28 QA approved: the ticket waits for the owner, nothing landed" 'has_label 28 agent:owner && [[ $(state 28) == open && $(comments 28) == *"waits for the owner"* && $(comments 28) != *"Landed on main"* ]]'
+relabel 28 agent:approved claude-worker
+dispatch
+check "28 agent:approved set by the dispatcher's own account does not land it" '[[ $(state 28) == open ]]'
+relabel 28 agent:approved owner
+dispatch
+check "28 the owner's agent:approved lands it" '[[ $(state 28) == closed && $(comments 28) == *"Landed on main"* ]]'
+cp "$T/projects.keep" "$T/projects.json"
+
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
 

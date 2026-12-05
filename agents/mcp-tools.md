@@ -1,4 +1,4 @@
-# site-tools: the agents' MCP tools (site-tools.hibr 1.2.0, served by hibr's `mcp`)
+# site-tools: the agents' MCP tools (site-tools.hibr 1.3.0, served by hibr's `mcp`)
 
 One hibr tool file in the `site-tools` container, served over Streamable HTTP with TLS on the private network `agent-tools`. It holds the forge tokens (the dispatcher's, and each member's own, made by the
 generator; the only copies); **the agents hold none**. Every call carries a key (bearer token, one 0600 file per key named ROLE.NAME); a role sees only its own tools, and `mcp` logs one audit line per
@@ -24,6 +24,9 @@ The member tools take no ticket number: the member, the project and the number c
 ticket only. Every call is checked against the table (SITE_TABLE, made by the generator from the organisation file): the member must be
 in it, work on the ticket's repo, and its role's tool list must hold the tool. The patch and the question (the engineer's) and the review
 (QA's) are posted by job_done as the member, with its own token; labels, landing and the dispatcher's notes stay with the dispatcher.
+
+On a project marked `"owner_lands": true` in projects.json (a repo whose main publishes or deploys), QA's approval moves the ticket to
+agent:owner with a note, and the dispatcher lands only on an agent:approved the owner set; elsewhere QA's approval lands it.
 
 ## Not tools (on purpose)
 Pushing, landing, labelling work in or out, and anything outside the job: the dispatcher and the owner do those.
