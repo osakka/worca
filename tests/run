@@ -1,5 +1,5 @@
 #!/usr/bin/hibr
-# tests/run: every WORCA test suite, against the stand-ins only (no forge, chat server or model). A change lands only when this passes.
+# tests/run: every Worca test suite, against the stand-ins only (no forge, chat server or model). A change lands only when this passes.
 # usage: tests/run   env: MCP_CMD (the hibr mcp program, default `mcp` on PATH), TEST_PORT (passed on)
 strict
 need sys

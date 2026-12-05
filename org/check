@@ -5,10 +5,10 @@
 #   top level   exactly: owner, products, roles, members
 #   owner       the directory user whose word starts work and approves (never a member)
 #   products    name (unique), repos (org/name, each in one product only), room (#name), deploys (true when landing there deploys)
-#   roles       name (unique, one of WORCA's roles), may (MCP tools that exist on WORCA's server), tier (fixed by the role: assistant ->
+#   roles       name (unique, one of Worca's roles), may (MCP tools that exist on Worca's server), tier (fixed by the role: assistant ->
 #               assistant, maintainer -> maintainer, every other role -> product; a different tier is refused)
 #   members     handle (unique, a valid user name, not the owner), name, role (exists), products (exist, or ["*"]), skills (at least
-#               one), personality (one sentence, at most 200 characters), engine (one WORCA runs)
+#               one), personality (one sentence, at most 200 characters), engine (one Worca runs)
 #   coverage    every product has a product manager, an architect, a delivery manager, a QA and an engineer; an engineer counts only
 #               where it names the product ("*" makes a writer or helper available everywhere, not an engineer of record)
 # usage: org/check FILE   env: WORCA_TOOLS (the MCP server's tool file, default agents/site-tools.hibr next to this)
@@ -29,7 +29,7 @@ str() { [[ $(json type D "$1") == string && -n $(json get D "$1") ]]; }
 json parse D < "$file" 2> /dev/null || { echo "$file is not JSON"; exit 1; }
 [[ $(json type D .) == object ]] || { echo "the file must be one JSON object"; exit 1; }
 
-# the tools WORCA's MCP server offers: one mcp_tool line each in its tool file
+# the tools Worca's MCP server offers: one mcp_tool line each in its tool file
 while read -r line; do
 	[[ $line == "mcp_tool "* ]] || continue
 	read -r _ t _ <<< "$line"
@@ -74,7 +74,7 @@ n=$(json len D .roles)
 for ((i = 0; i < n; i++)); do
 	r=$(json get D ".roles[$i].name" 2> /dev/null)
 	str ".roles[$i].name" || { bad "role $((i + 1)): no name"; continue; }
-	isin "$r" "${ROLES[@]}" || bad "role $r: not one of WORCA's roles (${ROLES[*]})"
+	isin "$r" "${ROLES[@]}" || bad "role $r: not one of Worca's roles (${ROLES[*]})"
 	[[ -z ${ROLE[$r]-} ]] || bad "role $r: defined twice"
 	ROLE[$r]=1
 	case $r in assistant|maintainer) t=$r ;; *) t=product ;; esac
@@ -84,7 +84,7 @@ for ((i = 0; i < n; i++)); do
 	if [[ $(json type D ".roles[$i].may") == array ]]; then
 		for ((j = 0; j < $(json len D ".roles[$i].may"); j++)); do
 			t=$(json get D ".roles[$i].may[$j]")
-			[[ -n ${TOOL[$t]-} ]] || bad "role $r: may names '$t', which WORCA's MCP server does not offer"
+			[[ -n ${TOOL[$t]-} ]] || bad "role $r: may names '$t', which Worca's MCP server does not offer"
 		done
 	else
 		bad "role $r: may must be a list of MCP tools"

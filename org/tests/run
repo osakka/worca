@@ -44,7 +44,7 @@ refuses "an unknown product key" "$(with '"deploys": true' '"deploys": true, "ow
 # roles
 refuses "a role without a name" "$(with '{ "name": "qa", ' '{ ')" "role 6: no name"
 refuses "a tier that does not match the role" "$(with '{ "name": "engineer", "may": ["ticket_read", "ticket_comment"], "tier": "product" }' '{ "name": "engineer", "may": ["ticket_read", "ticket_comment"], "tier": "assistant" }')" "role engineer: its tier is product, not assistant"
-refuses "a role WORCA does not have" "$(with '"name": "qa"' '"name": "tester"')" "role tester: not one of WORCA's roles"
+refuses "a role Worca does not have" "$(with '"name": "qa"' '"name": "tester"')" "role tester: not one of Worca's roles"
 refuses "a role defined twice" "$(with '"name": "qa"' '"name": "engineer"')" "role engineer: defined twice"
 refuses "a bad tier" "$(with '"tier": "assistant"' '"tier": "boss"')" "role assistant: tier must be one of"
 refuses "a tool the server does not offer" "$(with '{ "name": "qa", "may": ["ticket_read"' '{ "name": "qa", "may": ["land_anything"')" "role qa: may names 'land_anything'"
@@ -65,7 +65,7 @@ refuses "no skills" "$(with '"skills": ["testing"]' '"skills": []')" "member gre
 long=""; for ((i = 0; i < 21; i++)); do long+="ten chars "; done
 refuses "a personality that is too long" "$(with 'Assumes it is broken until shown otherwise; checks the unhappy path first.' "$long")" "member greta: the personality is one sentence"
 refuses "no personality" "$(with '"personality": "Assumes it is broken until shown otherwise; checks the unhappy path first.", ' '')" "member greta: no personality"
-refuses "an engine WORCA does not run" "$(with '"skills": ["testing"],
+refuses "an engine Worca does not run" "$(with '"skills": ["testing"],
       "personality": "Assumes it is broken until shown otherwise; checks the unhappy path first.", "engine": "claude"' '"skills": ["testing"],
       "personality": "Assumes it is broken until shown otherwise; checks the unhappy path first.", "engine": "other"')" "member greta: engine must be one of"
 refuses "an unknown member key" "$(with '"handle": "greta",' '"handle": "greta", "password": "x",')" "member greta: unknown key password"

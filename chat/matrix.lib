@@ -1,4 +1,4 @@
-# matrix.lib: the Matrix client calls WORCA's chat parts share (agents/dispatch, chat/listen, chat/say); a site's own posters may source it too. Plain text only, never HTML.
+# matrix.lib: the Matrix client calls Worca's chat parts share (agents/dispatch, chat/listen, chat/say); a site's own posters may source it too. Plain text only, never HTML.
 #   mx_init URL USER PASSWORD_FILE [TIMEOUT] [TOKEN_FILE]   where and who; nothing is sent. With TOKEN_FILE the access token is kept
 #                                             there (mode 600) and reused, so short-lived tools do not log in (and add a device) each run
 #   mx_room ALIAS OWNER NAME TOPIC            join ALIAS; on the first use create it (private, OWNER invited and given full power; the creator

@@ -1,7 +1,7 @@
-# WORCA build plan
+# Worca build plan
 
 What to build, in what order, and how each step is proven before any site uses it. This covers the product only; a site's move onto
-WORCA is that site's own plan. Every step lands only with `tests/run` passing, and every new rule gets a stand-in that enforces it and a
+Worca is that site's own plan. Every step lands only with `tests/run` passing, and every new rule gets a stand-in that enforces it and a
 mutation that proves the test catches its loss.
 
 ## Decided (the owner, 2026-12-05)
@@ -34,7 +34,7 @@ name who assigned and who labelled; can a team grant issue rights without code w
 ## Steps (each proven before the next)
 | # | step | proven by |
 |---|---|---|
-| 1 DONE 2026-12-05 | **Move today's parts here, unchanged**: dispatcher, runner, jobs library, MCP server, chat listen/say, matrix library, stand-ins and both test suites (64 cases). Copied fresh (the history they came from is private), every file checked for site details. | all 64 cases pass here; a site runs from a pinned WORCA version with the same results |
+| 1 DONE 2026-12-05 | **Move today's parts here, unchanged**: dispatcher, runner, jobs library, MCP server, chat listen/say, matrix library, stand-ins and both test suites (64 cases). Copied fresh (the history they came from is private), every file checked for site details. | all 64 cases pass here; a site runs from a pinned Worca version with the same results |
 | 2 DONE 2026-12-05 | **Organisation file format and checker** (products, roles, members; one role each; tools named exist; no member QA's its own) | checker tests: every rule has a failing example |
 | 2b BUILT 2026-12-05 (live room waits for the owner) | **Approvals room**: owner-only, single-use replies to a proposal's id; the generator's change proposals go through it | a reply from anyone else, a reused reply, or a changed proposal is refused |
 | 3 DONE 2026-12-05 (the dispatcher's config moves to step 4) | **Generator**: file -> directory users, forge accounts and teams, chat accounts and room members | against the stand-ins (apply, a run failing half way, a second plan empty); then the owner's whole organisation on its first site, checked after: rights read back, a member cannot push, groups and rooms as planned |

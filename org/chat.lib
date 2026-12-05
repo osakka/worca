@@ -93,7 +93,7 @@ ch_account() {
 
 ch_room_create() {
 	local n=${1#\#}
-	mx_room "$(ch_alias "$1")" "$CH_OWNER" "$n" "Product room $n (made by WORCA)" || { CH_ERR="creating $1: HTTP $MX_RS"; return 1; }
+	mx_room "$(ch_alias "$1")" "$CH_OWNER" "$n" "Product room $n (made by Worca)" || { CH_ERR="creating $1: HTTP $MX_RS"; return 1; }
 	CH_ROOM[$1]=$MX_ROOM
 }
 
@@ -121,6 +121,6 @@ ch_remove() {
 	local rc
 	ch_id "$1"; rc=$?
 	(( rc == 0 )) || { [[ $rc == 1 ]] && CH_ERR="no room $1"; return 1; }
-	mx_call post "/_matrix/client/v3/rooms/$(mx_pe "${CH_ROOM[$1]}")/kick" "{\"user_id\":$(mx_js "@$2:$CH_SERVER"),\"reason\":\"no longer in this room's team (WORCA)\"}"
+	mx_call post "/_matrix/client/v3/rooms/$(mx_pe "${CH_ROOM[$1]}")/kick" "{\"user_id\":$(mx_js "@$2:$CH_SERVER"),\"reason\":\"no longer in this room's team (Worca)\"}"
 	[[ $MX_RS == 200 ]] || { CH_ERR="removing $2 from $1: HTTP $MX_RS"; return 1; }
 }

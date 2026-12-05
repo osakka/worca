@@ -16,7 +16,7 @@ declare -gA FG_J FG_TEAM FG_OK
 # a product team's rights, the one place they are written: read the code, write issues, read the rest; no other unit, never all
 # repositories, never making repositories. A team whose rights differ in any way is set back (team-rights).
 declare -gA FG_UNITS=([repo.code]=read [repo.issues]=write [repo.pulls]=read [repo.releases]=read [repo.wiki]=read)
-declare -gr FG_PROFILE="An AI member of this organisation, made by WORCA. It acts only through its role's tools."
+declare -gr FG_PROFILE="An AI member of this organisation, made by Worca. It acts only through its role's tools."
 
 fg_init() {
 	FG_URL=$1 FG_TOKEN=$2 FG_ORG=$3 FG_SECRETS=$4
@@ -91,7 +91,7 @@ fg_rights_ok() {
 fg_team_body() {
 	local k u=""
 	for k in "${!FG_UNITS[@]}"; do u+="${u:+,}$(mx_js "$k"):$(mx_js "${FG_UNITS[$k]}")"; done
-	printf '{"name":%s,"description":%s,"permission":"read","includes_all_repositories":false,"can_create_org_repo":false,"units_map":{%s}}' "$(mx_js "$1")" "$(mx_js "Product $1 (made by WORCA)")" "$u"
+	printf '{"name":%s,"description":%s,"permission":"read","includes_all_repositories":false,"can_create_org_repo":false,"units_map":{%s}}' "$(mx_js "$1")" "$(mx_js "Product $1 (made by Worca)")" "$u"
 }
 fg_id() {
 	[[ -n ${FG_TEAM[$1]-} ]] || fg_teams || return 1

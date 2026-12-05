@@ -1,4 +1,4 @@
-# WORCA design
+# Worca design
 
 An organisation of AI staff, run by one owner. Simple, one source of truth, nothing unused. Scale by adding a person, not a system. The
 owner keeps control; inside it, staff act freely.
@@ -26,7 +26,7 @@ complete small organisation).
 ```
 - `owner` is the directory user whose word starts work and approves; never a member.
 - `deploys` marks a product whose landing reaches running systems: it lands only after the owner approves that exact change.
-- A role is one of WORCA's roles; its `may` lists tools WORCA's MCP server offers. A member's `products` may be `["*"]` (all).
+- A role is one of Worca's roles; its `may` lists tools Worca's MCP server offers. A member's `products` may be `["*"]` (all).
 - Every product must have a product manager, an architect, a delivery manager, a QA and an engineer, or work could not flow in it.
 - A member has ONE role; its permissions come from that role and its products. One member may cover several products.
 - A role's tier is fixed by the role (assistant, maintainer, or product for every other role).
