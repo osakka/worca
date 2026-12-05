@@ -11,8 +11,8 @@
 #     "forge":     { "url": "https://forge", "token_file": "/path/org-owner.token", "org": "acme" },
 #     "chat":      { "url": "https://chat", "user": "worca", "password_file": "/path/chat.password", "token_file": "/path/chat.token",
 #                    "server": "example.org", "owner": "@owner:example.org" },
-#     "secrets": "/path/members",   (each member's directory app password, HANDLE.password, mode 600)
-#     "keys":    "/path/keys" }     (each member's MCP key, HANDLE, mode 600)
+#     "secrets": "/path/members",   (each member's directory app password HANDLE.password and own forge token HANDLE.forge.token, mode 600)
+#     "table":   "/path/table.json" }   (the MCP server's table: org/table's output, written when it differs)
 # Every repo in the organisation file must be in the forge organisation named here (its teams live there).
 app worca-org-generate 1.0.0
 strict
@@ -53,7 +53,7 @@ dir_init "${G[directory][url]}" "${G[directory][basic_file]}" "${G[secrets]}" ||
 fg_init "${G[forge][url]}" "${G[forge][token_file]}" "${G[forge][org]}" "${G[secrets]}" || die "$FG_ERR"
 mx_init "${G[chat][url]}" "${G[chat][user]}" "${G[chat][password_file]}" 30 "${G[chat][token_file]}"
 ch_init "${G[chat][server]}" "${G[chat][owner]}" "${G[secrets]}"
-mkdir -p "${G[keys]}" && fmode -s 700 "${G[keys]}"
+[[ -n ${G[table]-} ]] || die "the config names no table file"
 snap=${TMPDIR:-/tmp}/worca-generate.$$.snapshot plan=${TMPDIR:-/tmp}/worca-generate.$$.plan
 trap 'rm -f "$snap" "$snap".[utr] "$plan"' EXIT
 
@@ -68,6 +68,7 @@ snapshot() {
 	for h in "${!U[@]}"; do
 		[[ $(json get U ".$h.ours") == true ]] || continue
 		if [[ -s ${G[secrets]}/$h.password ]]; then json parse U["$h"]["secret"] true; else json parse U["$h"]["secret"] false; fi
+		if [[ -s ${G[secrets]}/$h.forge.token ]]; then json parse U["$h"]["token"] true; else json parse U["$h"]["token"] false; fi
 		fg_name "$h" || die "forge: $FG_ERR"
 		if [[ -n $FG_NAME ]]; then json parse U["$h"]["forge"] "$(mx_js "$FG_NAME")"; else json parse U["$h"]["forge"] null; fi
 		ch_name "$h" || die "chat: $CH_ERR"
@@ -77,8 +78,9 @@ snapshot() {
 	fg_snapshot > "$snap.t" || die "forge: $FG_ERR"
 	ch_snapshot "${ROOMS[@]}" > "$snap.r" || die "chat: $CH_ERR"
 	t=$(< "$snap.t") r=$(< "$snap.r")
-	for f in "${G[keys]}"/*; do [[ -f $f ]] && k+="${k:+,}$(mx_js "${f##*/}")"; done
-	printf '{"users":%s,"teams":%s,"rooms":%s,"keys":[%s]}\n' "$u" "$t" "$r" "$k" > "$snap"
+	# the table in place, as a string (null when there is none)
+	k=null; [[ -e ${G[table]} ]] && k=$(mx_js "$(< "${G[table]}")")
+	printf '{"users":%s,"teams":%s,"rooms":%s,"table":%s}\n' "$u" "$t" "$r" "$k" > "$snap"
 	"$here/org/plan" "$org" "$snap" > "$plan" || die "org/plan refused (above): nothing done"
 }
 
@@ -101,10 +103,10 @@ for line in "${ACT[@]}"; do
 		user-accounts) fg_account "$a" "$b" || die "$line: $FG_ERR"; ch_account "$a" "$b" || die "$line: $CH_ERR" ;;
 		user-enable) dir_enable "$a" || die "$line: $DR_ERR" ;;
 		user-disable) dir_disable "$a" || die "$line: $DR_ERR" ;;
-		key-create)
-			t := bytes rand 32
-			( umask 077; printf '%s\n' "$t" > "${G[keys]}/$a" ); t=""
-			fmode -s 600 "${G[keys]}/$a" ;;
+		user-token) fg_token "$a" || die "$line: $FG_ERR" ;;
+		table-write)
+			t=$("$here/org/table" "$org") || die "$line: org/table failed"
+			printf '%s\n' "$t" > "${G[table]}.new" && mv "${G[table]}.new" "${G[table]}" || die "$line: cannot write ${G[table]}" ;;
 		team-create) fg_team_create "$a" || die "$line: $FG_ERR" ;;
 		team-rights) fg_team_rights "$a" || die "$line: $FG_ERR" ;;
 		team-repo) fg_team_repo "$a" "$b" || die "$line: $FG_ERR" ;;

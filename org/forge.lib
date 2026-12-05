@@ -3,6 +3,7 @@
 #   fg_snapshot                              prints the snapshot's "teams" object: every team in ORG with its repos and members
 #   fg_name HANDLE                           its forge account's full name in FG_NAME (empty: no account yet)
 #   fg_account HANDLE DISPLAY                logs in once as the member (its directory app password from SECRETS_DIR/HANDLE.password),
+#   fg_token HANDLE                          its own forge token (issues, read repos), made as itself, to SECRETS/HANDLE.forge.token
 #                                            which makes its forge account, and sets its full name and profile to say it is an AI
 #   fg_team_create PRODUCT                   a team that reads its repos' code and writes issues; nothing else (landing is the dispatcher's)
 #   fg_team_rights PRODUCT                   set the team back to a product team's rights (FG_UNITS)
@@ -122,6 +123,21 @@ fg_name() {
 	return 1
 }
 declare -g FG_NAME=""
+
+# HANDLE's own forge token, made by HANDLE (its directory login), kept in SECRETS/HANDLE.forge.token (mode 600) for the MCP server; never
+# printed. Its rights: issues (comments, labels) and reading repositories and users; no code write (the forge teams give none anyway).
+# An earlier token of the same name is removed first, so a lost file is replaced, not left beside a new one.
+declare -gr FG_TOKEN_NAME=worca FG_TOKEN_SCOPES='["write:issue","read:repository","read:user"]'
+fg_token() {
+	local h=$1 t f=$FG_SECRETS/$1.forge.token
+	local -A K
+	fg_call delete "/users/$h/tokens/$FG_TOKEN_NAME" "" "$h" || [[ $FG_RS == 404 ]] || return 1
+	fg_call post "/users/$h/tokens" "{\"name\":\"$FG_TOKEN_NAME\",\"scopes\":$FG_TOKEN_SCOPES}" "$h" || return 1
+	K=(); json parse K "$FG_BODY"; t=${K[sha1]-}; K=(); FG_BODY=""
+	[[ -n $t ]] || { FG_ERR="the forge gave $h no token"; return 1; }
+	( umask 077; printf '%s\n' "$t" > "$f" ) && fmode -s 600 "$f" || { t=""; FG_ERR="could not keep the forge token for $h in $f"; return 1; }
+	t=""
+}
 
 fg_account() {
 	fg_call get /user "" "$1" || return 1

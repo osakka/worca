@@ -12,18 +12,19 @@
 #   chat                a product's room holds its product manager, architect and delivery manager, and the assistant is in every room
 # snapshot (JSON):
 #   { "users": { "HANDLE": { "ours": true, "disabled": false, "display": "Ada Lind (AI)", "groups": ["staff", "worca"],
-#                            "secret": true, "forge": "Ada Lind (AI)", "chat": "Ada Lind (AI)" } },
-#   (for our users only: whether its stored app password exists, and the names its forge and chat accounts show, null when there is no
-#   account yet; so a member half made by a failed run is finished by the next)
+#                            "secret": true, "forge": "Ada Lind (AI)", "chat": "Ada Lind (AI)", "token": true } },
+#   (for our users only: whether its stored app password exists, the names its forge and chat accounts show, null when there is no
+#   account yet, and whether its own forge token is stored; so a member half made by a failed run is finished by the next)
 #     "teams": { "PRODUCT": { "rights_ok": true, "repos": ["org/name"], "members": ["handle"] } },
 #     "rooms": [ { "room": "#alias", "members": ["handle"] } ],
-#     "keys":  ["handle"] }
+#     "table": "the MCP server's table now in place (org/table's output), or null" }
 #   "ours" is true only for a user in the worca group (the drivers decide it; the plan trusts nothing else)
 # actions (tab separated):
 #   user-create HANDLE DISPLAY GROUPS   user-update HANDLE DISPLAY GROUPS   user-disable HANDLE   user-enable HANDLE
 #   user-secret HANDLE (a new app password: the stored one is missing)    user-accounts HANDLE DISPLAY (log in once as it: make or rename
 #   its forge and chat accounts)
-#   key-create HANDLE                   team-create PRODUCT                 team-repo PRODUCT REPO     team-repo-remove PRODUCT REPO
+#   user-token HANDLE (its own forge token, made by it, kept for the MCP server)   table-write (org/table's output, put in place)
+#   team-create PRODUCT                 team-repo PRODUCT REPO     team-repo-remove PRODUCT REPO
 #   team-rights PRODUCT (its rights differ from a product team's: set back; the snapshot says "rights_ok")
 #   team-add PRODUCT HANDLE             team-remove PRODUCT HANDLE          room-invite ROOM HANDLE    room-remove ROOM HANDLE
 #   room-create ROOM                    (a room the snapshot does not list; the driver makes it private, the owner invited with full power)
@@ -44,7 +45,7 @@ out=$("$here/org/check" "$org" 2>&1) || refuse "the organisation file does not p
 json parse O < "$org"
 json parse S < "$snap" 2> /dev/null || refuse "the snapshot is not JSON"
 for v in users teams; do [[ $(json type S ".$v") == object ]] || refuse "the snapshot has no $v object"; done
-for v in rooms keys; do [[ $(json type S ".$v") == array ]] || refuse "the snapshot has no $v list"; done
+[[ $(json type S .rooms) == array ]] || refuse "the snapshot has no rooms list"
 owner=$(json get O .owner)
 
 # what the file wants
@@ -87,7 +88,7 @@ for h in "$owner" $(for h in "${!OF_ROLE[@]}"; do [[ ${OF_ROLE[$h]} == maintaine
 	[[ $(json get S ".users.$h.ours" 2> /dev/null) != true ]] || refuse "the snapshot marks $h as ours, but $h is the owner or a maintainer"
 done
 
-# directory users and keys
+# directory users and their forge tokens
 read -r -a keys <<< "$(json keys S .users)"
 for h in "${!WANT_USER[@]}"; do
 	if [[ $(json type S ".users.$h") == object ]]; then
@@ -99,17 +100,20 @@ for h in "${!WANT_USER[@]}"; do
 		[[ $(json get S ".users.$h.secret" 2> /dev/null) == true ]] || act user-secret "$h"
 		[[ $(json get S ".users.$h.forge" 2> /dev/null) == "${WANT_USER[$h]}" && $(json get S ".users.$h.chat" 2> /dev/null) == "${WANT_USER[$h]}" ]] ||
 			act user-accounts "$h" "${WANT_USER[$h]}"
+		[[ $(json get S ".users.$h.token" 2> /dev/null) == true ]] || act user-token "$h"
 	else
 		act user-create "$h" "${WANT_USER[$h]}" "$GROUPS"
 		act user-accounts "$h" "${WANT_USER[$h]}"
+		act user-token "$h"
 	fi
 done
 for h in "${keys[@]}"; do
 	[[ -n $h && $(json get S ".users.$h.ours") == true ]] || continue
 	[[ -z ${WANT_USER[$h]-} && $(json get S ".users.$h.disabled" 2> /dev/null) != true ]] && act user-disable "$h"
 done
-HAVE=(); for ((j = 0; j < $(json len S .keys); j++)); do HAVE[$(json get S ".keys[$j]")]=1; done
-for h in "${!WANT_USER[@]}"; do [[ -n ${HAVE[$h]-} ]] || act key-create "$h"; done
+# the MCP server's table: org/table is its one source
+v=$("$here/org/table" "$org") || refuse "org/table failed"
+[[ $(json type S .table 2> /dev/null) == string && $(json get S .table) == "$v" ]] || act table-write
 
 # forge teams
 # a member in any team that is not a product's (an admin or a writing team) is refused: this generator never puts one there, and a
@@ -165,9 +169,9 @@ for r in "${ROOMS[@]}"; do
 	done
 done
 
-# the order they must run in: users before keys, teams and rooms; within a kind, sorted so a plan is the same every time
+# the order they must run in: users and their tokens before teams and rooms, the table after them; within a kind, sorted so a plan is the same every time
 declare -ga KIND
-for v in user-create user-enable user-update user-secret user-accounts key-create team-create team-rights team-repo team-add room-create room-invite room-remove team-remove team-repo-remove user-disable; do
+for v in user-create user-enable user-update user-secret user-accounts user-token team-create team-rights team-repo team-add room-create room-invite room-remove team-remove team-repo-remove table-write user-disable; do
 	KIND=()
 	for t in "${OUT[@]}"; do [[ ${t%%$TAB*} == "$v" ]] && KIND+=("$t"); done
 	# insertion sort (a plan is small)

@@ -11,6 +11,11 @@ T=${TMPDIR:-/tmp}/plan-test.$$
 rm -rf "$T"; mkdir -p "$T"
 HIBR=$(command -v hibr)
 ex=$(< "$here/org/example.json") cv=$(< "$here/org/tests/converged.json")
+# the converged snapshot carries the table now in place: org/table's output for the example, as a JSON string
+declare -gA CV
+printf '%s\n' "$ex" > "$T/ex.json"
+json parse CV '{}'; json set CV .t "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")" -s; d=$(json emit CV); d=${d#\{\"t\":}; d=${d%\}}
+cv=${cv/'"TABLE"'/$d}
 ok() { passes=$((passes + 1)); echo "  ok   $1"; }
 bad() { fails=$((fails + 1)); echo "  FAIL $1"; echo "       got: rc=$rc"; printf '       %s\n' "${out//$TAB/ | }"; }
 # plan ORG-TEXT SNAPSHOT-TEXT
@@ -24,12 +29,12 @@ refuses() { if [[ $rc == 1 && $out == *"$2"* && $out != *user-create* ]]; then o
 echo "plan tests in $T"
 plan "$ex" "$cv"
 expect "1 everything in place: nothing to do (a second run plans nothing)" ""
-plan "$ex" '{"users":{},"teams":{},"rooms":[],"keys":[]}'
-if [[ $rc == 0 && ${out%%$'\n'*} == "user-create ada Ada Lind (AI) staff,worca" && ${out##*$'\n'} == "room-invite #shell viktor" ]]; then
-	ok "2 from nothing: users first, room members last"
+plan "$ex" '{"users":{},"teams":{},"rooms":[],"table":null}'
+if [[ $rc == 0 && ${out%%$'\n'*} == "user-create ada Ada Lind (AI) staff,worca" && ${out##*$'\n'} == "table-write" ]]; then
+	ok "2 from nothing: users first, the table last"
 else bad "2 from nothing"; fi
 n=0; while read -r line; do n=$((n + 1)); done <<< "$out"
-if (( n == 40 )); then ok "2b from nothing: 6 users and their accounts, 6 keys, 2 teams, 3 repos, 12 team members, 1 room, 4 room members (40)"; else bad "2b 40 actions (got $n)"; fi
+if (( n == 41 )); then ok "2b from nothing: 6 users, their accounts and tokens, 2 teams, 3 repos, 12 team members, 1 room, 4 room members, the table (41)"; else bad "2b 41 actions (got $n)"; fi
 
 # own accounts only
 plan "$ex" "$(sub "$cv" '"teams": {' '"teams": { "maintainers": { "rights_ok": false, "repos": [], "members": ["ada"] },')"
@@ -97,8 +102,24 @@ room-invite #shell elena
 room-invite #shell mira
 room-invite #shell tomas
 room-invite #shell viktor"
-plan "$ex" "$(sub "$cv" '"keys": ["mira", "elena", "viktor", "tomas", "ada", "greta"]' '"keys": ["mira", "elena", "viktor", "tomas", "ada"]')"
-expect "16 a missing key is made" "key-create greta"
+plan "$ex" "$(sub "$cv" '"forge": "Greta Holm (AI)", "chat": "Greta Holm (AI)", "token": true' '"forge": "Greta Holm (AI)", "chat": "Greta Holm (AI)", "token": false')"
+expect "16 a member whose forge token is missing makes its own" "user-token greta"
+plan "$ex" "$(sub "$cv" '"role\":\"qa\"' '"role\":\"engineer\"')"
+expect "16b a table in place that differs from the file's is written again" "table-write"
+plan "$ex" "$(sub "$cv" '"table": ' '"tableX": ')"
+expect "16c no table in place: it is written" "table-write"
+# the table itself (org/table)
+declare -gA TB
+TB=(); json parse TB "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"
+if [[ $(json len TB .members) == 6 && ${TB[members][mira][products][1]} == recipes && $(json len TB .members.mira.repos) == 3 && ${TB[members][ada][role]} == engineer && ${TB[members][ada][may][1]} == ticket_comment ]]; then
+	ok "16d the table: every member with its role and tools; products \"*\" means every product and all their repos"
+else bad "16d the table"; fi
+d=$(sub "$ex" '"roles": [' '"roles": [ { "name": "maintainer", "may": ["ticket_read"], "tier": "maintainer" },')
+d=$(sub "$d" '"members": [' '"members": [ { "handle": "sol", "name": "Sol", "role": "maintainer", "products": ["shell"], "skills": ["ops"], "personality": "x", "engine": "claude" },')
+printf '%s\n' "$d" > "$T/exm.json"
+TB=(); json parse TB "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/exm.json" 2>&1)" 2> /dev/null
+if [[ $(json len TB .members 2> /dev/null) == 6 && $(json type TB .members.sol 2> /dev/null) != object ]]; then ok "16e a maintainer is not in the table (not generated, takes no jobs)"
+else bad "16e a maintainer is not in the table"; fi
 
 # refusals before anything
 plan "$(sub "$ex" '"role": "qa"' '"role": "tester"')" "$cv"
@@ -108,7 +129,7 @@ refuses "18 a snapshot that is not whole" "the snapshot has no"
 
 # the site's own file never yields a group other than staff,worca, and never touches the owner or a maintainer
 if [[ -r ${SITE_ORG-} ]]; then
-	printf '%s\n' '{"users":{},"teams":{},"rooms":[],"keys":[]}' > "$T/empty.json"
+	printf '%s\n' '{"users":{},"teams":{},"rooms":[],"table":null}' > "$T/empty.json"
 	out=$(PATH=/nonexistent "$HIBR" "$here/org/plan" "$SITE_ORG" "$T/empty.json" 2>&1); rc=$?
 	gbad=0
 	while IFS=$'\t' read -r k h d g; do

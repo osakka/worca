@@ -1,0 +1,36 @@
+#!/usr/bin/hibr
+# org/table: the table the MCP server and the dispatcher read, made from an organisation file that passes org/check. It is the one place
+# that says, for each generated member: its role, the products and repos it works on, and the tools it may call (its role's "may").
+# Maintainers are not in it (they are not generated and take no jobs). The output is the same for the same file, so the generator can
+# compare it with the copy in place and write it only when it differs.
+#   org/table ORG-FILE   -> {"members":{"HANDLE":{"role":R,"products":[..],"repos":[..],"may":[..]}, ..}}  (one line)
+# A member whose products are "*" works on every product.
+app worca-org-table 1.0.0
+strict
+declare -g org=${1:?usage: org/table ORG-FILE} here out="" m i j k r p h prods repos may
+declare -gA O MAY
+here=${0%/*}/..
+"$here/org/check" "$org" > /dev/null 2>&1 || { echo "org/table: $org does not pass org/check" >&2; exit 1; }
+json parse O < "$org"
+for ((i = 0; i < $(json len O .roles); i++)); do
+	may=""
+	for ((j = 0; j < $(json len O ".roles[$i].may"); j++)); do may+="${may:+,}\"${O[roles][$i][may][$j]}\""; done
+	MAY[${O[roles][$i][name]}]=$may
+done
+for ((m = 0; m < $(json len O .members); m++)); do
+	r=${O[members][$m][role]}
+	[[ $r == maintainer ]] && continue
+	h=${O[members][$m][handle]} prods="" repos=""
+	for ((i = 0; i < $(json len O .products); i++)); do
+		p=${O[products][$i][name]}
+		k=0
+		for ((j = 0; j < $(json len O ".members[$m].products"); j++)); do
+			[[ ${O[members][$m][products][$j]} == "*" || ${O[members][$m][products][$j]} == "$p" ]] && k=1
+		done
+		(( k )) || continue
+		prods+="${prods:+,}\"$p\""
+		for ((j = 0; j < $(json len O ".products[$i].repos"); j++)); do repos+="${repos:+,}\"${O[products][$i][repos][$j]}\""; done
+	done
+	out+="${out:+,}\"$h\":{\"role\":\"$r\",\"products\":[$prods],\"repos\":[$repos],\"may\":[${MAY[$r]}]}"
+done
+printf '{"members":{%s}}\n' "$out"

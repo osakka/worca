@@ -35,7 +35,11 @@ complete small organisation).
   only the owner change. The generator leaves them alone.
 - A personality is one sentence that changes how the member works. The manifesto wins over it.
 - Every member's display name and profile say it is an AI.
-- Generated from it: directory users, homes, forge and chat accounts, forge teams, keys, deployments, the dispatcher's config, rooms.
+- Generated from it: directory users, homes, forge and chat accounts, each member's own forge token, forge teams, rooms, and the table
+  the MCP server and the dispatcher read (org/table: each member's role, products, repos and tools).
+- A member never holds a long-lived key: the engine reads untrusted ticket text and could be led to post what it can read. Each job
+  gets its own key, naming the member and the one ticket, revoked when the job ends; the server acts with the member's forge token,
+  which only the server holds.
   Nothing generated is edited by hand.
 - **The generator** is a planner and drivers. `org/plan` (no network) compares the file with a snapshot of what exists and lists the
   actions in order; the drivers gather the snapshot and carry the actions out. It acts only on accounts in its own directory group

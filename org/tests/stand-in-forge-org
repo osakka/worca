@@ -33,7 +33,7 @@ page() {
 	printf '[%s]' "$out"
 }
 handle() {
-	local line hdr cl=0 body="" m p q="" auth="" who="" u pw id f
+	local line hdr cl=0 body="" m p q="" auth="" who="" via="" u pw id f t
 	read -r line
 	m=${line%% *}; p=${line#* }; p=${p%% *}
 	while read -r hdr; do
@@ -45,6 +45,9 @@ handle() {
 	[[ $p == *\?* ]] && { q=${p#*\?}; p=${p%%\?*}; }
 	p=${p#/api/v1}
 	if [[ $auth == "token $(< "$ST/token")" ]]; then who=owner
+	elif [[ $auth == "token "* ]]; then
+		# a member's own token
+		for f in "$ST"/mtoken-*; do [[ -e $f && $(< "$f") == "${auth#token }" ]] && { who=${f##*/mtoken-}; via=token; }; done
 	elif [[ $auth == "Basic "* ]]; then
 		u := bytes unb64 "${auth#Basic }"
 		pw=${u#*:} u=${u%%:*}
@@ -61,6 +64,17 @@ handle() {
 		[[ -e $ST/user-$who.json ]] || printf '{"login":"%s","full_name":"%s","description":""}\n' "$who" "$who" > "$ST/user-$who.json"
 		case "$m $p" in
 			"GET /user") reply "200 OK" "$(< "$ST/user-$who.json")" ;;
+			# tokens are made and removed with the member's password only, never with a token (as the real forge)
+			"POST /users/$who/tokens")
+				[[ -z $via ]] || { reply "401 Unauthorized" '{"message":"basic auth required"}'; return; }
+				B=(); json parse B "$body"
+				[[ ! -e $ST/mtoken-$who ]] || { reply "422 Unprocessable Entity" '{"message":"access token name has been used already"}'; return; }
+				t := bytes rand 20
+				printf '%s\n' "$t" > "$ST/mtoken-$who"; printf '%s\n' "$body" > "$ST/mtoken-$who.asked"
+				reply "201 Created" "{\"name\":\"${B[name]}\",\"sha1\":\"$t\"}" ;;
+			"DELETE /users/$who/tokens/"*)
+				[[ -z $via ]] || { reply "401 Unauthorized" '{"message":"basic auth required"}'; return; }
+				if [[ -e $ST/mtoken-$who ]]; then rm -f "$ST/mtoken-$who"; reply "204 No Content" ""; else reply "404 Not Found" '{"message":"not found"}'; fi ;;
 			"PATCH /user/settings")
 				B=(); json parse B "$(< "$ST/user-$who.json")"
 				local -A P; json parse P "$body"

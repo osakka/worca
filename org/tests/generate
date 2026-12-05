@@ -33,8 +33,8 @@ printf '[{"name":"cix-admins","gidnumber":10002},{"name":"staff","gidnumber":100
 printf '{"name":"owner","uidnumber":10001,"primarygroup":10001,"secondary_groups":[10002],"givenname":"The","sn":"Owner","mail":"","loginshell":"","homedirectory":"","has_password":true,"disabled":false,"owner":null,"can_search":false,"ssh_public_key":""}' > "$T/dir/user-owner.json"
 printf 'org-token\n' > "$T/forge/token"; printf 'org-token\n' > "$T/forge.token"; echo 0 > "$T/forge/teams"
 echo 0 > "$T/chat/rooms"; printf 'gen-pw\n' > "$T/chat/pw-worca"; printf 'gen-pw\n' > "$T/chat.pw"
-printf '{"organization":"organization.json","directory":{"url":"http://127.0.0.1:%s","basic_file":"%s"},"forge":{"url":"http://127.0.0.1:%s","token_file":"%s","org":"acme"},"chat":{"url":"http://127.0.0.1:%s","user":"worca","password_file":"%s","token_file":"%s","server":"chat.test","owner":"@owner:chat.test"},"secrets":"%s","keys":"%s"}\n' \
-	"$port" "$T/dir.basic" $((port + 1)) "$T/forge.token" $((port + 2)) "$T/chat.pw" "$T/chat.token" "$T/secrets" "$T/keys" > "$T/config.json"
+printf '{"organization":"organization.json","directory":{"url":"http://127.0.0.1:%s","basic_file":"%s"},"forge":{"url":"http://127.0.0.1:%s","token_file":"%s","org":"acme"},"chat":{"url":"http://127.0.0.1:%s","user":"worca","password_file":"%s","token_file":"%s","server":"chat.test","owner":"@owner:chat.test"},"secrets":"%s","table":"%s"}\n' \
+	"$port" "$T/dir.basic" $((port + 1)) "$T/forge.token" $((port + 2)) "$T/chat.pw" "$T/chat.token" "$T/secrets" "$T/table.json" > "$T/config.json"
 DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-directory" "$port" >> "$T/dir.log" 2>&1 & PIDS+=($!)
 FG_STATE=$T/forge DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-forge-org" $((port + 1)) >> "$T/forge.log" 2>&1 & PIDS+=($!)
 CH_STATE=$T/chat DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-chat-org" $((port + 2)) >> "$T/chat.log" 2>&1 & PIDS+=($!)
@@ -42,7 +42,7 @@ up "http://127.0.0.1:$port/"; up "http://127.0.0.1:$((port + 1))/"; up "http://1
 
 gen plan
 n=0; while IFS= read -r line; do n=$((n + 1)); done <<< "$out"
-check "1 plan: everything from nothing (40 actions, users first)" '[[ $rc == 0 && $n == 40 && ${out%%$'"'"'\n'"'"'*} == "user-create	ada	Ada Lind (AI)	staff,worca" ]]' "rc=$rc n=$n ${out:0:300}"
+check "1 plan: everything from nothing (41 actions, users first)" '[[ $rc == 0 && $n == 41 && ${out%%$'"'"'\n'"'"'*} == "user-create	ada	Ada Lind (AI)	staff,worca" ]]' "rc=$rc n=$n ${out:0:300}"
 check "2 plan changes nothing" '[[ $(writes) == 0 ]]' "$(cat_all)"
 gen apply 0000000000000000000000000000000000000000000000000000000000000000
 check "3 apply with a hash that is not the file's: refused, nothing done" '[[ $rc != 0 && $out == *"nothing done"* && $(writes) == 0 ]]' "rc=$rc $out"
@@ -63,8 +63,9 @@ else
 	R=(); json parse R "$(< "$T/forge/user-mira.json")"
 	check "6 each made its own forge account, named as an AI, and is in its product teams" '[[ ${R[full_name]} == "Mira Hale (AI)" && $(< "$T/forge/team-1.members") == *mira* && $(< "$T/forge/team-2.members") == *mira* ]]'
 	check "7 the product room exists; its PM, architect, DM and the assistant joined as themselves" '[[ $(< "$T/chat/members-!r1:chat.test") == *"@mira:chat.test join"* && $(< "$T/chat/members-!r1:chat.test") == *"@tomas:chat.test join"* && $(< "$T/chat/members-!r1:chat.test") != *"@ada:chat.test"* ]]'
-	s=$(fmode "$T/keys/ada" 2>&1)$(fmode "$T/secrets/ada.password" 2>&1)
-	check "8 keys and secrets are private files, never printed" '[[ $s == *600*600* && $out != *pw-* && $(< "$T/keys/ada") != "" ]]' "$s"
+	s=$(fmode "$T/secrets/ada.forge.token" 2>&1)$(fmode "$T/secrets/ada.password" 2>&1)
+	check "8 each member made its own forge token; it and the password are private files, never printed" '[[ $s == *600*600* && $out != *pw-* && $(< "$T/secrets/ada.forge.token") == "$(< "$T/forge/mtoken-ada")" && $(< "$T/forge/mtoken-ada.asked") == *write:issue* && $(< "$T/forge/mtoken-ada.asked") != *write:repository* ]]' "$s"
+	check "8b the MCP server's table is in place, as org/table makes it" '[[ $(< "$T/table.json") == "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/organization.json")" ]]' "$(< "$T/table.json")"
 	check "9 the owner was never written" '[[ $(cat_all) != *"PUT /v1/ldap/users/owner"* ]]'
 	gen plan
 	check "10 a second plan is empty" '[[ $rc == 0 && -z $out ]]' "rc=$rc $out"

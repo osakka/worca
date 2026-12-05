@@ -95,6 +95,11 @@ check "12 a team member must have an account first" '[[ $s != 0 && $FG_ERR == *4
 fg_account ada "Ada Lind (AI)"; rc=$?
 U=(); json parse U "$(< "$F/user-ada.json")"
 check "13 the member's first login (as itself) makes its account, and it says it is an AI" '[[ $rc == 0 && ${U[full_name]} == "Ada Lind (AI)" && ${U[description]} == *"AI member"* && $(< "$F/requests") == *"ada GET /user"* ]]' "rc=$rc $FG_ERR $(< "$F/user-ada.json")"
+fg_token ada; rc=$?
+check "13b the member makes its own forge token (with its password), kept private; its rights: issues and reading only" '[[ $rc == 0 && -s $T/secrets/ada.forge.token && $(< "$T/secrets/ada.forge.token") == "$(< "$F/mtoken-ada")" && $(fmode "$T/secrets/ada.forge.token") == *600* && $(< "$F/mtoken-ada.asked") == *write:issue* && $(< "$F/mtoken-ada.asked") != *write:repository* ]]' "rc=$rc $FG_ERR"
+s=$(< "$T/secrets/ada.forge.token"); rm -f "$T/secrets/ada.forge.token"
+fg_token ada; rc=$?
+check "13c a lost token file: the old token is removed and a new one made" '[[ $rc == 0 && -s $T/secrets/ada.forge.token && $(< "$T/secrets/ada.forge.token") != "$s" && $(< "$T/secrets/ada.forge.token") == "$(< "$F/mtoken-ada")" ]]' "rc=$rc $FG_ERR"
 U=(); json parse U "$(< "$F/team-1.json")"
 check "14 a product team reads code and writes issues, nothing more" '[[ ${U[permission]} == read && ${U[units_map][repo.code]} == read && ${U[units_map][repo.issues]} == write ]]' "$(< "$F/team-1.json")"
 fg_team_repo shell acme/shell && fg_team_repo shell acme/shell-apps && fg_team_add shell ada; rc=$?
