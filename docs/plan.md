@@ -22,7 +22,8 @@ mutation that proves the test catches its loss.
 3. **The dispatcher alone controls code**: it is the only one that lands a change, after QA passes. Forge teams give members read
    and issue rights, never push to code.
 4. **The organisation file changes only with the owner's approval of that exact change**: the generator applies a change only after
-   the owner approves its exact content (by hash) in the approvals room. So the approvals room is built before the generator applies
+   the owner approves its exact plan (the fingerprint over every action it will take, the table's content included) in the approvals
+   room; a plan that changed since, for any reason, is refused. So the approvals room is built before the generator applies
    anything live.
 5. **Landing on main never deploys.** A release is a separate step, the owner's or a role he names. Every automatic path from a
    product's main to running systems gets a gate.

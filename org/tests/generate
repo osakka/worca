@@ -40,22 +40,28 @@ FG_STATE=$T/forge DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/st
 CH_STATE=$T/chat DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-chat-org" $((port + 2)) >> "$T/chat.log" 2>&1 & PIDS+=($!)
 up "http://127.0.0.1:$port/"; up "http://127.0.0.1:$((port + 1))/"; up "http://127.0.0.1:$((port + 2))/"
 
+# the fingerprint a plan ends with (its last line: fingerprint<TAB>SHA)
+fp() { local l=${out##*$'\n'}; [[ $l == "fingerprint"$'\t'* ]] && echo "${l#*$'\t'}"; }
 gen plan
 n=0; while IFS= read -r line; do n=$((n + 1)); done <<< "$out"
-check "1 plan: everything from nothing (42 actions: 41 and the dispatcher's invite; users first)" '[[ $rc == 0 && $n == 42 && ${out%%$'"'"'\n'"'"'*} == "user-create	ada	Ada Lind (AI)	staff,worca" ]]' "rc=$rc n=$n ${out:0:300}"
+declare -g fp1; fp1=$(fp)
+check "1 plan: everything from nothing (42 actions: 41 and the dispatcher's invite; users first), then its fingerprint" '[[ $rc == 0 && $n == 43 && ${#fp1} == 64 && ${out%%$'"'"'\n'"'"'*} == "user-create	ada	Ada Lind (AI)	staff,worca" ]]' "rc=$rc n=$n ${out:0:300}"
 check "2 plan changes nothing" '[[ $(writes) == 0 ]]' "$(cat_all)"
 gen apply 0000000000000000000000000000000000000000000000000000000000000000
-check "3 apply with a hash that is not the file's: refused, nothing done" '[[ $rc != 0 && $out == *"nothing done"* && $(writes) == 0 ]]' "rc=$rc $out"
+check "3 apply with a fingerprint that is not the plan's: refused, nothing done" '[[ $rc != 0 && $out == *"nothing done"* && $(writes) == 0 ]]' "rc=$rc $out"
 
-if ! sha := bytes sha256 -f "$T/organization.json" 2> /dev/null; then
-	bad "4-9 apply: NOT RUN, this hibr has no 'bytes sha256' (needs 0.99.576)"
+if [[ -z $fp1 ]]; then
+	bad "4-9 apply: NOT RUN, the plan has no fingerprint"
 else
 	: > "$T/forge/refuse-members"
-	gen apply "$sha"
+	gen apply "$fp1"
 	check "4 a run that fails half way (the forge refuses member logins) stops at the first failure" '[[ $rc != 0 && $out == *"user-accounts"* && -e $T/dir/user-mira.json ]]' "rc=$rc $out"
 	rm -f "$T/forge/refuse-members"
 	gen plan
 	check "4b the next plan finishes the half-made members (their accounts), and nothing twice" '[[ $rc == 0 && $out == *"user-accounts	ada"* && $out != *"user-create"* ]]' "rc=$rc $out"
+	sha=$(fp)
+	gen apply "$fp1"
+	check "4d the first approval does not cover what is left now (the plan changed): refused, nothing done" '[[ $rc != 0 && $out == *"not the approved"* && $out == *"nothing done"* ]]' "rc=$rc $out"
 	gen apply "$sha"
 	check "4c apply with the approved hash: done, and a fresh plan is empty" '[[ $rc == 0 && $out == *"applied: the systems match the organisation file"* ]]' "rc=$rc $out"
 	R=(); json parse R "$(< "$T/dir/user-mira.json")"

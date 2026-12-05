@@ -26,7 +26,8 @@
 #   user-create HANDLE DISPLAY GROUPS   user-update HANDLE DISPLAY GROUPS   user-disable HANDLE   user-enable HANDLE
 #   user-secret HANDLE (a new app password: the stored one is missing)    user-accounts HANDLE DISPLAY (log in once as it: make or rename
 #   its forge and chat accounts)
-#   user-token HANDLE (its own forge token, made by it, kept for the MCP server)   table-write (org/table's output, put in place)
+#   user-token HANDLE (its own forge token, made by it, kept for the MCP server)   table-write SHA256 (org/table's output, put in place; the
+#   sha256 of exactly that table, so an approval of the plan covers the table's content)
 #   team-create PRODUCT                 team-repo PRODUCT REPO     team-repo-remove PRODUCT REPO
 #   team-rights PRODUCT (its rights differ from a product team's: set back; the snapshot says "rights_ok")
 #   team-add PRODUCT HANDLE             team-remove PRODUCT HANDLE          room-invite ROOM HANDLE    room-remove ROOM HANDLE
@@ -36,6 +37,7 @@
 app worca-org-plan 1.0.0
 strict
 need sys
+need bytes
 declare -g org=${1:?usage: org/plan ORG-FILE SNAPSHOT-FILE} snap=${2:?usage: org/plan ORG-FILE SNAPSHOT-FILE} here i j k n h r p t v g f owner out isroom
 declare -ga keys
 declare -gA O S ROLE OF_ROLE WANT_USER WANT_TEAM WANT_REPO WANT_ROOM HAVE
@@ -123,7 +125,7 @@ for h in "${keys[@]}"; do
 done
 # the MCP server's table: org/table is its one source
 v=$("$here/org/table" "$org") || refuse "org/table failed"
-[[ $(json type S .table 2> /dev/null) == string && $(json get S .table) == "$v" ]] || act table-write
+if [[ $(json type S .table 2> /dev/null) != string || $(json get S .table) != "$v" ]]; then t := bytes sha256 "$v"; act table-write "$t"; fi
 
 # forge teams
 # a member in any team that is not a product's (an admin or a writing team) is refused: this generator never puts one there, and a

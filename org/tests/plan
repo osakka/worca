@@ -4,6 +4,7 @@
 # usage: org/tests/plan
 strict
 need sys
+need bytes
 declare -g k h d g gbad old org n here T ex cv out rc fails=0 passes=0 HIBR TAB=$'\t' line
 here=${0%/*}/../..
 [[ $here == /* ]] || here=$PWD/$here
@@ -16,6 +17,9 @@ declare -gA CV
 printf '%s\n' "$ex" > "$T/ex.json"
 json parse CV '{}'; json set CV .t "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")" -s; d=$(json emit CV); d=${d#\{\"t\":}; d=${d%\}}
 cv=${cv/'"TABLE"'/$d}
+# the table-write action names the sha256 of the table it writes
+declare -g tsha
+tsha := bytes sha256 "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"
 ok() { passes=$((passes + 1)); echo "  ok   $1"; }
 bad() { fails=$((fails + 1)); echo "  FAIL $1"; echo "       got: rc=$rc"; printf '       %s\n' "${out//$TAB/ | }"; }
 # plan ORG-TEXT SNAPSHOT-TEXT
@@ -30,7 +34,7 @@ echo "plan tests in $T"
 plan "$ex" "$cv"
 expect "1 everything in place: nothing to do (a second run plans nothing)" ""
 plan "$ex" '{"users":{},"teams":{},"rooms":[],"table":null}'
-if [[ $rc == 0 && ${out%%$'\n'*} == "user-create ada Ada Lind (AI) staff,worca" && ${out##*$'\n'} == "table-write" ]]; then
+if [[ $rc == 0 && ${out%%$'\n'*} == "user-create ada Ada Lind (AI) staff,worca" && ${out##*$'\n'} == "table-write $tsha" ]]; then
 	ok "2 from nothing: users first, the table last"
 else bad "2 from nothing"; fi
 n=0; while read -r line; do n=$((n + 1)); done <<< "$out"
@@ -115,9 +119,9 @@ room-invite #shell viktor"
 plan "$ex" "$(sub "$cv" '"forge": "Greta Holm (AI)", "chat": "Greta Holm (AI)", "token": true' '"forge": "Greta Holm (AI)", "chat": "Greta Holm (AI)", "token": false')"
 expect "16 a member whose forge token is missing makes its own" "user-token greta"
 plan "$ex" "$(sub "$cv" '"role\":\"qa\"' '"role\":\"engineer\"')"
-expect "16b a table in place that differs from the file's is written again" "table-write"
+expect "16b a table in place that differs from the file's is written again, the action naming its sha256" "table-write $tsha"
 plan "$ex" "$(sub "$cv" '"table": ' '"tableX": ')"
-expect "16c no table in place: it is written" "table-write"
+expect "16c no table in place: it is written" "table-write $tsha"
 # the table itself (org/table)
 declare -gA TB
 TB=(); json parse TB "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"

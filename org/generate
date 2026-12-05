@@ -1,10 +1,11 @@
 #!/usr/bin/hibr
 # org/generate: makes the running systems match the organisation file. It gathers a snapshot from the directory, the forge and chat,
-# asks org/plan what must change, and (apply) carries the actions out in order, stopping at the first failure. It never acts on a file
-# the owner did not approve: apply takes the sha256 of the approved file and refuses any other. After applying, a fresh plan must be
-# empty, or it says what is still different.
-#   org/generate CONFIG plan                 print the snapshot's differences as actions; change nothing
-#   org/generate CONFIG apply SHA256         apply, if the organisation file's sha256 is SHA256
+# asks org/plan what must change, and (apply) carries the actions out in order, stopping at the first failure. It never does what the
+# owner did not approve: a plan ends with its fingerprint (the sha256 of its exact action lines, the table's content included), and apply
+# plans again and refuses unless that fresh plan has the approved fingerprint. After applying, a fresh plan must be empty, or it says
+# what is still different.
+#   org/generate CONFIG plan                 print the actions, then "fingerprint<TAB>SHA256"; change nothing (nothing to do: no output)
+#   org/generate CONFIG apply SHA256         apply, if the plan made now has the fingerprint SHA256
 # CONFIG (JSON; no secrets in it, only paths to them):
 #   { "organization": "agents/organization.json",
 #     "directory": { "url": "https://box", "basic_file": "/path/directory.basic" },
@@ -43,8 +44,6 @@ done
 
 if [[ $mode == apply ]]; then
 	want=${3:?usage: org/generate CONFIG apply SHA256}
-	got := bytes sha256 -f "$org" 2> /dev/null || die "this hibr has no 'bytes sha256' (needs 0.99.576 or later)"
-	[[ $got == "$want" ]] || die "the organisation file's sha256 is $got, not the approved $want: nothing done"
 elif [[ $mode != plan ]]; then
 	die "usage: org/generate CONFIG plan|apply SHA256"
 fi
@@ -89,8 +88,13 @@ snapshot
 if [[ $mode == plan ]]; then
 	cat_plan() { while IFS= read -r line; do echo "$line"; done < "$plan"; }
 	cat_plan
+	if [[ -s $plan ]]; then got := bytes sha256 -f "$plan"; printf 'fingerprint\t%s\n' "$got"; fi
 	exit 0
 fi
+# the plan made now must be the one approved, action for action
+[[ -s $plan ]] || { echo "nothing to do"; exit 0; }
+got := bytes sha256 -f "$plan" 2> /dev/null || die "this hibr has no 'bytes sha256' (needs 0.99.576 or later)"
+[[ $got == "$want" ]] || die "the plan now has the fingerprint $got, not the approved $want (the file or the systems changed): nothing done"
 
 mapfile -t ACT < "$plan"
 n=${#ACT[@]}
@@ -107,6 +111,8 @@ for line in "${ACT[@]}"; do
 		user-token) fg_token "$a" || die "$line: $FG_ERR" ;;
 		table-write)
 			t=$("$here/org/table" "$org") || die "$line: org/table failed"
+			f := bytes sha256 "$t"
+			[[ $f == "$a" ]] || die "$line: the table is not the approved one: nothing written"
 			printf '%s\n' "$t" > "${G[table]}.new" && mv "${G[table]}.new" "${G[table]}" || die "$line: cannot write ${G[table]}" ;;
 		team-create) fg_team_create "$a" || die "$line: $FG_ERR" ;;
 		team-rights) fg_team_rights "$a" || die "$line: $FG_ERR" ;;
