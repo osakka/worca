@@ -106,6 +106,7 @@ for line in "${ACT[@]}"; do
 			( umask 077; printf '%s\n' "$t" > "${G[keys]}/$a" ); t=""
 			fmode -s 600 "${G[keys]}/$a" ;;
 		team-create) fg_team_create "$a" || die "$line: $FG_ERR" ;;
+		team-rights) fg_team_rights "$a" || die "$line: $FG_ERR" ;;
 		team-repo) fg_team_repo "$a" "$b" || die "$line: $FG_ERR" ;;
 		team-repo-remove) fg_team_repo_remove "$a" "$b" || die "$line: $FG_ERR" ;;
 		team-add) fg_team_add "$a" "$b" || die "$line: $FG_ERR" ;;

@@ -60,7 +60,7 @@ complete small organisation).
 ## The forge does the work tracking
 | need | forge feature |
 |---|---|
-| who may change which repo | one team per product, generated: read its repos, write issues; no member writes code (the dispatcher alone lands) |
+| who may change which repo | one team per product, generated: read its repos, write issues; no member writes code (the dispatcher alone lands). Every run reads each team's rights back, and a team with any other rights (a unit raised, all repositories, making repositories) is set back |
 | what next, in order | the ready label and milestones (a milestone = a release) |
 | who does it | the issue assignee, set by the delivery manager with "ready" |
 | state | labels (ready, in progress, QA, blocked, done); the timeline records who set each |

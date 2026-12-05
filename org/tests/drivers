@@ -103,7 +103,17 @@ R=(); json parse R "$(< "$T/f2.json")"
 check "15 repos and members show in the snapshot" '[[ $rc == 0 && $(json len R .shell.repos) == 2 && ${R[shell][members][0]} == ada ]]' "rc=$rc $FG_ERR $(< "$T/f2.json")"
 fg_team_repo_remove shell acme/shell-apps && fg_team_remove shell ada; rc=$?
 fg_snapshot > "$T/f3.json"
-check "16 a repo and a member taken off" '[[ $rc == 0 && $(< "$T/f3.json") == "{\"shell\":{\"repos\":[\"acme/shell\"],\"members\":[]}}" ]]' "rc=$rc $FG_ERR $(< "$T/f3.json")"
+check "16 a repo and a member taken off; the team's rights are right" '[[ $rc == 0 && $(< "$T/f3.json") == "{\"shell\":{\"rights_ok\":true,\"repos\":[\"acme/shell\"],\"members\":[]}}" ]]' "rc=$rc $FG_ERR $(< "$T/f3.json")"
+# rights raised behind the generator's back, each way it can be: the snapshot says so, and team-rights sets them back
+s=$(< "$F/team-1.json")
+for bad in '"repo.code":"read"/"repo.code":"write"' '"includes_all_repositories":false/"includes_all_repositories":true' '"can_create_org_repo":false/"can_create_org_repo":true' '"permission":"read"/"permission":"admin"' '"units_map":{/"units_map":{"repo.packages":"write",' '"repo.wiki":"read"/"repo.wiki":"none"'; do
+	printf '%s\n' "${s/${bad%%/*}/${bad#*/}}" > "$F/team-1.json"; FG_TEAM=()
+	fg_snapshot > "$T/f3b.json"
+	check "16b rights changed ($bad): the snapshot says they are not a product team's" '[[ $(< "$T/f3b.json") == *"\"rights_ok\":false"* ]]' "$(< "$T/f3b.json")"
+done
+fg_team_rights shell; rc=$?; FG_TEAM=()
+fg_snapshot > "$T/f3c.json"
+check "16c team-rights sets them back" '[[ $rc == 0 && $(< "$T/f3c.json") == *"\"rights_ok\":true"* ]]' "rc=$rc $FG_ERR $(< "$T/f3c.json")"
 echo 2 > "$F/page"
 fg_team_create recipes && fg_team_create docs; FG_TEAM=()
 fg_snapshot > "$T/f4.json"

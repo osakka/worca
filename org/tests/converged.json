@@ -10,8 +10,8 @@
     "felix":  { "ours": false, "disabled": false, "display": "Felix (AI)",      "groups": ["staff"] }
   },
   "teams": {
-    "shell":   { "repos": ["acme/shell", "acme/shell-apps"], "members": ["mira", "elena", "viktor", "tomas", "ada", "greta"] },
-    "recipes": { "repos": ["acme/recipes"], "members": ["mira", "elena", "viktor", "tomas", "ada", "greta"] }
+    "shell":   { "rights_ok": true, "repos": ["acme/shell", "acme/shell-apps"], "members": ["mira", "elena", "viktor", "tomas", "ada", "greta"] },
+    "recipes": { "rights_ok": true, "repos": ["acme/recipes"], "members": ["mira", "elena", "viktor", "tomas", "ada", "greta"] }
   },
   "rooms": [ { "room": "#shell", "members": ["mira", "elena", "viktor", "tomas", "owner"] } ],
   "keys": ["mira", "elena", "viktor", "tomas", "ada", "greta"]

@@ -84,9 +84,15 @@ handle() {
 			B=(); json parse B "$body"
 			for f in "$ST"/team-*.json; do [[ -e $f && $(< "$f") == *"\"name\":\"${B[name]}\""* ]] && { reply "422 Unprocessable Entity" '{"message":"team already exists"}'; return; }; done
 			id=$(( $(< "$ST/teams") + 1 )); echo "$id" > "$ST/teams"
-			printf '{"id":%s,"name":"%s","permission":"%s","units_map":{"repo.code":"%s","repo.issues":"%s"}}' "$id" "${B[name]}" "${B[permission]}" "${B[units_map][repo.code]-}" "${B[units_map][repo.issues]-}" > "$ST/team-$id.json"
+			# the whole team as asked for, with its id
+			printf '{"id":%s,%s\n' "$id" "${body#\{}" > "$ST/team-$id.json"
 			: > "$ST/team-$id.repos"; : > "$ST/team-$id.members"
 			reply "201 Created" "$(< "$ST/team-$id.json")" ;;
+		"PATCH /teams/"*)
+			id=${p#/teams/}
+			[[ -e $ST/team-$id.json ]] || { reply "404 Not Found" '{"message":"not found"}'; return; }
+			printf '{"id":%s,%s\n' "$id" "${body#\{}" > "$ST/team-$id.json"
+			reply "200 OK" "$(< "$ST/team-$id.json")" ;;
 		"GET /teams/"*"/repos") id=${p#/teams/}; id=${id%%/*}; reply "200 OK" "$(page "$ST/team-$id.repos" "$q")" ;;
 		"GET /teams/"*"/members") id=${p#/teams/}; id=${id%%/*}; reply "200 OK" "$(page "$ST/team-$id.members" "$q")" ;;
 		"PUT /teams/"*"/repos/"*)
