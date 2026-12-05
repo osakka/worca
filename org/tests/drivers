@@ -1,11 +1,11 @@
 #!/usr/bin/hibr
 # org/tests/drivers: the generator's drivers against stand-ins (stand-in-directory). No real system.
-# usage: org/tests/drivers   env: TEST_PORT (default 18700; uses +10 and +11)
+# usage: org/tests/drivers   env: TEST_PORT (default 18700; uses +10, +11 and +12)
 strict
 need sys
 need fetch
 need bytes
-declare -g F here T D port fails=0 passes=0 HIBR out rc s
+declare -g i C F here T D port fails=0 passes=0 HIBR out rc s
 declare -gA R U
 declare -ga PIDS
 here=${0%/*}/../..
@@ -17,6 +17,7 @@ HIBR=$(command -v hibr)
 . "$here/chat/matrix.lib"
 . "$here/org/directory.lib"
 . "$here/org/forge.lib"
+. "$here/org/chat.lib"
 stop() { local p; for p in "${PIDS[@]}"; do kill -TERM "$p" 2> /dev/null; done; PIDS=(); sleepms 300; }
 trap stop EXIT
 ok() { passes=$((passes + 1)); echo "  ok   $1"; }
@@ -110,6 +111,34 @@ rm -f "$F/page"
 printf 'wrong\n' > "$T/bad.token"; fg_init "http://127.0.0.1:$((port + 1))" "$T/bad.token" acme "$T/secrets"
 fg_snapshot > /dev/null; rc=$?
 check "18 a wrong token stops the driver" '[[ $rc != 0 && $FG_ERR == *401* ]]' "rc=$rc $FG_ERR"
+
+# ---- chat ----
+C=$T/chat; mkdir -p "$C"
+echo 0 > "$C/rooms"; printf 'gen-pw\n' > "$C/pw-worca"; printf 'gen-pw\n' > "$T/gen.pw"
+printf '%s\n' "$(< "$T/secrets/ada.password")" > "$C/pw-ada"; printf 'owner-pw\n' > "$C/pw-owner"
+CH_STATE=$C PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-chat-org" $((port + 2)) >> "$T/chat.log" 2>&1 &
+PIDS+=($!)
+up "http://127.0.0.1:$((port + 2))/"
+mx_init "http://127.0.0.1:$((port + 2))" worca "$T/gen.pw" 30 "$T/gen.token"
+ch_init chat.test @owner:chat.test "$T/secrets"
+ch_snapshot '#shell' > "$T/c1.json"; rc=$?
+check "19 a room that does not exist is not in the snapshot" '[[ $rc == 0 && $(< "$T/c1.json") == "[]" ]]' "rc=$rc $CH_ERR $(< "$T/c1.json")"
+ch_invite '#shell' ada; rc=$?
+check "20 inviting to a room that does not exist fails" '[[ $rc != 0 && $CH_ERR == "no room #shell" ]]' "rc=$rc $CH_ERR"
+ch_room_create '#shell'; rc=$?
+R=(); json parse R "$(< "$C/created")"
+check "21 a product room is private, the owner invited with full power" '[[ $rc == 0 && ${R[preset]} == private_chat && ${R[invite][0]} == @owner:chat.test && ${R[power_level_content_override][users][@owner:chat.test]} == 100 ]]' "rc=$rc $CH_ERR $(< "$C/created")"
+ch_account ada "Ada Lind (AI)"; rc=$?
+check "22 the member logs in as itself once and says it is an AI" '[[ $rc == 0 && $(< "$C/name-ada:chat.test") == "Ada Lind (AI)" ]]' "rc=$rc $CH_ERR"
+ch_invite '#shell' ada; rc=$?
+ch_snapshot '#shell' > "$T/c2.json"
+R=(); json parse R "{\"l\":$(< "$T/c2.json")}"
+s=" "; for ((i = 0; i < $(json len R .l[0].members); i++)); do s+="${R[l][0][members][$i]} "; done
+check "23 an invited member joins as itself; the snapshot lists who is in the room" '[[ $rc == 0 && $(< "$C/members-!r1:chat.test") == *"@ada:chat.test join"* && $s == *" ada "* && $s == *" owner "* && $s == *" worca "* ]]' "rc=$rc $CH_ERR $(< "$T/c2.json")"
+ch_remove '#shell' ada; rc=$?
+ch_snapshot '#shell' > "$T/c3.json"
+check "24 a member removed from a room is gone from the snapshot" '[[ $rc == 0 && $(< "$T/c3.json") != *'"'"'"ada"'"'"'* ]]' "rc=$rc $CH_ERR $(< "$T/c3.json")"
+check "25 the members' secrets never appear in what the chat server was sent as a path" '[[ $(< "$C/requests") != *pw-ada* ]]'
 
 echo "$passes passed, $fails failed (files in $T)"
 (( fails == 0 ))

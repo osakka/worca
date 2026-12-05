@@ -29,7 +29,7 @@ if [[ $rc == 0 && ${out%%$'\n'*} == "user-create ada Ada Lind (AI) staff,worca" 
 	ok "2 from nothing: users first, room members last"
 else bad "2 from nothing"; fi
 n=0; while read -r line; do n=$((n + 1)); done <<< "$out"
-if (( n == 33 )); then ok "2b from nothing: 6 users, 6 keys, 2 teams, 3 repos, 12 team members, 4 room members (33)"; else bad "2b 33 actions (got $n)"; fi
+if (( n == 34 )); then ok "2b from nothing: 6 users, 6 keys, 2 teams, 3 repos, 12 team members, 1 room, 4 room members (34)"; else bad "2b 34 actions (got $n)"; fi
 
 # own accounts only
 plan "$ex" "$(sub "$cv" '"ada":    { "ours": true' '"ada":    { "ours": false')"
@@ -78,6 +78,12 @@ plan "$ex" "$(sub "$cv" '"members": ["mira", "elena", "viktor", "tomas", "owner"
 expect "14 an engineer is not kept in a product room" "room-remove #shell ada"
 plan "$ex" "$(sub "$cv" '"members": ["mira", "elena", "viktor", "tomas", "owner"]' '"members": ["elena", "viktor", "tomas", "owner"]')"
 expect "15 the assistant is put back in every room" "room-invite #shell mira"
+plan "$ex" "$(sub "$cv" '"rooms": [ { "room": "#shell", "members": ["mira", "elena", "viktor", "tomas", "owner"] } ]' '"rooms": []')"
+expect "15b a room that does not exist is made, then its members invited" "room-create #shell
+room-invite #shell elena
+room-invite #shell mira
+room-invite #shell tomas
+room-invite #shell viktor"
 plan "$ex" "$(sub "$cv" '"keys": ["mira", "elena", "viktor", "tomas", "ada", "greta"]' '"keys": ["mira", "elena", "viktor", "tomas", "ada"]')"
 expect "16 a missing key is made" "key-create greta"
 

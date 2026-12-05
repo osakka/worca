@@ -20,6 +20,7 @@
 #   user-create HANDLE DISPLAY GROUPS   user-update HANDLE DISPLAY GROUPS   user-disable HANDLE   user-enable HANDLE
 #   key-create HANDLE                   team-create PRODUCT                 team-repo PRODUCT REPO     team-repo-remove PRODUCT REPO
 #   team-add PRODUCT HANDLE             team-remove PRODUCT HANDLE          room-invite ROOM HANDLE    room-remove ROOM HANDLE
+#   room-create ROOM                    (a room the snapshot does not list; the driver makes it private, the owner invited with full power)
 # usage: org/plan ORG-FILE SNAPSHOT-FILE    exit 0 with the plan; 1 when it refuses (the reason on stderr; no actions printed)
 app worca-org-plan 1.0.0
 strict
@@ -123,11 +124,13 @@ done
 
 # chat rooms
 for r in "${ROOMS[@]}"; do
-	HAVE=()
+	HAVE=() isroom=0
 	for ((k = 0; k < $(json len S .rooms); k++)); do
 		[[ $(json get S ".rooms[$k].room") == "$r" ]] || continue
+		isroom=1
 		for ((j = 0; j < $(json len S ".rooms[$k].members"); j++)); do HAVE[$(json get S ".rooms[$k].members[$j]")]=1; done
 	done
+	(( isroom )) || act room-create "$r"
 	for v in "${!WANT_ROOM[@]}"; do [[ ${v%%$TAB*} == "$r" && -z ${HAVE[${v#*$TAB}]-} ]] && act room-invite "$r" "${v#*$TAB}"; done
 	for v in "${!HAVE[@]}"; do
 		[[ -n ${WANT_ROOM["$r$TAB$v"]-} ]] && continue
@@ -137,7 +140,7 @@ done
 
 # the order they must run in: users before keys, teams and rooms; within a kind, sorted so a plan is the same every time
 declare -ga KIND
-for v in user-create user-enable user-update key-create team-create team-repo team-add room-invite room-remove team-remove team-repo-remove user-disable; do
+for v in user-create user-enable user-update key-create team-create team-repo team-add room-create room-invite room-remove team-remove team-repo-remove user-disable; do
 	KIND=()
 	for t in "${OUT[@]}"; do [[ ${t%%$TAB*} == "$v" ]] && KIND+=("$t"); done
 	# insertion sort (a plan is small)

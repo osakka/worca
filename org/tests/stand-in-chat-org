@@ -1,0 +1,97 @@
+#!/usr/bin/hibr
+# stand-in-chat-org: the chat calls the generator makes (Matrix client API, server name chat.test), state in files under $CH_STATE, for
+# org/tests/drivers. Any user with $CH_STATE/pw-USER may log in (as with directory logins, the first login makes the account). A user
+# joins a room only when invited (or as its creator); only a joined member may invite or remove.
+#   $CH_STATE/room-NAME          the room id of #NAME:chat.test         $CH_STATE/members-ID   "USERID MEMBERSHIP" lines (last one wins)
+#   $CH_STATE/name-USER          a display name                          $CH_STATE/created      the last createRoom body
+#   $CH_STATE/requests           "USER METHOD PATH" per call
+# usage: stand-in-chat-org PORT
+strict
+need sys
+need bytes
+declare -g PORT=$1 ST=${CH_STATE:?}
+declare -gA B
+reply() {
+	local n
+	n := bytes len "$2"
+	printf 'HTTP/1.1 %s X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "$1" "$n" "$2"
+}
+dec() { local s=$1; s=${s//%23/#}; s=${s//%21/!}; s=${s//%3A/:}; s=${s//%40/@}; printf '%s' "$s"; }
+# the current membership of USERID in room ID
+membership() {
+	local u w l=""
+	[[ -e $ST/members-$1 ]] || return 0
+	while read -r u w; do [[ $u == "$2" ]] && l=$w; done < "$ST/members-$1"
+	printf '%s' "$l"
+}
+handle() {
+	local line hdr cl=0 body="" m p auth="" me="" tok u id n a
+	read -r line
+	m=${line%% *}; p=${line#* }; p=${p%% *}; p=${p%%\?*}
+	while read -r hdr; do
+		hdr=${hdr%$'\r'}
+		[[ -z $hdr ]] && break
+		case ${hdr,,} in content-length:*) cl=${hdr#*: } ;; authorization:*) auth=${hdr#*: } ;; esac
+	done
+	(( cl > 0 )) && recv -n "$cl" 0 body
+	p=${p#/_matrix/client/v3}
+	tok=${auth#Bearer }
+	[[ -n $tok && -s $ST/tok-$tok ]] && me=$(< "$ST/tok-$tok")
+	echo "${me:-nobody} $m $p" >> "$ST/requests"
+	if [[ $m == POST && $p == /login ]]; then
+		B=(); json parse B "$body"; u=${B[identifier][user]}
+		if [[ -s $ST/pw-$u && ${B[password]} == "$(< "$ST/pw-$u")" ]]; then
+			n := bytes rand 8
+			echo "@$u:chat.test" > "$ST/tok-$n"
+			reply "200 OK" "{\"access_token\":\"$n\",\"user_id\":\"@$u:chat.test\"}"
+		else reply "403 Forbidden" '{"errcode":"M_FORBIDDEN"}'; fi
+		return
+	fi
+	[[ -n $me ]] || { reply "401 Unauthorized" '{"errcode":"M_UNKNOWN_TOKEN"}'; return; }
+	p=$(dec "$p")
+	case "$m $p" in
+		"POST /logout") rm -f "$ST/tok-$tok"; reply "200 OK" '{}' ;;
+		"GET /directory/room/#"*)
+			a=${p#/directory/room/#}; a=${a%%:*}
+			if [[ -s $ST/room-$a ]]; then reply "200 OK" "{\"room_id\":\"$(< "$ST/room-$a")\"}"; else reply "404 Not Found" '{"errcode":"M_NOT_FOUND"}'; fi ;;
+		"POST /createRoom")
+			B=(); json parse B "$body"
+			[[ ! -s $ST/room-${B[room_alias_name]} ]] || { reply "400 Bad Request" '{"errcode":"M_ROOM_IN_USE"}'; return; }
+			printf '%s\n' "$body" > "$ST/created"
+			n=$(( $(< "$ST/rooms") + 1 )); echo "$n" > "$ST/rooms"
+			id="!r$n:chat.test"
+			echo "$id" > "$ST/room-${B[room_alias_name]}"
+			echo "$me join" >> "$ST/members-$id"
+			for ((a = 0; a < $(json len B .invite 2> /dev/null || echo 0); a++)); do echo "${B[invite][$a]} invite" >> "$ST/members-$id"; done
+			reply "200 OK" "{\"room_id\":\"$id\"}" ;;
+		"POST /join/"*)
+			id=${p#/join/}
+			if [[ $id == "#"* ]]; then a=${id#\#}; a=${a%%:*}; [[ -s $ST/room-$a ]] || { reply "404 Not Found" '{"errcode":"M_NOT_FOUND"}'; return; }; id=$(< "$ST/room-$a"); fi
+			case $(membership "$id" "$me") in
+				join) ;;
+				invite) echo "$me join" >> "$ST/members-$id" ;;
+				*) reply "403 Forbidden" '{"errcode":"M_FORBIDDEN","error":"not invited"}'; return ;;
+			esac
+			reply "200 OK" "{\"room_id\":\"$id\"}" ;;
+		"GET /rooms/"*"/members")
+			id=${p#/rooms/}; id=${id%/members}
+			[[ $(membership "$id" "$me") == join ]] || { reply "403 Forbidden" '{"errcode":"M_FORBIDDEN"}'; return; }
+			local -A SEEN; local out="" w
+			while read -r u w; do SEEN[$u]=$w; done < "$ST/members-$id"
+			for u in "${!SEEN[@]}"; do out+="${out:+,}{\"type\":\"m.room.member\",\"state_key\":\"$u\",\"content\":{\"membership\":\"${SEEN[$u]}\"}}"; done
+			reply "200 OK" "{\"chunk\":[$out]}" ;;
+		"POST /rooms/"*"/invite"|"POST /rooms/"*"/kick")
+			id=${p#/rooms/}; id=${id%/*}
+			[[ $(membership "$id" "$me") == join ]] || { reply "403 Forbidden" '{"errcode":"M_FORBIDDEN"}'; return; }
+			B=(); json parse B "$body"
+			if [[ $p == */invite ]]; then echo "${B[user_id]} invite" >> "$ST/members-$id"; else echo "${B[user_id]} leave" >> "$ST/members-$id"; fi
+			reply "200 OK" '{}' ;;
+		"PUT /profile/"*"/displayname")
+			u=${p#/profile/}; u=${u%/displayname}
+			[[ $u == "$me" ]] || { reply "403 Forbidden" '{"errcode":"M_FORBIDDEN"}'; return; }
+			B=(); json parse B "$body"; printf '%s\n' "${B[displayname]}" > "$ST/name-${u#@}"
+			reply "200 OK" '{}' ;;
+		*) reply "404 Not Found" '{"errcode":"M_UNRECOGNIZED"}' ;;
+	esac
+}
+listen "$PORT" handle

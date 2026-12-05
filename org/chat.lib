@@ -1,0 +1,105 @@
+# chat.lib: the generator's chat driver (Matrix client API). Sourced by org/generate after matrix.lib, which it uses as the generator's
+# own chat account (it makes the rooms, so it can invite and remove). Members act as themselves only to make their account, set their
+# name and accept their invitations.
+#   ch_init SERVER OWNER SECRETS_DIR   the server name in ids (example.org), the owner's full id, the members' secrets
+#                                      (call mx_init for the generator's account first)
+#   ch_snapshot ROOM...                prints the snapshot's "rooms" list: each ROOM (#name) that exists, with its joined and invited
+#                                      members' handles (ids on SERVER only)
+#   ch_account HANDLE DISPLAY          logs in once as the member (its directory app password), which makes its chat account, and sets
+#                                      its display name
+#   ch_room_create ROOM                a private room, the owner invited with full power (matrix.lib mx_room)
+#   ch_invite ROOM HANDLE              invites the member, which then joins as itself
+#   ch_remove ROOM HANDLE              removes the member from the room
+# Every call fails (return 1, CH_ERR) on any HTTP error. Needs: need fetch, need sys; matrix.lib.
+declare -g CH_SERVER CH_OWNER CH_SECRETS CH_ERR="" CH_RS=0 CH_BODY=""
+declare -gA CH_J CH_ROOM
+
+ch_init() { CH_SERVER=$1 CH_OWNER=$2 CH_SECRETS=$3; CH_ROOM=(); }
+ch_alias() { printf '%s:%s' "$1" "$CH_SERVER"; }
+
+# the room id of #name (and the generator joined to it); 1 when it does not exist
+ch_id() {
+	[[ -n ${CH_ROOM[$1]-} ]] && return 0
+	mx_call get "/_matrix/client/v3/directory/room/$(mx_pe "$(ch_alias "$1")")"
+	[[ $MX_RS == 404 ]] && return 1
+	[[ $MX_RS == 200 ]] || { CH_ERR="looking up $1: HTTP $MX_RS"; return 2; }
+	CH_J=(); json parse CH_J "$MX_BODY"; CH_ROOM[$1]=${CH_J[room_id]}
+	mx_call post "/_matrix/client/v3/join/$(mx_pe "${CH_ROOM[$1]}")" '{}'
+	[[ $MX_RS == 200 ]] || { CH_ERR="joining $1: HTTP $MX_RS"; return 2; }
+}
+
+ch_snapshot() {
+	local r rc i n id h out="" m
+	for r in "$@"; do
+		ch_id "$r"; rc=$?
+		(( rc == 1 )) && continue
+		(( rc == 0 )) || return 1
+		mx_call get "/_matrix/client/v3/rooms/$(mx_pe "${CH_ROOM[$r]}")/members"
+		[[ $MX_RS == 200 ]] || { CH_ERR="members of $r: HTTP $MX_RS"; return 1; }
+		CH_J=(); json parse CH_J "$MX_BODY"
+		n=$(json len CH_J .chunk) m=""
+		for ((i = 0; i < n; i++)); do
+			case ${CH_J[chunk][$i][content][membership]-} in join|invite) ;; *) continue ;; esac
+			id=${CH_J[chunk][$i][state_key]}
+			[[ $id == @*":$CH_SERVER" ]] || continue
+			h=${id#@}; h=${h%:*}
+			m+="${m:+,}$(mx_js "$h")"
+		done
+		out+="${out:+,}{\"room\":$(mx_js "$r"),\"members\":[$m]}"
+	done
+	printf '[%s]' "$out"
+}
+
+# as the member: CH_TOKEN after a login with its secret; ch_as METHOD PATH [BODY]
+declare -g CH_TOKEN=""
+ch_login() {
+	local pw
+	local -A R
+	read -r pw < "$CH_SECRETS/$1.password" || { CH_ERR="no secret for $1"; return 1; }
+	R := fetch post "$MX_URL/_matrix/client/v3/login" -H 'Content-Type: application/json' -t 30 \
+		-d "{\"type\":\"m.login.password\",\"identifier\":{\"type\":\"m.id.user\",\"user\":$(mx_js "$1")},\"password\":$(mx_js "$pw"),\"initial_device_display_name\":\"worca generator\"}"
+	pw=""
+	CH_RS=${R[status]:-0}
+	[[ $CH_RS == 200 ]] || { CH_ERR="login as $1: HTTP $CH_RS"; return 1; }
+	CH_J=(); json parse CH_J "${R[body]}"; CH_TOKEN=${CH_J[access_token]}
+}
+ch_as() {
+	local -A R
+	local -a a=(-H 'Content-Type: application/json' -H "Authorization: Bearer $CH_TOKEN" -t 30)
+	[[ -n ${3-} ]] && a+=(-d "$3")
+	R := fetch "$1" "$MX_URL$2" "${a[@]}"
+	CH_RS=${R[status]:-0} CH_BODY=${R[body]-}
+	[[ $CH_RS == 200 ]] || { CH_ERR="$1 $2: HTTP $CH_RS"; return 1; }
+}
+ch_logout() { [[ -n $CH_TOKEN ]] && ch_as post /_matrix/client/v3/logout '{}'; CH_TOKEN=""; return 0; }
+
+ch_account() {
+	ch_login "$1" || return 1
+	ch_as put "/_matrix/client/v3/profile/$(mx_pe "@$1:$CH_SERVER")/displayname" "{\"displayname\":$(mx_js "$2")}" || { ch_logout; return 1; }
+	ch_logout
+}
+
+ch_room_create() {
+	local n=${1#\#}
+	mx_room "$(ch_alias "$1")" "$CH_OWNER" "$n" "Product room $n (made by WORCA)" || { CH_ERR="creating $1: HTTP $MX_RS"; return 1; }
+	CH_ROOM[$1]=$MX_ROOM
+}
+
+ch_invite() {
+	local rc
+	ch_id "$1"; rc=$?
+	(( rc == 0 )) || { [[ $rc == 1 ]] && CH_ERR="no room $1"; return 1; }
+	mx_call post "/_matrix/client/v3/rooms/$(mx_pe "${CH_ROOM[$1]}")/invite" "{\"user_id\":$(mx_js "@$2:$CH_SERVER")}"
+	[[ $MX_RS == 200 ]] || { CH_ERR="inviting $2 to $1: HTTP $MX_RS"; return 1; }
+	ch_login "$2" || return 1
+	ch_as post "/_matrix/client/v3/join/$(mx_pe "${CH_ROOM[$1]}")" '{}' || { ch_logout; return 1; }
+	ch_logout
+}
+
+ch_remove() {
+	local rc
+	ch_id "$1"; rc=$?
+	(( rc == 0 )) || { [[ $rc == 1 ]] && CH_ERR="no room $1"; return 1; }
+	mx_call post "/_matrix/client/v3/rooms/$(mx_pe "${CH_ROOM[$1]}")/kick" "{\"user_id\":$(mx_js "@$2:$CH_SERVER"),\"reason\":\"no longer in this room's team (WORCA)\"}"
+	[[ $MX_RS == 200 ]] || { CH_ERR="removing $2 from $1: HTTP $MX_RS"; return 1; }
+}
