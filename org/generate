@@ -22,6 +22,7 @@ strict
 need sys
 need fetch
 need bytes
+declare -gr TAB=$'\t'
 declare -g cfg=${1:?usage: org/generate CONFIG plan|apply SHA256} mode=${2:?usage: org/generate CONFIG plan|apply SHA256} here org snap plan want got k t a b c line i n f
 declare -gA G O
 declare -ga ROOMS ACT PROJREPOS
@@ -102,6 +103,7 @@ got := bytes sha256 -f "$plan" 2> /dev/null || die "this hibr has no 'bytes sha2
 
 declare -gA LB
 json parse LB < "$here/org/labels.json"
+lc() { local c=${1#\#}; echo "${c,,}"; }
 mapfile -t ACT < "$plan"
 n=${#ACT[@]}
 echo "applying $n actions"
@@ -131,7 +133,10 @@ for line in "${ACT[@]}"; do
 		room-dispatcher) ch_invite_only "$a" "$b" || die "$line: $CH_ERR" ;;
 		dispatcher-team-create) fg_dteam_create || die "$line: $FG_ERR" ;;
 		dispatcher-team-rights) fg_dteam_rights || die "$line: $FG_ERR" ;;
-		label-set) fg_label_set "$a" "$b" "${LB[$b][color]}" "${LB[$b][description]}" || die "$line: $FG_ERR" ;;
+		label-set)
+			h := bytes sha256 "$(lc "${LB[$b][color]}")$TAB${LB[$b][description]}"
+			[[ ${h:0:16} == "$c" ]] || die "$line: org/labels.json changed since the plan: nothing more done"
+			fg_label_set "$a" "$b" "${LB[$b][color]}" "${LB[$b][description]}" || die "$line: $FG_ERR" ;;
 		room-remove) ch_remove "$a" "$b" || die "$line: $CH_ERR" ;;
 		*) die "unknown action: $line" ;;
 	esac

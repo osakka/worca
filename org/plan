@@ -37,8 +37,8 @@
 #   team-add PRODUCT HANDLE             team-remove PRODUCT HANDLE          room-invite ROOM HANDLE    room-remove ROOM HANDLE
 #   room-create ROOM                    (a room the snapshot does not list; the driver makes it private, the owner invited with full power)
 #   room-dispatcher ROOM NAME           (invite the dispatcher; it joins itself when it first posts)
-#   dispatcher-team-create              dispatcher-team-rights (its rights differ: set back)   label-set REPO NAME (make it, or set its
-#   colour and description back to org/labels.json's); team-repo, team-repo-remove, team-add and team-remove also name worca-dispatcher
+#   dispatcher-team-create              dispatcher-team-rights (its rights differ: set back)   label-set REPO NAME HASH (make it, or set its
+#   colour and description back to org/labels.json's; HASH: the first 16 hex of sha256 of "colour<TAB>description"); team-repo, team-repo-remove, team-add and team-remove also name worca-dispatcher
 # usage: org/plan ORG-FILE SNAPSHOT-FILE    exit 0 with the plan; 1 when it refuses (the reason on stderr; no actions printed)
 app worca-org-plan 1.0.0
 strict
@@ -208,7 +208,10 @@ lc() { local c=${1#\#}; echo "${c,,}"; }
 for r in "${PROJREPOS[@]}"; do
 	for v in "${keys[@]}"; do
 		t=${S[labels][$r][$v][color]-} g=${S[labels][$r][$v][description]-}
-		[[ $(lc "$t") == "$(lc "${LB[$v][color]}")" && $g == "${LB[$v][description]}" ]] || act label-set "$r" "$v"
+		[[ $(lc "$t") == "$(lc "${LB[$v][color]}")" && $g == "${LB[$v][description]}" ]] && continue
+		# the action carries a hash of the colour and description it sets, so the approved fingerprint binds them
+		h := bytes sha256 "$(lc "${LB[$v][color]}")$TAB${LB[$v][description]}"
+		act label-set "$r" "$v" "${h:0:16}"
 	done
 done
 

@@ -60,7 +60,7 @@ f='"recipes"' r='"worca-dispatcher"'
 plan "${ex//"$f"/"$r"}" "$cv"
 refuses "47 a product named as the dispatcher's team is refused" "may not be named worca-dispatcher"
 plan "$ex" "$(sub "$cv" '"color": "#0e8a16"' '"color": "#ffffff"')"
-expect "48 a label whose colour was changed is set back" "label-set acme/shell agent:ready"
+expect "48 a label whose colour was changed is set back (the action binds the colour and description it sets)" "label-set acme/shell agent:ready 8d155ad14bf6f5df"
 plan "$ex" "$(sub "$cv" '"color": "#0e8a16"' '"color": "0E8A16"')"
 expect "49 a colour as the forge writes it (no #, capitals) is the same colour" ""
 plan "$ex" "$(sub "$cv" '"table":' '"dispatcher": "disp", "table":')"
