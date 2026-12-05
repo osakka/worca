@@ -128,7 +128,7 @@ the assistant (the only one that may hold anything of the owner's). Each member 
 - **One verifier**, a library the dispatcher and the generator both use. No model reads, relays or interprets an approval, and no
   member's tool call can supply one.
 - **The verifier posts the proposal itself**, from its own service account: the exact change (or its full commit hash), the repo, the
-  base commit and the sha256 of the content. The owner replies to text written by code, never to a model's summary.
+  base commit and the sha256 of the content (for the generator: the plan's fingerprint, over every action it will take). The owner replies to text written by code, never to a model's summary.
 - **What counts as approval**: the verifier fetches the reply from the chat server by its id and requires all of: the sender is the
   owner's full id; the room is the pinned room id (not the alias); the reply points at the verifier's own proposal event; the body is
   exactly `approve` (exactly `reject` rejects). Reactions, edits and redacted events never count.
