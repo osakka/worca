@@ -4,25 +4,28 @@ What to build, in what order, and how each step is proven before any site uses i
 WORCA is that site's own plan. Every step lands only with `tests/run` passing, and every new rule gets a stand-in that enforces it and a
 mutation that proves the test catches its loss.
 
-## Decide first (the plan does not guess these)
-1. **What starts a non-engineer.** Today only two jobs exist: work (engineer) and review. One table is needed:
-   | event on the forge or in chat | role started | job |
+## Decided (the owner, 2026-12-05)
+1. **What starts each role:**
+   | event | role started | job |
    |---|---|---|
-   | owner's message in a room | assistant / PM | write or update tickets |
-   | new ticket in a product | PM | add acceptance criteria |
-   | ticket gets criteria | delivery manager | order, mark ready, assign, or split |
-   | design question on a ticket | architect | answer on the ticket |
-   | change submitted | QA | check against criteria |
-   Plus: who receives a member's `QUESTION:` and a blocked ticket (the delivery manager, then the owner), and a cap on jobs per ticket
-   so members answering members cannot loop.
-2. **The forge credential.** Creating accounts and teams needs more than a member's token. Who holds it, and whether an admin token
-   can act as another user (if it can, its holder could set "ready" as the owner). Members' own tokens are held by the MCP server only.
-3. **Who enforces repository access.** If the dispatcher lands every change, engineers never need write to code; then forge teams carry
-   only review and issue rights. One of the two enforces it, not both.
-4. **Who may change the organisation file.** The site repository can have several writers; the generator must know a change is the
-   owner's (e.g. only commits by the owner, or a signed commit).
-5. **After landing.** What a product's main branch triggers (builds, image rolls). Anything that reaches running systems without the
-   owner needs a release gate.
+   | owner's message in a room | assistant, or the product's PM | write or update tickets |
+   | new ticket without acceptance criteria | PM | add the criteria |
+   | ticket with criteria | delivery manager | order, mark ready and assign, or split |
+   | "how" question on a ticket | architect | answer on the ticket |
+   | ready, assigned ticket | engineer | build it |
+   | change submitted | QA | check it against the criteria |
+   An engineer's question goes to the delivery manager, who passes it to the owner only if it needs the owner. At most 20 jobs per
+   ticket; then the ticket is blocked and goes to the owner.
+2. **No forge admin token anywhere** (an admin token can act as any user, the owner included). Members' forge accounts are created by
+   the forge on first directory login; each member then makes its own token, held only by the MCP server. Teams are managed with an
+   organisation-owner token, which cannot act as another user.
+3. **The dispatcher alone controls code**: it is the only one that lands a change, after QA passes. Forge teams give members read
+   and issue rights, never push to code.
+4. **The organisation file changes only with the owner's approval of that exact change**: the generator applies a change only after
+   the owner approves its exact content (by hash) in the approvals room. So the approvals room is built before the generator applies
+   anything live.
+5. **Landing on main never deploys.** A release is a separate step, the owner's or a role he names. Every automatic path from a
+   product's main to running systems gets a gate.
 
 ## Probe the real forge first
 On a test repository: can a directory user log in to the forge; who can be an assignee; is time tracking on; does the issue timeline
@@ -33,6 +36,7 @@ name who assigned and who labelled; can a team grant issue rights without code w
 |---|---|---|
 | 1 | **Move today's parts here, unchanged**: dispatcher, runner, jobs library, MCP server, chat listen/say, matrix library, stand-ins and both test suites (64 cases). Copied fresh (the history they came from is private), every file checked for site details. | all 64 cases pass here; a site runs from a pinned WORCA version with the same results |
 | 2 | **Organisation file format and checker** (products, roles, members; one role each; tools named exist; no member QA's its own) | checker tests: every rule has a failing example |
+| 2b | **Approvals room**: owner-only, single-use replies to a proposal's id; the generator's change proposals go through it | a reply from anyone else, a reused reply, or a changed proposal is refused |
 | 3 | **Generator**: file -> directory users, forge accounts and teams, chat accounts and room members, MCP keys, the dispatcher's config | against the stand-ins; then a test organisation with one member per role on a test repository |
 | 4 | **Members as themselves**: each member's own MCP key, its role's tool list enforced by the server, forge and chat acts under its name | stand-in forge and chat record the acting user; a tool outside the role is refused |
 | 5 | **New job kinds** from the table above, with the per-ticket cap | each event starts the right role; the cap stops a loop |
