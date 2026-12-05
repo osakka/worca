@@ -71,7 +71,7 @@ printf '%s' "$(< "$D/user-ada.json")" > "$T/keep.json"
 printf '%s' "$(< "$T/keep.json")" | { read -r s; printf '%s' "${s%\}},\"quota\":5}"; } > "$D/user-ada.json"
 : > "$D/requests"
 dir_disable ada; rc=$?
-check "10 an entry with a field the driver does not know is not written (it would be lost)" '[[ $rc != 0 && $DR_ERR == *"field '"'"'quota'"'"'"* && $(< "$D/requests") != *PUT* ]]' "rc=$rc $DR_ERR"
+check "10 a field the driver does not know goes back unchanged" '[[ $rc == 0 && $(< "$D/last-put") == *'"'"'"quota":5'"'"'* && $(< "$D/last-put") == *'"'"'"disabled":true'"'"'* ]]' "rc=$rc $DR_ERR $(< "$D/last-put")"
 printf '%s' "$(< "$T/keep.json")" > "$D/user-ada.json"
 
 echo "$passes passed, $fails failed (files in $T)"

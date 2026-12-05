@@ -69,6 +69,7 @@ handle() {
 			[[ -e $ST/user-$u.json ]] || { reply "404 Not Found" '{"error":"no such user"}'; return; }
 			B=(); json parse B "$(< "$ST/user-$u.json")"
 			n=${B[uidnumber]} f=${B[has_password]}
+			printf '%s\n' "$body" > "$ST/last-put"
 			B=(); json parse B "$body"
 			# as the real one: an update must carry the user's uidnumber
 			[[ ${B[uidnumber]-} == "$n" ]] || { reply "400 Bad Request" '{"error":"invalid uidnumber/gidnumber"}'; return; }

@@ -78,31 +78,16 @@ dir_create() {
 	fmode -s 600 "$f"
 }
 
-# The API replaces the whole entry, so read it, change it, and write every field back. The entry is written from the fields this
-# driver knows; any other field in it stops the write (it would be lost). DR_SET holds the changes: FIELD -> JSON value.
+# The API replaces the whole entry, so read it, change only the fields in DR_SET (FIELD -> JSON value), and write all of it back:
+# fields this driver does not know go back unchanged.
 declare -gA DR_SET
-declare -gra DR_FIELDS=(name uidnumber primarygroup secondary_groups givenname sn mail loginshell homedirectory has_password disabled owner can_search ssh_public_key)
-declare -gra DR_WRITE=(uidnumber primarygroup secondary_groups givenname sn mail loginshell homedirectory disabled ssh_public_key)
 dir_rewrite() {
-	local h=$1 k f out="" g i
-	local -a ks
+	local h=$1 k
 	dir_call get "/v1/ldap/users/$h" || return 1
 	DR_J=(); json parse DR_J "$DR_BODY"
-	read -r -a ks <<< "$(json keys DR_J .)"
-	for k in "${ks[@]}"; do
-		f=0; for g in "${DR_FIELDS[@]}"; do [[ $k == "$g" ]] && f=1; done
-		(( f )) || { DR_ERR="$h has a field '$k' this driver does not know; writing the entry would lose it"; return 1; }
-	done
-	for k in "${DR_WRITE[@]}"; do
-		if [[ -n ${DR_SET[$k]-} ]]; then out+="${out:+,}\"$k\":${DR_SET[$k]}"; continue; fi
-		case $(json type DR_J ".$k") in
-			string) out+="${out:+,}\"$k\":$(mx_js "${DR_J[$k]}")" ;;
-			number|boolean) out+="${out:+,}\"$k\":${DR_J[$k]}" ;;
-			array) g=""; for ((i = 0; i < $(json len DR_J ".$k"); i++)); do g+="${g:+,}${DR_J[$k][$i]}"; done; out+="${out:+,}\"$k\":[$g]" ;;
-		esac
-	done
+	for k in "${!DR_SET[@]}"; do json parse DR_J["$k"] "${DR_SET[$k]}"; done
 	DR_SET=()
-	dir_call put "/v1/ldap/users/$h" "{$out}"
+	dir_call put "/v1/ldap/users/$h" "$(json emit DR_J)"
 }
 dir_update() {
 	local d=$2
