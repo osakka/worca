@@ -1,0 +1,115 @@
+# directory.lib: the generator's directory driver (a Cix-style REST API: /v1/ldap/users, /v1/ldap/groups). Sourced by org/generate.
+#   dir_init URL BASIC_FILE SECRETS_DIR      where, with which credential (a file holding the Basic value), and where member secrets go
+#   dir_snapshot                             prints the snapshot's "users" object (every user; "ours" = in the worca group)
+#   dir_create HANDLE DISPLAY                makes the user (groups staff + worca, a login shell and home) and its app password, which
+#                                            goes straight to SECRETS_DIR/HANDLE.password (mode 600) and is never printed
+#   dir_update HANDLE DISPLAY                sets the display name and the fixed groups, keeping every other field (the API replaces
+#                                            the whole entry, so it reads, changes and writes it back)
+#   dir_disable HANDLE / dir_enable HANDLE
+# A display name "Ada Lind (AI)" is stored as givenname "Ada Lind", sn "(AI)". Every call fails (return 1, DR_ERR) on any HTTP error.
+# Needs: need fetch, need sys, need bytes.
+declare -g DR_URL DR_BASIC DR_SECRETS DR_RS=0 DR_BODY="" DR_ERR="" DR_STAFF="" DR_WORCA=""
+declare -gA DR_J DR_GID DR_GNAME
+
+dir_init() {
+	DR_URL=$1 DR_BASIC=$2 DR_SECRETS=$3
+	[[ -r $DR_BASIC ]] || { DR_ERR="cannot read the directory credential $DR_BASIC"; return 1; }
+	mkdir -p "$DR_SECRETS" && fmode -s 700 "$DR_SECRETS"
+}
+
+dir_call() {
+	local basic
+	local -A R
+	read -r basic < "$DR_BASIC"
+	if [[ -n ${3-} ]]; then
+		R := fetch "$1" "$DR_URL$2" -H "Authorization: Basic $basic" -H 'Content-Type: application/json' -d "$3" -t 30
+	else
+		R := fetch "$1" "$DR_URL$2" -H "Authorization: Basic $basic" -t 30
+	fi
+	basic=""
+	DR_RS=${R[status]:-0} DR_BODY=${R[body]-}
+	(( DR_RS >= 200 && DR_RS < 300 )) || { DR_ERR="$1 $2: HTTP $DR_RS ${DR_BODY:0:200}"; return 1; }
+}
+
+# group names <-> gids; the staff and worca groups must exist
+dir_groups() {
+	local i n
+	[[ -n $DR_WORCA ]] && return 0
+	dir_call get /v1/ldap/groups || return 1
+	DR_J=(); json parse DR_J "{\"g\":$DR_BODY}"
+	n=$(json len DR_J .g)
+	for ((i = 0; i < n; i++)); do DR_GID[${DR_J[g][$i][name]}]=${DR_J[g][$i][gidnumber]}; DR_GNAME[${DR_J[g][$i][gidnumber]}]=${DR_J[g][$i][name]}; done
+	DR_STAFF=${DR_GID[staff]-} DR_WORCA=${DR_GID[worca]-}
+	[[ -n $DR_STAFF ]] || { DR_ERR="the directory has no staff group"; return 1; }
+	[[ -n $DR_WORCA ]] || { DR_ERR="the directory has no worca group (create it once, with no permissions, before the first run)"; return 1; }
+}
+
+dir_snapshot() {
+	local i j n m out="" g ours name
+	dir_groups || return 1
+	dir_call get /v1/ldap/users || return 1
+	DR_J=(); json parse DR_J "{\"u\":$DR_BODY}"
+	n=$(json len DR_J .u)
+	for ((i = 0; i < n; i++)); do
+		name=${DR_J[u][$i][name]}
+		g="\"${DR_GNAME[${DR_J[u][$i][primarygroup]}]-gid${DR_J[u][$i][primarygroup]}}\"" ours=false
+		m=$(json len DR_J ".u[$i].secondary_groups")
+		for ((j = 0; j < m; j++)); do
+			g+=",\"${DR_GNAME[${DR_J[u][$i][secondary_groups][$j]}]-gid${DR_J[u][$i][secondary_groups][$j]}}\""
+			[[ ${DR_J[u][$i][secondary_groups][$j]} == "$DR_WORCA" ]] && ours=true
+		done
+		[[ ${DR_J[u][$i][primarygroup]} == "$DR_WORCA" ]] && ours=true
+		out+="${out:+,}$(mx_js "$name"):{\"ours\":$ours,\"disabled\":${DR_J[u][$i][disabled]},\"display\":$(mx_js "$(dir_display "${DR_J[u][$i][givenname]-}" "${DR_J[u][$i][sn]-}")"),\"groups\":[$g]}"
+	done
+	printf '{%s}' "$out"
+}
+dir_display() { if [[ -n $2 ]]; then printf '%s %s' "$1" "$2"; else printf '%s' "$1"; fi; }
+
+dir_create() {
+	local h=$1 d=$2 pw f=$DR_SECRETS/$1.password
+	local -A K
+	dir_groups || return 1
+	[[ $d == *" (AI)" ]] || { DR_ERR="display name '$d' does not end in (AI)"; return 1; }
+	dir_call post /v1/ldap/users "{\"name\":$(mx_js "$h"),\"primarygroup\":$DR_STAFF,\"secondary_groups\":[$DR_WORCA],\"givenname\":$(mx_js "${d% (AI)}"),\"sn\":\"(AI)\",\"loginshell\":\"/usr/bin/bash\",\"homedirectory\":\"/home/$h\"}" || return 1
+	dir_call post "/v1/ldap/users/$h/app-passwords" '{"name":"worca"}' || return 1
+	K=(); json parse K "$DR_BODY"; pw=${K[password]-}; K=(); DR_BODY=""
+	[[ -n $pw ]] || { DR_ERR="the app password for $h came back empty"; return 1; }
+	( umask 077; printf '%s\n' "$pw" > "$f" ); pw=""
+	fmode -s 600 "$f"
+}
+
+# The API replaces the whole entry, so read it, change it, and write every field back. The entry is written from the fields this
+# driver knows; any other field in it stops the write (it would be lost). DR_SET holds the changes: FIELD -> JSON value.
+declare -gA DR_SET
+declare -gra DR_FIELDS=(name uidnumber primarygroup secondary_groups givenname sn mail loginshell homedirectory has_password disabled owner can_search ssh_public_key)
+declare -gra DR_WRITE=(uidnumber primarygroup secondary_groups givenname sn mail loginshell homedirectory disabled ssh_public_key)
+dir_rewrite() {
+	local h=$1 k f out="" g i
+	local -a ks
+	dir_call get "/v1/ldap/users/$h" || return 1
+	DR_J=(); json parse DR_J "$DR_BODY"
+	read -r -a ks <<< "$(json keys DR_J .)"
+	for k in "${ks[@]}"; do
+		f=0; for g in "${DR_FIELDS[@]}"; do [[ $k == "$g" ]] && f=1; done
+		(( f )) || { DR_ERR="$h has a field '$k' this driver does not know; writing the entry would lose it"; return 1; }
+	done
+	for k in "${DR_WRITE[@]}"; do
+		if [[ -n ${DR_SET[$k]-} ]]; then out+="${out:+,}\"$k\":${DR_SET[$k]}"; continue; fi
+		case $(json type DR_J ".$k") in
+			string) out+="${out:+,}\"$k\":$(mx_js "${DR_J[$k]}")" ;;
+			number|boolean) out+="${out:+,}\"$k\":${DR_J[$k]}" ;;
+			array) g=""; for ((i = 0; i < $(json len DR_J ".$k"); i++)); do g+="${g:+,}${DR_J[$k][$i]}"; done; out+="${out:+,}\"$k\":[$g]" ;;
+		esac
+	done
+	DR_SET=()
+	dir_call put "/v1/ldap/users/$h" "{$out}"
+}
+dir_update() {
+	local d=$2
+	dir_groups || return 1
+	[[ $d == *" (AI)" ]] || { DR_ERR="display name '$d' does not end in (AI)"; return 1; }
+	DR_SET=([givenname]=$(mx_js "${d% (AI)}") [sn]='"(AI)"' [primarygroup]=$DR_STAFF [secondary_groups]="[$DR_WORCA]")
+	dir_rewrite "$1"
+}
+dir_disable() { DR_SET=([disabled]=true); dir_rewrite "$1"; }
+dir_enable() { DR_SET=([disabled]=false); dir_rewrite "$1"; }

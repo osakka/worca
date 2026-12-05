@@ -1,0 +1,78 @@
+#!/usr/bin/hibr
+# org/tests/drivers: the generator's drivers against stand-ins (stand-in-directory). No real system.
+# usage: org/tests/drivers   env: TEST_PORT (default 18700; uses +10)
+strict
+need sys
+need fetch
+need bytes
+declare -g here T D port fails=0 passes=0 HIBR out rc s
+declare -gA R U
+declare -ga PIDS
+here=${0%/*}/../..
+[[ $here == /* ]] || here=$PWD/$here
+port=$(( ${TEST_PORT:-18700} + 10 ))
+T=${TMPDIR:-/tmp}/drivers-test.$$
+rm -rf "$T"; mkdir -p "$T"
+HIBR=$(command -v hibr)
+. "$here/chat/matrix.lib"
+. "$here/org/directory.lib"
+stop() { local p; for p in "${PIDS[@]}"; do kill -TERM "$p" 2> /dev/null; done; PIDS=(); sleepms 300; }
+trap stop EXIT
+ok() { passes=$((passes + 1)); echo "  ok   $1"; }
+bad() { fails=$((fails + 1)); echo "  FAIL $1"; [[ -n ${2-} ]] && echo "       got: $2"; }
+check() { if eval "$2"; then ok "$1"; else bad "$1" "${3-}"; fi; }
+up() { local i; for ((i = 0; i < 50; i++)); do R=(); R := fetch get "$1" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && return 0; sleepms 100; done; return 1; }
+user() { U=(); json parse U "$(< "$D/user-$1.json")"; }
+
+echo "drivers tests in $T"
+D=$T/dir; mkdir -p "$D"
+printf 'c2VjcmV0\n' > "$D/basic"; printf 'c2VjcmV0\n' > "$T/basic"
+echo 10010 > "$D/uids"
+printf '10002\n10007\n' > "$D/protected"
+printf '[{"name":"cix-admins","gidnumber":10002},{"name":"staff","gidnumber":10001},{"name":"agents-full","gidnumber":10006},{"name":"agents-lab","gidnumber":10007}]' > "$D/groups.json"
+printf '{"name":"owner","uidnumber":10001,"primarygroup":10001,"secondary_groups":[10002],"givenname":"The","sn":"Owner","mail":"","loginshell":"","homedirectory":"","has_password":true,"disabled":false,"owner":null,"can_search":false,"ssh_public_key":""}' > "$D/user-owner.json"
+DIR_STATE=$D PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-directory" "$port" >> "$T/dir.log" 2>&1 &
+PIDS+=($!)
+up "http://127.0.0.1:$port/"
+dir_init "http://127.0.0.1:$port" "$T/basic" "$T/secrets"
+
+# ---- the worca group must exist first ----
+dir_snapshot > "$T/s0.json" 2>&1; rc=$?
+check "1 with no worca group the driver stops and says how to fix it" '[[ $rc != 0 && $DR_ERR == *"no worca group"* ]]' "rc=$rc $DR_ERR"
+printf '[{"name":"cix-admins","gidnumber":10002},{"name":"staff","gidnumber":10001},{"name":"agents-full","gidnumber":10006},{"name":"agents-lab","gidnumber":10007},{"name":"worca","gidnumber":10020}]' > "$D/groups.json"
+DR_WORCA=""
+
+# ---- snapshot and create ----
+dir_snapshot > "$T/s1.json"
+R=(); json parse R "$(< "$T/s1.json")"
+check "2 someone else's account is in the snapshot, not ours, with group names" '[[ ${R[owner][ours]} == false && ${R[owner][groups][1]} == cix-admins && ${R[owner][display]} == "The Owner" ]]' "$(< "$T/s1.json")"
+dir_create ada "Ada Lind (AI)" > "$T/create.out" 2>&1; rc=$?
+user ada
+check "3 a new member: staff + worca, (AI) in its name, a login shell and home" '[[ $rc == 0 && ${U[primarygroup]} == 10001 && ${U[secondary_groups][0]} == 10020 && $(json len U .secondary_groups) == 1 && ${U[givenname]} == "Ada Lind" && ${U[sn]} == "(AI)" && ${U[loginshell]} == /usr/bin/bash && ${U[homedirectory]} == /home/ada ]]' "rc=$rc $DR_ERR"
+s=$(< "$T/secrets/ada.password")
+check "4 its app password is in a private file and was never printed" '[[ $s == pw-ada-1 && $(stat -c %a "$T/secrets/ada.password" 2> /dev/null || fmode "$T/secrets/ada.password") == *600* && $(< "$T/create.out") != *pw-ada* && $DR_BODY != *pw-ada* ]]' "$(fmode "$T/secrets/ada.password" 2>&1)"
+dir_snapshot > "$T/s2.json"
+R=(); json parse R "$(< "$T/s2.json")"
+check "5 the snapshot then shows it as ours, with its display name and groups" '[[ ${R[ada][ours]} == true && ${R[ada][display]} == "Ada Lind (AI)" && ${R[ada][groups][0]} == staff && ${R[ada][groups][1]} == worca ]]' "$(< "$T/s2.json")"
+dir_create bo "Bo" > /dev/null 2>&1; rc=$?
+check "6 a display name without (AI) is refused" '[[ $rc != 0 && $DR_ERR == *"(AI)"* && ! -e $D/user-bo.json ]]'
+
+# ---- update keeps what it does not own ----
+user ada
+printf '{"name":"ada","uidnumber":%s,"primarygroup":10001,"secondary_groups":[10020,10006],"givenname":"Ada","sn":"","mail":"ada@example.test","loginshell":"/usr/bin/bash","homedirectory":"/home/ada","has_password":false,"disabled":false,"owner":null,"can_search":false,"ssh_public_key":"ssh-ed25519 AAAA test"}' "${U[uidnumber]}" > "$D/user-ada.json"
+dir_update ada "Ada Lind (AI)"; rc=$?
+user ada
+check "7 an update puts back the name and the fixed groups (a hand-added group is gone)" '[[ $rc == 0 && ${U[givenname]} == "Ada Lind" && ${U[sn]} == "(AI)" && $(json len U .secondary_groups) == 1 && ${U[secondary_groups][0]} == 10020 ]]' "rc=$rc $DR_ERR $(< "$D/user-ada.json")"
+check "8 and keeps every field it does not own (mail, key, shell, home)" '[[ ${U[mail]} == ada@example.test && ${U[ssh_public_key]} == "ssh-ed25519 AAAA test" && ${U[loginshell]} == /usr/bin/bash && ${U[homedirectory]} == /home/ada ]]' "$(< "$D/user-ada.json")"
+dir_disable ada; user ada; s=${U[disabled]}
+dir_enable ada; user ada
+check "9 disable and enable" '[[ $s == true && ${U[disabled]} == false ]]'
+printf '%s' "$(< "$D/user-ada.json")" > "$T/keep.json"
+printf '%s' "$(< "$T/keep.json")" | { read -r s; printf '%s' "${s%\}},\"quota\":5}"; } > "$D/user-ada.json"
+: > "$D/requests"
+dir_disable ada; rc=$?
+check "10 an entry with a field the driver does not know is not written (it would be lost)" '[[ $rc != 0 && $DR_ERR == *"field '"'"'quota'"'"'"* && $(< "$D/requests") != *PUT* ]]' "rc=$rc $DR_ERR"
+printf '%s' "$(< "$T/keep.json")" > "$D/user-ada.json"
+
+echo "$passes passed, $fails failed (files in $T)"
+(( fails == 0 ))

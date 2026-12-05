@@ -1,0 +1,86 @@
+#!/usr/bin/hibr
+# stand-in-directory: the directory calls the generator makes (a Cix-style REST API), with its state in files under $DIR_STATE, for
+# org/tests/drivers. As the real one (probed 2026-12-06): PUT on a user replaces the whole entry (a field left out is emptied) but keeps
+# its password, and must carry the user's uidnumber; a user's groups are gids; app passwords are shown once; a user may not be put in a protected group (403).
+#   $DIR_STATE/basic             the Basic credential every call must carry
+#   $DIR_STATE/groups.json       [{"name":..,"gidnumber":..}]
+#   $DIR_STATE/protected         protected gids, one per line
+#   $DIR_STATE/user-NAME.json    one user each;  $DIR_STATE/apppw-NAME  how many app passwords it has
+#   $DIR_STATE/requests          "METHOD PATH" per call
+# usage: stand-in-directory PORT
+strict
+need sys
+need bytes
+declare -g PORT=$1 ST=${DIR_STATE:?}
+declare -gA B
+reply() {
+	local n
+	n := bytes len "$2"
+	printf 'HTTP/1.1 %s X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "$1" "$n" "$2"
+}
+# the user entry as stored, from body B (fields the API knows; others are ignored)
+entry() {
+	local name=$1 uid=$2 pw=$3 g="" i
+	for ((i = 0; i < $(json len B .secondary_groups 2> /dev/null || echo 0); i++)); do g+="${g:+,}${B[secondary_groups][$i]}"; done
+	printf '{"name":"%s","uidnumber":%s,"primarygroup":%s,"secondary_groups":[%s],"givenname":%s,"sn":%s,"mail":%s,"loginshell":%s,"homedirectory":%s,"has_password":%s,"disabled":%s,"owner":null,"can_search":false,"ssh_public_key":%s}' \
+		"$name" "$uid" "${B[primarygroup]:-10001}" "$g" "$(js "${B[givenname]-}")" "$(js "${B[sn]-}")" "$(js "${B[mail]-}")" \
+		"$(js "${B[loginshell]-}")" "$(js "${B[homedirectory]-}")" "$pw" "${B[disabled]:-false}" "$(js "${B[ssh_public_key]-}")"
+}
+js() { local -A Q; json parse Q '{}'; json set Q .v "$1" -s; local o; o=$(json emit Q); o=${o#*:}; printf '%s' "${o%\}}"; }
+protected() {
+	local g i
+	[[ -s $ST/protected ]] || return 1
+	while read -r g; do
+		[[ ${B[primarygroup]-} == "$g" ]] && return 0
+		for ((i = 0; i < $(json len B .secondary_groups 2> /dev/null || echo 0); i++)); do [[ ${B[secondary_groups][$i]} == "$g" ]] && return 0; done
+	done < "$ST/protected"
+	return 1
+}
+handle() {
+	local line hdr cl=0 body="" m p auth="" n u f out=""
+	read -r line
+	m=${line%% *}; p=${line#* }; p=${p%% *}
+	while read -r hdr; do
+		hdr=${hdr%$'\r'}
+		[[ -z $hdr ]] && break
+		case ${hdr,,} in content-length:*) cl=${hdr#*: } ;; authorization:*) auth=${hdr#*: } ;; esac
+	done
+	(( cl > 0 )) && recv -n "$cl" 0 body
+	echo "$m $p" >> "$ST/requests"
+	[[ $auth == "Basic $(< "$ST/basic")" ]] || { reply "401 Unauthorized" '{"error":"unauthorized"}'; return; }
+	case "$m $p" in
+		"GET /v1/ldap/groups") reply "200 OK" "$(< "$ST/groups.json")" ;;
+		"GET /v1/ldap/users")
+			for f in "$ST"/user-*.json; do [[ -e $f ]] && out+="${out:+,}$(< "$f")"; done
+			reply "200 OK" "[$out]" ;;
+		"POST /v1/ldap/users")
+			B=(); json parse B "$body"
+			u=${B[name]}
+			[[ ! -e $ST/user-$u.json ]] || { reply "409 Conflict" '{"error":"user exists"}'; return; }
+			protected && { reply "403 Forbidden" '{"error":"protected group (ADR-0411)"}'; return; }
+			n=$(( $(< "$ST/uids") + 1 )); echo "$n" > "$ST/uids"
+			entry "$u" "$n" false > "$ST/user-$u.json"
+			reply "201 Created" "$(< "$ST/user-$u.json")" ;;
+		"GET /v1/ldap/users/"*)
+			u=${p#/v1/ldap/users/}
+			if [[ -e $ST/user-$u.json ]]; then reply "200 OK" "$(< "$ST/user-$u.json")"; else reply "404 Not Found" '{"error":"no such user"}'; fi ;;
+		"PUT /v1/ldap/users/"*)
+			u=${p#/v1/ldap/users/}
+			[[ -e $ST/user-$u.json ]] || { reply "404 Not Found" '{"error":"no such user"}'; return; }
+			B=(); json parse B "$(< "$ST/user-$u.json")"
+			n=${B[uidnumber]} f=${B[has_password]}
+			B=(); json parse B "$body"
+			# as the real one: an update must carry the user's uidnumber
+			[[ ${B[uidnumber]-} == "$n" ]] || { reply "400 Bad Request" '{"error":"invalid uidnumber/gidnumber"}'; return; }
+			protected && { reply "403 Forbidden" '{"error":"protected group (ADR-0411)"}'; return; }
+			entry "$u" "$n" "$f" > "$ST/user-$u.json"
+			reply "200 OK" "$(< "$ST/user-$u.json")" ;;
+		"POST /v1/ldap/users/"*"/app-passwords")
+			u=${p#/v1/ldap/users/}; u=${u%%/*}
+			[[ -e $ST/user-$u.json ]] || { reply "404 Not Found" '{"error":"no such user"}'; return; }
+			n=0; [[ -s $ST/apppw-$u ]] && n=$(< "$ST/apppw-$u"); echo $((n + 1)) > "$ST/apppw-$u"
+			reply "201 Created" "{\"name\":\"worca\",\"created\":1,\"password\":\"pw-$u-$((n + 1))\"}" ;;
+		*) reply "404 Not Found" '{"error":"no such endpoint"}' ;;
+	esac
+}
+listen "$PORT" handle
