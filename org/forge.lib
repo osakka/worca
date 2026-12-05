@@ -41,7 +41,7 @@ fg_call() {
 
 # every page of a list, joined into one JSON array in FG_LIST
 fg_list() {
-	local p=$1 page=1 n sep
+	local p=$1 page=1 n sep b
 	FG_LIST=""
 	while true; do
 		[[ $p == *\?* ]] && sep='&' || sep='?'
@@ -50,7 +50,9 @@ fg_list() {
 		n=$(json len FG_J .l)
 		# the forge may return fewer than asked (its own page cap), so only an empty page ends the list
 		(( n == 0 )) && break
-		FG_LIST+="${FG_LIST:+,}${FG_BODY:1:${#FG_BODY}-2}"
+		# the page's items without its brackets (a body may end in a newline, as the real forge's do)
+		b=${FG_BODY%"${FG_BODY##*[![:space:]]}"}; b=${b#*\[}; b=${b%\]}
+		FG_LIST+="${FG_LIST:+,}$b"
 		page=$((page + 1))
 		(( page > 200 )) && { FG_ERR="$p: more than 200 pages"; return 1; }
 	done

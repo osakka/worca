@@ -55,13 +55,14 @@ mx_init "${G[chat][url]}" "${G[chat][user]}" "${G[chat][password_file]}" 30 "${G
 ch_init "${G[chat][server]}" "${G[chat][owner]}" "${G[secrets]}"
 mkdir -p "${G[keys]}" && fmode -s 700 "${G[keys]}"
 snap=${TMPDIR:-/tmp}/worca-generate.$$.snapshot plan=${TMPDIR:-/tmp}/worca-generate.$$.plan
-trap 'rm -f "$snap" "$plan"' EXIT
+trap 'rm -f "$snap" "$snap".[utr] "$plan"' EXIT
 
 snapshot() {
 	local u t r k="" f h
 	local -A U
-	u=$(dir_snapshot) || die "directory: $DR_ERR"
-	U=(); json parse U "$u"
+	# each driver writes to a file (not a subshell), so its error message survives
+	dir_snapshot > "$snap.u" || die "directory: $DR_ERR"
+	U=(); json parse U "$(< "$snap.u")"
 	[[ $(json get U ".${G[chat][user]}.ours" 2> /dev/null) != true ]] || die "the generator's own account ${G[chat][user]} is in the worca group: it would act on itself"
 	# for our users: the stored secret, and the names their forge and chat accounts show (a half-made member is finished next run)
 	for h in $(json keys U .); do
@@ -73,8 +74,9 @@ snapshot() {
 		if [[ -n $CH_NAME ]]; then json parse U["$h"]["chat"] "$(mx_js "$CH_NAME")"; else json parse U["$h"]["chat"] null; fi
 	done
 	u=$(json emit U)
-	t=$(fg_snapshot) || die "forge: $FG_ERR"
-	r=$(ch_snapshot "${ROOMS[@]}") || die "chat: $CH_ERR"
+	fg_snapshot > "$snap.t" || die "forge: $FG_ERR"
+	ch_snapshot "${ROOMS[@]}" > "$snap.r" || die "chat: $CH_ERR"
+	t=$(< "$snap.t") r=$(< "$snap.r")
 	for f in "${G[keys]}"/*; do [[ -f $f ]] && k+="${k:+,}$(mx_js "${f##*/}")"; done
 	printf '{"users":%s,"teams":%s,"rooms":%s,"keys":[%s]}\n' "$u" "$t" "$r" "$k" > "$snap"
 	"$here/org/plan" "$org" "$snap" > "$plan" || die "org/plan refused (above): nothing done"

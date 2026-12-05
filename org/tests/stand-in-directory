@@ -1,7 +1,7 @@
 #!/usr/bin/hibr
 # stand-in-directory: the directory calls the generator makes (a Cix-style REST API), with its state in files under $DIR_STATE, for
 # org/tests/drivers. As the real one (probed 2026-12-06): PUT on a user replaces the whole entry (a field left out is emptied) but keeps
-# its password, and must carry the user's uidnumber; a user's groups are gids; app passwords are shown once; a user may not be put in a protected group (403).
+# its password, and must carry the user's uidnumber; lists come wrapped ({"users":[..]}, {"groups":[..]}); a user's groups are gids; app passwords are shown once; a user may not be put in a protected group (403).
 #   $DIR_STATE/basic             the Basic credential every call must carry
 #   $DIR_STATE/groups.json       [{"name":..,"gidnumber":..}]
 #   $DIR_STATE/protected         protected gids, one per line
@@ -49,10 +49,10 @@ handle() {
 	echo "$m $p" >> "$ST/requests"
 	[[ $auth == "Basic $(< "$ST/basic")" ]] || { reply "401 Unauthorized" '{"error":"unauthorized"}'; return; }
 	case "$m $p" in
-		"GET /v1/ldap/groups") reply "200 OK" "$(< "$ST/groups.json")" ;;
+		"GET /v1/ldap/groups") reply "200 OK" "{\"groups\":$(< "$ST/groups.json")}" ;;
 		"GET /v1/ldap/users")
 			for f in "$ST"/user-*.json; do [[ -e $f ]] && out+="${out:+,}$(< "$f")"; done
-			reply "200 OK" "[$out]" ;;
+			reply "200 OK" "{\"users\":[$out]}" ;;
 		"POST /v1/ldap/users")
 			B=(); json parse B "$body"
 			u=${B[name]}

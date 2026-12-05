@@ -14,7 +14,9 @@ declare -gA B
 reply() {
 	local n
 	n := bytes len "$2"
-	printf 'HTTP/1.1 %s X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "$1" "$n" "$2"
+	# as the real forge: a JSON body ends in a newline
+	[[ -n $2 ]] && n=$((n + 1))
+	printf 'HTTP/1.1 %s X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "$1" "$n" "$2${2:+$'\n'}"
 }
 # PATH?query -> page items of FILE's lines (each line one JSON value), as a JSON array
 page() {

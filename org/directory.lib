@@ -37,9 +37,9 @@ dir_groups() {
 	local i n
 	[[ -n $DR_WORCA ]] && return 0
 	dir_call get /v1/ldap/groups || return 1
-	DR_J=(); json parse DR_J "{\"g\":$DR_BODY}"
-	n=$(json len DR_J .g)
-	for ((i = 0; i < n; i++)); do DR_GID[${DR_J[g][$i][name]}]=${DR_J[g][$i][gidnumber]}; DR_GNAME[${DR_J[g][$i][gidnumber]}]=${DR_J[g][$i][name]}; done
+	DR_J=(); json parse DR_J "$DR_BODY"
+	n=$(json len DR_J .groups)
+	for ((i = 0; i < n; i++)); do DR_GID[${DR_J[groups][$i][name]}]=${DR_J[groups][$i][gidnumber]}; DR_GNAME[${DR_J[groups][$i][gidnumber]}]=${DR_J[groups][$i][name]}; done
 	DR_STAFF=${DR_GID[staff]-} DR_WORCA=${DR_GID[worca]-}
 	[[ -n $DR_STAFF ]] || { DR_ERR="the directory has no staff group"; return 1; }
 	[[ -n $DR_WORCA ]] || { DR_ERR="the directory has no worca group (create it once, with no permissions, before the first run)"; return 1; }
@@ -49,18 +49,18 @@ dir_snapshot() {
 	local i j n m out="" g ours name
 	dir_groups || return 1
 	dir_call get /v1/ldap/users || return 1
-	DR_J=(); json parse DR_J "{\"u\":$DR_BODY}"
-	n=$(json len DR_J .u)
+	DR_J=(); json parse DR_J "$DR_BODY"
+	n=$(json len DR_J .users)
 	for ((i = 0; i < n; i++)); do
-		name=${DR_J[u][$i][name]}
-		g="\"${DR_GNAME[${DR_J[u][$i][primarygroup]}]-gid${DR_J[u][$i][primarygroup]}}\"" ours=false
-		m=$(json len DR_J ".u[$i].secondary_groups")
+		name=${DR_J[users][$i][name]}
+		g="\"${DR_GNAME[${DR_J[users][$i][primarygroup]}]-gid${DR_J[users][$i][primarygroup]}}\"" ours=false
+		m=$(json len DR_J ".users[$i].secondary_groups")
 		for ((j = 0; j < m; j++)); do
-			g+=",\"${DR_GNAME[${DR_J[u][$i][secondary_groups][$j]}]-gid${DR_J[u][$i][secondary_groups][$j]}}\""
-			[[ ${DR_J[u][$i][secondary_groups][$j]} == "$DR_WORCA" ]] && ours=true
+			g+=",\"${DR_GNAME[${DR_J[users][$i][secondary_groups][$j]}]-gid${DR_J[users][$i][secondary_groups][$j]}}\""
+			[[ ${DR_J[users][$i][secondary_groups][$j]} == "$DR_WORCA" ]] && ours=true
 		done
-		[[ ${DR_J[u][$i][primarygroup]} == "$DR_WORCA" ]] && ours=true
-		out+="${out:+,}$(mx_js "$name"):{\"ours\":$ours,\"disabled\":${DR_J[u][$i][disabled]},\"display\":$(mx_js "$(dir_display "${DR_J[u][$i][givenname]-}" "${DR_J[u][$i][sn]-}")"),\"groups\":[$g]}"
+		[[ ${DR_J[users][$i][primarygroup]} == "$DR_WORCA" ]] && ours=true
+		out+="${out:+,}$(mx_js "$name"):{\"ours\":$ours,\"disabled\":${DR_J[users][$i][disabled]},\"display\":$(mx_js "$(dir_display "${DR_J[users][$i][givenname]-}" "${DR_J[users][$i][sn]-}")"),\"groups\":[$g]}"
 	done
 	printf '{%s}' "$out"
 }
