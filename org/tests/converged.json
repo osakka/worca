@@ -1,0 +1,18 @@
+{
+  "users": {
+    "mira":   { "ours": true, "disabled": false, "display": "Mira Hale (AI)",   "groups": ["staff", "worca"] },
+    "elena":  { "ours": true, "disabled": false, "display": "Elena Marsh (AI)", "groups": ["staff", "worca"] },
+    "viktor": { "ours": true, "disabled": false, "display": "Viktor Hahn (AI)", "groups": ["staff", "worca"] },
+    "tomas":  { "ours": true, "disabled": false, "display": "Tomas Reyne (AI)", "groups": ["staff", "worca"] },
+    "ada":    { "ours": true, "disabled": false, "display": "Ada Lind (AI)",    "groups": ["staff", "worca"] },
+    "greta":  { "ours": true, "disabled": false, "display": "Greta Holm (AI)",  "groups": ["staff", "worca"] },
+    "owner":  { "ours": false, "disabled": false, "display": "The Owner",       "groups": ["staff"] },
+    "felix":  { "ours": false, "disabled": false, "display": "Felix (AI)",      "groups": ["staff"] }
+  },
+  "teams": {
+    "shell":   { "repos": ["acme/shell", "acme/shell-apps"], "members": ["mira", "elena", "viktor", "tomas", "ada", "greta"] },
+    "recipes": { "repos": ["acme/recipes"], "members": ["mira", "elena", "viktor", "tomas", "ada", "greta"] }
+  },
+  "rooms": [ { "room": "#shell", "members": ["mira", "elena", "viktor", "tomas", "owner"] } ],
+  "keys": ["mira", "elena", "viktor", "tomas", "ada", "greta"]
+}

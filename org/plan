@@ -1,0 +1,151 @@
+#!/usr/bin/hibr
+# org/plan: what must change so the running systems match the organisation file. No network: it reads the file and a snapshot of
+# what exists (gathered by the drivers) and prints one action per line, in the order they must run. Nothing secret is in either.
+# A second plan after the actions ran prints nothing. Every rule below has a failing case in org/tests/plan.
+#   own accounts only   it acts only on accounts the snapshot marks "ours"; a member whose handle exists unmarked stops the whole plan
+#   never deletes       a marked account no longer in the file is disabled, never removed
+#   hands off           the owner and every maintainer get no action of any kind (maintainers are not generated)
+#   fixed groups        a member's directory groups are fixed: staff (so chat and the forge let it in) and worca (the mark: "this
+#                       generator made it"); nothing in the file can name another group
+#   AI in the name      every display name ends in " (AI)"
+#   forge               one team per product: read the product's repos, write issues (landing is the dispatcher's alone)
+#   chat                a product's room holds its product manager, architect and delivery manager, and the assistant is in every room
+# snapshot (JSON):
+#   { "users": { "HANDLE": { "ours": true, "disabled": false, "display": "Ada Lind (AI)", "groups": ["staff", "worca"] } },
+#     "teams": { "PRODUCT": { "repos": ["org/name"], "members": ["handle"] } },
+#     "rooms": [ { "room": "#alias", "members": ["handle"] } ],
+#     "keys":  ["handle"] }
+#   "ours" is true only for a user in the worca group (the drivers decide it; the plan trusts nothing else)
+# actions (tab separated):
+#   user-create HANDLE DISPLAY GROUPS   user-update HANDLE DISPLAY GROUPS   user-disable HANDLE   user-enable HANDLE
+#   key-create HANDLE                   team-create PRODUCT                 team-repo PRODUCT REPO     team-repo-remove PRODUCT REPO
+#   team-add PRODUCT HANDLE             team-remove PRODUCT HANDLE          room-invite ROOM HANDLE    room-remove ROOM HANDLE
+# usage: org/plan ORG-FILE SNAPSHOT-FILE    exit 0 with the plan; 1 when it refuses (the reason on stderr; no actions printed)
+app worca-org-plan 1.0.0
+strict
+need sys
+declare -g org=${1:?usage: org/plan ORG-FILE SNAPSHOT-FILE} snap=${2:?usage: org/plan ORG-FILE SNAPSHOT-FILE} here i j k n h r p t v g owner out isroom
+declare -ga keys
+declare -gA O S ROLE OF_ROLE WANT_USER WANT_TEAM WANT_REPO WANT_ROOM HAVE
+declare -ga OUT PRODUCTS ROOMS
+declare -gr GROUPS=staff,worca TAB=$'\t'
+here=${0%/*}/..
+refuse() { echo "org/plan refuses: $1" >&2; exit 1; }
+act() { local IFS=$TAB; OUT+=("$*"); }
+
+out=$("$here/org/check" "$org" 2>&1) || refuse "the organisation file does not pass org/check: $out"
+json parse O < "$org"
+json parse S < "$snap" 2> /dev/null || refuse "the snapshot is not JSON"
+for v in users teams; do [[ $(json type S ".$v") == object ]] || refuse "the snapshot has no $v object"; done
+for v in rooms keys; do [[ $(json type S ".$v") == array ]] || refuse "the snapshot has no $v list"; done
+owner=$(json get O .owner)
+
+# what the file wants
+n=$(json len O .members)
+for ((i = 0; i < n; i++)); do
+	h=${O[members][$i][handle]} r=${O[members][$i][role]}
+	OF_ROLE[$h]=$r
+	[[ $r == maintainer ]] && continue
+	WANT_USER[$h]="${O[members][$i][name]} (AI)"
+done
+n=$(json len O .products)
+for ((i = 0; i < n; i++)); do
+	p=${O[products][$i][name]}
+	PRODUCTS+=("$p")
+	for ((j = 0; j < $(json len O ".products[$i].repos"); j++)); do WANT_REPO["$p${TAB}${O[products][$i][repos][$j]}"]=1; done
+	isroom=0; for v in "${ROOMS[@]}"; do [[ $v == "${O[products][$i][room]}" ]] && isroom=1; done
+	(( isroom )) || ROOMS+=("${O[products][$i][room]}")
+done
+n=$(json len O .members)
+for ((i = 0; i < n; i++)); do
+	h=${O[members][$i][handle]} r=${O[members][$i][role]}
+	[[ $r == maintainer ]] && continue
+	for ((j = 0; j < $(json len O ".members[$i].products"); j++)); do
+		p=${O[members][$i][products][$j]}
+		if [[ $p == "*" ]]; then set -- "${PRODUCTS[@]}"; else set -- "$p"; fi
+		for p in "$@"; do
+			WANT_TEAM["$p$TAB$h"]=1
+			case $r in
+				product-manager|architect|delivery-manager|assistant)
+					for ((k = 0; k < $(json len O .products); k++)); do
+						[[ ${O[products][$k][name]} == "$p" ]] && WANT_ROOM["${O[products][$k][room]}$TAB$h"]=1
+					done ;;
+			esac
+		done
+	done
+done
+
+# hands off: the owner and maintainers must not appear as ours, and nothing in the file may touch them
+for h in "$owner" $(for h in "${!OF_ROLE[@]}"; do [[ ${OF_ROLE[$h]} == maintainer ]] && echo "$h"; done); do
+	[[ $(json get S ".users.$h.ours" 2> /dev/null) != true ]] || refuse "the snapshot marks $h as ours, but $h is the owner or a maintainer"
+done
+
+# directory users and keys
+read -r -a keys <<< "$(json keys S .users)"
+for h in "${!WANT_USER[@]}"; do
+	if [[ $(json type S ".users.$h") == object ]]; then
+		[[ $(json get S ".users.$h.ours") == true ]] || refuse "the directory already has a user '$h' that this generator did not make; rename the member or retire that user by hand"
+		[[ $(json get S ".users.$h.disabled" 2> /dev/null) == true ]] && act user-enable "$h"
+		v=$(json get S ".users.$h.display" 2> /dev/null)
+		g=""; for ((j = 0; j < $(json len S ".users.$h.groups" 2> /dev/null || echo 0); j++)); do g+="${g:+,}$(json get S ".users.$h.groups[$j]")"; done
+		[[ $v == "${WANT_USER[$h]}" && $g == "$GROUPS" ]] || act user-update "$h" "${WANT_USER[$h]}" "$GROUPS"
+	else
+		act user-create "$h" "${WANT_USER[$h]}" "$GROUPS"
+	fi
+done
+for h in "${keys[@]}"; do
+	[[ -n $h && $(json get S ".users.$h.ours") == true ]] || continue
+	[[ -z ${WANT_USER[$h]-} && $(json get S ".users.$h.disabled" 2> /dev/null) != true ]] && act user-disable "$h"
+done
+HAVE=(); for ((j = 0; j < $(json len S .keys); j++)); do HAVE[$(json get S ".keys[$j]")]=1; done
+for h in "${!WANT_USER[@]}"; do [[ -n ${HAVE[$h]-} ]] || act key-create "$h"; done
+
+# forge teams
+for p in "${PRODUCTS[@]}"; do
+	[[ $(json type S ".teams.$p") == object ]] || act team-create "$p"
+	HAVE=()
+	if [[ $(json type S ".teams.$p.repos") == array ]]; then
+		for ((j = 0; j < $(json len S ".teams.$p.repos"); j++)); do HAVE[$(json get S ".teams.$p.repos[$j]")]=1; done
+	fi
+	for v in "${!WANT_REPO[@]}"; do [[ ${v%%$TAB*} == "$p" && -z ${HAVE[${v#*$TAB}]-} ]] && act team-repo "$p" "${v#*$TAB}"; done
+	for v in "${!HAVE[@]}"; do [[ -n ${WANT_REPO["$p$TAB$v"]-} ]] || act team-repo-remove "$p" "$v"; done
+	HAVE=()
+	if [[ $(json type S ".teams.$p.members") == array ]]; then
+		for ((j = 0; j < $(json len S ".teams.$p.members"); j++)); do HAVE[$(json get S ".teams.$p.members[$j]")]=1; done
+	fi
+	for v in "${!WANT_TEAM[@]}"; do [[ ${v%%$TAB*} == "$p" && -z ${HAVE[${v#*$TAB}]-} ]] && act team-add "$p" "${v#*$TAB}"; done
+	for v in "${!HAVE[@]}"; do
+		[[ -n ${WANT_TEAM["$p$TAB$v"]-} ]] && continue
+		# only our own members are taken out of a team; anyone else in it is not this generator's to touch
+		[[ $(json get S ".users.$v.ours" 2> /dev/null) == true ]] && act team-remove "$p" "$v"
+	done
+done
+
+# chat rooms
+for r in "${ROOMS[@]}"; do
+	HAVE=()
+	for ((k = 0; k < $(json len S .rooms); k++)); do
+		[[ $(json get S ".rooms[$k].room") == "$r" ]] || continue
+		for ((j = 0; j < $(json len S ".rooms[$k].members"); j++)); do HAVE[$(json get S ".rooms[$k].members[$j]")]=1; done
+	done
+	for v in "${!WANT_ROOM[@]}"; do [[ ${v%%$TAB*} == "$r" && -z ${HAVE[${v#*$TAB}]-} ]] && act room-invite "$r" "${v#*$TAB}"; done
+	for v in "${!HAVE[@]}"; do
+		[[ -n ${WANT_ROOM["$r$TAB$v"]-} ]] && continue
+		[[ $(json get S ".users.$v.ours" 2> /dev/null) == true ]] && act room-remove "$r" "$v"
+	done
+done
+
+# the order they must run in: users before keys, teams and rooms; within a kind, sorted so a plan is the same every time
+declare -ga KIND
+for v in user-create user-enable user-update key-create team-create team-repo team-add room-invite room-remove team-remove team-repo-remove user-disable; do
+	KIND=()
+	for t in "${OUT[@]}"; do [[ ${t%%$TAB*} == "$v" ]] && KIND+=("$t"); done
+	# insertion sort (a plan is small)
+	for ((i = 1; i < ${#KIND[@]}; i++)); do
+		t=${KIND[$i]}; j=$((i - 1))
+		while (( j >= 0 )) && [[ ${KIND[$j]} > $t ]]; do KIND[$((j + 1))]=${KIND[$j]}; j=$((j - 1)); done
+		KIND[$((j + 1))]=$t
+	done
+	(( ${#KIND[@]} )) && printf '%s\n' "${KIND[@]}"
+done
+exit 0

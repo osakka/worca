@@ -37,6 +37,14 @@ complete small organisation).
 - Every member's display name and profile say it is an AI.
 - Generated from it: directory users, homes, forge and chat accounts, forge teams, keys, deployments, the dispatcher's config, rooms.
   Nothing generated is edited by hand.
+- **The generator** is a planner and drivers. `org/plan` (no network) compares the file with a snapshot of what exists and lists the
+  actions in order; the drivers gather the snapshot and carry the actions out. It acts only on accounts in its own directory group
+  (`worca`, which carries no platform permission); a member whose handle already exists outside that group stops the whole plan. It
+  never deletes (a member taken out is disabled), never touches the owner or a maintainer, and gives every member the same fixed
+  groups (`staff`, so chat and the forge let it in, and `worca`). Every display name ends in "(AI)". Applying needs the sha256 of the
+  approved file and refuses any other; a second run plans nothing.
+- The generator talks to the forge, the directory and chat directly, not through the members' MCP server: it holds the forge
+  organisation's owner token, which must never sit on the server members use.
 
 ## Roles
 | role | per | does |
@@ -52,7 +60,7 @@ complete small organisation).
 ## The forge does the work tracking
 | need | forge feature |
 |---|---|
-| who may change which repo | teams per product family and role, generated; the forge enforces them |
+| who may change which repo | one team per product, generated: read its repos, write issues; no member writes code (the dispatcher alone lands) |
 | what next, in order | the ready label and milestones (a milestone = a release) |
 | who does it | the issue assignee, set by the delivery manager with "ready" |
 | state | labels (ready, in progress, QA, blocked, done); the timeline records who set each |
