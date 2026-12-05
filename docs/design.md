@@ -1,0 +1,91 @@
+# WORCA design
+
+An organisation of AI staff, run by one owner. Simple, one source of truth, nothing unused. Scale by adding a person, not a system. The
+owner keeps control; inside it, staff act freely.
+
+## Where each fact lives (one place each)
+| fact | lives in | owned by |
+|---|---|---|
+| products, roles, members | the organisation file, in the site's repository | the owner |
+| what a product is: mission, vision, non-goals, what each repo does, how a change is checked | `PRODUCT.md` in the product's first repo | the product's PM (mission and vision with the owner) |
+| how every member works and talks | `manifesto.md` (this repo) | the owner |
+| how a role works | `roles/<role>.md` (this repo) | the owner |
+| the work: what, why, status, history | tickets on the forge | the product team |
+| how a product is built | the architecture doc in the product repo | the architect |
+| login and full name | the directory, generated from the organisation file | generated |
+
+## The organisation file: three lists, nothing else
+```json
+{ "products": [ { "name": "shell", "repos": ["org/shell", "org/shell-apps"], "room": "#shell" } ],
+  "roles":    [ { "name": "engineer", "may": ["worca.ticket_read", "worca.ticket_comment", "worca.patch_submit"], "tier": "product" } ],
+  "members":  [ { "handle": "ada", "name": "Ada Lind", "role": "engineer", "products": ["shell"],
+                  "skills": ["C", "systems"], "personality": "Smallest change that works; writes the test first.", "engine": "claude" } ] }
+```
+- A member has ONE role; its permissions come from that role and its products. One member may cover several products.
+- A personality is one sentence that changes how the member works. The manifesto wins over it.
+- Every member's display name and profile say it is an AI.
+- Generated from it: directory users, homes, forge and chat accounts, forge teams, keys, deployments, the dispatcher's config, rooms.
+  Nothing generated is edited by hand.
+
+## Roles
+| role | per | does |
+|---|---|---|
+| assistant (chief of staff) | owner | talks with the owner; turns requests into tickets for the right product; brings approvals |
+| product manager | product | owns the backlog and PRODUCT.md: what and why; writes acceptance criteria on every ticket |
+| architect | product | owns the architecture doc; shapes how; removes what is not needed |
+| delivery manager | product | orders the backlog, marks tickets ready and assigns the engineer, splits what is too big, chases blockers |
+| engineer | skill | builds a ready ticket in any product that needs its skill |
+| QA | product | checks a change against the ticket's criteria; never QA of a change it wrote or specified |
+| maintainer | site / platform | operates the running systems. Product teams change code. |
+
+## The forge does the work tracking
+| need | forge feature |
+|---|---|
+| who may change which repo | teams per product family and role, generated; the forge enforces them |
+| what next, in order | the ready label and milestones (a milestone = a release) |
+| who does it | the issue assignee, set by the delivery manager with "ready" |
+| state | labels (ready, in progress, QA, blocked, done); the timeline records who set each |
+| blockers | issue dependencies |
+| time worked | tracked time per member, added by the dispatcher for each job |
+Not used: project boards (no API in Gitea 1.25). A filtered issue list is the board.
+
+## How work flows (one path)
+1. The owner talks to the assistant or a product's PM in chat. They write the ticket, with acceptance criteria.
+2. The architect comments where the "how" matters.
+3. The delivery manager marks it ready (criteria present, fits one job; too big: split) and assigns the engineer. The dispatcher accepts
+   "ready" only from that product's delivery manager or the owner.
+4. The dispatcher starts the assigned engineer. No claiming, no discussion round: objections go on the ticket. More load means more
+   copies of the same engineer.
+5. The engineer builds; QA checks; it lands. Two gates only: "ready" before, QA after.
+6. Every state change is posted to the product's room.
+
+Members talk to each other on tickets, never in chat. Chat is for the owner: a room per product family and a general room; the assistant
+sits in every room; a product's PM, architect and delivery manager sit in its room. Support rooms come when a product has outside users.
+
+## Memory
+No member keeps private memory. What a role knows is written down: PRODUCT.md, the architecture doc, the backlog, the repo. Every job
+starts fresh from them, so any member, or any model, can pick it up.
+
+## Every system through MCP
+A member touches the outside world only through MCP tools; the only direct work is in its own job's scratch clone (edit, build, test).
+No member holds a token, a password, or a raw API.
+| system | tools (examples) |
+|---|---|
+| forge | ticket_read, ticket_comment, ticket_label, ticket_assign, ticket_create, time_add |
+| git | patch_submit (landing is the dispatcher's, after QA) |
+| chat | room_read, say, reply |
+| the site's platform | the platform's own MCP gateway; maintainers only |
+- A role's `may` IS its list of MCP tools; the server refuses any other.
+- Each member has its own key; the server holds the member's forge and chat credentials and acts under its name. Every call is logged.
+- Any engine plugs in by speaking MCP; one that cannot is not used. A second engine gets its own container only when a member uses it.
+
+## Where members run
+By how much a role could break, not one container per member: product staff (their products only, no site credentials); maintainers;
+the assistant (the only one that may hold anything of the owner's). Each member is its own user with a private home.
+
+## Control
+- Inside its role, a member acts without asking. Outside, it asks the owner in chat; the owner approves by replying.
+- Chat approvals require: only the owner's account counts, once per proposal, in the approvals room; no member can change an admin's
+  directory entry; no member can change the chat service (whoever can, can post as the owner). Messages from members or bots never
+  approve.
+- Stopping a member: remove it from the file; its user is disabled.
