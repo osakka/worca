@@ -12,7 +12,7 @@ here=${0%/*}/../..
 [[ $here == /* ]] || here=$PWD/$here
 port=$(( ${TEST_PORT:-18700} + 20 ))
 T=${TMPDIR:-/tmp}/generate-test.$$
-rm -rf "$T"; mkdir -p "$T"/{dir,forge,chat,secrets,keys}
+rm -rf "$T"; mkdir -p "$T"/{dir,forge,chat}
 HIBR=$(command -v hibr)
 stop() { local p; for p in "${PIDS[@]}"; do kill -TERM "$p" 2> /dev/null; done; PIDS=(); sleepms 300; }
 trap stop EXIT
@@ -70,6 +70,11 @@ else
 	check "10 a second plan is empty" '[[ $rc == 0 && -z $out ]]' "rc=$rc $out"
 fi
 
+# the generator's own account marked as ours: it refuses before doing anything (it would act on itself)
+printf '{"name":"worca","uidnumber":10030,"primarygroup":10001,"secondary_groups":[10020],"givenname":"gen","sn":"","mail":"","loginshell":"","homedirectory":"","has_password":false,"disabled":false,"owner":null,"can_search":false,"ssh_public_key":""}' > "$T/dir/user-worca.json"
+gen plan
+check "12 the generator's own account in the worca group stops it" '[[ $rc != 0 && $out == *"own account worca is in the worca group"* ]]' "rc=$rc $out"
+rm -f "$T/dir/user-worca.json"
 printf '%s\n' "$(< "$T/organization.json")" > "$T/keep.json"
 s=$(< "$T/organization.json"); printf '%s\n' "${s/acme\/recipes/other\/recipes}" > "$T/organization.json"
 gen plan

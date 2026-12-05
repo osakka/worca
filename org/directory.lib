@@ -15,7 +15,7 @@ declare -gA DR_J DR_GID DR_GNAME
 dir_init() {
 	DR_URL=$1 DR_BASIC=$2 DR_SECRETS=$3
 	[[ -r $DR_BASIC ]] || { DR_ERR="cannot read the directory credential $DR_BASIC"; return 1; }
-	mkdir -p "$DR_SECRETS" && fmode -s 700 "$DR_SECRETS"
+	mkdir -p "$DR_SECRETS" && fmode -s 700 "$DR_SECRETS" || { DR_ERR="cannot make the private folder $DR_SECRETS"; return 1; }
 }
 
 dir_call() {
@@ -84,8 +84,9 @@ dir_secret() {
 	dir_call post "/v1/ldap/users/$h/app-passwords" '{"name":"worca"}' || return 1
 	K=(); json parse K "$DR_BODY"; pw=${K[password]-}; K=(); DR_BODY=""
 	[[ -n $pw ]] || { DR_ERR="the app password for $h came back empty"; return 1; }
-	( umask 077; printf '%s\n' "$pw" > "$f" ); pw=""
-	fmode -s 600 "$f"
+	# an app password is shown once: if it cannot be kept, stop (the next run makes a new one: user-secret)
+	( umask 077; printf '%s\n' "$pw" > "$f" ) && fmode -s 600 "$f" || { pw=""; DR_ERR="could not keep the app password for $h in $f"; return 1; }
+	pw=""
 }
 
 # The API replaces the whole entry, so read it, change only the fields in DR_SET (FIELD -> JSON value), and write all of it back:
