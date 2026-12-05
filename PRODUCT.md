@@ -29,6 +29,7 @@ member, as long as it speaks MCP.
 | stand-ins and tests | a fake forge, chat server and model, so everything is proven without the real ones |
 
 ## How a change is checked
-`tests/run` (to come with the code): every part against the stand-ins. A change lands only with all tests passing.
+`tests/run`: every suite against the stand-ins (forge, chat server, model); no real service is touched. A change lands only with all
+suites passing. Needs the hibr `mcp` program (MCP_CMD, or `mcp` on PATH).
 
 Written in hibr. Packaged as a Cix recipe.

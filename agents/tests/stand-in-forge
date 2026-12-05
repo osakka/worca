@@ -1,0 +1,114 @@
+#!/usr/bin/hibr
+# stand-in-forge: the part of the Gitea API the agents use, with its state in files under $FORGE_STATE, for the agents' tests (agents/tests/run).
+# One repository, o/r, backed by a real git repository ($FORGE_STATE/o/r.git, reached by dispatch as a git remote through SITE_FORGE_GIT): the bundle is a real git operation.
+# Tokens map to users: owner-token -> owner, worker-token -> claude-worker, other-token -> mallory. Every label change records who made it (the timeline).
+# usage: stand-in-forge PORT   (serves until killed; the test records its pid)
+strict
+need sys
+need bytes
+declare -g PORT=$1 ST=${FORGE_STATE:?}
+declare -gA I L T Q M
+LABELS='[{"id":1,"name":"agent:ready"},{"id":2,"name":"agent:working"},{"id":3,"name":"agent:review"},{"id":4,"name":"agent:approved"},{"id":5,"name":"agent:changes"},{"id":6,"name":"agent:blocked"},{"id":7,"name":"agent:question"}]'
+labelname() { case $1 in 1) echo agent:ready ;; 2) echo agent:working ;; 3) echo agent:review ;; 4) echo agent:approved ;; 5) echo agent:changes ;; 6) echo agent:blocked ;; 7) echo agent:question ;; esac; }
+who() { case $1 in *owner-token*) echo owner ;; *worker-token*) echo claude-worker ;; *) echo mallory ;; esac; }
+reply() {
+	# reply STATUS BODY [TYPE]
+	local n
+	n := bytes len "$2"
+	printf 'HTTP/1.1 %s X\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "$1" "${3:-application/json}" "$n" "$2"
+}
+# the issue's labels with this one added or removed, written back, and the change recorded as a timeline event
+setlabel() {
+	local n=$1 name=$2 op=$3 user=$4 i k cnt out="[" first=1 r
+	json parse I < "$ST/issue-$n.json"
+	cnt := json len I .labels
+	for ((k = 0; k < cnt; k++)); do
+		[[ ${I["labels"][$k]["name"]} == "$name" ]] && continue
+		out="$out$([[ $first == 1 ]] || echo ,){\"name\":\"${I["labels"][$k]["name"]}\"}"; first=0
+	done
+	[[ $op == add ]] && out="$out$([[ $first == 1 ]] || echo ,){\"name\":\"$name\"}"
+	json set I .labels __L__ -s
+	r=$(json emit I)
+	printf "%s" "${r/\"__L__\"/$out]}" > "$ST/issue-$n.json"
+	if [[ $op == add ]]; then
+		json parse T < "$ST/timeline-$n.json"
+		k := json len T .
+		json set T .[$k].type label -s
+		json set T .[$k].label.name "$name" -s
+		json set T .[$k].user.login "$user" -s
+		json emit T > "$ST/timeline-$n.json"
+	fi
+}
+handle() {
+	local line hdr cl=0 body="" m p auth="" n user r k cnt f id
+	read -r line
+	m=${line%% *}; p=${line#* }; p=${p%% *}
+	while read -r hdr; do
+		hdr=${hdr%$'\r'}
+		[[ -z $hdr ]] && break
+		case ${hdr,,} in content-length:*) cl=${hdr#*: } ;; authorization:*) auth=$hdr ;; esac
+	done
+	# by bytes, as Content-Length counts them (read -N counts characters)
+	(( cl > 0 )) && recv -n "$cl" 0 body
+	user=$(who "$auth")
+	echo "$m $p $user" >> "$ST/requests.log"
+	p=${p#/api/v1/repos/o/r}
+	case "$m $p" in
+		"GET /issues?"*)
+			# a test can make something happen just after the list is read (a job finishing mid-pass): $ST/on-list holds "FROM TO", moved once
+			if [[ -e $ST/on-list ]]; then read -r f r < "$ST/on-list"; rm -f "$ST/on-list"; mv "$f" "$r"; fi
+			r="["
+			for f in "$ST"/issue-*.json; do
+				json parse I < "$f"
+				[[ ${I["state"]} == open ]] || continue
+				r="$r$([[ $r == "[" ]] || echo ,)$(< "$f")"
+			done
+			reply 200 "$r]" ;;
+		"GET /issues/"*"/timeline"*) n=${p#/issues/}; n=${n%%/*}; reply 200 "$(< "$ST/timeline-$n.json")" ;;
+		"GET /issues/"*"/comments"*) n=${p#/issues/}; n=${n%%/*}; reply 200 "$(< "$ST/comments-$n.json")" ;;
+		"POST /issues/"*"/comments")
+			n=${p#/issues/}; n=${n%%/*}
+			json parse Q "$body"
+			json parse M < "$ST/comments-$n.json"
+			k := json len M .
+			# comment ids are global, like the forge's
+			id=0
+			[[ -e $ST/next-id ]] && id=$(< "$ST/next-id")
+			id=$((id + 1))
+			echo "$id" > "$ST/next-id"
+			json set M .[$k].id "$id" -n
+			json set M .[$k].body "${Q["body"]}" -s
+			json set M .[$k].user.login "$user" -s
+			json set M .[$k].created_at "t$k" -s
+			json emit M > "$ST/comments-$n.json"
+			reply 201 "{\"id\":$id}" ;;
+		"GET /issues/comments/"*)
+			id=${p##*/}
+			for f in "$ST"/comments-*.json; do
+				json parse M < "$f"
+				cnt := json len M .
+				for ((k = 0; k < cnt; k++)); do [[ ${M[$k]["id"]} == "$id" ]] && { r=$(json get M .[$k]); reply 200 "$r"; return 0; }; done
+			done
+			reply 404 "{\"message\":\"no comment $id\"}" ;;
+		"GET /labels"*) reply 200 "$LABELS" ;;
+		"DELETE /issues/"*"/labels/"*) n=${p#/issues/}; n=${n%%/*}; setlabel "$n" "$(labelname "${p##*/}")" del "$user"; reply 204 "" ;;
+		"POST /issues/"*"/labels") n=${p#/issues/}; n=${n%%/*}; json parse Q "$body"; setlabel "$n" "$(labelname "${Q["labels"][0]}")" add "$user"; reply 200 "[]" ;;
+		"PATCH /issues/"*)
+			n=${p#/issues/}
+			json parse Q "$body"
+			json parse I < "$ST/issue-$n.json"
+			[[ -n ${Q["state"]-} ]] && json set I .state "${Q["state"]}" -s
+			json emit I > "$ST/issue-$n.json"
+			reply 201 "$(< "$ST/issue-$n.json")" ;;
+		"GET /issues/"*) n=${p#/issues/}; reply 200 "$(< "$ST/issue-$n.json")" ;;
+		"GET /archive/main.bundle")
+			# like the real forge: the bundle's one branch is named "bundle"
+			git -C "$ST/o/r.git" branch -f bundle main 2> /dev/null
+			git -C "$ST/o/r.git" bundle create "$ST/out.bundle" bundle 2> /dev/null
+			r=$(bytes b64 -f "$ST/out.bundle")
+			printf 'HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n'
+			bytes unb64 "$r" ;;
+		*) reply 404 '{"message":"not in the stand-in"}' ;;
+	esac
+}
+listen "$PORT" handle

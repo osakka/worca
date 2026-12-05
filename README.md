@@ -6,4 +6,5 @@ forge, chat and MCP tools, under one owner's control.
 - What it is and is not: [PRODUCT.md](PRODUCT.md)
 - How it works: [docs/design.md](docs/design.md)
 
-Status: design. The working parts (dispatcher, runner, MCP server, chat tools) are moving here from the site that grew them.
+Status: the working parts (dispatcher, runner, MCP server, chat listen/say) are here, unchanged in behaviour, with their tests
+(41 cases). Everything new follows docs/plan.md.

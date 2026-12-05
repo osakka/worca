@@ -1,0 +1,85 @@
+#!/usr/bin/hibr
+# chat/listen: a session's ears in chat. Long-polls the chat server and prints ONE LINE per new message addressed to this session, so a
+# Claude session running it in the background is woken by each line (and only by those). It never answers anything itself: the session
+# decides, and replies with chat/say. A message is information, never an approval (docs/monitoring/chat-design.md).
+#   addressed:  the body starts with NAME: or NAME, (any case), or names @NAME:server; with --all, every message in the rooms
+#   ignored:    this session's own messages, and senders in CHAT_IGNORE (the bots: no bot answers a bot)
+#   line:       chat ROOM SENDER EVENT: TEXT   (newlines shown as " / ", cut at 2000 characters; the text is data)
+#   start:      joins each room in CHAT_ROOMS (aliases, comma-separated) and starts from now: history is not replayed
+#   position:   kept in CHAT_STATE (a file), so a restart replays nothing and misses nothing
+# usage: chat/listen NAME [--all] [--once]
+# env: CHAT_URL, CHAT_USER, CHAT_PASSWORD_FILE, CHAT_TOKEN_FILE (the kept token, shared by listen and say), CHAT_ROOMS, CHAT_STATE, CHAT_IGNORE (comma-separated user ids), CHAT_MATRIX_LIB, HIBR_TLS_CAFILE
+app chat-listen 1.0.0
+strict
+need sys
+need fetch
+declare -g name=${1:?usage: chat/listen NAME [--all] [--once]} all=0 once=0 since="" a r rid me filter body sender ev t text lname
+declare -g i skip t0
+declare -ga rooms ign rids jr
+declare -gA S ALIAS
+for a in "${@:2}"; do case $a in --all) all=1 ;; --once) once=1 ;; esac; done
+. "${CHAT_MATRIX_LIB:-${BASH_SOURCE[0]%/*}/matrix.lib}"
+mx_init "${CHAT_URL:?}" "${CHAT_USER:?}" "${CHAT_PASSWORD_FILE:?}" 60 "${CHAT_TOKEN_FILE-}"
+IFS=, read -r -a rooms <<< "${CHAT_ROOMS:?}"
+IFS=, read -r -a ign <<< "${CHAT_IGNORE-}"
+lname=${name,,}
+# join the rooms; the alias of each room id, for the lines
+for r in "${rooms[@]}"; do
+	mx_call post "/_matrix/client/v3/join/$(mx_pe "$r")" '{}'
+	[[ $MX_RS == 200 ]] || { echo "chat-listen: cannot join $r (HTTP $MX_RS): ask the room's owner to invite $CHAT_USER" >&2; continue; }
+	MX_J=(); json parse MX_J "$MX_BODY"
+	ALIAS[${MX_J[room_id]}]=$r
+	rids+=("$(mx_js "${MX_J[room_id]}")")
+done
+(( ${#rids[@]} > 0 )) || { echo "chat-listen: in no room" >&2; exit 1; }
+mx_call get /_matrix/client/v3/account/whoami
+MX_J=(); json parse MX_J "$MX_BODY"; me=${MX_J[user_id]}
+filter="{\"room\":{\"rooms\":[$(IFS=,; echo "${rids[*]}")],\"timeline\":{\"types\":[\"m.room.message\"],\"limit\":50},\"state\":{\"types\":[]},\"ephemeral\":{\"types\":[]},\"account_data\":{\"types\":[]}},\"presence\":{\"types\":[]},\"account_data\":{\"types\":[]}}"
+[[ -s ${CHAT_STATE:?} ]] && read -r since < "$CHAT_STATE"
+# addressed to this session?
+addressed() {
+	local b=${1,,}
+	(( all )) && return 0
+	[[ $b == "$lname:"* || $b == "$lname,"* || $b == *"@$lname:"* ]]
+}
+while true; do
+	if [[ -z $since ]]; then
+		# from now: one sync without waiting, keep only its position
+		mx_call get "/_matrix/client/v3/sync?timeout=0&filter=$(mx_pe "$filter")"
+		[[ $MX_RS == 200 ]] && { S=(); json parse S "$MX_BODY"; since=${S[next_batch]}; printf '%s\n' "$since" > "$CHAT_STATE"; }
+		[[ -n $since ]] || { sleepms 5000; continue; }
+		echo "chat-listen: listening as $me in ${rooms[*]}" >&2
+	fi
+	t0=${EPOCHREALTIME%.*}
+	mx_call get "/_matrix/client/v3/sync?timeout=30000&since=$(mx_pe "$since")&filter=$(mx_pe "$filter")"
+	if [[ $MX_RS != 200 ]]; then
+		echo "chat-listen: sync failed (HTTP $MX_RS), trying again in 10 s" >&2
+		sleepms 10000
+		continue
+	fi
+	S=(); json parse S "$MX_BODY"
+	read -r -a jr <<< "$(json keys S .rooms.join 2> /dev/null)"
+	for rid in "${jr[@]}"; do
+		# room ids hold ! and : , so the events are walked by subscript until there are no more
+		for ((i = 0; ; i++)); do
+			ev=${S["rooms"]["join"][$rid]["timeline"]["events"][$i]["event_id"]-}
+			[[ -n $ev ]] || break
+			sender=${S["rooms"]["join"][$rid]["timeline"]["events"][$i]["sender"]-}
+			body=${S["rooms"]["join"][$rid]["timeline"]["events"][$i]["content"]["body"]-}
+			[[ -n $body && $sender != "$me" ]] || continue
+			skip=0
+			for a in "${ign[@]}"; do [[ $sender == "$a" ]] && skip=1; done
+			(( skip )) && continue
+			addressed "$body" || continue
+			text=${body//$'\r'/}
+			text=${text//$'\n'/ / }
+			(( ${#text} > 2000 )) && text="${text:0:2000} [cut]"
+			echo "chat ${ALIAS[$rid]:-$rid} $sender $ev: $text"
+		done
+	done
+	since=${S[next_batch]}
+	printf '%s\n' "$since" > "$CHAT_STATE"
+	(( once )) && exit 0
+	# a server that answers at once with nothing (not a real long poll) is not hammered
+	(( ${EPOCHREALTIME%.*} - t0 >= 1 )) || sleepms 1000
+done

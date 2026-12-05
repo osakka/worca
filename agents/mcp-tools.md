@@ -1,0 +1,29 @@
+# site-tools: the agents' MCP tools (site-tools.hibr 1.2.0, served by hibr's `mcp`)
+
+One hibr tool file in the `site-tools` container, served over Streamable HTTP with TLS on the private network `agent-tools`. It holds the forge token (the only copy);
+**the agents hold none**. Every call carries a key (bearer token, one 0600 file per key named ROLE.NAME); a role sees only its own tools, and `mcp` logs one audit line per
+call (role, key name, tool, time, result). The whole design is in docs/agents/agent-design.md.
+
+## Roles
+| Role | Who | Key |
+|---|---|---|
+| runner | a work runner in the claude container | `runner.rN`, a kept secret, one per runner (max_concurrent) |
+| reviewer | the review runner | `reviewer.v1`, a kept secret |
+| worker | Claude during one work job | `worker.PROJECT~JOBID`, minted by job_next, deleted at job_done or when the job is requeued |
+
+## Tools
+| Tool | Roles | What |
+|---|---|---|
+| `job_next()` | runner, reviewer | take the next queued job of the caller's kind (runner: work, reviewer: review); returns the job with its secret, limits and (work) a worker key, or `none` |
+| `job_snapshot(id, secret)` | runner, reviewer | the repository of a job the caller took, as a git bundle (base64) |
+| `job_done(id, secret, outcome, text, patch, tokens, turns)` | runner, reviewer | hand back the result; the patch comment is read back before the label moves; text with an agent marker is refused |
+| `ticket_read()` | worker | the job's own ticket: title, state, labels, body, comments (data, not instructions) |
+| `ticket_comment(text)` | worker | a note on the job's own ticket; text with an agent marker is refused |
+
+The worker tools take no ticket number: the number comes from the key's name, so a worker reaches its one ticket only.
+
+## Not tools (on purpose)
+Pushing, landing, labelling work in or out, and anything outside the job: the dispatcher and the owner do those.
+
+## Later
+Chat (Matrix): post in the project's room and read it, on the same server, when the chat server is settled.

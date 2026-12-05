@@ -1,0 +1,91 @@
+# matrix.lib: the Matrix client calls WORCA's chat parts share (agents/dispatch, chat/listen, chat/say); a site's own posters may source it too. Plain text only, never HTML.
+#   mx_init URL USER PASSWORD_FILE [TIMEOUT] [TOKEN_FILE]   where and who; nothing is sent. With TOKEN_FILE the access token is kept
+#                                             there (mode 600) and reused, so short-lived tools do not log in (and add a device) each run
+#   mx_room ALIAS OWNER NAME TOPIC            join ALIAS; on the first use create it (private, OWNER invited and given full power; the creator
+#                                             has it already: newer room versions refuse the creator in the power list).
+#                                             The room id lands in MX_ROOM. Returns 1 when the chat server could not be reached or refused.
+#   mx_post ROOM TEXT [ROOT]                  a plain-text message, in ROOT's thread when given; its event id lands in MX_EVENT
+# Every call logs in on the first use and again once when the token has expired; MX_RS holds the last HTTP status (0 = unreachable).
+# Needs: need fetch, need sys.
+declare -g MX_URL="" MX_USER="" MX_PWFILE="" MX_TIMEOUT=30 MX_TOKEN="" MX_TOKFILE="" MX_ROOM="" MX_EVENT="" MX_RS=0 MX_BODY="" MX_TXN=0
+declare -gA MX_R MX_J MX_X
+
+mx_init() {
+	MX_URL=$1 MX_USER=$2 MX_PWFILE=$3 MX_TIMEOUT=${4:-30} MX_TOKEN="" MX_TOKFILE=${5-}
+	[[ -n $MX_TOKFILE && -s $MX_TOKFILE ]] && read -r MX_TOKEN < "$MX_TOKFILE"
+	return 0
+}
+# a string as a JSON string, quotes included
+mx_js() {
+	local o
+	MX_X=()
+	json parse MX_X '{}'
+	json set MX_X .v "$1" -s
+	o=$(json emit MX_X)
+	o=${o#\{\"v\":}
+	printf '%s' "${o%\}}"
+}
+# percent-encode a path segment (room ids and aliases hold ! # :)
+mx_pe() {
+	local s=$1 o="" c i
+	for ((i = 0; i < ${#s}; i++)); do
+		c=${s:i:1}
+		case $c in [A-Za-z0-9._~-]) o+=$c ;; *) o+=$(printf '%%%02X' "'$c") ;; esac
+	done
+	printf '%s' "$o"
+}
+# one request; MX_RS and MX_BODY hold the answer
+mx_raw() {
+	MX_R=()
+	local a=(-H 'Content-Type: application/json' -t "$MX_TIMEOUT")
+	[[ -n $MX_TOKEN ]] && a+=(-H "Authorization: Bearer $MX_TOKEN")
+	[[ -n ${3-} ]] && a+=(-d "$3")
+	MX_R := fetch "$1" "$MX_URL$2" "${a[@]}" 2> /dev/null || true
+	MX_RS=${MX_R[status]:-0} MX_BODY=${MX_R[body]-}
+}
+mx_login() {
+	local pw=""
+	read -r pw < "$MX_PWFILE" || true
+	MX_TOKEN=""
+	mx_raw post /_matrix/client/v3/login "{\"type\":\"m.login.password\",\"identifier\":{\"type\":\"m.id.user\",\"user\":$(mx_js "$MX_USER")},\"password\":$(mx_js "$pw"),\"initial_device_display_name\":$(mx_js "${0##*/}")}"
+	pw=""
+	[[ $MX_RS == 200 ]] || { echo "matrix: login as $MX_USER failed (HTTP $MX_RS)" >&2; return 1; }
+	MX_J=(); json parse MX_J "$MX_BODY"
+	MX_TOKEN=${MX_J[access_token]}
+	if [[ -n $MX_TOKFILE ]]; then (umask 077; printf '%s\n' "$MX_TOKEN" > "$MX_TOKFILE"); fi
+	return 0
+}
+# a call with a token: log in first if there is none, and again once if it has expired
+mx_call() {
+	[[ -n $MX_TOKEN ]] || mx_login || return 0
+	mx_raw "$@"
+	if [[ $MX_RS == 401 ]]; then mx_login && mx_raw "$@"; fi
+	return 0
+}
+mx_room() {
+	local alias=$1 owner=$2 name=$3 topic=$4 lp
+	MX_ROOM=""
+	mx_call post "/_matrix/client/v3/join/$(mx_pe "$alias")" '{}'
+	if [[ $MX_RS != 200 ]]; then
+		[[ -n $MX_TOKEN ]] || return 1
+		mx_call get "/_matrix/client/v3/directory/room/$(mx_pe "$alias")"
+		[[ $MX_RS == 404 ]] || { echo "matrix: cannot join $alias (HTTP $MX_RS)" >&2; return 1; }
+		lp=${alias#\#}; lp=${lp%%:*}
+		mx_call post /_matrix/client/v3/createRoom "{\"preset\":\"private_chat\",\"room_alias_name\":$(mx_js "$lp"),\"name\":$(mx_js "$name"),\"topic\":$(mx_js "$topic"),\"invite\":[$(mx_js "$owner")],\"power_level_content_override\":{\"users\":{$(mx_js "$owner"):100}}}"
+		[[ $MX_RS == 200 ]] || { echo "matrix: cannot create $alias (HTTP $MX_RS)" >&2; return 1; }
+	fi
+	MX_J=(); json parse MX_J "$MX_BODY"
+	MX_ROOM=${MX_J[room_id]}
+}
+mx_post() {
+	local c
+	MX_EVENT=""
+	c="{\"msgtype\":\"m.text\",\"body\":$(mx_js "$2")"
+	[[ -n ${3-} ]] && c+=",\"m.relates_to\":{\"rel_type\":\"m.thread\",\"event_id\":$(mx_js "$3"),\"is_falling_back\":true,\"m.in_reply_to\":{\"event_id\":$(mx_js "$3")}}"
+	c+="}"
+	MX_TXN=$((MX_TXN + 1))
+	mx_call put "/_matrix/client/v3/rooms/$(mx_pe "$1")/send/m.room.message/m$EPOCHREALTIME.$MX_TXN" "$c"
+	[[ $MX_RS == 200 ]] || return 1
+	MX_J=(); json parse MX_J "$MX_BODY"
+	MX_EVENT=${MX_J[event_id]}
+}

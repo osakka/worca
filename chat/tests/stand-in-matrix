@@ -1,0 +1,83 @@
+#!/usr/bin/hibr
+# stand-in-matrix: the Matrix client calls the chat parts make, with its state in files under $MX_STATE, for chat/tests/run.
+# One user, $MX_STATE/user (default alerts), @USER:chat.test, whose password is in $MX_STATE/password. Rooms by alias (#NAME:chat.test), made by
+# createRoom as !rN:chat.test. /sync returns every message after `since` (a line number in events.tsv) at once (no long poll). Flags a test sets: $MX_STATE/down (every call 503), $MX_STATE/expire (the next message call finds the token
+# expired, once). Every message lands as one JSON line in $MX_STATE/messages, and as "ROOM BODY-JSON" in $MX_STATE/by-room.
+# usage: stand-in-matrix PORT
+strict
+need sys
+need bytes
+declare -g PORT=$1 ST=${MX_STATE:?}
+declare -gA B
+reply() {
+	local n
+	n := bytes len "$2"
+	printf 'HTTP/1.1 %s X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "$1" "$n" "$2"
+}
+handle() {
+	local line hdr cl=0 body="" m p auth="" tok="" n user a
+	read -r line
+	m=${line%% *}; p=${line#* }; p=${p%% *}
+	while read -r hdr; do
+		hdr=${hdr%$'\r'}
+		[[ -z $hdr ]] && break
+		case ${hdr,,} in content-length:*) cl=${hdr#*: } ;; authorization:*) auth=${hdr#*: } ;; esac
+	done
+	(( cl > 0 )) && recv -n "$cl" 0 body
+	echo "$m $p" >> "$ST/requests"
+	[[ -e $ST/down ]] && { reply "503 Service Unavailable" '{"errcode":"M_UNKNOWN","error":"down"}'; return; }
+	p=${p#/_matrix/client/v3}
+	user=alerts
+	[[ -s $ST/user ]] && read -r user < "$ST/user"
+	if [[ $m == POST && $p == /login ]]; then
+		B=(); json parse B "$body"
+		if [[ ${B[identifier][user]} == "$user" && ${B[password]} == "$(< "$ST/password")" ]]; then
+			n=$(( $(< "$ST/logins") + 1 )); echo "$n" > "$ST/logins"
+			echo "tok-$n" > "$ST/token"
+			reply "200 OK" "{\"access_token\":\"tok-$n\",\"user_id\":\"@$user:chat.test\",\"device_id\":\"D$n\"}"
+		else
+			reply "403 Forbidden" '{"errcode":"M_FORBIDDEN"}'
+		fi
+		return
+	fi
+	[[ -s $ST/token ]] && read -r tok < "$ST/token"
+	[[ -n $tok && $auth == "Bearer $tok" ]] || { reply "401 Unauthorized" '{"errcode":"M_UNKNOWN_TOKEN"}'; return; }
+	case "$m $p" in
+		"GET /account/whoami") reply "200 OK" "{\"user_id\":\"@$user:chat.test\"}" ;;
+		"POST /join/%23"*"%3Achat.test"|"GET /directory/room/%23"*"%3Achat.test")
+			a=${p#*%23}; a=${a%%%3A*}
+			if [[ -s $ST/room-$a ]]; then reply "200 OK" "{\"room_id\":\"$(< "$ST/room-$a")\"}"; else reply "404 Not Found" '{"errcode":"M_NOT_FOUND"}'; fi ;;
+		"POST /createRoom")
+			# as Tuwunel (room version 12): the creator may not be named in the power list
+			if [[ $body == *"\"@$user:chat.test\":"* ]]; then reply "400 Bad Request" '{"errcode":"M_INVALID_PARAM","error":"creator user IDs are not allowed in the users field"}'; return; fi
+			printf '%s\n' "$body" > "$ST/created"
+			B=(); json parse B "$body"
+			n=$(( $(< "$ST/rooms") + 1 )); echo "$n" > "$ST/rooms"
+			echo "!r$n:chat.test" > "$ST/room-${B[room_alias_name]}"
+			reply "200 OK" "{\"room_id\":\"!r$n:chat.test\"}" ;;
+		"PUT /rooms/%21r"*"%3Achat.test/send/m.room.message/"*)
+			if [[ -e $ST/expire ]]; then rm -f "$ST/expire" "$ST/token"; reply "401 Unauthorized" '{"errcode":"M_UNKNOWN_TOKEN"}'; return; fi
+			n=$(( $(< "$ST/events") + 1 )); echo "$n" > "$ST/events"
+			printf '%s\n' "$body" >> "$ST/messages"
+			a=${p#/rooms/%21}; a=${a%%%3A*}
+			printf '!%s %s\n' "$a" "$body" >> "$ST/by-room"
+			printf '!%s:chat.test\t@%s:chat.test\t$ev%s\t%s\n' "$a" "$user" "$n" "$body" >> "$ST/events.tsv"
+			reply "200 OK" "{\"event_id\":\"\$ev$n\"}" ;;
+		"GET /sync?"*)
+			# every event after position since (a line number in events.tsv); a test adds other users' messages to that file itself
+			local since=0 q=${p#*\?} kv k=0 r s e b out="" first=1 rm
+			local -A EV
+			while [[ -n $q ]]; do kv=${q%%&*}; [[ $kv == since=* ]] && since=${kv#since=}; [[ $q == *"&"* ]] && q=${q#*&} || q=""; done
+			if [[ -e $ST/events.tsv ]]; then
+				while IFS=$'\t' read -r r s e b; do
+					k=$((k + 1))
+					(( k > since )) || continue
+					EV[$r]+="${EV[$r]:+,}{\"type\":\"m.room.message\",\"sender\":\"$s\",\"event_id\":\"$e\",\"content\":$b}"
+				done < "$ST/events.tsv"
+			fi
+			for rm in "${!EV[@]}"; do out+="${out:+,}\"$rm\":{\"timeline\":{\"events\":[${EV[$rm]}]}}"; done
+			reply "200 OK" "{\"next_batch\":\"$k\",\"rooms\":{\"join\":{$out}}}" ;;
+		*) reply "404 Not Found" '{"errcode":"M_UNRECOGNIZED"}' ;;
+	esac
+}
+listen "$PORT" handle

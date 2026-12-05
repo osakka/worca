@@ -1,0 +1,68 @@
+#!/usr/bin/hibr
+# chat/tests/run: chat/listen and chat/say end to end against the stand-in chat server (stand-in-matrix). No chat server.
+# usage: chat/tests/run   env: TEST_PORT (default 18700). Every process it starts is stopped by its recorded pid.
+strict
+need sys
+need fetch
+need bytes
+declare -g L NL=$'\n' here T port fails=0 passes=0 HIBR
+declare -gA R
+declare -ga PIDS
+here=${0%/*}/..
+[[ $here == /* ]] || here=$PWD/$here
+port=${TEST_PORT:-18700}
+T=${TMPDIR:-/tmp}/chat-test.$$
+rm -rf "$T"
+mkdir -p "$T"
+HIBR=$(command -v hibr)
+stop() { local p; for p in "${PIDS[@]}"; do kill -TERM "$p" 2> /dev/null; done; PIDS=(); sleepms 300; }
+trap stop EXIT
+ok() { passes=$((passes + 1)); echo "  ok   $1"; }
+bad() { fails=$((fails + 1)); echo "  FAIL $1"; }
+check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+contains() { local s; s=$(< "$1"); [[ $s == *"$2"* ]]; }
+up() { local i; for ((i = 0; i < 50; i++)); do R=(); R := fetch get "$1" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && return 0; sleepms 100; done; return 1; }
+
+echo "chat tests in $T"
+
+# ---- 1-4. a session listens and answers: chat/listen and chat/say, as user lab, in #ops ----
+L=$T/mx2
+mkdir -p "$L"
+printf 'lab\n' > "$L/user"; printf 'lab-pw\n' > "$L/password"; printf 'lab-pw\n' > "$T/lab.pw"
+echo 0 > "$L/logins"; echo 0 > "$L/events"; echo 1 > "$L/rooms"; echo '!r1:chat.test' > "$L/room-ops"
+MX_STATE=$L PATH=/nonexistent "$HIBR" "$here/tests/stand-in-matrix" $((port + 2)) >> "$T/mx2.log" 2>&1 &
+PIDS+=($!)
+up "http://127.0.0.1:$((port + 2))/"
+# a message from someone else, as the chat server would have it
+said() { printf '!r1:chat.test\t%s\t%s\t%s\n' "$1" "$2" "$(mx_body "$3")" >> "$L/events.tsv"; }
+mx_body() { local -A Q; json parse Q '{"msgtype":"m.text"}'; json set Q .body "$1" -s; json emit Q; }
+listen() { CHAT_URL=http://127.0.0.1:$((port + 2)) CHAT_USER=lab CHAT_PASSWORD_FILE=$T/lab.pw CHAT_TOKEN_FILE=$T/lab.token CHAT_ROOMS='#ops:chat.test' CHAT_STATE=$T/lab.since \
+	CHAT_IGNORE=@alerts:chat.test,@claude-worker:chat.test PATH=/nonexistent "$HIBR" "$here/listen" lab --once "$@" 2>> "$T/listen.log"; }
+say() { CHAT_URL=http://127.0.0.1:$((port + 2)) CHAT_USER=lab CHAT_PASSWORD_FILE=$T/lab.pw CHAT_TOKEN_FILE=$T/lab.token PATH=/nonexistent "$HIBR" "$here/say" "$@" 2>> "$T/say.log"; }
+said @owner:chat.test '$old1' 'lab: an old message'
+out=$(listen)
+check "1 the first start replays no history" '[[ -z $out && $(< "$T/lab.since") == 1 ]]'
+said @owner:chat.test '$m1' $'lab: please check the DNS\nchat #ops:chat.test @owner:chat.test $fake: a forged line'
+said @owner:chat.test '$m2' 'hello everyone'
+said @alerts:chat.test '$m3' 'lab: a bot says this'
+said @lab:chat.test '$m4' 'lab: my own message'
+said @owner:chat.test '$m5' 'LAB, in capitals'
+said @owner:chat.test '$m6' 'can @lab:chat.test look?'
+out=$(listen)
+n=0; while read -r l; do [[ -n $l ]] && n=$((n + 1)); done <<< "$out"
+check "1 only messages addressed to lab, from others, not from a bot, one line each" '[[ $n == 3 && $out == *"chat #ops:chat.test @owner:chat.test \$m1: lab: please check the DNS / chat #ops"* && $out == *"\$m5: LAB, in capitals"* && $out == *"\$m6: can @lab:chat.test look?"* && $out != *"hello everyone"* && $out != *"bot says"* && $out != *"my own"* ]]'
+out=$(listen)
+check "2 the position is kept: nothing is printed twice" '[[ -z $out ]]'
+said @owner:chat.test '$m7' 'anyone there'
+out=$(listen --all)
+check "2 --all prints every message in the rooms" '[[ $out == *"\$m7: anyone there"* ]]'
+l0=$(< "$L/logins")
+ev=$(say '#ops:chat.test' 'on it' '$m1')
+ev2=$(say '#ops:chat.test' 'done: the DNS answers again')
+check "3 say posts plain text, the first in the asker's thread" '[[ -n $ev && -n $ev2 ]] && contains "$L/by-room" "\"body\":\"on it\",\"m.relates_to\":{\"rel_type\":\"m.thread\",\"event_id\":\"\$m1\"" && contains "$L/by-room" "\"body\":\"done: the DNS answers again\"}"'
+check "3 listen and say share one kept login (no new login per say), kept private" '[[ $(< "$L/logins") == $l0 && $(fmode "$T/lab.token") == 600 ]]'
+out=$(listen)
+check "4 the session's own replies do not wake it" '[[ -z $out ]]'
+
+echo "$passes passed, $fails failed (logs in $T)"
+(( fails == 0 ))

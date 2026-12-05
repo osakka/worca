@@ -34,7 +34,7 @@ name who assigned and who labelled; can a team grant issue rights without code w
 ## Steps (each proven before the next)
 | # | step | proven by |
 |---|---|---|
-| 1 | **Move today's parts here, unchanged**: dispatcher, runner, jobs library, MCP server, chat listen/say, matrix library, stand-ins and both test suites (64 cases). Copied fresh (the history they came from is private), every file checked for site details. | all 64 cases pass here; a site runs from a pinned WORCA version with the same results |
+| 1 DONE 2026-12-05 | **Move today's parts here, unchanged**: dispatcher, runner, jobs library, MCP server, chat listen/say, matrix library, stand-ins and both test suites (64 cases). Copied fresh (the history they came from is private), every file checked for site details. | all 64 cases pass here; a site runs from a pinned WORCA version with the same results |
 | 2 | **Organisation file format and checker** (products, roles, members; one role each; tools named exist; no member QA's its own) | checker tests: every rule has a failing example |
 | 2b | **Approvals room**: owner-only, single-use replies to a proposal's id; the generator's change proposals go through it | a reply from anyone else, a reused reply, or a changed proposal is refused |
 | 3 | **Generator**: file -> directory users, forge accounts and teams, chat accounts and room members, MCP keys, the dispatcher's config | against the stand-ins; then a test organisation with one member per role on a test repository |

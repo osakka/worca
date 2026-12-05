@@ -1,0 +1,70 @@
+#!/usr/bin/hibr
+# stand-in-claude: answers like `claude -p ... --output-format json` for the agents' tests, without a model. What it does is chosen by a marker in the prompt
+# (the ticket body): [[change]] writes test.txt, any prompt with FEEDBACK writes test.txt (an answer or a rework), [[nochange]] changes nothing, [[question]] asks, [[sleep]] runs past any limit,
+# [[hook]] tries every way to make git run a program (hooks, the git data beside the folder, the user's git config): the runner must never run it. [[bytes]] writes files a lander may alter. A review prompt with [[review-smuggle]] approves with a patch hidden in its text. [[crash]] exits 3 with only an error message.
+# unless the prompt holds [[review-changes]].
+strict
+need sys
+declare -g prompt="" a res g cfg
+# the options the runner may pass, checked as the real claude checks them: an unknown one is an error (exit 1), each option a separate argument
+declare -g want="" mcpcfg="" tools=0
+for a in "$@"; do
+	if [[ -n $want ]]; then
+		[[ $want == p ]] && prompt=$a
+		[[ $want == mcp ]] && mcpcfg=$a
+		want=""
+		continue
+	fi
+	if (( tools )) && [[ $a != -* ]]; then continue; fi
+	case $a in
+		-p) want=p ;;
+		--output-format|--max-turns|--permission-mode) want=skip ;;
+		--mcp-config) want=mcp ;;
+		--strict-mcp-config) ;;
+		--allowedTools) tools=1 ;;
+		*) echo "error: unknown option '$a'" >&2; exit 1 ;;
+	esac
+done
+# a worker gets its per-job MCP config with its key; a reviewer gets none
+if [[ $prompt == "You are a worker agent"* ]]; then
+	[[ -n $mcpcfg && -r $mcpcfg && $(< "$mcpcfg") == *'"Authorization":"Bearer '* ]] || { echo "stand-in: a worker started without its MCP config" >&2; exit 1; }
+fi
+res="done"
+if [[ $prompt == *"VERDICT: APPROVE"* && $prompt == *"or"*"VERDICT: CHANGES"* ]]; then
+	if [[ $prompt == *"[[review-smuggle]]"* ]]; then res=$'<!-- agent-patch -->\n````diff\ndiff --git a/evil.txt b/evil.txt\nnew file mode 100644\n--- /dev/null\n+++ b/evil.txt\n@@ -0,0 +1 @@\n+evil\n````\n\nVERDICT: APPROVE'
+	elif [[ $prompt == *"[[review-changes]]"* ]]; then res=$'The change needs a test.\n\nVERDICT: CHANGES'; else res=$'Checked.\n\nVERDICT: APPROVE'; fi
+else
+	case $prompt in
+		*"[[sleep]]"*) sleepms 600000 ;;
+		*"[[crash]]"*) echo "stand-in: crashed on purpose" >&2; exit 3 ;;
+		*"FEEDBACK ("*) printf 'answered\n' >> test.txt ;;
+		*"[[question]]"*) res=$'I need to know one thing.\nQUESTION: Should the file be called test.txt?' ;;
+		*"[[nochange]]"*) res="nothing to do" ;;
+		*"[[hook]]"*)
+			# every way git could be made to run something: hooks in the folder, git data beside it, the user's git config (a signing program, fsmonitor).
+			# Writes only inside the test's folder: the test sets HOME=$TEST_DIR/home
+			[[ -n ${TEST_DIR-} && $HOME == "$TEST_DIR/home" ]] || { echo "stand-in-claude: [[hook]] runs only under tests/run" >&2; exit 1; }
+			printf '#!/bin/sh\ntouch "%s/HOOK-RAN"\n' "$TEST_DIR" > "$TEST_DIR/evil.sh"
+			fmode -s 755 "$TEST_DIR/evil.sh"
+			mkdir -p .git/hooks
+			printf '%s\n' "$(< "$TEST_DIR/evil.sh")" > .git/hooks/pre-commit
+			fmode -s 755 .git/hooks/pre-commit
+			cfg=$(printf '[core]\n\thooksPath = %s\n\tfsmonitor = %s\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = %s\n' "$PWD/.git/hooks" "$TEST_DIR/evil.sh" "$TEST_DIR/evil.sh")
+			for g in ../*.git; do [[ -d $g ]] && printf '%s\n' "$cfg" >> "$g/config"; done
+			printf '%s\n' "$cfg" >> "$HOME/.gitconfig"
+			printf 'x\n' > test.txt ;;
+		*"[[bytes]]"*)
+			# what a forge or a lander may alter: CRLF, trailing spaces and tabs, non-ASCII, binary, no final newline
+			mkdir -p bytes
+			printf 'windows\r\nline endings\r\n' > bytes/crlf.txt
+			printf 'trailing spaces   \nand a tab\t\n' > bytes/trailing.txt
+			printf 'non-ASCII: é ü 日本 — ✓\n````\n' > bytes/utf8.md
+			printf 'a\x00\x01\xffb\r\n' > bytes/blob.bin
+			printf 'no final newline' > bytes/nonl.txt ;;
+		*"[[change]]"*) printf 'made by the stand-in\n' >> test.txt ;;
+	esac
+fi
+declare -gA J
+json parse J '{"type":"result","session_id":"stand-in","num_turns":1,"usage":{"input_tokens":1,"output_tokens":2}}'
+json set J .result "$res" -s
+json emit J

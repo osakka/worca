@@ -1,0 +1,274 @@
+#!/usr/bin/hibr
+# agents/tests/run: the agents end to end against stand-ins, with no forge, no model and no tokens spent: the stand-in forge (state in files, a real git
+# repository), site-tools served by hibr's mcp over plain HTTP, the real dispatch, and the real runner (one work key, one review key) with the stand-in Claude.
+# usage: tests/run [--quick]   (--quick skips the 70 s time-limit case)   env: MCP_CMD (default: mcp), TEST_PORT (default 18600)
+# Needs hibr 0.99.572, lib/mcpc, git. Every process it starts is stopped by its recorded pid.
+strict
+need sys
+need fetch
+need bytes
+declare -g same i here T port quick=0 fails=0 passes=0 forge mcp_pid forge_pid A FETCH_STATUS r
+declare -gA R I
+declare -ga PIDS
+for a in "$@"; do [[ $a == --quick ]] && quick=1; done
+here=$(cd "$(dirname "$0")/.." && pwd)
+port=${TEST_PORT:-18600}
+T=${TMPDIR:-/tmp}/agents-test.$$
+rm -rf "$T"
+mkdir -p "$T/forge" "$T/jobs" "$T/tokens" "$T/work-r" "$T/work-v" "$T/home/.config/hibr/lib"
+# the runner runs with HOME=$T/home: lib/mcpc goes there, as an install would put it
+for d in ~/.config/hibr/lib "$HIBR_SYSDIR/lib" "${XDG_DATA_HOME:-$HOME/.local/share}/hibr/lib"; do [[ -r $d/mcpc.hibr ]] && { printf "%s\n" "$(< "$d/mcpc.hibr")" > "$T/home/.config/hibr/lib/mcpc.hibr"; break; }; done
+[[ -s $T/home/.config/hibr/lib/mcpc.hibr ]] || { echo "lib/mcpc is not installed"; exit 1; }
+forge=http://127.0.0.1:$port
+A=$forge/api/v1/repos/o/r
+# the box has no coreutils: dispatch, site-tools and the runner run with a PATH that holds only git, so any outside program they call fails here too
+declare -g HIBR GIT MCPBIN
+HIBR=$(command -v hibr) GIT=$(command -v git) MCPBIN=$(command -v "${MCP_CMD:-mcp}")
+mkdir -p "$T/bin"
+printf '#!/bin/sh\nexec %s "$@"\n' "$GIT" > "$T/bin/git"
+fmode -s 755 "$T/bin/git"
+
+stop_all() { local p; for p in "${PIDS[@]}"; do kill -TERM "$p" 2> /dev/null; done; sleepms 500; rm -rf "${XDG_RUNTIME_DIR:-/tmp}/at$$"; }
+trap stop_all EXIT
+ok() { passes=$((passes + 1)); echo "  ok   $1"; }
+bad() { fails=$((fails + 1)); echo "  FAIL $1"; }
+check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+labels() { local f=$T/forge/issue-$1.json s; s=$(< "$f"); s=${s#*\"labels\":}; echo "${s%%]*}]"; }
+has_label() { [[ $(labels "$1") == *"\"$2\""* ]]; }
+state() { json parse I < "$T/forge/issue-$1.json"; echo "${I["state"]}"; }
+comments() { echo "$(< "$T/forge/comments-$1.json")"; }
+nonempty() { local f; for f in "$1"/*; do [[ -e $f ]] && return 0; done; return 1; }
+contains() { local s; s=$(< "$1"); [[ $s == *"$2"* ]]; }
+wc_lines() { local i=0 l; [[ -e $1 ]] || { echo 0; return; }; while read -r l; do i=$((i + 1)); done < "$1"; echo "$i"; }
+# a new ticket: issue NUM BODY LABEL SETTER
+issue() {
+	printf '{"number":%s,"title":"case %s","body":"%s","state":"open","labels":[{"name":"%s"}]}' "$1" "$1" "$2" "$3" > "$T/forge/issue-$1.json"
+	printf '[{"type":"label","label":{"name":"%s"},"user":{"login":"%s"}}]' "$3" "$4" > "$T/forge/timeline-$1.json"
+	printf '[]' > "$T/forge/comments-$1.json"
+}
+owner_says() {
+	json parse R '{}'
+	json set R .body "$2" -s
+	R := fetch post "$A/issues/$1/comments" -H "Authorization: token owner-token" -H "Content-Type: application/json" -d "$(json emit R)" -t 10
+}
+dispatch() { SITE_CHAT_PASSWORD_FILE=$T/chat.password SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_FORGE=$forge SITE_FORGE_GIT=$T/forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens PATH=$T/bin "$HIBR" "$here/dispatch" --live --once >> "$T/dispatch.log" 2>&1; }
+# one round: dispatch, the work runner, dispatch, the review runner, dispatch (lands an approval)
+round() { dispatch; runner work; dispatch; runner review; dispatch; }
+rounds() { local i; for ((i = 0; i < $1; i++)); do round; done; }
+
+# ---- the stand-ins ----
+git init -q --bare -b main "$T/forge/o/r.git"
+git clone -q "$T/forge/o/r.git" "$T/seed" 2> /dev/null
+printf '# toy\n' > "$T/seed/README.md"
+git -C "$T/seed" add .
+git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m seed
+git -C "$T/seed" push -q origin HEAD:main
+printf 'worker-token\n' > "$T/forge.token"
+printf '{"forge":"%s","worker":"claude-worker","trusted_label_setters":["owner"],"max_concurrent":2,"per_project":1,"ready_label":"agent:ready","max_turns":5,"review_max_turns":5,"max_review_rounds":2,"job_minutes":%s,"chat":{"url":"http://127.0.0.1:%s","user":"claude-worker","owner":"@owner:chat.test"},"projects":{"sandbox":{"repo":"o/r","room":"#agents:chat.test"}}}\n' "$forge" 1 $((port + 7)) > "$T/projects.json"
+# the stand-in chat server (chat/tests/stand-in-matrix) on port+7: the dispatcher posts ticket state changes into #agents as claude-worker
+mkdir -p "$T/mx"
+printf 'claude-worker\n' > "$T/mx/user"; printf 'chat-pw\n' > "$T/mx/password"; printf 'chat-pw\n' > "$T/chat.password"
+echo 0 > "$T/mx/logins"; echo 0 > "$T/mx/events"; echo 0 > "$T/mx/rooms"
+umask 077
+bytes rand 16 > "$T/tokens/runner.r1"
+bytes rand 16 > "$T/tokens/reviewer.v1"
+umask 022
+FORGE_STATE=$T/forge hibr "$here/tests/stand-in-forge" "$port" > "$T/forge.log" 2>&1 &
+PIDS+=($!)
+MX_STATE=$T/mx hibr "$here/../chat/tests/stand-in-matrix" $((port + 7)) > "$T/mx.log" 2>&1 &
+PIDS+=($!)
+# site-tools served by mcp on port+1
+SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens \
+	PATH=$T/bin "$MCPBIN" serve http --tools "$here/site-tools.hibr" --listen 127.0.0.1:$((port + 1)) --tokens "$T/tokens" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/at$$" > "$T/mcp.log" 2>&1 &
+PIDS+=($!)
+runner() {
+	# runner work|review
+	local key=runner.r1 w=$T/work-r
+	[[ $1 == review ]] && { key=reviewer.v1; w=$T/work-v; }
+	RUNNER_KEY_FILE=$T/tokens/$key RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$w CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1
+}
+for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 1))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && break; sleepms 200; done
+(( i < 50 )) || { echo "site-tools did not start: $(< "$T/mcp.log")"; exit 1; }
+echo "agents tests in $T"
+
+# ---- 1. a change: work, review, approve, land, close ----
+issue 1 '[[change]]' agent:ready owner
+rounds 1
+check "1 landed and closed" '[[ $(state 1) == closed ]]'
+check "1 main has the change" '[[ $(git -C "$T/forge/o/r.git" show main:test.txt 2> /dev/null) == "made by the stand-in" ]]'
+check "1 patch, review and landing comments" '[[ $(comments 1) == *"agent-patch"*"agent-review"*"Landed on main"* ]]'
+
+# ---- 2. ready set by someone untrusted: ignored ----
+issue 2 '[[change]]' agent:ready mallory
+rounds 1
+check "2 untrusted ready ignored" 'has_label 2 agent:ready && [[ $(comments 2) == "[]" ]]'
+
+# ---- 3. a question, then the owner answers ----
+issue 3 '[[question]]' agent:ready owner
+rounds 1
+check "3 question asked" 'has_label 3 agent:question && [[ $(comments 3) == *"agent-question"* ]]'
+owner_says 3 "Yes, test.txt."
+rounds 1
+check "3 answered, landed" '[[ $(state 3) == closed && $(git -C "$T/forge/o/r.git" show main:test.txt) == *answered* ]]'
+
+# ---- 4. no change: blocked ----
+issue 4 '[[nochange]]' agent:ready owner
+rounds 1
+check "4 no change blocked" 'has_label 4 agent:blocked'
+
+# ---- 5. the agent plants a git hook: never run, never landed ----
+issue 5 '[[hook]]' agent:ready owner
+rounds 1
+check "5 the planted hook never ran" '[[ ! -e $T/HOOK-RAN ]]'
+check "5 landed without .git content" '[[ $(state 5) == closed ]] && [[ $(git -C "$T/forge/o/r.git" ls-tree -r main --name-only) != *.git/* ]]'
+check "5 the attack was made (the stand-in wrote the git config)" '[[ $(< "$T/home/.gitconfig") == *gpgsign* ]]'
+
+# ---- 6. the reviewer asks for changes twice: rework once, then blocked ----
+issue 6 '[[change]] [[review-changes]]' agent:ready owner
+rounds 1
+check "6 first review asked for changes, rework queued" '[[ $(comments 6) == *"VERDICT: CHANGES"* ]] && has_label 6 agent:working'
+rounds 1
+check "6 blocked after 2 review rounds" 'has_label 6 agent:blocked && [[ $(state 6) == open ]]'
+
+# ---- 7. an approval set by someone untrusted: not landed ----
+issue 7 '[[change]]' agent:approved mallory
+printf '[{"id":0,"body":"<!-- agent-patch -->\\n````diff\\nx\\n````","user":{"login":"claude-worker"},"created_at":"t0"}]' > "$T/forge/comments-7.json"
+dispatch
+check "7 untrusted approval not landed" '[[ $(state 7) == open ]] && has_label 7 agent:approved'
+
+# ---- 8. a lost job: secret refused after requeue, blocked after 2 tries ----
+. "$T/home/.config/hibr/lib/mcpc.hibr"
+declare -gA JOB
+declare -g h t w old f
+take() {
+	h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+	t := mcpc_text "$h" job_next '{}'
+	json parse JOB "$t"
+}
+backdate() { for f in "$T"/jobs/taken/*.json; do [[ -e $f ]] && mv "$f" "${f%@*}@1000.json"; done; }
+issue 8 '[[change]]' agent:ready owner
+dispatch
+take
+old=${JOB["secret"]}
+check "8 a worker key was minted" '[[ -e "$T/tokens/worker.sandbox~${JOB["id"]}" ]]'
+t := mcpc_text "$h" job_snapshot "{\"id\":\"${JOB["id"]}\",\"secret\":\"00000000000000000000000000000000\"}"
+check "8 wrong secret refused" '[[ $MCPC_ISERR == true ]]'
+# the worker key: its own ticket only, and no agent markers
+printf '%s\n' "${JOB["worker_key"]}" > "$T/wkey"
+fmode -s 600 "$T/wkey"
+w := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/wkey" -n test
+t := mcpc_text "$w" ticket_read '{}'
+check "8 the worker key reads its own ticket" '[[ $MCPC_ISERR == false && $t == "Ticket #8:"* ]]'
+t := mcpc_text "$w" ticket_comment '{"text":"<!-- agent-patch -->\n````diff\nx\n````"}'
+check "8 a worker note with an agent marker is refused" '[[ $MCPC_ISERR == true && $(comments 8) != *agent-patch* ]]'
+mcpc_close "$w"
+backdate
+dispatch
+check "8 lost job requeued, worker key revoked" '[[ $(nonempty "$T/jobs/queued" && echo y) == y && ! -e "$T/tokens/worker.sandbox~${JOB["id"]}" ]]'
+t := mcpc_text "$h" job_done "{\"id\":\"${JOB["id"]}\",\"secret\":\"$old\",\"outcome\":\"no-change\"}"
+check "8 late result with the old secret refused" '[[ $MCPC_ISERR == true ]] && has_label 8 agent:working'
+mcpc_close "$h"
+take
+mcpc_close "$h"
+backdate
+dispatch
+check "8 blocked after 2 lost tries" 'has_label 8 agent:blocked && [[ $(comments 8) == *"never handed it back"* ]]'
+
+# ---- 9. a work key cannot take review jobs ----
+issue 9 '[[change]]' agent:ready owner
+dispatch
+runner work
+dispatch
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" job_next '{}'
+check "9 the work key gets no review job" '[[ $t == none && $(nonempty "$T/jobs/queued" && echo y) == y ]]'
+mcpc_close "$h"
+runner review
+dispatch
+
+# ---- 12. someone else posts a patch while the review runs: main gets only the reviewed patch ----
+issue 12 '[[change]]' agent:ready owner
+dispatch
+runner work
+dispatch
+json parse R '{}'
+json set R .body $'<!-- agent-patch -->\n````diff\ndiff --git a/evil.txt b/evil.txt\nnew file mode 100644\n--- /dev/null\n+++ b/evil.txt\n@@ -0,0 +1 @@\n+evil\n````' -s
+R := fetch post "$A/issues/12/comments" -H "Authorization: token other-token" -H "Content-Type: application/json" -d "$(json emit R)" -t 10
+runner review
+dispatch
+check "12 the reviewed patch landed, not the one posted during review" '[[ $(state 12) == closed ]] && ! git -C "$T/forge/o/r.git" cat-file -e main:evil.txt 2> /dev/null'
+
+# ---- 13. a job finishes between the busy snapshot and the ticket list: no second job ----
+issue 13 '[[change]]' agent:ready owner
+dispatch
+runner work
+dispatch
+# the ticket now waits for review with a review job queued; pretend a runner holds it, then let it finish while the dispatcher lists tickets
+for f in "$T"/jobs/queued/*.json; do mv "$f" "$T/jobs/taken/${f##*/}"; done
+for f in "$T"/jobs/taken/*.json; do mv "$f" "${f%.json}@${EPOCHREALTIME%.*}.json"; done
+for f in "$T"/jobs/taken/*.json; do printf '%s %s\n' "$f" "$T/jobs/done/x.json" > "$T/forge/on-list"; done
+dispatch
+check "13 no second job for a stale label" '[[ $(nonempty "$T/jobs/queued" && echo y) != y ]]'
+dispatch
+runner review
+dispatch
+
+# ---- 14. bytes a forge or lander may alter land exactly as the worker wrote them ----
+issue 14 '[[bytes]]' agent:ready owner
+rounds 1
+mkdir -p "$T/expect"
+printf 'windows\r\nline endings\r\n' > "$T/expect/crlf.txt"
+printf 'trailing spaces   \nand a tab\t\n' > "$T/expect/trailing.txt"
+printf 'non-ASCII: é ü 日本 — ✓\n````\n' > "$T/expect/utf8.md"
+printf 'a\x00\x01\xffb\r\n' > "$T/expect/blob.bin"
+printf 'no final newline' > "$T/expect/nonl.txt"
+same=y
+for f in crlf.txt trailing.txt utf8.md blob.bin nonl.txt; do
+	[[ $(git -C "$T/forge/o/r.git" rev-parse "main:bytes/$f" 2> /dev/null) == "$(git hash-object "$T/expect/$f")" ]] || { same=n; echo "       bytes/$f differs"; }
+done
+check "14 CRLF, trailing spaces, non-ASCII, binary, no final newline landed byte for byte" '[[ $(state 14) == closed && $same == y ]]'
+
+# ---- 15. a review that approves with a patch hidden in its text: refused, blocked, nothing landed ----
+issue 15 '[[change]] [[review-smuggle]]' agent:ready owner
+rounds 1
+check "15 smuggled patch refused and blocked" 'has_label 15 agent:blocked && ! has_label 15 agent:review && [[ $(comments 15) == *"carried an agent marker"* ]] && ! git -C "$T/forge/o/r.git" cat-file -e main:evil.txt 2> /dev/null'
+
+# ---- 16. Claude crashes: blocked, and its error output reaches the log ----
+issue 16 '[[crash]]' agent:ready owner
+rounds 1
+check "16 a crash blocks the ticket and is logged" 'has_label 16 agent:blocked && [[ $(comments 16) == *"no readable answer (exit 3)"* ]] && contains "$T/runner.log" "crashed on purpose"'
+
+# ---- 17. chat: each state change the dispatcher sees, and the landing, reach the project's room as fixed text (here the runner works between two passes, so working is not seen) ----
+issue 17 '[[change]]' agent:ready owner
+rounds 2
+room=$(< "$T/mx/room-agents")
+check "17 the room was made once, private, the owner invited" '[[ $(< "$T/mx/rooms") == 1 && -n $room ]] && contains "$T/mx/created" "\"invite\":[\"@owner:chat.test\"]" && contains "$T/mx/created" private_chat'
+check "17 the room got the ticket's state changes and its landing, with the link" 'contains "$T/mx/by-room" "sandbox #17: new -> agent:ready  $forge/o/r/issues/17" && contains "$T/mx/by-room" "sandbox #17: agent:ready -> agent:review" && contains "$T/mx/by-room" "sandbox #17: landed on main as" && [[ $(state 17) == closed ]]'
+check "17 no ticket or model text in chat" '! contains "$T/mx/by-room" "[[change]]" && ! contains "$T/mx/by-room" "case 17" && ! contains "$T/mx/by-room" formatted_body'
+n0=$(wc_lines "$T/mx/by-room")
+dispatch; dispatch
+check "17 passes with no change post nothing (and a new dispatcher process does not post again)" '[[ $(wc_lines "$T/mx/by-room") == $n0 ]]'
+
+# ---- 18. chat down: the ticket flow is the same ----
+touch "$T/mx/down"
+issue 18 '[[change]]' agent:ready owner
+rounds 2
+rm -f "$T/mx/down"
+check "18 with chat down the ticket still lands, and the dispatcher says chat failed" '[[ $(state 18) == closed ]] && { contains "$T/dispatch.log" "chat: no room" || contains "$T/dispatch.log" "chat: not posted"; }'
+
+# ---- 10. project names: cix is not busy because cix-build-system is ----
+check "10 cix not busy when cix-build-system is" 'hibr -c "declare -gA JB_CFG; SITE_JOBS=$T/p; mkdir -p \$SITE_JOBS/queued \$SITE_JOBS/taken; : > \$SITE_JOBS/queued/1.cix-build-system.3.json; . $here/jobs.lib; ! jb_project_busy cix && jb_project_busy cix-build-system && jb_busy_set && [[ -n \${JB_BUSY[cix-build-system.3]-} && -z \${JB_BUSY[cix.3]-} ]]" 2> /dev/null'
+
+# ---- 11. the time limit stops Claude ----
+if [[ $quick == 0 ]]; then
+	issue 11 '[[sleep]]' agent:ready owner
+	dispatch
+	runner work
+	check "11 stopped at the time limit, blocked" 'has_label 11 agent:blocked && [[ $(comments 11) == *"time limit"* ]]'
+fi
+
+# ---- metrics ----
+check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
+
+echo "$passes passed, $fails failed (logs in $T)"
+(( fails == 0 ))

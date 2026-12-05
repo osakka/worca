@@ -1,0 +1,80 @@
+# jobs.lib: the agents' job queue and every forge action, sourced by site-tools.hibr (the runner tools) and agents/dispatch (the loop). Both run inside site-tools,
+# beside the forge token; the claude container holds none. A job is one JSON file that moves queued/ -> taken/ -> done/ under $SITE_JOBS (mv is atomic: one runner wins).
+# Job: {id, kind: work|review, project, repo, number, title, body, feedback, prev_patch, patch, rounds, max_turns, review_max_turns, job_minutes, attempts}; once taken also secret, taker, worker_key. Ticket labels stay the source of truth; a job is only the
+# hand-over to a runner. Needs: SITE_FORGE, the forge token in $JB_TOKEN, SITE_JOBS, SITE_PROJECTS (projects.json) parsed into JB_CFG.
+need fetch
+need sys
+declare -gA JB_R JB_L JB_O JB_J JB_CFG
+declare -g JB_RS JB_RB FETCH_STATUS
+
+jb_api() {
+	local m=$1 p=$2 b=${3-}
+	if [[ -n $b ]]; then
+		JB_R := fetch "${m,,}" "$SITE_FORGE/api/v1$p" -t 60 -H "Authorization: token $JB_TOKEN" -H "Content-Type: application/json" -d "$b"
+	else
+		JB_R := fetch "${m,,}" "$SITE_FORGE/api/v1$p" -t 60 -H "Authorization: token $JB_TOKEN"
+	fi
+	JB_RS=${JB_R["status"]-0}
+	JB_RB=${JB_R["body"]-}
+}
+jb_labelid() {
+	local repo=$1 name=$2 i n
+	jb_api GET "/repos/$repo/labels?limit=100"
+	json parse JB_L "$JB_RB"
+	n := json len JB_L .
+	for ((i = 0; i < n; i++)); do
+		if [[ ${JB_L[$i]["name"]} == "$name" ]]; then echo "${JB_L[$i]["id"]}"; return 0; fi
+	done
+	return 1
+}
+jb_setlabel() {
+	local repo=$1 num=$2 drop=$3 add=$4 id
+	if [[ -n $drop ]] && id=$(jb_labelid "$repo" "$drop"); then jb_api DELETE "/repos/$repo/issues/$num/labels/$id"; fi
+	if [[ -n $add ]] && id=$(jb_labelid "$repo" "$add"); then jb_api POST "/repos/$repo/issues/$num/labels" "{\"labels\":[$id]}"; fi
+}
+jb_comment() {
+	local repo=$1 num=$2 text=$3
+	json parse JB_O '{}'
+	json set JB_O .body "$text" -s
+	jb_api POST "/repos/$repo/issues/$num/comments" "$(json emit JB_O)"
+}
+# patch text from a comment that carries the marker
+jb_patch_of() { local s=${1#*\`\`\`\`diff$'\n'}; echo "${s%$'\n'\`\`\`\`*}"; }
+
+# enqueue: writes queued/<id>.json from the fields in the assoc JB_O (built by the caller)
+jb_enqueue() {
+	local id=$1
+	mkdir -p "$SITE_JOBS/queued" "$SITE_JOBS/taken" "$SITE_JOBS/done"
+	json set JB_O .id "$id" -s
+	json emit JB_O > "$SITE_JOBS/queued/$id.json.tmp"
+	mv "$SITE_JOBS/queued/$id.json.tmp" "$SITE_JOBS/queued/$id.json"
+}
+# job ids are EPOCH.PROJECT.NUMBER (dots: a project name never has one, so one project's jobs never match another's)
+# how many jobs of a project are queued or taken; busy when that reaches per_project (default 1)
+jb_project_busy() {
+	local f n=0
+	for f in "$SITE_JOBS"/queued/*."$1".*.json "$SITE_JOBS"/taken/*."$1".*@*.json; do [[ -e $f ]] && n=$((n + 1)); done
+	(( n >= ${JB_CFG["per_project"]-1} ))
+}
+# the tickets that have a job queued or taken, as JB_BUSY[PROJECT.NUMBER]
+declare -gA JB_BUSY
+jb_busy_set() {
+	local f n
+	JB_BUSY=()
+	for f in "$SITE_JOBS"/queued/*.json "$SITE_JOBS"/taken/*.json; do
+		[[ -e $f ]] || continue
+		n=${f##*/}; n=${n%.json}; n=${n%@*}
+		JB_BUSY[${n#*.}]=1
+	done
+}
+# every metric goes through here: jb_metric NAME label=value... [-- VALUE]  (VALUE default 1), appended to $SITE_JOBS/metrics.log as counters
+jb_metric() {
+	local name=$1 lab="" v=1 a
+	shift
+	while (( $# )); do
+		a=$1; shift
+		if [[ $a == -- ]]; then v=$1; break; fi
+		lab="$lab${lab:+,}${a%%=*}=\"${a#*=}\""
+	done
+	printf '%s{%s} %s\n' "$name" "$lab" "$v" >> "$SITE_JOBS/metrics.log"
+}

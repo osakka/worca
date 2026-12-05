@@ -1,0 +1,16 @@
+#!/usr/bin/hibr
+# chat/say: a session's voice in chat. Posts TEXT, plain text only, into ROOM (an alias the session is in), in the thread of EVENT when given
+# (reply to a line from chat/listen in its own thread). Prints the new event id.
+# usage: chat/say ROOM TEXT [EVENT]   env: CHAT_URL, CHAT_USER, CHAT_PASSWORD_FILE, CHAT_TOKEN_FILE (the kept token, shared by listen and say), CHAT_MATRIX_LIB, HIBR_TLS_CAFILE
+app chat-say 1.0.0
+strict
+need sys
+need fetch
+declare -g room=${1:?usage: chat/say ROOM TEXT [EVENT]} text=${2:?usage: chat/say ROOM TEXT [EVENT]}
+. "${CHAT_MATRIX_LIB:-${BASH_SOURCE[0]%/*}/matrix.lib}"
+mx_init "${CHAT_URL:?}" "${CHAT_USER:?}" "${CHAT_PASSWORD_FILE:?}" 30 "${CHAT_TOKEN_FILE-}"
+mx_call post "/_matrix/client/v3/join/$(mx_pe "$room")" '{}'
+[[ $MX_RS == 200 ]] || { echo "chat-say: cannot join $room (HTTP $MX_RS)" >&2; exit 1; }
+MX_J=(); json parse MX_J "$MX_BODY"
+mx_post "${MX_J[room_id]}" "$text" "${3-}" || { echo "chat-say: not posted (HTTP $MX_RS)" >&2; exit 1; }
+echo "$MX_EVENT"

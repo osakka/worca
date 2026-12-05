@@ -1,0 +1,295 @@
+#!/usr/bin/hibr
+# dispatch: the agents' dispatcher, running inside site-tools beside the forge token (the claude container holds none). Each pass, for every project's open tickets,
+# acting on a label only when an account we trust applied it (ticket text is untrusted input):
+#   agent:ready    (set by the owner)            -> claim the ticket, queue a work job
+#   agent:changes  (set by the reviewer step)    -> queue a work job with the review as feedback and the earlier patch
+#   agent:question (owner answered after it)     -> queue a work job with the answer as feedback
+#   agent:review   (set by the worker step)      -> queue a review job with the patch
+#   agent:approved (set by the reviewer step)    -> land the reviewed patch on main with git, exactly as written (no branch)
+# per_project jobs per project at a time (default 1); a job taken but not handed back within its job_minutes + 10 is queued again, and blocked after 2 tries. Runners (claude container) take jobs through site-tools' job tools.
+# usage: dispatch [--live] [--once]   env: SITE_CHAT_PASSWORD_FILE and SITE_MATRIX_LIB (chat, optional), SITE_FORGE, SITE_FORGE_GIT (git remote base, default SITE_FORGE), SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_JOBS, HIBR_TLS_CAFILE, VM_URL (metrics), AGENT_POLL (s, default 30)
+strict
+need fetch
+need sys
+declare -g live=0 once=0 interval JB_TOKEN SITE_FORGE owner worker pk now
+declare -ga pa
+declare -gA C T CM PI SC
+for a in "$@"; do case $a in --live) live=1 ;; --once) once=1 ;; esac; done
+json parse JB_CFG < "${SITE_PROJECTS:?}"
+SITE_FORGE=${SITE_FORGE:-${JB_CFG["forge"]}}
+JB_TOKEN=$(< "${SITE_FORGE_TOKEN_FILE:?}")
+SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
+interval=${AGENT_POLL:-30}
+. "${0%/*}/jobs.lib"
+owner=${JB_CFG["trusted_label_setters"][0]}
+worker=${JB_CFG["worker"]}
+pk=$(json keys JB_CFG .projects)
+# hibr does not split an unquoted expansion in a for loop: a real array
+read -r -a pa <<< "$pk"
+for p in "${pa[@]}"; do PI[$p]=${JB_CFG["projects"][$p]["repo"]}; done
+mkdir -p "$SITE_JOBS/queued" "$SITE_JOBS/taken" "$SITE_JOBS/done"
+
+# ---- chat: each agent-label change, and each landing, as one short line in the project's room (projects.json: chat, and room per project).
+# Best effort: a 5 s limit, no retry; chat never changes what a pass does. Fixed text only (project, number, labels, link): no ticket or model text.
+# Labels last seen per ticket are kept in $SITE_JOBS/chat-seen, so a restart does not post them again; on the very first run they are only recorded.
+declare -gA SEEN RID
+declare -g chat=0 seeded=0 seen_dirty=0
+if [[ -n ${SITE_CHAT_PASSWORD_FILE-} && -r ${SITE_CHAT_PASSWORD_FILE-} && -n ${JB_CFG["chat"]["url"]-} ]]; then
+	. "${SITE_MATRIX_LIB:-${0%/*}/matrix.lib}"
+	mx_init "${JB_CFG["chat"]["url"]}" "${JB_CFG["chat"]["user"]}" "$SITE_CHAT_PASSWORD_FILE" 5
+	chat=1
+fi
+if [[ -e $SITE_JOBS/chat-seen ]]; then
+	seeded=1
+	while read -r k v; do [[ -n $k ]] && SEEN[$k]=$v; done < "$SITE_JOBS/chat-seen"
+fi
+# note PROJECT TEXT: one line into the project's room
+note() {
+	local proj=$1 room=${JB_CFG["projects"][$1]["room"]-}
+	(( chat && live )) && [[ -n $room ]] || return 0
+	if [[ -z ${RID[$proj]-} ]]; then
+		mx_room "$room" "${JB_CFG["chat"]["owner"]}" "${room%%:*}" "Agent work: ticket state changes and landings, posted by the dispatcher. Work starts only from a ticket label." || { echo "  chat: no room $room (HTTP $MX_RS)"; return 0; }
+		RID[$proj]=$MX_ROOM
+	fi
+	mx_post "${RID[$proj]}" "$2" || echo "  chat: not posted to $room (HTTP $MX_RS)"
+	return 0
+}
+# seen PROJECT REPO NUM LABELS: post when the ticket's agent labels differ from the last ones seen
+seen() {
+	local proj=$1 repo=$2 num=$3 l st="" key="$1#$3" old
+	local -a ls
+	read -r -a ls <<< "$4"
+	for l in "${ls[@]}"; do [[ $l == agent:* ]] && st+="${st:++}$l"; done
+	[[ -n $st ]] || return 0
+	old=${SEEN[$key]-}
+	[[ $old == "$st" ]] && return 0
+	SEEN[$key]=$st; seen_dirty=1
+	(( seeded )) && note "$proj" "$proj #$num: ${old:-new} -> $st  $SITE_FORGE/$repo/issues/$num"
+	return 0
+}
+save_seen() {
+	local k out=""
+	(( seen_dirty || ! seeded )) || return 0
+	for k in "${!SEEN[@]}"; do out+="$k ${SEEN[$k]}"$'\n'; done
+	printf '%s' "$out" > "$SITE_JOBS/chat-seen.new" && mv "$SITE_JOBS/chat-seen.new" "$SITE_JOBS/chat-seen"
+	seeded=1 seen_dirty=0
+}
+
+# who applied LABEL last on ticket NUM (from its own history)
+setter() {
+	local repo=$1 num=$2 label=$3 ne j who=""
+	jb_api GET "/repos/$repo/issues/$num/timeline?limit=100"
+	json parse T "$JB_RB"
+	ne := json len T .
+	for ((j = 0; j < ne; j++)); do
+		if [[ ${T[$j]["type"]} == label && ${T[$j]["label"]["name"]} == "$label" ]]; then who=${T[$j]["user"]["login"]}; fi
+	done
+	echo "$who"
+}
+# comments: the last patch, the review count, and everything said to the worker since it last spoke (review text, owner's words)
+declare -g CPATCH CFEED CROUNDS CANSWERED
+scan_comments() {
+	local repo=$1 num=$2 n i cb login
+	jb_api GET "/repos/$repo/issues/$num/comments?limit=100"
+	json parse CM "$JB_RB"
+	n := json len CM .
+	CPATCH="" CFEED="" CROUNDS=0 CANSWERED=0
+	for ((i = 0; i < n; i++)); do
+		cb=${CM[$i]["body"]}
+		login=${CM[$i]["user"]["login"]-}
+		# a marker counts only from the worker account and only at the very start of a comment (site-tools writes it there; its note tool and job_done refuse
+		# text carrying one): anywhere else it is plain text
+		if [[ $login == "$worker" && $cb == "<!-- agent-patch -->"* ]]; then CPATCH=$(jb_patch_of "$cb"); CFEED=""; CANSWERED=0; continue; fi
+		if [[ $login == "$worker" && $cb == "<!-- agent-question -->"* ]]; then CFEED=""; CANSWERED=0; continue; fi
+		if [[ $login == "$worker" && $cb == "<!-- agent-review -->"* ]]; then
+			[[ $cb == *"VERDICT: CHANGES"* ]] && CROUNDS=$((CROUNDS + 1))
+			CFEED="$CFEED
+--- the reviewer wrote:
+${cb#*<!-- agent-review -->}
+"
+			continue
+		fi
+		if [[ $login == "$owner" ]]; then CANSWERED=1; CFEED="$CFEED
+--- the owner wrote:
+$cb
+"; fi
+	done
+}
+queue_job() {
+	# queue_job KIND PROJ REPO NUM TITLE BODY [FEEDBACK PREV_PATCH PATCH ROUNDS]
+	local kind=$1 proj=$2 repo=$3 num=$4 title=$5 body=$6 feedback prev patch rounds
+	shift 6
+	feedback=${1-} prev=${2-} patch=${3-} rounds=${4:-0}
+	json parse JB_O '{}'
+	json set JB_O .kind "$kind" -s
+	json set JB_O .project "$proj" -s
+	json set JB_O .repo "$repo" -s
+	json set JB_O .number "$num" -n
+	json set JB_O .title "$title" -s
+	json set JB_O .body "$body" -s
+	json set JB_O .feedback "$feedback" -s
+	json set JB_O .prev_patch "$prev" -s
+	json set JB_O .patch "$patch" -s
+	json set JB_O .rounds "$rounds" -n
+	json set JB_O .max_turns "${JB_CFG["max_turns"]-30}" -n
+	json set JB_O .review_max_turns "${JB_CFG["review_max_turns"]-20}" -n
+	json set JB_O .job_minutes "${JB_CFG["job_minutes"]-45}" -n
+	json set JB_O .attempts 0 -n
+	jb_enqueue "${EPOCHREALTIME%.*}.$proj.$num"
+	echo "  $proj #$num: queued a $kind job"
+}
+# git for landing: no user or system config, no hooks; the forge token and CA only through the environment (never on a command line)
+lg() {
+	GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
+	GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: token $JB_TOKEN" \
+	GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=http.sslCAInfo GIT_CONFIG_VALUE_2="${HIBR_TLS_CAFILE:-/etc/ssl/certs/ca-certificates.crt}" \
+	GIT_AUTHOR_NAME=$worker GIT_AUTHOR_EMAIL=$worker@${JB_CFG["commit_mail_domain"]:-noreply.localhost} GIT_COMMITTER_NAME=$worker GIT_COMMITTER_EMAIL=$worker@${JB_CFG["commit_mail_domain"]:-noreply.localhost} \
+	GIT_INDEX_FILE=$LD.index git --git-dir="$LD" "$@"
+}
+# land the reviewed patch on main with git: main fetched with no files checked out, the patch applied to the index exactly as written (CR, trailing
+# spaces and binary kept; the forge's diffpatch strips them), one commit, pushed as the worker account. A push refused because main moved is tried
+# again next pass; a patch that no longer applies blocks the ticket.
+declare -g LD
+land() {
+	local repo=$1 num=$2 title=$3 tree commit
+	LD=$SITE_JOBS/land-$proj-$num.git
+	rm -rf "$LD" "$LD.index"
+	printf '%s\n' "$CPATCH" > "$LD.patch"
+	if ! lg clone -q --bare --single-branch --branch main "${SITE_FORGE_GIT:-$SITE_FORGE}/$repo.git" "$LD" > "$LD.err" 2>&1; then
+		echo "  #$num: could not fetch main, trying next pass: $(< "$LD.err")"; rm -rf "$LD"; return 0
+	fi
+	lg read-tree main
+	if ! lg apply --cached "$LD.patch" 2> "$LD.err"; then
+		jb_comment "$repo" "$num" "The approved change no longer applies to main (main moved since the review). Marking this blocked: set agent:ready again to redo it.
+
+\`\`\`
+$(< "$LD.err")
+\`\`\`"
+		jb_setlabel "$repo" "$num" agent:approved agent:blocked
+		jb_metric agent_job_outcome "project=$proj" kind=land outcome=failed
+		rm -rf "$LD" "$LD.index" "$LD.patch" "$LD.err"
+		return 0
+	fi
+	tree=$(lg write-tree)
+	commit=$(lg commit-tree "$tree" -p main -m "ticket #$num: $title" -m "Reviewed and landed by the site's agents; the change is on the ticket.")
+	if ! lg push -q origin "$commit:refs/heads/main" 2> "$LD.err"; then
+		echo "  #$num: push refused (main moved, or protection), trying next pass: $(< "$LD.err")"
+		rm -rf "$LD" "$LD.index" "$LD.patch"
+		return 0
+	fi
+	jb_comment "$repo" "$num" "Landed on main as ${commit:0:7}. The reviewer approved the change; closing this ticket."
+	jb_setlabel "$repo" "$num" agent:approved ""
+	jb_api PATCH "/repos/$repo/issues/$num" '{"state":"closed"}'
+	jb_metric agent_job_outcome "project=$proj" kind=land outcome=landed
+	echo "  #$num: landed as ${commit:0:7}"
+	note "$proj" "$proj #$num: landed on main as ${commit:0:7}  $SITE_FORGE/$repo/issues/$num"
+	rm -rf "$LD" "$LD.index" "$LD.patch" "$LD.err"
+}
+# a job taken longer ago than its time limit plus 10 minutes was lost (the runner stops Claude at the limit): revoke its secret and worker key, and queue it again;
+# after 2 attempts the ticket is blocked for the owner
+requeue_stale() {
+	local f took n att lim
+	for f in "$SITE_JOBS"/taken/*.json; do
+		[[ -e $f ]] || continue
+		# taken/ID@EPOCH.json: EPOCH is when a runner took it
+		n=${f##*/}
+		took=${n##*@}
+		took=${took%.json}
+		n=${n%@*}
+		json parse T < "$f"
+		lim=$(( ${T["job_minutes"]-45} * 60 + 600 ))
+		(( ${EPOCHREALTIME%.*} - took > lim )) || continue
+		rm -f "${SITE_TOKENS:-/var/lib/site-tools/tokens}/worker.${T["project"]}~$n"
+		att=$(( ${T["attempts"]-0} + 1 ))
+		if (( att >= 2 )); then
+			jb_comment "${T["repo"]}" "${T["number"]}" "A runner took this ${T["kind"]} job twice and never handed it back within ${T["job_minutes"]-45} minutes. Marking this blocked for the owner."
+			jb_setlabel "${T["repo"]}" "${T["number"]}" "$([[ ${T["kind"]} == review ]] && echo agent:review || echo agent:working)" agent:blocked
+			jb_metric agent_job_outcome "project=${T["project"]}" "kind=${T["kind"]}" outcome=lost
+			mv "$f" "$SITE_JOBS/done/$n.json"
+			echo "  $n: lost twice, blocked"
+			continue
+		fi
+		json set T .attempts "$att" -n
+		json set T .secret "" -s
+		json set T .taker "" -s
+		json set T .worker_key "" -s
+		json emit T > "$SITE_JOBS/queued/$n.json"
+		rm -f "$f"
+		echo "  requeued a lost job $n (attempt $((att + 1)))"
+	done
+}
+pass() {
+	local proj repo n i num title body lbls nl k act who
+	SC=()
+	# which tickets have a job, taken BEFORE the tickets are listed: a job that finishes during the pass leaves a stale label, and must not get a second job
+	jb_busy_set
+	requeue_stale
+	for proj in "${pa[@]}"; do
+		repo=${PI[$proj]}
+		jb_api GET "/repos/$repo/issues?state=open&type=issues&limit=50&sort=oldest"
+		[[ $JB_RS == 200 ]] || { echo "agent_poll_error{project=\"$proj\"} 1  # HTTP $JB_RS"; continue; }
+		json parse C "$JB_RB"
+		n := json len C .
+		for ((i = 0; i < n; i++)); do
+			num=${C[$i]["number"]} title=${C[$i]["title"]} body=${C[$i]["body"]-}
+			lbls=" "
+			nl := json len C .[$i].labels
+			for ((k = 0; k < nl; k++)); do
+				lbls="$lbls${C[$i]["labels"][$k]["name"]} "
+				[[ ${C[$i]["labels"][$k]["name"]} == agent:* ]] && SC["$proj|${C[$i]["labels"][$k]["name"]}"]=$((${SC["$proj|${C[$i]["labels"][$k]["name"]}"]-0} + 1))
+			done
+			seen "$proj" "$repo" "$num" "$lbls"
+			case $lbls in
+				*" agent:approved "*) act=agent:approved ;;
+				*" agent:review "*) act=agent:review ;;
+				*" agent:changes "*) act=agent:changes ;;
+				*" agent:question "*) act=agent:question ;;
+				*" agent:working "*) act=agent:working ;;
+				*" ${JB_CFG["ready_label"]} "*) act=${JB_CFG["ready_label"]} ;;
+				*) continue ;;
+			esac
+			who=$(setter "$repo" "$num" "$act")
+			if [[ $act == "${JB_CFG["ready_label"]}" ]]; then
+				[[ $who == "$owner" ]] || { echo "  $proj #$num: $act set by '${who:-unknown}' (not the owner): ignored"; continue; }
+			else
+				[[ $who == "$owner" || $who == "$worker" ]] || { echo "  $proj #$num: $act set by '${who:-unknown}' (not trusted): ignored"; continue; }
+			fi
+			[[ -n ${JB_BUSY["$proj.$num"]-} ]] && continue
+			if [[ $live == 0 ]]; then echo "  $proj #$num \"$title\": $act -> WOULD act"; continue; fi
+			case $act in
+				agent:approved) scan_comments "$repo" "$num"; [[ -n $CPATCH ]] && land "$repo" "$num" "$title" ;;
+				agent:review) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; queue_job review "$proj" "$repo" "$num" "$title" "$body" "" "" "$CPATCH" "$CROUNDS" ;;
+				agent:changes) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:changes agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$body" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
+				agent:question) scan_comments "$repo" "$num"; [[ $CANSWERED == 1 ]] || continue; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$body" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
+				# working but no job queued or taken (a restart lost it): rebuild the work job from the ticket
+				agent:working) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; echo "  $proj #$num: working without a job, recovered"; queue_job work "$proj" "$repo" "$num" "$title" "$body" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
+				*) jb_project_busy "$proj" && continue
+				   jb_setlabel "$repo" "$num" "$act" agent:working
+				   jb_api PATCH "/repos/$repo/issues/$num" "{\"assignees\":[\"$worker\"]}"
+				   jb_comment "$repo" "$num" "Picked up by the dispatcher; a worker will take it shortly. I will report here."
+				   queue_job work "$proj" "$repo" "$num" "$title" "$body" ;;
+			esac
+		done
+	done
+}
+pushmetrics() {
+	local body="" key line series val now f n q=0 t=0
+	declare -A SUM=()
+	if [[ -e $SITE_JOBS/metrics.log ]]; then
+		while read -r line; do series=${line% *}; val=${line##* }; SUM[$series]=$((${SUM[$series]-0} + val)); done < "$SITE_JOBS/metrics.log"
+		for key in "${!SUM[@]}"; do n=${key%%\{*}; case $n in *_sum|*_count) ;; *) n=${n}_total ;; esac; body="$body$n{${key#*\{} ${SUM[$key]}"$'\n'; done
+	fi
+	for key in "${!SC[@]}"; do body="${body}agent_tickets{project=\"${key%%|*}\",state=\"${key#*|agent:}\"} ${SC[$key]}"$'\n'; done
+	for f in "$SITE_JOBS"/queued/*.json; do [[ -e $f ]] && q=$((q + 1)); done
+	for f in "$SITE_JOBS"/taken/*.json; do [[ -e $f ]] && t=$((t + 1)); done
+	body="${body}agent_queue_depth $q"$'\n'"agent_running $t"$'\n'"agent_capacity ${JB_CFG["max_concurrent"]-5}"$'\n'"agent_dispatcher_last_pass_seconds ${EPOCHREALTIME%.*}"$'\n'
+	[[ $live == 1 && -n ${VM_URL-} ]] || return 0
+	JB_R := fetch post "$VM_URL/api/v1/import/prometheus" -d "$body" -t 10
+}
+while true; do
+	pass
+	(( live )) && save_seen
+	pushmetrics
+	[[ $once == 1 ]] && break
+	sleepms $((interval * 1000))
+done

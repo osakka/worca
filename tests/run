@@ -1,0 +1,14 @@
+#!/usr/bin/hibr
+# tests/run: every WORCA test suite, against the stand-ins only (no forge, chat server or model). A change lands only when this passes.
+# usage: tests/run   env: MCP_CMD (the hibr mcp program, default `mcp` on PATH), TEST_PORT (passed on)
+strict
+need sys
+declare -g here r rc=0
+here=${0%/*}/..
+[[ $here == /* ]] || here=$PWD/$here
+for r in agents/tests/run chat/tests/run; do
+	echo "== $r"
+	hibr "$here/$r" || rc=1
+done
+(( rc == 0 )) && echo "all suites passed" || echo "a suite failed"
+exit $rc
