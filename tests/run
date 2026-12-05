@@ -6,7 +6,7 @@ need sys
 declare -g here r rc=0
 here=${0%/*}/..
 [[ $here == /* ]] || here=$PWD/$here
-for r in org/tests/run org/tests/plan org/tests/drivers agents/tests/run chat/tests/run chat/tests/approvals; do
+for r in org/tests/run org/tests/plan org/tests/drivers org/tests/generate agents/tests/run chat/tests/run chat/tests/approvals; do
 	echo "== $r"
 	hibr "$here/$r" || rc=1
 done

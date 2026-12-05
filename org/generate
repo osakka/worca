@@ -65,7 +65,7 @@ snapshot() {
 	U=(); json parse U "$(< "$snap.u")"
 	[[ $(json get U ".${G[chat][user]}.ours" 2> /dev/null) != true ]] || die "the generator's own account ${G[chat][user]} is in the worca group: it would act on itself"
 	# for our users: the stored secret, and the names their forge and chat accounts show (a half-made member is finished next run)
-	for h in $(json keys U .); do
+	for h in "${!U[@]}"; do
 		[[ $(json get U ".$h.ours") == true ]] || continue
 		if [[ -s ${G[secrets]}/$h.password ]]; then json parse U["$h"]["secret"] true; else json parse U["$h"]["secret"] false; fi
 		fg_name "$h" || die "forge: $FG_ERR"
