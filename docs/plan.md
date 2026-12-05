@@ -26,6 +26,13 @@ mutation that proves the test catches its loss.
    anything live.
 5. **Landing on main never deploys.** A release is a separate step, the owner's or a role he names. Every automatic path from a
    product's main to running systems gets a gate.
+6. **Who lands, per project** (2026-12-05): QA's approval lands a change, except on a project marked `owner_lands` (its main publishes
+   or deploys): there QA's approval waits for the owner (agent:owner), and only the owner's agent:approved lands it. A project whose
+   landing would deploy to running systems is not given to the dispatcher until a release gate exists.
+7. **Model and effort per job** (2026-12-05): the member's own setting, else its product's, else its role's default. All three live in
+   the organisation file.
+8. **One source of truth** (2026-12-05): every fact has one owner. The organisation file (in git) is the only place a person writes;
+   the generator is the only writer of everything derived from it; a "nothing to do" plan means the running systems match, not a copy.
 
 ## Probe the real forge first
 On a test repository: can a directory user log in to the forge; who can be an assignee; is time tracking on; does the issue timeline
@@ -38,12 +45,14 @@ name who assigned and who labelled; can a team grant issue rights without code w
 | 2 DONE 2026-12-05 | **Organisation file format and checker** (products, roles, members; one role each; tools named exist; no member QA's its own) | checker tests: every rule has a failing example |
 | 2b BUILT 2026-12-05 (live room waits for the owner) | **Approvals room**: owner-only, single-use replies to a proposal's id; the generator's change proposals go through it | a reply from anyone else, a reused reply, or a changed proposal is refused |
 | 3 DONE 2026-12-05 (the dispatcher's config moves to step 4) | **Generator**: file -> directory users, forge accounts and teams, chat accounts and room members | against the stand-ins (apply, a run failing half way, a second plan empty); then the owner's whole organisation on its first site, checked after: rights read back, a member cannot push, groups and rooms as planned |
-| 4 | **Members as themselves**: a key per job naming the member and its ticket (never a long-lived member key), its role's tool list enforced by the server, forge acts under its name with its own token; the table (org/table) the server and dispatcher read. Chat under its name comes with the chat tools (step 6) | stand-in forge and chat record the acting user; a tool outside the role is refused |
-| 5 | **New job kinds** from the table above, with the per-ticket cap | each event starts the right role; the cap stops a loop |
-| 6 | **New MCP tools**: ticket_create, ticket_label, ticket_assign, time_add, room_read, say, reply, patch_submit | each against the stand-ins, each refused for a role without it |
-| 7 | **Manifesto and role files**, and **talks with the owner**: a private room per member, rooms of a few, one room for all; a member drafts what it takes from a talk as a change to its entry or its role's handbook, for the owner to approve | each role's test job reads them and follows them on the stand-ins |
-| 8 | **Controls**: one pause switch for everything and one per member, in the file; a cap on concurrent jobs per member; member labels on metrics | pause stops new jobs at once; caps hold under load |
-| 9 | **A second engine** (only when a member uses one) | the runner's engine contract (today's stand-in model) passes for it |
+| 4 DONE 2026-12-05 | **Members as themselves**: a key per job naming the member and its ticket (never a long-lived member key), its role's tool list enforced by the server, forge acts under its name with its own token; the table (org/table) the server and dispatcher read. Then owner_lands (decision 6) | stand-in forge and chat record the acting user; a tool outside the role is refused; on the first site, one ticket built, reviewed and landed under the members' names |
+| 5 | **One source of truth**: the dispatcher's project list (repo, room, owner_lands), the forge labels and the dispatcher's write access are derived from the organisation file by the generator (products gain the fields they need); the dispatcher is declared in the site config once; the plan reads the running server's table and version back and counts a difference as work | a product added to the file is everywhere after one apply, with nothing written by hand; a server running an older table shows up in the next plan |
+| 6 | **Worca as a product**: an ADR per decision (docs/adr), numbered releases with a changelog, a package in the hibr catalogue, sites install a release (never a checkout), a roadmap, contributor rules, a site guide | a site moves from one release to the next by its version alone; every decision above has its ADR |
+| 7 | **Management API, MCP and web UI** (one core; hibr): see members, roles, models, queues, jobs, landings, cost; propose a change to the organisation file (shown as its exact difference and hash); approve (the same record as the approvals room); pause and resume. No store of its own: the file in git is the truth, queues and jobs are read live; the generator stays the only writer. Staff never reach it | every face goes through the same checks; a change applies only after the owner's approval of its hash; a member's key is refused everywhere in it |
+| 8 | **Organised work**: the product manager and the delivery manager keep each product's backlog on one standing backlog ticket, order it, split what is too big, and the delivery manager marks the next ticket ready and assigns an engineer; new job kinds (criteria, backlog round, architect's answer, an engineer's question through the delivery manager), at most 20 jobs per ticket; the tools they need (ticket_create, ticket_label, ticket_assign); model and effort per job (decision 7); one pause switch for all new work | each event starts the right role on the stand-ins; the cap stops a loop; pause stops new jobs at once; a job runs with the model and effort the file gives it |
+| 9 | **Talks with the owner and the chat tools**: room_read, say, reply; a private room per member, rooms of a few, one room for all; a member drafts what it takes from a talk as a change to its entry or its role's handbook, for the owner to approve; manifesto and role files | each role's test job reads them and follows them on the stand-ins |
+| 10 | **More controls**: a pause per member, a cap on concurrent jobs per member, member labels on metrics, time_add, patch_submit | caps hold under load |
+| 11 | **A second engine** (only when a member uses one) | the runner's engine contract (today's stand-in model) passes for it |
 
 ## Not in this plan
-A web page, a tracker, project boards, private memory for members.
+A tracker or project boards of its own (the forge is the tracker), private memory for members.
