@@ -68,7 +68,7 @@ git -C "$T/seed" add .
 git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m seed
 git -C "$T/seed" push -q origin HEAD:main
 printf 'worker-token\n' > "$T/forge.token"
-printf '{"forge":"%s","worker":"claude-worker","trusted_label_setters":["owner"],"max_concurrent":2,"per_project":1,"ready_label":"agent:ready","max_turns":5,"review_max_turns":5,"max_review_rounds":2,"job_minutes":%s,"chat":{"url":"http://127.0.0.1:%s","user":"claude-worker","owner":"@owner:chat.test"},"projects":{"sandbox":{"repo":"o/r","room":"#agents:chat.test"}}}\n' "$forge" 1 $((port + 7)) > "$T/projects.json"
+printf '{"forge":"%s","worker":"claude-worker","trusted_label_setters":["owner"],"max_concurrent":2,"per_project":1,"ready_label":"agent:ready","max_turns":5,"review_max_turns":5,"max_review_rounds":2,"job_minutes":%s,"chat":{"url":"http://127.0.0.1:%s","user":"claude-worker","owner":"@owner:chat.test"},"projects":{"sandbox":{"repo":"o/r","room":"#agents:chat.test","owner_lands":false}}}\n' "$forge" 1 $((port + 7)) > "$T/projects.json"
 # the stand-in chat server (chat/tests/stand-in-matrix) on port+7: the dispatcher posts ticket state changes into #agents as claude-worker
 mkdir -p "$T/mx"
 printf 'claude-worker\n' > "$T/mx/user"; printf 'chat-pw\n' > "$T/mx/password"; printf 'chat-pw\n' > "$T/chat.password"
@@ -367,7 +367,7 @@ done_with 27
 # ---- 28. a repo where only the owner lands: QA's approval waits for the owner; the dispatcher's own approval does not count ----
 relabel() { local v; v=$(< "$T/forge/issue-$1.json"); v=${v%%,\"labels\"*}; printf '%s,"labels":[{"name":"%s"}]}\n' "$v" "$2" > "$T/forge/issue-$1.json"; printf '[{"type":"label","label":{"name":"%s"},"user":{"login":"%s"}}]' "$2" "$3" > "$T/forge/timeline-$1.json"; }
 cp "$T/projects.json" "$T/projects.keep"
-v=$(< "$T/projects.json") f='"repo":"o/r",' r='"repo":"o/r","owner_lands":true,'
+v=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":true'
 [[ $v == *"$f"* ]] || bad "28 test bug: no o/r project"
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 issue 28 '[[change]]' agent:ready owner
@@ -380,6 +380,26 @@ relabel 28 agent:approved owner
 dispatch
 check "28 the owner's agent:approved lands it" '[[ $(state 28) == closed && $(comments 28) == *"Landed on main"* ]]'
 cp "$T/projects.keep" "$T/projects.json"
+
+# ---- 29. a project that does not say who lands: the owner does ----
+v=$(< "$T/projects.json") f=',"owner_lands":false' r=''
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+issue 29 '[[change]]' agent:ready owner
+round
+check "29 no landing rule given: QA's approval waits for the owner" 'has_label 29 agent:owner && [[ $(state 29) == open ]]'
+cp "$T/projects.keep" "$T/projects.json"
+done_with 29
+
+# ---- 30. the table's projects (from the organisation file) replace projects.json's, read again every pass ----
+cp "$T/table.json" "$T/table.keep"
+v=$(< "$T/table.json"); printf '%s\n' "${v%\}},\"projects\":{\"r\":{\"repo\":\"o/r\",\"product\":\"sandbox\",\"room\":\"#agents\",\"owner_lands\":true}}}" > "$T/table.json"
+issue 30 '[[change]]' agent:ready owner
+dispatch
+f=""; for v in "$T"/jobs/queued/*.r.30.json; do [[ -e $v ]] && f=$v; done
+check "30 the project comes from the table: the job is the table's project r" '[[ -n $f ]]'
+cp "$T/table.keep" "$T/table.json"
+done_with 30
+for v in "$T"/jobs/queued/*.r.30.json; do rm -f "$v"; done
 
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'

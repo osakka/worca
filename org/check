@@ -4,7 +4,9 @@
 # rule below has a failing example in org/tests/run.
 #   top level   exactly: owner, products, roles, members
 #   owner       the directory user whose word starts work and approves (never a member)
-#   products    name (unique), repos (org/name, each in one product only), room (#name), deploys (true when landing there deploys)
+#   products    name (unique), repos (org/name, each in one product only), room (#name), deploys (true when landing there deploys),
+#               lands (optional: "owner", the default, or "qa": who approves a landing); a repo's name after the org is lower case
+#               letters, digits and -, and no two repos share it
 #   roles       name (unique, one of Worca's roles), may (MCP tools that exist on Worca's server), tier (fixed by the role: assistant ->
 #               assistant, maintainer -> maintainer, every other role -> product; a different tier is refused)
 #   members     handle (unique, a valid user name, not the owner), name, role (exists), products (exist, or ["*"]), skills (at least
@@ -16,7 +18,7 @@ app worca-org-check 1.0.0
 strict
 need sys
 declare -g file=${1:?usage: org/check FILE} here n i j k v t r p h problems=0 line
-declare -gA D TOOL SEEN ROLE PROD REPO HANDLE COVER
+declare -gA D TOOL SEEN ROLE PROD REPO HANDLE COVER SHORT
 declare -ga ROLES=(assistant product-manager architect delivery-manager engineer qa maintainer) TIERS=(product maintainer assistant)
 declare -ga ENGINES=(claude) NEEDED=(product-manager architect delivery-manager qa engineer)
 here=${0%/*}/..
@@ -58,6 +60,10 @@ for ((i = 0; i < n; i++)); do
 			[[ $r =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { bad "product $p: repo '$r' is not org/name"; continue; }
 			[[ -z ${REPO[$r]-} ]] || bad "product $p: repo $r already belongs to product ${REPO[$r]}"
 			REPO[$r]=$p
+			# the name after the org names the dispatcher's project and goes in job ids: lower case, digits and -, one repo per name
+			[[ ${r#*/} =~ ^[a-z0-9-]+$ ]] || bad "product $p: repo $r: the name after the org must be lower case letters, digits and -"
+			[[ -z ${SHORT[${r#*/}]-} || ${SHORT[${r#*/}]} == "$r" ]] || bad "product $p: repo $r has the same name as ${SHORT[${r#*/}]}"
+			SHORT[${r#*/}]=$r
 		done
 	else
 		bad "product $p: repos must be a non-empty list"
@@ -66,7 +72,9 @@ for ((i = 0; i < n; i++)); do
 	t=$(json type D ".products[$i].deploys")
 	[[ $t == boolean ]] || bad "product $p: deploys must be true or false"
 	read -r -a k <<< "$(json keys D ".products[$i]")"
-	for v in "${k[@]}"; do isin "$v" name repos room deploys || bad "product $p: unknown key $v"; done
+	for v in "${k[@]}"; do isin "$v" name repos room deploys lands || bad "product $p: unknown key $v"; done
+	t=$(json type D ".products[$i].lands" 2> /dev/null)
+	[[ -z $t || $t == null ]] || [[ ${D[products][$i][lands]} == owner || ${D[products][$i][lands]} == qa ]] || bad "product $p: lands must be owner or qa"
 done
 
 # roles

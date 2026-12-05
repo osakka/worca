@@ -25,8 +25,9 @@ ticket only. Every call is checked against the table (SITE_TABLE, made by the ge
 in it, work on the ticket's repo, and its role's tool list must hold the tool. The patch and the question (the engineer's) and the review
 (QA's) are posted by job_done as the member, with its own token; labels, landing and the dispatcher's notes stay with the dispatcher.
 
-On a project marked `"owner_lands": true` in projects.json (a repo whose main publishes or deploys), QA's approval moves the ticket to
-agent:owner with a note, and the dispatcher lands only on an agent:approved the owner set; elsewhere QA's approval lands it.
+The projects come from the table (the organisation file's products: one project per repo, none for a product whose landing deploys).
+A project lands only with the owner's approval unless its product says `"lands": "qa"`: there QA's approval lands it; elsewhere QA's
+approval moves the ticket to agent:owner with a note, and the dispatcher lands only on an agent:approved the owner set.
 
 ## Not tools (on purpose)
 Pushing, landing, labelling work in or out, and anything outside the job: the dispatcher and the owner do those.

@@ -36,6 +36,9 @@ refuses "a product without a name" "$(with '"name": "recipes", ' '')" "product 2
 refuses "a product name used twice" "$(with '"name": "recipes"' '"name": "shell"')" "product shell: the name is used twice"
 refuses "a repo that is not org/name" "$(with '"acme/recipes"' '"recipes"')" "repo 'recipes' is not org/name"
 refuses "a repo in two products" "$(with '"acme/recipes"' '"acme/shell"')" "repo acme/shell already belongs to product shell"
+refuses "who lands: only owner or qa" "$(with '"room": "#shell", "deploys": false' '"room": "#shell", "deploys": false, "lands": "anyone"')" "lands must be owner or qa"
+refuses "a repo name with capitals (it names the project and goes in job ids)" "$(with '"acme/shell-apps"' '"acme/Shell-apps"')" "the name after the org must be lower case"
+refuses "two repos with the same name in different orgs" "$(with '"acme/shell-apps"' '"other/recipes"')" "has the same name as"
 refuses "a product without repos" "$(with '"repos": ["acme/recipes"]' '"repos": []')" "product recipes: repos must be a non-empty list"
 refuses "a room without #" "$(with '"room": "#shell", "deploys": false' '"room": "shell", "deploys": false')" "room must be a room alias"
 refuses "deploys missing" "$(with ', "deploys": true' '')" "product recipes: deploys must be true or false"
@@ -77,5 +80,14 @@ refuses "an engineer on \"*\" is not an engineer of record" "$(with '"role": "en
 run "$(with '"role": "qa", "products": ["shell", "recipes"]' '"role": "qa", "products": ["*"]')"
 if [[ $rc == 0 ]]; then ok "\"*\" covers every product"; else bad "\"*\" covers every product" "$out"; fi
 
+# the dispatcher's projects in the table: one per repo, none for a product whose landing deploys; the owner lands unless lands is qa
+declare -gA TP
+printf '%s\n' "$ex" > "$T/ex.json"
+json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"
+if [[ ${TP[projects][shell][repo]-} == acme/shell && ${TP[projects][shell-apps][room]-} == "#shell" && ${TP[projects][shell][owner_lands]-} == true && $(json type TP .projects.recipes 2> /dev/null) != object ]]; then ok "table: a project per repo, the owner lands by default, none for a product that deploys"; else bad "table projects" "$(json emit TP)"; fi
+f='"room": "#shell", "deploys": false' r='"room": "#shell", "deploys": false, "lands": "qa"'
+printf '%s\n' "${ex/"$f"/"$r"}" > "$T/qa.json"
+TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/qa.json")"
+if [[ ${TP[projects][shell][owner_lands]-} == false ]]; then ok "table: lands qa lets QA's approval land"; else bad "table lands qa" "$(json emit TP)"; fi
 echo "$passes passed, $fails failed (files in $T)"
 (( fails == 0 ))

@@ -27,10 +27,16 @@ interval=${AGENT_POLL:-30}
 . "${0%/*}/jobs.lib"
 owner=${JB_CFG["trusted_label_setters"][0]}
 worker=${JB_CFG["worker"]}
-pk=$(json keys JB_CFG .projects)
-# hibr does not split an unquoted expansion in a for loop: a real array
-read -r -a pa <<< "$pk"
-for p in "${pa[@]}"; do PI[$p]=${JB_CFG["projects"][$p]["repo"]}; done
+# the projects and their repos, again every pass (the table may have changed them)
+projects() {
+	local p pk
+	pk=$(json keys JB_CFG .projects)
+	# hibr does not split an unquoted expansion in a for loop: a real array
+	pa=(); PI=()
+	read -r -a pa <<< "$pk"
+	for p in "${pa[@]}"; do PI[$p]=${JB_CFG["projects"][$p]["repo"]}; done
+}
+projects
 mkdir -p "$SITE_JOBS/queued" "$SITE_JOBS/taken" "$SITE_JOBS/done"
 
 # ---- chat: each agent-label change, and each landing, as one short line in the project's room (projects.json: chat, and room per project).
@@ -50,6 +56,8 @@ fi
 # note PROJECT TEXT: one line into the project's room
 note() {
 	local proj=$1 room=${JB_CFG["projects"][$1]["room"]-}
+	# a room from the table is the alias alone (#name): on the chat server named in projects.json (chat.server)
+	[[ -z $room || $room == *:* || -z ${JB_CFG["chat"]["server"]-} ]] || room+=":${JB_CFG["chat"]["server"]}"
 	(( chat && live )) && [[ -n $room ]] || return 0
 	if [[ -z ${RID[$proj]-} ]]; then
 		mx_room "$room" "${JB_CFG["chat"]["owner"]}" "${room%%:*}" "Agent work: ticket state changes and landings, posted by the dispatcher. Work starts only from a ticket label." || { echo "  chat: no room $room (HTTP $MX_RS)"; return 0; }
@@ -234,6 +242,7 @@ pass() {
 	local proj repo n i num title body lbls nl k act who
 	SC=()
 	jb_table
+	projects
 	# which tickets have a job, taken BEFORE the tickets are listed: a job that finishes during the pass leaves a stale label, and must not get a second job
 	jb_busy_set
 	requeue_stale

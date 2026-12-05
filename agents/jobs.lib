@@ -11,7 +11,15 @@ declare -gA JB_R JB_L JB_O JB_J JB_CFG
 declare -g JB_RS JB_RB FETCH_STATUS JB_AS=""
 declare -gA JB_TB
 # the table is read again at every dispatcher pass (mcp loads the tool file, and so this, for every call), so a new organisation takes effect without a restart
-jb_table() { JB_TB=(); json parse JB_TB < "${SITE_TABLE:?SITE_TABLE is not set}"; }
+# The table's projects (made by the generator from the organisation file: repo, product, room, owner_lands) replace projects.json's, so
+# a site writes its projects in one place; a table without them leaves projects.json's (a site not yet on the generator's projects).
+jb_table() {
+	JB_TB=(); json parse JB_TB < "${SITE_TABLE:?SITE_TABLE is not set}"
+	if [[ $(json type JB_TB .projects 2> /dev/null) == object ]]; then
+		JB_CFG=(); json parse JB_CFG < "${SITE_PROJECTS:?SITE_PROJECTS is not set}"
+		json parse JB_CFG["projects"] "$(json get JB_TB .projects)"
+	fi
+}
 jb_table
 # the member for a job: ROLE (engineer or qa), REPO and the ticket's ASSIGNEE -> the assignee when it has that role on that repo (the owner, or
 # later the delivery manager, chose it; a rework stays with it), else the first member by handle with that role on that repo; none: return 1
@@ -37,7 +45,8 @@ jb_works_on() {
 }
 # whether PROJECT lands only with the owner's approval (projects.json: "owner_lands": true; for a repo whose main publishes or deploys):
 # QA's approval then only says the change is ready for the owner, and agent:approved counts only when the owner set it
-jb_owner_lands() { [[ ${JB_CFG["projects"][$1]["owner_lands"]-false} == true ]]; }
+# (unset means the owner lands: only an explicit false lets QA's approval land)
+jb_owner_lands() { [[ ${JB_CFG["projects"][$1]["owner_lands"]-true} != false ]]; }
 # whether HANDLE's role may call TOOL
 jb_may() {
 	local h=$1 tool=$2 i

@@ -3,7 +3,10 @@
 # that says, for each generated member: its role, the products and repos it works on, and the tools it may call (its role's "may").
 # Maintainers are not in it (they are not generated and take no jobs). The output is the same for the same file, so the generator can
 # compare it with the copy in place and write it only when it differs.
-#   org/table ORG-FILE   -> {"members":{"HANDLE":{"role":R,"products":[..],"repos":[..],"may":[..]}, ..}}  (one line)
+#   org/table ORG-FILE   -> {"members":{"HANDLE":{"role":R,"products":[..],"repos":[..],"may":[..]}, ..},
+#                           "projects":{"NAME":{"repo":"org/NAME","product":P,"room":"#room","owner_lands":B}, ..}}  (one line)
+# projects: one per repo of every product whose landing does not deploy (deploys: those are not the dispatcher's until a release gate
+# exists); owner_lands is true unless the product says "lands": "qa".
 # A member whose products are "*" works on every product.
 app worca-org-table 1.0.0
 strict
@@ -33,4 +36,15 @@ for ((m = 0; m < $(json len O .members); m++)); do
 	done
 	out+="${out:+,}\"$h\":{\"role\":\"$r\",\"products\":[$prods],\"repos\":[$repos],\"may\":[${MAY[$r]}]}"
 done
-printf '{"members":{%s}}\n' "$out"
+# the dispatcher's projects
+declare -g pr=""
+for ((i = 0; i < $(json len O .products); i++)); do
+	[[ ${O[products][$i][deploys]} == true ]] && continue
+	p=${O[products][$i][name]} k=true
+	[[ ${O[products][$i][lands]-owner} == qa ]] && k=false
+	for ((j = 0; j < $(json len O ".products[$i].repos"); j++)); do
+		r=${O[products][$i][repos][$j]}
+		pr+="${pr:+,}\"${r#*/}\":{\"repo\":\"$r\",\"product\":\"$p\",\"room\":\"${O[products][$i][room]}\",\"owner_lands\":$k}"
+	done
+done
+printf '{"members":{%s},"projects":{%s}}\n' "$out" "$pr"
