@@ -52,6 +52,8 @@ handle() {
 	fi
 	echo "${who:-nobody} $m $p" >> "$ST/requests"
 	[[ -n $who ]] || { reply "401 Unauthorized" '{"message":"unauthorized"}'; return; }
+	# a test flag: member logins refused (the forge failing part way through a run)
+	[[ $who != owner && -n $who && -e $ST/refuse-members ]] && { reply "503 Service Unavailable" '{"message":"down"}'; return; }
 	if [[ $who != owner ]]; then
 		# a member: its first login makes its account
 		[[ -e $ST/user-$who.json ]] || printf '{"login":"%s","full_name":"%s","description":""}\n' "$who" "$who" > "$ST/user-$who.json"
@@ -69,6 +71,9 @@ handle() {
 		return
 	fi
 	case "$m $p" in
+		"GET /users/"*)
+			u=${p#/users/}
+			if [[ -e $ST/user-$u.json ]]; then reply "200 OK" "$(< "$ST/user-$u.json")"; else reply "404 Not Found" '{"message":"user does not exist"}'; fi ;;
 		"GET /orgs/"*"/teams")
 			: > "$ST/teams.lines"
 			for f in "$ST"/team-*.json; do [[ -e $f ]] && { printf '%s\n' "$(< "$f")" >> "$ST/teams.lines"; }; done

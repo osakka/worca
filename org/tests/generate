@@ -42,7 +42,7 @@ up "http://127.0.0.1:$port/"; up "http://127.0.0.1:$((port + 1))/"; up "http://1
 
 gen plan
 n=0; while IFS= read -r line; do n=$((n + 1)); done <<< "$out"
-check "1 plan: everything from nothing (34 actions, users first)" '[[ $rc == 0 && $n == 34 && ${out%%$'"'"'\n'"'"'*} == "user-create	ada	Ada Lind (AI)	staff,worca" ]]' "rc=$rc n=$n ${out:0:300}"
+check "1 plan: everything from nothing (40 actions, users first)" '[[ $rc == 0 && $n == 40 && ${out%%$'"'"'\n'"'"'*} == "user-create	ada	Ada Lind (AI)	staff,worca" ]]' "rc=$rc n=$n ${out:0:300}"
 check "2 plan changes nothing" '[[ $(writes) == 0 ]]' "$(cat_all)"
 gen apply 0000000000000000000000000000000000000000000000000000000000000000
 check "3 apply with a hash that is not the file's: refused, nothing done" '[[ $rc != 0 && $out == *"nothing done"* && $(writes) == 0 ]]' "rc=$rc $out"
@@ -50,8 +50,14 @@ check "3 apply with a hash that is not the file's: refused, nothing done" '[[ $r
 if ! sha := bytes sha256 -f "$T/organization.json" 2> /dev/null; then
 	bad "4-9 apply: NOT RUN, this hibr has no 'bytes sha256' (needs 0.99.576)"
 else
+	: > "$T/forge/refuse-members"
 	gen apply "$sha"
-	check "4 apply with the approved hash: done, and a fresh plan is empty" '[[ $rc == 0 && $out == *"applied: the systems match the organisation file"* ]]' "rc=$rc $out"
+	check "4 a run that fails half way (the forge refuses member logins) stops at the first failure" '[[ $rc != 0 && $out == *"user-accounts"* && -e $T/dir/user-mira.json ]]' "rc=$rc $out"
+	rm -f "$T/forge/refuse-members"
+	gen plan
+	check "4b the next plan finishes the half-made members (their accounts), and nothing twice" '[[ $rc == 0 && $out == *"user-accounts	ada"* && $out != *"user-create"* ]]' "rc=$rc $out"
+	gen apply "$sha"
+	check "4c apply with the approved hash: done, and a fresh plan is empty" '[[ $rc == 0 && $out == *"applied: the systems match the organisation file"* ]]' "rc=$rc $out"
 	R=(); json parse R "$(< "$T/dir/user-mira.json")"
 	check "5 members are in the directory: staff + worca, (AI)" '[[ ${R[primarygroup]} == 10001 && ${R[secondary_groups][0]} == 10020 && ${R[sn]} == "(AI)" ]]'
 	R=(); json parse R "$(< "$T/forge/user-mira.json")"

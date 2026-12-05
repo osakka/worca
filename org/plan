@@ -11,13 +11,18 @@
 #   forge               one team per product: read the product's repos, write issues (landing is the dispatcher's alone)
 #   chat                a product's room holds its product manager, architect and delivery manager, and the assistant is in every room
 # snapshot (JSON):
-#   { "users": { "HANDLE": { "ours": true, "disabled": false, "display": "Ada Lind (AI)", "groups": ["staff", "worca"] } },
+#   { "users": { "HANDLE": { "ours": true, "disabled": false, "display": "Ada Lind (AI)", "groups": ["staff", "worca"],
+#                            "secret": true, "forge": "Ada Lind (AI)", "chat": "Ada Lind (AI)" } },
+#   (for our users only: whether its stored app password exists, and the names its forge and chat accounts show, null when there is no
+#   account yet; so a member half made by a failed run is finished by the next)
 #     "teams": { "PRODUCT": { "repos": ["org/name"], "members": ["handle"] } },
 #     "rooms": [ { "room": "#alias", "members": ["handle"] } ],
 #     "keys":  ["handle"] }
 #   "ours" is true only for a user in the worca group (the drivers decide it; the plan trusts nothing else)
 # actions (tab separated):
 #   user-create HANDLE DISPLAY GROUPS   user-update HANDLE DISPLAY GROUPS   user-disable HANDLE   user-enable HANDLE
+#   user-secret HANDLE (a new app password: the stored one is missing)    user-accounts HANDLE DISPLAY (log in once as it: make or rename
+#   its forge and chat accounts)
 #   key-create HANDLE                   team-create PRODUCT                 team-repo PRODUCT REPO     team-repo-remove PRODUCT REPO
 #   team-add PRODUCT HANDLE             team-remove PRODUCT HANDLE          room-invite ROOM HANDLE    room-remove ROOM HANDLE
 #   room-create ROOM                    (a room the snapshot does not list; the driver makes it private, the owner invited with full power)
@@ -90,8 +95,12 @@ for h in "${!WANT_USER[@]}"; do
 		v=$(json get S ".users.$h.display" 2> /dev/null)
 		g=""; for ((j = 0; j < $(json len S ".users.$h.groups" 2> /dev/null || echo 0); j++)); do g+="${g:+,}$(json get S ".users.$h.groups[$j]")"; done
 		[[ $v == "${WANT_USER[$h]}" && $g == "$GROUPS" ]] || act user-update "$h" "${WANT_USER[$h]}" "$GROUPS"
+		[[ $(json get S ".users.$h.secret" 2> /dev/null) == true ]] || act user-secret "$h"
+		[[ $(json get S ".users.$h.forge" 2> /dev/null) == "${WANT_USER[$h]}" && $(json get S ".users.$h.chat" 2> /dev/null) == "${WANT_USER[$h]}" ]] ||
+			act user-accounts "$h" "${WANT_USER[$h]}"
 	else
 		act user-create "$h" "${WANT_USER[$h]}" "$GROUPS"
+		act user-accounts "$h" "${WANT_USER[$h]}"
 	fi
 done
 for h in "${keys[@]}"; do
@@ -140,7 +149,7 @@ done
 
 # the order they must run in: users before keys, teams and rooms; within a kind, sorted so a plan is the same every time
 declare -ga KIND
-for v in user-create user-enable user-update key-create team-create team-repo team-add room-create room-invite room-remove team-remove team-repo-remove user-disable; do
+for v in user-create user-enable user-update user-secret user-accounts key-create team-create team-repo team-add room-create room-invite room-remove team-remove team-repo-remove user-disable; do
 	KIND=()
 	for t in "${OUT[@]}"; do [[ ${t%%$TAB*} == "$v" ]] && KIND+=("$t"); done
 	# insertion sort (a plan is small)

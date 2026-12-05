@@ -1,6 +1,7 @@
 # forge.lib: the generator's forge driver (a Gitea-style API). Sourced by org/generate.
 #   fg_init URL TOKEN_FILE ORG SECRETS_DIR   the forge, the organisation owner's token (a file), the organisation, the members' secrets
 #   fg_snapshot                              prints the snapshot's "teams" object: every team in ORG with its repos and members
+#   fg_name HANDLE                           its forge account's full name in FG_NAME (empty: no account yet)
 #   fg_account HANDLE DISPLAY                logs in once as the member (its directory app password from SECRETS_DIR/HANDLE.password),
 #                                            which makes its forge account, and sets its full name and profile to say it is an AI
 #   fg_team_create PRODUCT                   a team that reads its repos' code and writes issues; nothing else (landing is the dispatcher's)
@@ -86,6 +87,15 @@ fg_snapshot() {
 	done
 	printf '{%s}' "$out"
 }
+
+# the full name of HANDLE's forge account, in FG_NAME; empty when it has no account yet
+fg_name() {
+	FG_NAME=""
+	fg_call get "/users/$1" && { FG_J=(); json parse FG_J "$FG_BODY"; FG_NAME=${FG_J[full_name]-}; return 0; }
+	[[ $FG_RS == 404 ]] && return 0
+	return 1
+}
+declare -g FG_NAME=""
 
 fg_account() {
 	fg_call get /user "" "$1" || return 1

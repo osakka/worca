@@ -29,7 +29,7 @@ if [[ $rc == 0 && ${out%%$'\n'*} == "user-create ada Ada Lind (AI) staff,worca" 
 	ok "2 from nothing: users first, room members last"
 else bad "2 from nothing"; fi
 n=0; while read -r line; do n=$((n + 1)); done <<< "$out"
-if (( n == 34 )); then ok "2b from nothing: 6 users, 6 keys, 2 teams, 3 repos, 12 team members, 1 room, 4 room members (34)"; else bad "2b 34 actions (got $n)"; fi
+if (( n == 40 )); then ok "2b from nothing: 6 users and their accounts, 6 keys, 2 teams, 3 repos, 12 team members, 1 room, 4 room members (40)"; else bad "2b 40 actions (got $n)"; fi
 
 # own accounts only
 plan "$ex" "$(sub "$cv" '"ada":    { "ours": true' '"ada":    { "ours": false')"
@@ -65,7 +65,14 @@ expect "9 a group added by hand is taken away again (the groups are fixed)" "use
 plan "$ex" "$(sub "$cv" '"display": "Ada Lind (AI)"' '"display": "Ada Lind"')"
 expect "10 a display name without (AI) is corrected" "user-update ada Ada Lind (AI) staff,worca"
 plan "$(sub "$ex" '"name": "Ada Lind"' '"name": "Ada Lind-Berg"')" "$cv"
-expect "11 a renamed member is updated, still with (AI)" "user-update ada Ada Lind-Berg (AI) staff,worca"
+expect "11 a renamed member is updated, still with (AI), and its forge and chat names follow" "user-update ada Ada Lind-Berg (AI) staff,worca
+user-accounts ada Ada Lind-Berg (AI)"
+plan "$ex" "$(sub "$cv" '"display": "Ada Lind (AI)",    "groups": ["staff", "worca"], "secret": true' '"display": "Ada Lind (AI)",    "groups": ["staff", "worca"], "secret": false')"
+expect "11b a member whose stored password is missing (a run failed half way) gets a new one" "user-secret ada"
+plan "$ex" "$(sub "$cv" '"forge": "Ada Lind (AI)", "chat": "Ada Lind (AI)"' '"forge": null, "chat": "Ada Lind (AI)"')"
+expect "11c a member with no forge account yet (a run failed half way) logs in to make it" "user-accounts ada Ada Lind (AI)"
+plan "$ex" "$(sub "$cv" '"forge": "Ada Lind (AI)", "chat": "Ada Lind (AI)"' '"forge": "Ada Lind (AI)", "chat": "ada"')"
+expect "11d a chat name that is not the member's is set again" "user-accounts ada Ada Lind (AI)"
 
 # forge and chat: only ours are taken out
 plan "$ex" "$(sub "$cv" '"members": ["mira", "elena", "viktor", "tomas", "ada", "greta"] },

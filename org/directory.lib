@@ -3,6 +3,7 @@
 #   dir_snapshot                             prints the snapshot's "users" object (every user; "ours" = in the worca group)
 #   dir_create HANDLE DISPLAY                makes the user (groups staff + worca, a login shell and home) and its app password, which
 #                                            goes straight to SECRETS_DIR/HANDLE.password (mode 600) and is never printed
+#   dir_secret HANDLE                        a new app password for it, to SECRETS_DIR/HANDLE.password (when the stored one is missing)
 #   dir_update HANDLE DISPLAY                sets the display name and the fixed groups, keeping every other field (the API replaces
 #                                            the whole entry, so it reads, changes and writes it back)
 #   dir_disable HANDLE / dir_enable HANDLE
@@ -71,6 +72,13 @@ dir_create() {
 	dir_groups || return 1
 	[[ $d == *" (AI)" ]] || { DR_ERR="display name '$d' does not end in (AI)"; return 1; }
 	dir_call post /v1/ldap/users "{\"name\":$(mx_js "$h"),\"primarygroup\":$DR_STAFF,\"secondary_groups\":[$DR_WORCA],\"givenname\":$(mx_js "${d% (AI)}"),\"sn\":\"(AI)\",\"loginshell\":\"/usr/bin/bash\",\"homedirectory\":\"/home/$h\"}" || return 1
+	dir_secret "$h"
+}
+
+# a new app password for HANDLE, straight to SECRETS_DIR/HANDLE.password (mode 600); never printed
+dir_secret() {
+	local h=$1 pw f=$DR_SECRETS/$1.password
+	local -A K
 	dir_call post "/v1/ldap/users/$h/app-passwords" '{"name":"worca"}' || return 1
 	K=(); json parse K "$DR_BODY"; pw=${K[password]-}; K=(); DR_BODY=""
 	[[ -n $pw ]] || { DR_ERR="the app password for $h came back empty"; return 1; }

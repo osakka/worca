@@ -44,6 +44,8 @@ handle() {
 			[[ -n ${DIR_STATE-} && -s $DIR_STATE/apppw-$u && ${B[password]} == "pw-$u-$(< "$DIR_STATE/apppw-$u")" ]]; then
 			n := bytes rand 8
 			echo "@$u:chat.test" > "$ST/tok-$n"
+			# the first login makes the account (display name: the user name)
+			[[ -e $ST/name-$u:chat.test ]] || printf '%s\n' "$u" > "$ST/name-$u:chat.test"
 			reply "200 OK" "{\"access_token\":\"$n\",\"user_id\":\"@$u:chat.test\"}"
 		else reply "403 Forbidden" '{"errcode":"M_FORBIDDEN"}'; fi
 		return
@@ -87,6 +89,9 @@ handle() {
 			B=(); json parse B "$body"
 			if [[ $p == */invite ]]; then echo "${B[user_id]} invite" >> "$ST/members-$id"; else echo "${B[user_id]} leave" >> "$ST/members-$id"; fi
 			reply "200 OK" '{}' ;;
+		"GET /profile/"*"/displayname")
+			u=${p#/profile/@}; u=${u%/displayname}
+			if [[ -e $ST/name-$u ]]; then reply "200 OK" "{\"displayname\":\"$(< "$ST/name-$u")\"}"; else reply "404 Not Found" '{"errcode":"M_NOT_FOUND"}'; fi ;;
 		"PUT /profile/"*"/displayname")
 			u=${p#/profile/}; u=${u%/displayname}
 			[[ $u == "$me" ]] || { reply "403 Forbidden" '{"errcode":"M_FORBIDDEN"}'; return; }

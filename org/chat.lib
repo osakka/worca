@@ -5,6 +5,7 @@
 #                                      (call mx_init for the generator's account first)
 #   ch_snapshot ROOM...                prints the snapshot's "rooms" list: each ROOM (#name) that exists, with its joined and invited
 #                                      members' handles (ids on SERVER only)
+#   ch_name HANDLE                     its chat display name in CH_NAME (empty: no account yet)
 #   ch_account HANDLE DISPLAY          logs in once as the member (its directory app password), which makes its chat account, and sets
 #                                      its display name
 #   ch_room_create ROOM                a private room, the owner invited with full power (matrix.lib mx_room)
@@ -72,6 +73,16 @@ ch_as() {
 	[[ $CH_RS == 200 ]] || { CH_ERR="$1 $2: HTTP $CH_RS"; return 1; }
 }
 ch_logout() { [[ -n $CH_TOKEN ]] && ch_as post /_matrix/client/v3/logout '{}'; CH_TOKEN=""; return 0; }
+
+# the display name of HANDLE's chat account, in CH_NAME; empty when it has no account yet
+declare -g CH_NAME=""
+ch_name() {
+	CH_NAME=""
+	mx_call get "/_matrix/client/v3/profile/$(mx_pe "@$1:$CH_SERVER")/displayname"
+	[[ $MX_RS == 404 ]] && return 0
+	[[ $MX_RS == 200 ]] || { CH_ERR="profile of $1: HTTP $MX_RS"; return 1; }
+	CH_J=(); json parse CH_J "$MX_BODY"; CH_NAME=${CH_J[displayname]-}
+}
 
 ch_account() {
 	ch_login "$1" || return 1

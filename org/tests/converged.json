@@ -1,11 +1,11 @@
 {
   "users": {
-    "mira":   { "ours": true, "disabled": false, "display": "Mira Hale (AI)",   "groups": ["staff", "worca"] },
-    "elena":  { "ours": true, "disabled": false, "display": "Elena Marsh (AI)", "groups": ["staff", "worca"] },
-    "viktor": { "ours": true, "disabled": false, "display": "Viktor Hahn (AI)", "groups": ["staff", "worca"] },
-    "tomas":  { "ours": true, "disabled": false, "display": "Tomas Reyne (AI)", "groups": ["staff", "worca"] },
-    "ada":    { "ours": true, "disabled": false, "display": "Ada Lind (AI)",    "groups": ["staff", "worca"] },
-    "greta":  { "ours": true, "disabled": false, "display": "Greta Holm (AI)",  "groups": ["staff", "worca"] },
+    "mira":   { "ours": true, "disabled": false, "display": "Mira Hale (AI)",   "groups": ["staff", "worca"], "secret": true, "forge": "Mira Hale (AI)", "chat": "Mira Hale (AI)" },
+    "elena":  { "ours": true, "disabled": false, "display": "Elena Marsh (AI)", "groups": ["staff", "worca"], "secret": true, "forge": "Elena Marsh (AI)", "chat": "Elena Marsh (AI)" },
+    "viktor": { "ours": true, "disabled": false, "display": "Viktor Hahn (AI)", "groups": ["staff", "worca"], "secret": true, "forge": "Viktor Hahn (AI)", "chat": "Viktor Hahn (AI)" },
+    "tomas":  { "ours": true, "disabled": false, "display": "Tomas Reyne (AI)", "groups": ["staff", "worca"], "secret": true, "forge": "Tomas Reyne (AI)", "chat": "Tomas Reyne (AI)" },
+    "ada":    { "ours": true, "disabled": false, "display": "Ada Lind (AI)",    "groups": ["staff", "worca"], "secret": true, "forge": "Ada Lind (AI)", "chat": "Ada Lind (AI)" },
+    "greta":  { "ours": true, "disabled": false, "display": "Greta Holm (AI)",  "groups": ["staff", "worca"], "secret": true, "forge": "Greta Holm (AI)", "chat": "Greta Holm (AI)" },
     "owner":  { "ours": false, "disabled": false, "display": "The Owner",       "groups": ["staff"] },
     "felix":  { "ours": false, "disabled": false, "display": "Felix (AI)",      "groups": ["staff"] }
   },

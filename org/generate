@@ -58,8 +58,21 @@ snap=${TMPDIR:-/tmp}/worca-generate.$$.snapshot plan=${TMPDIR:-/tmp}/worca-gener
 trap 'rm -f "$snap" "$plan"' EXIT
 
 snapshot() {
-	local u t r k="" f
+	local u t r k="" f h
+	local -A U
 	u=$(dir_snapshot) || die "directory: $DR_ERR"
+	U=(); json parse U "$u"
+	[[ $(json get U ".${G[chat][user]}.ours" 2> /dev/null) != true ]] || die "the generator's own account ${G[chat][user]} is in the worca group: it would act on itself"
+	# for our users: the stored secret, and the names their forge and chat accounts show (a half-made member is finished next run)
+	for h in $(json keys U .); do
+		[[ $(json get U ".$h.ours") == true ]] || continue
+		if [[ -s ${G[secrets]}/$h.password ]]; then json parse U["$h"]["secret"] true; else json parse U["$h"]["secret"] false; fi
+		fg_name "$h" || die "forge: $FG_ERR"
+		if [[ -n $FG_NAME ]]; then json parse U["$h"]["forge"] "$(mx_js "$FG_NAME")"; else json parse U["$h"]["forge"] null; fi
+		ch_name "$h" || die "chat: $CH_ERR"
+		if [[ -n $CH_NAME ]]; then json parse U["$h"]["chat"] "$(mx_js "$CH_NAME")"; else json parse U["$h"]["chat"] null; fi
+	done
+	u=$(json emit U)
 	t=$(fg_snapshot) || die "forge: $FG_ERR"
 	r=$(ch_snapshot "${ROOMS[@]}") || die "chat: $CH_ERR"
 	for f in "${G[keys]}"/*; do [[ -f $f ]] && k+="${k:+,}$(mx_js "${f##*/}")"; done
@@ -80,8 +93,10 @@ echo "applying $n actions"
 for line in "${ACT[@]}"; do
 	IFS=$'\t' read -r k a b c <<< "$line"
 	case $k in
-		user-create) dir_create "$a" "$b" || die "$line: $DR_ERR"; fg_account "$a" "$b" || die "$line: $FG_ERR"; ch_account "$a" "$b" || die "$line: $CH_ERR" ;;
-		user-update) dir_update "$a" "$b" || die "$line: $DR_ERR"; fg_account "$a" "$b" || die "$line: $FG_ERR"; ch_account "$a" "$b" || die "$line: $CH_ERR" ;;
+		user-create) dir_create "$a" "$b" || die "$line: $DR_ERR" ;;
+		user-update) dir_update "$a" "$b" || die "$line: $DR_ERR" ;;
+		user-secret) dir_secret "$a" || die "$line: $DR_ERR" ;;
+		user-accounts) fg_account "$a" "$b" || die "$line: $FG_ERR"; ch_account "$a" "$b" || die "$line: $CH_ERR" ;;
 		user-enable) dir_enable "$a" || die "$line: $DR_ERR" ;;
 		user-disable) dir_disable "$a" || die "$line: $DR_ERR" ;;
 		key-create)
