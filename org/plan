@@ -31,7 +31,7 @@
 app worca-org-plan 1.0.0
 strict
 need sys
-declare -g org=${1:?usage: org/plan ORG-FILE SNAPSHOT-FILE} snap=${2:?usage: org/plan ORG-FILE SNAPSHOT-FILE} here i j k n h r p t v g owner out isroom
+declare -g org=${1:?usage: org/plan ORG-FILE SNAPSHOT-FILE} snap=${2:?usage: org/plan ORG-FILE SNAPSHOT-FILE} here i j k n h r p t v g f owner out isroom
 declare -ga keys
 declare -gA O S ROLE OF_ROLE WANT_USER WANT_TEAM WANT_REPO WANT_ROOM HAVE
 declare -ga OUT PRODUCTS ROOMS
@@ -112,6 +112,18 @@ HAVE=(); for ((j = 0; j < $(json len S .keys); j++)); do HAVE[$(json get S ".key
 for h in "${!WANT_USER[@]}"; do [[ -n ${HAVE[$h]-} ]] || act key-create "$h"; done
 
 # forge teams
+# a member in any team that is not a product's (an admin or a writing team) is refused: this generator never puts one there, and a
+# plan that stayed empty would hide it
+read -r -a keys <<< "$(json keys S .teams)"
+for p in "${keys[@]}"; do
+	f=0; for v in "${PRODUCTS[@]}"; do [[ $v == "$p" ]] && f=1; done
+	(( f )) && continue
+	[[ $(json type S ".teams.$p.members") == array ]] || continue
+	for ((j = 0; j < $(json len S ".teams.$p.members"); j++)); do
+		v=$(json get S ".teams.$p.members[$j]")
+		[[ $(json get S ".users.$v.ours" 2> /dev/null) == true ]] && refuse "member $v is in the forge team $p, which is not a product's: take it out (this generator never puts a member there)"
+	done
+done
 for p in "${PRODUCTS[@]}"; do
 	if [[ $(json type S ".teams.$p") == object ]]; then
 		# a team with any other rights (a unit raised, all repositories, making repositories) is set back

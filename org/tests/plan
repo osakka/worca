@@ -32,6 +32,10 @@ n=0; while read -r line; do n=$((n + 1)); done <<< "$out"
 if (( n == 40 )); then ok "2b from nothing: 6 users and their accounts, 6 keys, 2 teams, 3 repos, 12 team members, 1 room, 4 room members (40)"; else bad "2b 40 actions (got $n)"; fi
 
 # own accounts only
+plan "$ex" "$(sub "$cv" '"teams": {' '"teams": { "maintainers": { "rights_ok": false, "repos": [], "members": ["ada"] },')"
+refuses "6c a member in a team that is not a product's (e.g. a writing team) is refused" "ada is in the forge team maintainers"
+plan "$ex" "$(sub "$cv" '"teams": {' '"teams": { "maintainers": { "rights_ok": false, "repos": [], "members": ["felix"] },')"
+expect "6d someone not ours in such a team is not this generator's business" ""
 plan "$ex" "$(sub "$cv" '"shell":   { "rights_ok": true' '"shell":   { "rights_ok": false')"
 expect "6b a product team whose rights differ is set back" "team-rights shell"
 plan "$ex" "$(sub "$cv" '"ada":    { "ours": true' '"ada":    { "ours": false')"
