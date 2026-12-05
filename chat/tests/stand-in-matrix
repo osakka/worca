@@ -3,6 +3,9 @@
 # One user, $MX_STATE/user (default alerts), @USER:chat.test, whose password is in $MX_STATE/password. Rooms by alias (#NAME:chat.test), made by
 # createRoom as !rN:chat.test. /sync returns every message after `since` (a line number in events.tsv) at once (no long poll). Flags a test sets: $MX_STATE/down (every call 503), $MX_STATE/expire (the next message call finds the token
 # expired, once). Every message lands as one JSON line in $MX_STATE/messages, and as "ROOM BODY-JSON" in $MX_STATE/by-room.
+# events.tsv lines: ROOM SENDER EVENT CONTENT-JSON [TYPE (default m.room.message)] [UNSIGNED-JSON]. For the approvals room:
+# $MX_STATE/state-rN is what GET /rooms/!rN/state returns; /context/EVENT and /messages?dir=f&from=LINE page through events.tsv, at
+# most $MX_STATE/page events a page (default 100). Tokens are line numbers in events.tsv.
 # usage: stand-in-matrix PORT
 strict
 need sys
@@ -13,6 +16,12 @@ reply() {
 	local n
 	n := bytes len "$2"
 	printf 'HTTP/1.1 %s X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "$1" "$n" "$2"
+}
+# one event as JSON: SENDER EVENT CONTENT [TYPE] [UNSIGNED]
+evjson() {
+	local t=${4:-m.room.message} u=${5-}
+	[[ -n $u ]] || u='{}'
+	printf '{"type":"%s","sender":"%s","event_id":"%s","content":%s,"unsigned":%s}' "$t" "$1" "$2" "$3" "$u"
 }
 handle() {
 	local line hdr cl=0 body="" m p auth="" tok="" n user a
@@ -65,18 +74,43 @@ handle() {
 			reply "200 OK" "{\"event_id\":\"\$ev$n\"}" ;;
 		"GET /sync?"*)
 			# every event after position since (a line number in events.tsv); a test adds other users' messages to that file itself
-			local since=0 q=${p#*\?} kv k=0 r s e b out="" first=1 rm
+			local since=0 q=${p#*\?} kv k=0 r s e b out="" first=1 rm t u
 			local -A EV
 			while [[ -n $q ]]; do kv=${q%%&*}; [[ $kv == since=* ]] && since=${kv#since=}; [[ $q == *"&"* ]] && q=${q#*&} || q=""; done
 			if [[ -e $ST/events.tsv ]]; then
-				while IFS=$'\t' read -r r s e b; do
+				while IFS=$'\t' read -r r s e b t u; do
 					k=$((k + 1))
 					(( k > since )) || continue
-					EV[$r]+="${EV[$r]:+,}{\"type\":\"m.room.message\",\"sender\":\"$s\",\"event_id\":\"$e\",\"content\":$b}"
+					EV[$r]+="${EV[$r]:+,}$(evjson "$s" "$e" "$b" "$t" "$u")"
 				done < "$ST/events.tsv"
 			fi
 			for rm in "${!EV[@]}"; do out+="${out:+,}\"$rm\":{\"timeline\":{\"events\":[${EV[$rm]}]}}"; done
 			reply "200 OK" "{\"next_batch\":\"$k\",\"rooms\":{\"join\":{$out}}}" ;;
+		"GET /rooms/%21r"*"%3Achat.test/state")
+			a=${p#/rooms/%21}; a=${a%%%3A*}
+			if [[ -s $ST/state-$a ]]; then reply "200 OK" "$(< "$ST/state-$a")"; else reply "403 Forbidden" '{"errcode":"M_FORBIDDEN"}'; fi ;;
+		"GET /rooms/%21r"*"%3Achat.test/context/"*|"GET /rooms/%21r"*"%3Achat.test/messages?"*)
+			# one page of the room's events after an event (context) or after a line (messages)
+			local room want="" from=-1 q kv k=0 r s e b t u got=0 page=100 out="" ev="" last
+			a=${p#/rooms/%21}; a=${a%%%3A*}; room="!$a:chat.test"
+			[[ -s $ST/page ]] && read -r page < "$ST/page"
+			if [[ $p == */context/* ]]; then want=${p#*/context/}; want=${want%%\?*}; want=${want//%24/\$}
+			else q=${p#*\?}; while [[ -n $q ]]; do kv=${q%%&*}; [[ $kv == from=* ]] && from=${kv#from=}; [[ $q == *"&"* ]] && q=${q#*&} || q=""; done; fi
+			last=$from
+			if [[ -e $ST/events.tsv ]]; then
+				while IFS=$'\t' read -r r s e b t u; do
+					k=$((k + 1))
+					[[ $r == "$room" ]] || continue
+					if (( from < 0 )); then [[ $e == "$want" ]] && { from=$k; last=$k; ev=$(evjson "$s" "$e" "$b" "$t" "$u"); }; continue; fi
+					(( k > from && got < page )) || continue
+					out+="${out:+,}$(evjson "$s" "$e" "$b" "$t" "$u")"; got=$((got + 1)); last=$k
+				done < "$ST/events.tsv"
+			fi
+			if [[ -n $want ]]; then
+				[[ -n $ev ]] || { reply "404 Not Found" '{"errcode":"M_NOT_FOUND"}'; return; }
+				reply "200 OK" "{\"event\":$ev,\"events_after\":[$out],\"end\":\"$last\"}"
+			elif (( got > 0 )); then reply "200 OK" "{\"chunk\":[$out],\"end\":\"$last\"}"
+			else reply "200 OK" '{"chunk":[]}'; fi ;;
 		*) reply "404 Not Found" '{"errcode":"M_UNRECOGNIZED"}' ;;
 	esac
 }

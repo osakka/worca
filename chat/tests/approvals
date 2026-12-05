@@ -1,0 +1,129 @@
+#!/usr/bin/hibr
+# chat/tests/approvals: chat/approval (approvals.lib) against the stand-in chat server. The reply shapes are the ones a real chat server
+# recorded for the owner's Reply, thread reply and edit (docs/design.md, "The approvals room"). Every way an approval must NOT count
+# has a case.
+# usage: chat/tests/approvals   env: TEST_PORT (default 18700; uses +5)
+strict
+need sys
+need fetch
+declare -ga rec
+declare -g X_ID="" e6 r15 by i L here T port fails=0 passes=0 HIBR out rc ev X=0 SHA SHA2 ROOM='!r1:chat.test' OWNER='@owner:chat.test' ME='@approver:chat.test'
+declare -gA R
+declare -ga PIDS
+here=${0%/*}/..
+[[ $here == /* ]] || here=$PWD/$here
+port=$(( ${TEST_PORT:-18700} + 5 ))
+T=${TMPDIR:-/tmp}/approvals-test.$$
+rm -rf "$T"; mkdir -p "$T"
+HIBR=$(command -v hibr)
+SHA=$(printf 'a%.0s' {1..64}) SHA2=$(printf 'b%.0s' {1..64})
+stop() { local p; for p in "${PIDS[@]}"; do kill -TERM "$p" 2> /dev/null; done; PIDS=(); sleepms 300; }
+trap stop EXIT
+ok() { passes=$((passes + 1)); echo "  ok   $1"; }
+bad() { fails=$((fails + 1)); echo "  FAIL $1"; echo "       got: rc=$rc $out"; }
+up() { local i; for ((i = 0; i < 50; i++)); do R=(); R := fetch get "$1" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && return 0; sleepms 100; done; return 1; }
+ap() { out=$(CHAT_URL=http://127.0.0.1:$port CHAT_USER=approver CHAT_PASSWORD_FILE=$T/pw CHAT_TOKEN_FILE=$T/token APPROVALS_ROOM=$ROOM \
+	APPROVALS_OWNER=$OWNER APPROVALS_STATE=$T/state APPROVALS_TTL=${TTL:-86400} PATH=/nonexistent "$HIBR" "$here/approval" "$@" 2>&1); rc=$?; }
+# expect NAME RC OUTPUT-START COMMAND...
+expect() { local name=$1 want=$2 start=$3; shift 3; ap "$@"; if [[ $rc == "$want" && $out == "$start"* ]]; then ok "$name"; else bad "$name"; fi; }
+# a new proposal PID; its event id lands in ev
+propose() { printf 'change %s\n' "$1" > "$T/text"; ap propose "$1" org/repo 0123abc "$SHA" "$T/text"; [[ $rc == 0 ]] || { bad "propose $1"; return 1; }; read -r ev < "$T/state/$1"; }
+# an event as the chat server stores it: ROOM SENDER CONTENT [TYPE] [UNSIGNED]; its id lands in X_ID
+add() { X=$((X + 1)); X_ID="\$x$X"; printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$X_ID" "$3" "${4:-m.room.message}" "${5-}" >> "$L/events.tsv"; }
+# the shapes the real server recorded
+reply() { add "${4:-$ROOM}" "$1" "{\"msgtype\":\"m.text\",\"body\":\"$3\",\"m.mentions\":{\"user_ids\":[\"$ME\"]},\"m.relates_to\":{\"m.in_reply_to\":{\"event_id\":\"$2\"}}}" "" "${5-}"; }
+thread() { add "$ROOM" "$1" "{\"msgtype\":\"m.text\",\"body\":\"$3\",\"m.relates_to\":{\"event_id\":\"$2\",\"is_falling_back\":false,\"m.in_reply_to\":{\"event_id\":\"$2\"},\"rel_type\":\"m.thread\"}}"; }
+edited() { add "$ROOM" "$1" "{\"msgtype\":\"m.text\",\"body\":\"* $3\",\"m.new_content\":{\"msgtype\":\"m.text\",\"body\":\"$3\"},\"m.relates_to\":{\"event_id\":\"$2\",\"rel_type\":\"m.replace\"}}"; }
+plain() { add "$ROOM" "$1" "{\"msgtype\":\"m.text\",\"body\":\"$2\"}"; }
+member() { printf '{"type":"m.room.member","state_key":"%s","sender":"%s","content":{"membership":"%s"}}' "$1" "$1" "${2:-join}"; }
+room_state() {  # CREATOR JOIN-RULE [EXTRA-MEMBER]
+	printf '[{"type":"m.room.create","state_key":"","sender":"%s","content":{"room_version":"12"}},{"type":"m.room.join_rules","state_key":"","sender":"%s","content":{"join_rule":"%s"}},%s,%s%s]' \
+		"$1" "$1" "$2" "$(member "$OWNER")" "$(member "$ME")" "${3:+,$(member "$3")}" > "$L/state-r1"
+}
+
+echo "approvals tests in $T"
+L=$T/mx; mkdir -p "$L" "$T/state"
+printf 'approver\n' > "$L/user"; printf 'pw\n' > "$L/password"; printf 'pw\n' > "$T/pw"
+echo 0 > "$L/logins"; echo 0 > "$L/events"; echo 2 > "$L/rooms"
+room_state "$OWNER" invite
+MX_STATE=$L PATH=/nonexistent "$HIBR" "$here/tests/stand-in-matrix" "$port" >> "$T/mx.log" 2>&1 &
+PIDS+=($!)
+up "http://127.0.0.1:$port/"
+
+# ---- the room ----
+expect "1 the owner's invite-only room with only the owner and this account is fit" 0 "ok:" room
+room_state "$ME" invite
+expect "2 a room this account created is refused (the owner must hold the highest power)" 1 "refused: the room was not created by the owner" room
+room_state "$OWNER" public
+expect "3 a room anyone may join is refused" 1 "refused: the room is not invite-only" room
+room_state "$OWNER" invite '@mira:chat.test'
+expect "4 a room with a third member is refused" 1 "refused: the room has members other" room
+room_state "$OWNER" invite
+ROOM='#approvals:chat.test' expect "5 an alias instead of the pinned room id is refused" 2 "APPROVALS_ROOM must be a room id" room
+OWNER=owner expect "6 an owner that is not a full user id is refused" 2 "APPROVALS_OWNER must be a full user id" room
+
+# ---- proposing ----
+propose p1
+by=$(< "$L/by-room")
+if [[ $by == *"PROPOSAL p1"*"repo: org/repo"*"base: 0123abc"*"sha256: $SHA"*"change p1"*"exactly: approve"* ]]; then ok "7 the proposal is posted by this code, with repo, base, hash and the text"; else rc=0 out=$by; bad "7 the proposal text"; fi
+expect "8 a proposal id is used once" 1 "refused: proposal p1 exists already" propose p1 org/repo 0123abc "$SHA" "$T/text"
+expect "9 a hash that is not sha256 is refused" 1 "refused: sha256 must be 64 hex" propose p1b org/repo 0123abc abc "$T/text"
+expect "10 with no reply it is pending" 0 "pending:" status p1
+
+# ---- what counts ----
+reply "$OWNER" "$ev" Approve
+expect "11 the owner's Reply \"Approve\" (any case) approves" 0 "approved:" status p1
+expect "12 using it for different content is refused" 1 "refused: the content changed" use p1 "$SHA2"
+expect "13 using it for the proposed content works" 0 "used: p1" use p1 "$SHA"
+expect "14 it is used once" 1 "refused: proposal p1 is used" use p1 "$SHA"
+propose p2; thread "$OWNER" "$ev" approve
+expect "15 the owner's reply in the proposal's thread approves" 0 "approved:" status p2
+TTL=-1 expect "16 an approval past its time has expired" 0 "expired:" status p2
+TTL=-1 expect "17 an expired approval cannot be used" 1 "refused: proposal p2 is expired" use p2 "$SHA"
+propose p3; reply "$OWNER" "$ev" approve; reply "$OWNER" "$ev" reject
+expect "18 a reject wins over an approve" 0 "rejected:" status p3
+
+# ---- what never counts ----
+propose p4; reply '@mira:chat.test' "$ev" approve
+expect "19 a reply from anyone but the owner" 0 "pending:" status p4
+propose p5; reply "$OWNER" "$ev" approve '!r2:chat.test'
+expect "20 the owner's reply in another room" 0 "pending:" status p5
+propose p6; e6=$ev; propose p7; reply "$OWNER" "$e6" approve
+expect "21 the owner's approval of another proposal" 0 "pending:" status p7
+propose p8; plain '@mira:chat.test' "PROPOSAL p8 (a copy)"; reply "$OWNER" "$X_ID" approve
+expect "22 the owner's reply to a look-alike posted by another account" 0 "pending:" status p8
+# the record pointed at a look-alike (a bug, or a tampered state file): its approval must not count either
+propose p8b; plain '@mira:chat.test' "PROPOSAL p8b (a copy)"; mapfile -t rec < "$T/state/p8b"; rec[0]=$X_ID; printf '%s\n' "${rec[@]}" > "$T/state/p8b"
+reply "$OWNER" "$X_ID" approve
+expect "22b a proposal record that points at another account's message" 1 "undecided: the proposal event is not this account's" status p8b
+propose p9; plain "$OWNER" approve
+expect "23 the owner's \"approve\" that is not a reply" 0 "pending:" status p9
+propose p10; reply "$OWNER" "$ev" 'approve!'; reply "$OWNER" "$ev" yes; reply "$OWNER" "$ev" 'approve it'
+expect "24 any word but exactly approve" 0 "pending:" status p10
+propose p11; reply "$OWNER" "$ev" approve; edited "$OWNER" "$X_ID" approve
+expect "25 an edited reply, even edited to approve" 0 "pending:" status p11
+propose p12; reply "$OWNER" "$ev" approve "" '{"redacted_because":{"event_id":"$r1"}}'
+expect "26 a redacted reply" 0 "pending:" status p12
+propose p13; add "$ROOM" "$OWNER" "{\"m.relates_to\":{\"rel_type\":\"m.annotation\",\"event_id\":\"$ev\",\"key\":\"approve\"}}" m.reaction
+expect "27 a reaction" 0 "pending:" status p13
+propose p13b; add "$ROOM" "$OWNER" "{\"body\":\"approve\",\"url\":\"mxc://x/y\",\"m.relates_to\":{\"m.in_reply_to\":{\"event_id\":\"$ev\"}}}" m.sticker
+expect "27b a sticker named approve, sent as a reply" 0 "pending:" status p13b
+
+# ---- reading every page ----
+echo 2 > "$L/page"
+propose p14; for i in 1 2 3 4 5; do plain '@mira:chat.test' "filler $i"; done; reply "$OWNER" "$ev" approve
+expect "28 a reply several pages after the proposal is found" 0 "approved:" status p14
+propose p15; reply "$OWNER" "$ev" approve; r15=$X_ID; for i in 1 2 3 4 5; do plain '@mira:chat.test' "filler $i"; done; edited "$OWNER" "$r15" approve
+expect "29 an edit pages later still voids the reply" 0 "pending:" status p15
+rm -f "$L/page"
+
+# ---- the room changes after the proposal ----
+propose p16; reply "$OWNER" "$ev" approve
+room_state "$OWNER" invite '@mira:chat.test'
+expect "30 a room that gained a member approves nothing" 1 "undecided: the room has members other" status p16
+expect "31 nor can an approval be used there" 1 "refused: the room has members other" use p16 "$SHA"
+room_state "$OWNER" invite
+expect "32 the same approval counts once the room is fit again" 0 "approved:" status p16
+
+echo "$passes passed, $fails failed (files in $T)"
+(( fails == 0 ))

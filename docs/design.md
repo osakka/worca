@@ -112,10 +112,16 @@ the assistant (the only one that may hold anything of the owner's). Each member 
 - **Once, and in time**: the verifier keeps its own state per proposal (hash, posted, used). An approval is used once and expires.
 - **At apply time** the verifier recomputes the hash and applies that exact content on that base, never "the current main".
 - **The room**: created by the owner (so he holds the highest power), invite-only, members exactly the owner and the verifier's account.
-  The verifier refuses to run otherwise.
+  The verifier refuses to run otherwise, and a room that stops being fit approves nothing until it is fit again.
+- **How it reads**: every event after the proposal, page by page (the chat server in use has no relations endpoint). An edit anywhere
+  voids what it edits, so all pages are read before deciding. "Approve" in any case counts; the reply shapes are the ones the real
+  server recorded for Reply, thread reply and edit.
+- Built as `chat/approvals.lib` (sourced by the dispatcher and the generator) and `chat/approval` (room, propose, status, use);
+  every way an approval must not count has a case in chat/tests/approvals.
 
 ### Who this gate binds (said plainly)
 It binds every product member and catches mistakes. It does NOT bind whoever can change the chat service, the forge, or the verifier
-itself (today the site's maintainer deploys all three). Closing that needs either a platform guard on named deployments, or those
-services being the owner's alone. Until then, changes to the chat service and to the verifier are made only with the owner in a
-session, never by a chat approval.
+itself (today the site's maintainer deploys all three). The owner chose to close it with a platform guard: the deployments of the
+chat service, the forge and the verifier are protected, and only the owner may change them (the platform refuses anyone else, as it
+already does for admin accounts). Until that guard is live, approvals in chat are not used, and changes to those services and to
+the verifier are made only with the owner in a session, never by a chat approval.
