@@ -33,6 +33,10 @@ mutation that proves the test catches its loss.
    the organisation file.
 8. **One source of truth** (2026-12-05): every fact has one owner. The organisation file (in git) is the only place a person writes;
    the generator is the only writer of everything derived from it; a "nothing to do" plan means the running systems match, not a copy.
+9. **100% API, full MCP, git as the backend** (2026-12-05): every action (see, propose, approve, apply, pause) is an API call and
+   nothing else; the MCP server exposes all of it (each caller only what it may do; staff never the controls); a web UI for the owner
+   is a third face on the same API. Git holds all configuration, every approved change a commit naming the approval; the forge holds
+   all work; live queues are read, never stored twice. No hand-run command remains.
 
 ## Probe the real forge first
 On a test repository: can a directory user log in to the forge; who can be an assignee; is time tracking on; does the issue timeline
