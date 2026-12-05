@@ -40,7 +40,8 @@ handle() {
 	echo "${me:-nobody} $m $p" >> "$ST/requests"
 	if [[ $m == POST && $p == /login ]]; then
 		B=(); json parse B "$body"; u=${B[identifier][user]}
-		if [[ -s $ST/pw-$u && ${B[password]} == "$(< "$ST/pw-$u")" ]]; then
+		if [[ -s $ST/pw-$u && ${B[password]} == "$(< "$ST/pw-$u")" ]] ||
+			[[ -n ${DIR_STATE-} && -s $DIR_STATE/apppw-$u && ${B[password]} == "pw-$u-$(< "$DIR_STATE/apppw-$u")" ]]; then
 			n := bytes rand 8
 			echo "@$u:chat.test" > "$ST/tok-$n"
 			reply "200 OK" "{\"access_token\":\"$n\",\"user_id\":\"@$u:chat.test\"}"

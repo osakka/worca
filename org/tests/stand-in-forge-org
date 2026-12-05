@@ -47,6 +47,8 @@ handle() {
 		u := bytes unb64 "${auth#Basic }"
 		pw=${u#*:} u=${u%%:*}
 		[[ -s $ST/dir-$u && $pw == "$(< "$ST/dir-$u")" ]] && who=$u
+		# a directory login: with DIR_STATE, the stand-in directory's latest app password for the user
+		[[ -n ${DIR_STATE-} && -s $DIR_STATE/apppw-$u && $pw == "pw-$u-$(< "$DIR_STATE/apppw-$u")" ]] && who=$u
 	fi
 	echo "${who:-nobody} $m $p" >> "$ST/requests"
 	[[ -n $who ]] || { reply "401 Unauthorized" '{"message":"unauthorized"}'; return; }

@@ -1,0 +1,74 @@
+#!/usr/bin/hibr
+# org/tests/generate: org/generate end to end against the three stand-ins (directory, forge, chat), with the example organisation.
+# usage: org/tests/generate   env: TEST_PORT (default 18700; uses +20, +21, +22)
+strict
+need sys
+need fetch
+need bytes
+declare -g here T port fails=0 passes=0 HIBR out rc s sha n line
+declare -gA R
+declare -ga PIDS
+here=${0%/*}/../..
+[[ $here == /* ]] || here=$PWD/$here
+port=$(( ${TEST_PORT:-18700} + 20 ))
+T=${TMPDIR:-/tmp}/generate-test.$$
+rm -rf "$T"; mkdir -p "$T"/{dir,forge,chat,secrets,keys}
+HIBR=$(command -v hibr)
+stop() { local p; for p in "${PIDS[@]}"; do kill -TERM "$p" 2> /dev/null; done; PIDS=(); sleepms 300; }
+trap stop EXIT
+ok() { passes=$((passes + 1)); echo "  ok   $1"; }
+bad() { fails=$((fails + 1)); echo "  FAIL $1"; [[ -n ${2-} ]] && printf '       got: %s\n' "$2"; }
+check() { if eval "$2"; then ok "$1"; else bad "$1" "${3-}"; fi; }
+up() { local i; for ((i = 0; i < 50; i++)); do R=(); R := fetch get "$1" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && return 0; sleepms 100; done; return 1; }
+gen() { out=$(PATH=/nonexistent TMPDIR=$T "$HIBR" "$here/org/generate" "$T/config.json" "$@" 2>&1); rc=$?; }
+# requests that change something (logging in is not a change)
+writes() { local w=0 l; while read -r l; do [[ $l == *" POST /login" ]] && continue; [[ $l == *" POST "* || $l == *" PUT "* || $l == *" PATCH "* || $l == *" DELETE "* || $l == "POST "* || $l == "PUT "* ]] && w=$((w + 1)); done < <(cat_all); echo "$w"; }
+cat_all() { local f l; for f in "$T"/dir/requests "$T"/forge/requests "$T"/chat/requests; do [[ -e $f ]] && while IFS= read -r l; do echo "$l"; done < "$f"; done; }
+
+echo "generate tests in $T"
+cp_text() { printf '%s\n' "$(< "$1")" > "$2"; }
+cp_text "$here/org/example.json" "$T/organization.json"
+printf 'c2VjcmV0\n' > "$T/dir/basic"; printf 'c2VjcmV0\n' > "$T/dir.basic"; echo 10010 > "$T/dir/uids"; printf '10002\n' > "$T/dir/protected"
+printf '[{"name":"cix-admins","gidnumber":10002},{"name":"staff","gidnumber":10001},{"name":"worca","gidnumber":10020}]' > "$T/dir/groups.json"
+printf '{"name":"owner","uidnumber":10001,"primarygroup":10001,"secondary_groups":[10002],"givenname":"The","sn":"Owner","mail":"","loginshell":"","homedirectory":"","has_password":true,"disabled":false,"owner":null,"can_search":false,"ssh_public_key":""}' > "$T/dir/user-owner.json"
+printf 'org-token\n' > "$T/forge/token"; printf 'org-token\n' > "$T/forge.token"; echo 0 > "$T/forge/teams"
+echo 0 > "$T/chat/rooms"; printf 'gen-pw\n' > "$T/chat/pw-worca"; printf 'gen-pw\n' > "$T/chat.pw"
+printf '{"organization":"organization.json","directory":{"url":"http://127.0.0.1:%s","basic_file":"%s"},"forge":{"url":"http://127.0.0.1:%s","token_file":"%s","org":"acme"},"chat":{"url":"http://127.0.0.1:%s","user":"worca","password_file":"%s","token_file":"%s","server":"chat.test","owner":"@owner:chat.test"},"secrets":"%s","keys":"%s"}\n' \
+	"$port" "$T/dir.basic" $((port + 1)) "$T/forge.token" $((port + 2)) "$T/chat.pw" "$T/chat.token" "$T/secrets" "$T/keys" > "$T/config.json"
+DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-directory" "$port" >> "$T/dir.log" 2>&1 & PIDS+=($!)
+FG_STATE=$T/forge DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-forge-org" $((port + 1)) >> "$T/forge.log" 2>&1 & PIDS+=($!)
+CH_STATE=$T/chat DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-chat-org" $((port + 2)) >> "$T/chat.log" 2>&1 & PIDS+=($!)
+up "http://127.0.0.1:$port/"; up "http://127.0.0.1:$((port + 1))/"; up "http://127.0.0.1:$((port + 2))/"
+
+gen plan
+n=0; while IFS= read -r line; do n=$((n + 1)); done <<< "$out"
+check "1 plan: everything from nothing (34 actions, users first)" '[[ $rc == 0 && $n == 34 && ${out%%$'"'"'\n'"'"'*} == "user-create	ada	Ada Lind (AI)	staff,worca" ]]' "rc=$rc n=$n ${out:0:300}"
+check "2 plan changes nothing" '[[ $(writes) == 0 ]]' "$(cat_all)"
+gen apply 0000000000000000000000000000000000000000000000000000000000000000
+check "3 apply with a hash that is not the file's: refused, nothing done" '[[ $rc != 0 && $out == *"nothing done"* && $(writes) == 0 ]]' "rc=$rc $out"
+
+if ! sha := bytes sha256 -f "$T/organization.json" 2> /dev/null; then
+	bad "4-9 apply: NOT RUN, this hibr has no 'bytes sha256' (needs 0.99.576)"
+else
+	gen apply "$sha"
+	check "4 apply with the approved hash: done, and a fresh plan is empty" '[[ $rc == 0 && $out == *"applied: the systems match the organisation file"* ]]' "rc=$rc $out"
+	R=(); json parse R "$(< "$T/dir/user-mira.json")"
+	check "5 members are in the directory: staff + worca, (AI)" '[[ ${R[primarygroup]} == 10001 && ${R[secondary_groups][0]} == 10020 && ${R[sn]} == "(AI)" ]]'
+	R=(); json parse R "$(< "$T/forge/user-mira.json")"
+	check "6 each made its own forge account, named as an AI, and is in its product teams" '[[ ${R[full_name]} == "Mira Hale (AI)" && $(< "$T/forge/team-1.members") == *mira* && $(< "$T/forge/team-2.members") == *mira* ]]'
+	check "7 the product room exists; its PM, architect, DM and the assistant joined as themselves" '[[ $(< "$T/chat/members-!r1:chat.test") == *"@mira:chat.test join"* && $(< "$T/chat/members-!r1:chat.test") == *"@tomas:chat.test join"* && $(< "$T/chat/members-!r1:chat.test") != *"@ada:chat.test"* ]]'
+	s=$(fmode "$T/keys/ada" 2>&1)$(fmode "$T/secrets/ada.password" 2>&1)
+	check "8 keys and secrets are private files, never printed" '[[ $s == *600*600* && $out != *pw-* && $(< "$T/keys/ada") != "" ]]' "$s"
+	check "9 the owner was never written" '[[ $(cat_all) != *"PUT /v1/ldap/users/owner"* ]]'
+	gen plan
+	check "10 a second plan is empty" '[[ $rc == 0 && -z $out ]]' "rc=$rc $out"
+fi
+
+printf '%s\n' "$(< "$T/organization.json")" > "$T/keep.json"
+s=$(< "$T/organization.json"); printf '%s\n' "${s/acme\/recipes/other\/recipes}" > "$T/organization.json"
+gen plan
+check "11 a repo outside the forge organisation stops it" '[[ $rc != 0 && $out == *"is not in the forge organisation acme"* ]]' "rc=$rc $out"
+printf '%s\n' "$(< "$T/keep.json")" > "$T/organization.json"
+
+echo "$passes passed, $fails failed (files in $T)"
+(( fails == 0 ))

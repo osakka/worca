@@ -1,0 +1,110 @@
+#!/usr/bin/hibr
+# org/generate: makes the running systems match the organisation file. It gathers a snapshot from the directory, the forge and chat,
+# asks org/plan what must change, and (apply) carries the actions out in order, stopping at the first failure. It never acts on a file
+# the owner did not approve: apply takes the sha256 of the approved file and refuses any other. After applying, a fresh plan must be
+# empty, or it says what is still different.
+#   org/generate CONFIG plan                 print the snapshot's differences as actions; change nothing
+#   org/generate CONFIG apply SHA256         apply, if the organisation file's sha256 is SHA256
+# CONFIG (JSON; no secrets in it, only paths to them):
+#   { "organization": "agents/organization.json",
+#     "directory": { "url": "https://box", "basic_file": "/path/directory.basic" },
+#     "forge":     { "url": "https://forge", "token_file": "/path/org-owner.token", "org": "acme" },
+#     "chat":      { "url": "https://chat", "user": "worca", "password_file": "/path/chat.password", "token_file": "/path/chat.token",
+#                    "server": "example.org", "owner": "@owner:example.org" },
+#     "secrets": "/path/members",   (each member's directory app password, HANDLE.password, mode 600)
+#     "keys":    "/path/keys" }     (each member's MCP key, HANDLE, mode 600)
+# Every repo in the organisation file must be in the forge organisation named here (its teams live there).
+app worca-org-generate 1.0.0
+strict
+need sys
+need fetch
+need bytes
+declare -g cfg=${1:?usage: org/generate CONFIG plan|apply SHA256} mode=${2:?usage: org/generate CONFIG plan|apply SHA256} here org snap plan want got k t a b c line i n f
+declare -gA G O
+declare -ga ROOMS ACT
+here=${0%/*}/..
+. "$here/chat/matrix.lib"
+. "$here/org/directory.lib"
+. "$here/org/forge.lib"
+. "$here/org/chat.lib"
+die() { echo "org/generate: $1" >&2; exit 1; }
+
+json parse G < "$cfg" 2> /dev/null || die "cannot read the config $cfg"
+org=${G[organization]-}
+[[ $org == /* ]] || org=${cfg%/*}/$org
+[[ -r $org ]] || die "cannot read the organisation file $org"
+json parse O < "$org" 2> /dev/null || die "$org is not JSON"
+for ((i = 0; i < $(json len O .products 2> /dev/null || echo 0); i++)); do
+	for ((k = 0; k < $(json len O ".products[$i].repos"); k++)); do
+		[[ ${O[products][$i][repos][$k]} == "${G[forge][org]}/"* ]] || die "repo ${O[products][$i][repos][$k]} is not in the forge organisation ${G[forge][org]}"
+	done
+	t=${O[products][$i][room]}; f=0; for a in "${ROOMS[@]}"; do [[ $a == "$t" ]] && f=1; done; (( f )) || ROOMS+=("$t")
+done
+
+if [[ $mode == apply ]]; then
+	want=${3:?usage: org/generate CONFIG apply SHA256}
+	got := bytes sha256 -f "$org" 2> /dev/null || die "this hibr has no 'bytes sha256' (needs 0.99.576 or later)"
+	[[ $got == "$want" ]] || die "the organisation file's sha256 is $got, not the approved $want: nothing done"
+elif [[ $mode != plan ]]; then
+	die "usage: org/generate CONFIG plan|apply SHA256"
+fi
+
+dir_init "${G[directory][url]}" "${G[directory][basic_file]}" "${G[secrets]}" || die "$DR_ERR"
+fg_init "${G[forge][url]}" "${G[forge][token_file]}" "${G[forge][org]}" "${G[secrets]}" || die "$FG_ERR"
+mx_init "${G[chat][url]}" "${G[chat][user]}" "${G[chat][password_file]}" 30 "${G[chat][token_file]}"
+ch_init "${G[chat][server]}" "${G[chat][owner]}" "${G[secrets]}"
+mkdir -p "${G[keys]}" && fmode -s 700 "${G[keys]}"
+snap=${TMPDIR:-/tmp}/worca-generate.$$.snapshot plan=${TMPDIR:-/tmp}/worca-generate.$$.plan
+trap 'rm -f "$snap" "$plan"' EXIT
+
+snapshot() {
+	local u t r k="" f
+	u=$(dir_snapshot) || die "directory: $DR_ERR"
+	t=$(fg_snapshot) || die "forge: $FG_ERR"
+	r=$(ch_snapshot "${ROOMS[@]}") || die "chat: $CH_ERR"
+	for f in "${G[keys]}"/*; do [[ -f $f ]] && k+="${k:+,}$(mx_js "${f##*/}")"; done
+	printf '{"users":%s,"teams":%s,"rooms":%s,"keys":[%s]}\n' "$u" "$t" "$r" "$k" > "$snap"
+	"$here/org/plan" "$org" "$snap" > "$plan" || die "org/plan refused (above): nothing done"
+}
+
+snapshot
+if [[ $mode == plan ]]; then
+	cat_plan() { while IFS= read -r line; do echo "$line"; done < "$plan"; }
+	cat_plan
+	exit 0
+fi
+
+mapfile -t ACT < "$plan"
+n=${#ACT[@]}
+echo "applying $n actions"
+for line in "${ACT[@]}"; do
+	IFS=$'\t' read -r k a b c <<< "$line"
+	case $k in
+		user-create) dir_create "$a" "$b" || die "$line: $DR_ERR"; fg_account "$a" "$b" || die "$line: $FG_ERR"; ch_account "$a" "$b" || die "$line: $CH_ERR" ;;
+		user-update) dir_update "$a" "$b" || die "$line: $DR_ERR"; fg_account "$a" "$b" || die "$line: $FG_ERR"; ch_account "$a" "$b" || die "$line: $CH_ERR" ;;
+		user-enable) dir_enable "$a" || die "$line: $DR_ERR" ;;
+		user-disable) dir_disable "$a" || die "$line: $DR_ERR" ;;
+		key-create)
+			t := bytes rand 32
+			( umask 077; printf '%s\n' "$t" > "${G[keys]}/$a" ); t=""
+			fmode -s 600 "${G[keys]}/$a" ;;
+		team-create) fg_team_create "$a" || die "$line: $FG_ERR" ;;
+		team-repo) fg_team_repo "$a" "$b" || die "$line: $FG_ERR" ;;
+		team-repo-remove) fg_team_repo_remove "$a" "$b" || die "$line: $FG_ERR" ;;
+		team-add) fg_team_add "$a" "$b" || die "$line: $FG_ERR" ;;
+		team-remove) fg_team_remove "$a" "$b" || die "$line: $FG_ERR" ;;
+		room-create) ch_room_create "$a" || die "$line: $CH_ERR" ;;
+		room-invite) ch_invite "$a" "$b" || die "$line: $CH_ERR" ;;
+		room-remove) ch_remove "$a" "$b" || die "$line: $CH_ERR" ;;
+		*) die "unknown action: $line" ;;
+	esac
+	echo "done: ${line//$'\t'/ }"
+done
+
+snapshot
+if [[ -s $plan ]]; then
+	echo "org/generate: applied, but these still differ:" >&2
+	while IFS= read -r line; do echo "  $line" >&2; done < "$plan"
+	exit 1
+fi
+echo "applied: the systems match the organisation file"
