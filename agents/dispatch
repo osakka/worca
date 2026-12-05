@@ -7,8 +7,8 @@
 #   agent:review   (set by the worker step)      -> queue a review job with the patch
 #   agent:approved (set by the reviewer step)    -> land the reviewed patch on main with git, exactly as written (no branch)
 # per_project jobs per project at a time (default 1); a job taken but not handed back within its job_minutes + 10 is queued again, and blocked after 2 tries. Runners (claude container) take jobs through site-tools' job tools.
-# Each job names the member who does it (the table, SITE_TABLE): an engineer of the ticket's repo for work, its QA for review; with none, the ticket is
-# blocked for the owner. A marker comment counts only from a member with the role that writes it (patch and question: engineer; review: qa) on that repo.
+# Each job names the member who does it (the table, SITE_TABLE, read again every pass): an engineer of the ticket's repo for work, its QA for review: the
+# ticket's assignee when it is one, else the first by handle; with none, the ticket is blocked for the owner. A marker comment counts only from a member with the role that writes it (patch and question: engineer; review: qa) on that repo.
 # usage: dispatch [--live] [--once]   env: SITE_CHAT_PASSWORD_FILE and SITE_MATRIX_LIB (chat, optional), SITE_FORGE, SITE_FORGE_GIT (git remote base, default SITE_FORGE), SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_JOBS, SITE_TABLE, SITE_MEMBERS, HIBR_TLS_CAFILE, VM_URL (metrics), AGENT_POLL (s, default 30)
 strict
 need fetch
@@ -16,6 +16,8 @@ need sys
 declare -g live=0 once=0 interval JB_TOKEN SITE_FORGE owner worker pk now
 declare -ga pa
 declare -gA C T CM PI SC
+# the ticket being handled: its first assignee (jb_pick prefers it)
+declare -g ASSIGNEE=""
 for a in "$@"; do case $a in --live) live=1 ;; --once) once=1 ;; esac; done
 json parse JB_CFG < "${SITE_PROJECTS:?}"
 SITE_FORGE=${SITE_FORGE:-${JB_CFG["forge"]}}
@@ -123,7 +125,7 @@ queue_job() {
 	shift 6
 	feedback=${1-} prev=${2-} patch=${3-} rounds=${4:-0}
 	[[ $kind == review ]] && { role=qa; lbl=agent:review; }
-	if ! member=$(jb_pick "$role" "$repo"); then
+	if ! member=$(jb_pick "$role" "$repo" "$ASSIGNEE"); then
 		jb_comment "$repo" "$num" "No $role works on $repo in the organisation (the table). Marking this blocked for the owner."
 		jb_setlabel "$repo" "$num" "$lbl" agent:blocked
 		echo "  $proj #$num: no $role for $repo: blocked"
@@ -231,6 +233,7 @@ requeue_stale() {
 pass() {
 	local proj repo n i num title body lbls nl k act who
 	SC=()
+	jb_table
 	# which tickets have a job, taken BEFORE the tickets are listed: a job that finishes during the pass leaves a stale label, and must not get a second job
 	jb_busy_set
 	requeue_stale
@@ -241,7 +244,7 @@ pass() {
 		json parse C "$JB_RB"
 		n := json len C .
 		for ((i = 0; i < n; i++)); do
-			num=${C[$i]["number"]} title=${C[$i]["title"]} body=${C[$i]["body"]-}
+			num=${C[$i]["number"]} title=${C[$i]["title"]} body=${C[$i]["body"]-} ASSIGNEE=${C[$i]["assignees"][0]["login"]-}
 			lbls=" "
 			nl := json len C .[$i].labels
 			for ((k = 0; k < nl; k++)); do
@@ -274,7 +277,7 @@ pass() {
 				# working but no job queued or taken (a restart lost it): rebuild the work job from the ticket
 				agent:working) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; echo "  $proj #$num: working without a job, recovered"; queue_job work "$proj" "$repo" "$num" "$title" "$body" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				*) jb_project_busy "$proj" && continue
-				   if ! who=$(jb_pick engineer "$repo"); then
+				   if ! who=$(jb_pick engineer "$repo" "$ASSIGNEE"); then
 					   jb_comment "$repo" "$num" "No engineer works on $repo in the organisation (the table). Marking this blocked for the owner."
 					   jb_setlabel "$repo" "$num" "$act" agent:blocked; continue
 				   fi

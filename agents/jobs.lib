@@ -10,10 +10,14 @@ need sys
 declare -gA JB_R JB_L JB_O JB_J JB_CFG
 declare -g JB_RS JB_RB FETCH_STATUS JB_AS=""
 declare -gA JB_TB
-json parse JB_TB < "${SITE_TABLE:?SITE_TABLE is not set}"
-# the member for a job: ROLE (engineer or qa) and REPO -> the first member, by handle, with that role on that repo; none: return 1
+# the table is read again at every dispatcher pass (mcp loads the tool file, and so this, for every call), so a new organisation takes effect without a restart
+jb_table() { JB_TB=(); json parse JB_TB < "${SITE_TABLE:?SITE_TABLE is not set}"; }
+jb_table
+# the member for a job: ROLE (engineer or qa), REPO and the ticket's ASSIGNEE -> the assignee when it has that role on that repo (the owner, or
+# later the delivery manager, chose it; a rework stays with it), else the first member by handle with that role on that repo; none: return 1
 jb_pick() {
-	local role=$1 repo=$2 h best="" i
+	local role=$1 repo=$2 asg=${3-} h best="" i
+	[[ -n $asg ]] && jb_works_on "$asg" "$repo" "$role" && { echo "$asg"; return 0; }
 	local -a H
 	read -r -a H <<< "$(json keys JB_TB .members)"
 	for h in "${H[@]}"; do
