@@ -64,7 +64,7 @@ complete small organisation).
 ## The forge does the work tracking
 | need | forge feature |
 |---|---|
-| who may change which repo | one team per product, generated: read its repos, write issues; no member writes code (the dispatcher alone lands; it is an account of its own, never a member, and the generator invites it to every product room so it can post there, and never removes it). Every run reads each team's rights back, and a team with any other rights (a unit raised, all repositories, making repositories) is set back |
+| who may change which repo | one team per product, generated: read its repos, write issues; no member writes code (the dispatcher alone lands; it is an account of its own, never a member: the generator gives it its own team, worca-dispatcher, writing code and issues on every project repo and holding it alone, and invites it to every product room so it can post there). Every project repo carries Worca's labels (org/labels.json), set back by the generator when they drift. Every run reads each team's rights back, and a team with any other rights (a unit raised, all repositories, making repositories) is set back |
 | what next, in order | the ready label and milestones (a milestone = a release) |
 | who does it | the issue assignee, set by the delivery manager with "ready" |
 | state | labels (ready, in progress, QA, blocked, done); the timeline records who set each |

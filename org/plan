@@ -8,7 +8,10 @@
 #   fixed groups        a member's directory groups are fixed: staff (so chat and the forge let it in) and worca (the mark: "this
 #                       generator made it"); nothing in the file can name another group
 #   AI in the name      every display name ends in " (AI)"
-#   forge               one team per product: read the product's repos, write issues (landing is the dispatcher's alone)
+#   forge               one team per product: read the product's repos, write issues (landing is the dispatcher's alone); the
+#                       dispatcher's own team, worca-dispatcher, writes code and issues on every project repo (a repo of a product
+#                       whose landing does not deploy) and holds the dispatcher alone; every project repo carries Worca's labels
+#                       (org/labels.json), as written there
 #   chat                a product's room holds its product manager, architect and delivery manager, and the assistant is in every room;
 #                       the dispatcher (named in the snapshot; not a member, never ours) is invited to every room, so it can post there, and is
 #                       never removed by this generator
@@ -20,7 +23,8 @@
 #     "teams": { "PRODUCT": { "rights_ok": true, "repos": ["org/name"], "members": ["handle"] } },
 #     "rooms": [ { "room": "#alias", "members": ["handle"] } ],
 #     "table": "the MCP server's table now in place (org/table's output), or null",
-#     "dispatcher": "its chat handle, or null (none)" }
+#     "dispatcher": "its handle (chat and forge), or null (none)",
+#     "labels": { "org/repo": { "agent:ready": { "color": "#0e8a16", "description": "..." } } } }  (each project repo's labels)
 #   "ours" is true only for a user in the worca group (the drivers decide it; the plan trusts nothing else)
 # actions (tab separated):
 #   user-create HANDLE DISPLAY GROUPS   user-update HANDLE DISPLAY GROUPS   user-disable HANDLE   user-enable HANDLE
@@ -33,6 +37,8 @@
 #   team-add PRODUCT HANDLE             team-remove PRODUCT HANDLE          room-invite ROOM HANDLE    room-remove ROOM HANDLE
 #   room-create ROOM                    (a room the snapshot does not list; the driver makes it private, the owner invited with full power)
 #   room-dispatcher ROOM NAME           (invite the dispatcher; it joins itself when it first posts)
+#   dispatcher-team-create              dispatcher-team-rights (its rights differ: set back)   label-set REPO NAME (make it, or set its
+#   colour and description back to org/labels.json's); team-repo, team-repo-remove, team-add and team-remove also name worca-dispatcher
 # usage: org/plan ORG-FILE SNAPSHOT-FILE    exit 0 with the plan; 1 when it refuses (the reason on stderr; no actions printed)
 app worca-org-plan 1.0.0
 strict
@@ -41,7 +47,7 @@ need bytes
 declare -g org=${1:?usage: org/plan ORG-FILE SNAPSHOT-FILE} snap=${2:?usage: org/plan ORG-FILE SNAPSHOT-FILE} here i j k n h r p t v g f owner out isroom
 declare -ga keys
 declare -gA O S ROLE OF_ROLE WANT_USER WANT_TEAM WANT_REPO WANT_ROOM HAVE
-declare -ga OUT PRODUCTS ROOMS
+declare -ga OUT PRODUCTS ROOMS PROJREPOS
 declare -gr GROUPS=staff,worca TAB=$'\t'
 here=${0%/*}/..
 refuse() { echo "org/plan refuses: $1" >&2; exit 1; }
@@ -66,7 +72,11 @@ n=$(json len O .products)
 for ((i = 0; i < n; i++)); do
 	p=${O[products][$i][name]}
 	PRODUCTS+=("$p")
-	for ((j = 0; j < $(json len O ".products[$i].repos"); j++)); do WANT_REPO["$p${TAB}${O[products][$i][repos][$j]}"]=1; done
+	for ((j = 0; j < $(json len O ".products[$i].repos"); j++)); do
+		WANT_REPO["$p${TAB}${O[products][$i][repos][$j]}"]=1
+		# a project repo: the dispatcher works there (a product whose landing deploys has none until a release gate exists)
+		[[ ${O[products][$i][deploys]} == true ]] || PROJREPOS+=("${O[products][$i][repos][$j]}")
+	done
 	isroom=0; for v in "${ROOMS[@]}"; do [[ $v == "${O[products][$i][room]}" ]] && isroom=1; done
 	(( isroom )) || ROOMS+=("${O[products][$i][room]}")
 done
@@ -165,6 +175,43 @@ for p in "${PRODUCTS[@]}"; do
 	done
 done
 
+# the dispatcher's team: code and issue write on every project repo, the dispatcher its only member
+declare -gr DTEAM=worca-dispatcher
+for v in "${PRODUCTS[@]}"; do [[ $v == "$DTEAM" ]] && refuse "a product may not be named $DTEAM (the dispatcher's team)"; done
+if [[ -n $disp ]]; then
+	if [[ $(json type S ".teams.$DTEAM") == object ]]; then
+		[[ $(json get S ".teams.$DTEAM.rights_ok" 2> /dev/null) == true ]] || act dispatcher-team-rights
+	else
+		act dispatcher-team-create
+	fi
+	HAVE=()
+	if [[ $(json type S ".teams.$DTEAM.repos") == array ]]; then
+		for ((j = 0; j < $(json len S ".teams.$DTEAM.repos"); j++)); do HAVE[$(json get S ".teams.$DTEAM.repos[$j]")]=1; done
+	fi
+	declare -gA WANTP=()
+	for v in "${PROJREPOS[@]}"; do WANTP[$v]=1; [[ -n ${HAVE[$v]-} ]] || act team-repo "$DTEAM" "$v"; done
+	for v in "${!HAVE[@]}"; do [[ -n ${WANTP[$v]-} ]] || act team-repo-remove "$DTEAM" "$v"; done
+	HAVE=()
+	if [[ $(json type S ".teams.$DTEAM.members") == array ]]; then
+		for ((j = 0; j < $(json len S ".teams.$DTEAM.members"); j++)); do HAVE[$(json get S ".teams.$DTEAM.members[$j]")]=1; done
+	fi
+	[[ -n ${HAVE[$disp]-} ]] || act team-add "$DTEAM" "$disp"
+	# it writes code: anyone else in it is taken out, whoever made it
+	for v in "${!HAVE[@]}"; do [[ $v == "$disp" ]] || act team-remove "$DTEAM" "$v"; done
+fi
+
+# Worca's labels on every project repo, as org/labels.json writes them (colour compared without # and in lower case)
+declare -gA LB
+json parse LB < "$here/org/labels.json"
+read -r -a keys <<< "$(json keys LB .)"
+lc() { local c=${1#\#}; echo "${c,,}"; }
+for r in "${PROJREPOS[@]}"; do
+	for v in "${keys[@]}"; do
+		t=${S[labels][$r][$v][color]-} g=${S[labels][$r][$v][description]-}
+		[[ $(lc "$t") == "$(lc "${LB[$v][color]}")" && $g == "${LB[$v][description]}" ]] || act label-set "$r" "$v"
+	done
+done
+
 # chat rooms
 for r in "${ROOMS[@]}"; do
 	HAVE=() isroom=0
@@ -184,7 +231,7 @@ done
 
 # the order they must run in: users and their tokens before teams and rooms, the table after them; within a kind, sorted so a plan is the same every time
 declare -ga KIND
-for v in user-create user-enable user-update user-secret user-accounts user-token team-create team-rights team-repo team-add room-create room-invite room-dispatcher room-remove team-remove team-repo-remove table-write user-disable; do
+for v in user-create user-enable user-update user-secret user-accounts user-token team-create team-rights dispatcher-team-create dispatcher-team-rights team-repo team-add label-set room-create room-invite room-dispatcher room-remove team-remove team-repo-remove table-write user-disable; do
 	KIND=()
 	for t in "${OUT[@]}"; do [[ ${t%%$TAB*} == "$v" ]] && KIND+=("$t"); done
 	# insertion sort (a plan is small)

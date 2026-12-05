@@ -5,6 +5,7 @@
 #   $FG_STATE/token            the organisation owner's token          $FG_STATE/dir-USER   a directory user's password (login works)
 #   $FG_STATE/user-USER.json   a forge account (made by first login)   $FG_STATE/team-ID.json, team-ID.repos, team-ID.members
 #   $FG_STATE/requests         "WHO METHOD PATH" per call
+#   $FG_STATE/labels-ORG_REPO.lines  a repo's labels, one JSON object per line (colour stored as the real forge shows it: no #)
 # usage: stand-in-forge-org PORT
 strict
 need sys
@@ -87,6 +88,26 @@ handle() {
 		return
 	fi
 	case "$m $p" in
+		"GET /repos/"*"/labels")
+			f=${p#/repos/}; f=${f%/labels}; f=$ST/labels-${f//\//_}.lines
+			[[ -e $f ]] || : > "$f"
+			reply "200 OK" "$(page "$f" "$q")" ;;
+		"POST /repos/"*"/labels")
+			f=${p#/repos/}; f=${f%/labels}; f=$ST/labels-${f//\//_}.lines
+			B=(); json parse B "$body"
+			id=$(( $(< "$ST/teams") + 1000 + RANDOM ))
+			t=${B[color]#\#}
+			printf '{"id":%s,"name":"%s","color":"%s","description":"%s"}\n' "$id" "${B[name]}" "$t" "${B[description]}" >> "$f"
+			reply "201 Created" "{}" ;;
+		"PATCH /repos/"*"/labels/"*)
+			id=${p##*/}; f=${p#/repos/}; f=${f%/labels/*}; f=$ST/labels-${f//\//_}.lines
+			B=(); json parse B "$body"
+			mapfile -t L < "$f"; : > "$f"
+			for line in "${L[@]}"; do
+				if [[ $line == "{\"id\":$id,"* ]]; then printf '{"id":%s,"name":"%s","color":"%s","description":"%s"}\n' "$id" "${B[name]}" "${B[color]#\#}" "${B[description]}" >> "$f"
+				else printf '%s\n' "$line" >> "$f"; fi
+			done
+			reply "200 OK" "{}" ;;
 		"GET /users/"*)
 			u=${p#/users/}
 			if [[ -e $ST/user-$u.json ]]; then reply "200 OK" "$(< "$ST/user-$u.json")"; else reply "404 Not Found" '{"message":"user does not exist"}'; fi ;;

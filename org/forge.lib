@@ -16,6 +16,9 @@ declare -gA FG_J FG_TEAM FG_OK
 # a product team's rights, the one place they are written: read the code, write issues, read the rest; no other unit, never all
 # repositories, never making repositories. A team whose rights differ in any way is set back (team-rights).
 declare -gA FG_UNITS=([repo.code]=read [repo.issues]=write [repo.pulls]=read [repo.releases]=read [repo.wiki]=read)
+# the dispatcher's team (worca-dispatcher): it lands (code write) and labels and comments (issues write); nothing else
+declare -gA FG_DUNITS=([repo.code]=write [repo.issues]=write [repo.pulls]=read)
+declare -gr FG_DTEAM=worca-dispatcher
 declare -gr FG_PROFILE="An AI member of this organisation, made by Worca. It acts only through its role's tools."
 
 fg_init() {
@@ -72,26 +75,65 @@ fg_teams() {
 	n=$(json len FG_J .l)
 	FG_TEAM=()
 	FG_OK=()
-	for ((i = 0; i < n; i++)); do FG_TEAM[${FG_J[l][$i][name]}]=${FG_J[l][$i][id]}; FG_OK[${FG_J[l][$i][name]}]=$(fg_rights_ok "$i"); done
+	for ((i = 0; i < n; i++)); do
+		FG_TEAM[${FG_J[l][$i][name]}]=${FG_J[l][$i][id]}
+		if [[ ${FG_J[l][$i][name]} == "$FG_DTEAM" ]]; then FG_OK[${FG_J[l][$i][name]}]=$(fg_rights_ok "$i" FG_DUNITS)
+		else FG_OK[${FG_J[l][$i][name]}]=$(fg_rights_ok "$i" FG_UNITS); fi
+	done
 }
-# whether team I of the list in FG_J has exactly a product team's rights: true or false
+# whether team I of the list in FG_J has exactly the rights in UNITS (FG_UNITS: a product team's; FG_DUNITS: the dispatcher's): true or false.
+# (The forge shows the team-wide permission as none when units are set, so the units decide; a team over all repos or that makes repos never passes.)
 fg_rights_ok() {
-	local i=$1 u k n m=0
+	local i=$1 u k m=0
+	local -n W=$2
 	[[ ${FG_J[l][$i][includes_all_repositories]-} == false && ${FG_J[l][$i][can_create_org_repo]-} == false ]] || { echo false; return; }
-	[[ ${FG_J[l][$i][permission]-} == none || ${FG_J[l][$i][permission]-} == read ]] || { echo false; return; }
-	n=$(json len FG_J ".l[$i].units_map" 2> /dev/null || echo 0)
-	for k in $(json keys FG_J ".l[$i].units_map" 2> /dev/null); do
+	[[ ${FG_J[l][$i][permission]-} != admin && ${FG_J[l][$i][permission]-} != owner ]] || { echo false; return; }
+	[[ $2 == FG_DUNITS || ${FG_J[l][$i][permission]-} == none || ${FG_J[l][$i][permission]-} == read ]] || { echo false; return; }
+	local -a K
+	read -r -a K <<< "$(json keys FG_J ".l[$i].units_map" 2> /dev/null)"
+	for k in "${K[@]}"; do
 		u=${FG_J[l][$i][units_map][$k]}
-		if [[ -n ${FG_UNITS[$k]-} ]]; then [[ $u == "${FG_UNITS[$k]}" ]] || { echo false; return; }; m=$((m + 1))
+		if [[ -n ${W[$k]-} ]]; then [[ $u == "${W[$k]}" ]] || { echo false; return; }; m=$((m + 1))
 		else [[ $u == none ]] || { echo false; return; }; fi
 	done
-	(( m == ${#FG_UNITS[@]} )) && echo true || echo false
+	(( m == ${#W[@]} )) && echo true || echo false
 }
 # the body that makes or sets back a product team
 fg_team_body() {
 	local k u=""
 	for k in "${!FG_UNITS[@]}"; do u+="${u:+,}$(mx_js "$k"):$(mx_js "${FG_UNITS[$k]}")"; done
 	printf '{"name":%s,"description":%s,"permission":"read","includes_all_repositories":false,"can_create_org_repo":false,"units_map":{%s}}' "$(mx_js "$1")" "$(mx_js "Product $1 (made by Worca)")" "$u"
+}
+# the body that makes or sets back the dispatcher's team
+fg_dteam_body() {
+	local k u=""
+	for k in "${!FG_DUNITS[@]}"; do u+="${u:+,}$(mx_js "$k"):$(mx_js "${FG_DUNITS[$k]}")"; done
+	printf '{"name":%s,"description":%s,"permission":"write","includes_all_repositories":false,"can_create_org_repo":false,"units_map":{%s}}' "$(mx_js "$FG_DTEAM")" "$(mx_js "The dispatcher: lands and labels on every project repo (made by Worca)")" "$u"
+}
+fg_dteam_create() { fg_call post "/orgs/$FG_ORG/teams" "$(fg_dteam_body)" && fg_teams; }
+fg_dteam_rights() { fg_id "$FG_DTEAM" && fg_call patch "/teams/${FG_TEAM[$FG_DTEAM]}" "$(fg_dteam_body)"; }
+
+# each REPO's labels, as the snapshot's "labels": {"org/repo":{"name":{"color":..,"description":..}}}
+fg_labels() {
+	local r i n out="" l
+	local -A L
+	for r in "$@"; do
+		fg_list "/repos/$r/labels" || return 1
+		L=(); json parse L "{\"l\":$FG_LIST}"; n=$(json len L .l) l=""
+		for ((i = 0; i < n; i++)); do l+="${l:+,}$(mx_js "${L[l][$i][name]}"):{\"color\":$(mx_js "${L[l][$i][color]}"),\"description\":$(mx_js "${L[l][$i][description]-}")}"; done
+		out+="${out:+,}$(mx_js "$r"):{$l}"
+	done
+	printf '{%s}' "$out"
+}
+# make label NAME on REPO, or set its colour and description back, to COLOR and DESCRIPTION
+fg_label_set() {
+	local r=$1 name=$2 b i n id=""
+	local -A L
+	b="{\"name\":$(mx_js "$name"),\"color\":$(mx_js "$3"),\"description\":$(mx_js "$4")}"
+	fg_list "/repos/$r/labels" || return 1
+	L=(); json parse L "{\"l\":$FG_LIST}"; n=$(json len L .l)
+	for ((i = 0; i < n; i++)); do [[ ${L[l][$i][name]} == "$name" ]] && id=${L[l][$i][id]}; done
+	if [[ -n $id ]]; then fg_call patch "/repos/$r/labels/$id" "$b"; else fg_call post "/repos/$r/labels" "$b"; fi
 }
 fg_id() {
 	[[ -n ${FG_TEAM[$1]-} ]] || fg_teams || return 1

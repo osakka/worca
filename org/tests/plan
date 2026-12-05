@@ -38,12 +38,38 @@ if [[ $rc == 0 && ${out%%$'\n'*} == "user-create ada Ada Lind (AI) staff,worca" 
 	ok "2 from nothing: users first, the table last"
 else bad "2 from nothing"; fi
 n=0; while read -r line; do n=$((n + 1)); done <<< "$out"
-if (( n == 41 )); then ok "2b from nothing: 6 users, their accounts and tokens, 2 teams, 3 repos, 12 team members, 1 room, 4 room members, the table (41)"; else bad "2b 41 actions (got $n)"; fi
+if (( n == 57 )); then ok "2b from nothing: 6 users, their accounts and tokens, 2 teams, 3 repos, 12 team members, 8 labels on each of 2 project repos (none on the repo that deploys), 1 room, 4 room members, the table (57)"; else bad "2b 57 actions (got $n)"; fi
 
-# the dispatcher
+# the dispatcher (cvd: converged with a dispatcher, its team in place)
+declare -g cvd
+cvd=$(sub "$(sub "$cv" '"table":' '"dispatcher": "disp", "table":')" '"teams": {' '"teams": {
+    "worca-dispatcher": { "rights_ok": true, "repos": ["acme/shell", "acme/shell-apps"], "members": ["disp"] },')
+plan "$ex" "$(sub "$cvd" '"room": "#shell", "members": ["mira"' '"room": "#shell", "members": ["disp", "mira"')"
+expect "44 dispatcher, its team and its room in place: nothing to do" ""
 plan "$ex" "$(sub "$cv" '"table":' '"dispatcher": "disp", "table":')"
-expect "40 a dispatcher not in a room is invited to it, and nothing else changes" "room-dispatcher #shell disp"
-plan "$ex" "$(sub "$(sub "$cv" '"table":' '"dispatcher": "disp", "table":')" '"room": "#shell", "members": ["mira"' '"room": "#shell", "members": ["disp", "mira"')"
+expect "45 no dispatcher team yet: made, given every project repo (not the one that deploys), the dispatcher its member" "dispatcher-team-create
+team-repo worca-dispatcher acme/shell
+team-repo worca-dispatcher acme/shell-apps
+team-add worca-dispatcher disp
+room-dispatcher #shell disp"
+plan "$ex" "$(sub "$(sub "$cvd" '"room": "#shell", "members": ["mira"' '"room": "#shell", "members": ["disp", "mira"')" '"rights_ok": true, "repos": ["acme/shell", "acme/shell-apps"], "members": ["disp"]' '"rights_ok": false, "repos": ["acme/shell", "acme/shell-apps", "acme/recipes"], "members": ["disp", "felix"]')"
+expect "46 the dispatcher team's rights set back, the deploying repo and anyone else taken out" "dispatcher-team-rights
+team-remove worca-dispatcher felix
+team-repo-remove worca-dispatcher acme/recipes"
+f='"recipes"' r='"worca-dispatcher"'
+plan "${ex//"$f"/"$r"}" "$cv"
+refuses "47 a product named as the dispatcher's team is refused" "may not be named worca-dispatcher"
+plan "$ex" "$(sub "$cv" '"color": "#0e8a16"' '"color": "#ffffff"')"
+expect "48 a label whose colour was changed is set back" "label-set acme/shell agent:ready"
+plan "$ex" "$(sub "$cv" '"color": "#0e8a16"' '"color": "0E8A16"')"
+expect "49 a colour as the forge writes it (no #, capitals) is the same colour" ""
+plan "$ex" "$(sub "$cv" '"table":' '"dispatcher": "disp", "table":')"
+expect "40 a dispatcher not in a room is invited to it (and, with no team yet, its team made)" "dispatcher-team-create
+team-repo worca-dispatcher acme/shell
+team-repo worca-dispatcher acme/shell-apps
+team-add worca-dispatcher disp
+room-dispatcher #shell disp"
+plan "$ex" "$(sub "$cvd" '"room": "#shell", "members": ["mira"' '"room": "#shell", "members": ["disp", "mira"')"
 expect "41 a dispatcher already in the room: nothing (and it is never removed)" ""
 plan "$ex" "$(sub "$cv" '"table":' '"dispatcher": "ada", "table":')"
 refuses "42 a member named as the dispatcher stops the plan" "the dispatcher ada is a member"

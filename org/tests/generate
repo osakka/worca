@@ -31,9 +31,11 @@ cp_text "$here/org/example.json" "$T/organization.json"
 printf 'c2VjcmV0\n' > "$T/dir/basic"; printf 'c2VjcmV0\n' > "$T/dir.basic"; echo 10010 > "$T/dir/uids"; printf '10002\n' > "$T/dir/protected"
 printf '[{"name":"cix-admins","gidnumber":10002},{"name":"staff","gidnumber":10001},{"name":"worca","gidnumber":10020}]' > "$T/dir/groups.json"
 printf '{"name":"owner","uidnumber":10001,"primarygroup":10001,"secondary_groups":[10002],"givenname":"The","sn":"Owner","mail":"","loginshell":"","homedirectory":"","has_password":true,"disabled":false,"owner":null,"can_search":false,"ssh_public_key":""}' > "$T/dir/user-owner.json"
+# the dispatcher's forge account exists (made once by the site, as on a real one)
+printf '{"login":"disp","full_name":"Dispatcher","description":""}\n' > "$T/forge/user-disp.json"
 printf 'org-token\n' > "$T/forge/token"; printf 'org-token\n' > "$T/forge.token"; echo 0 > "$T/forge/teams"
 echo 0 > "$T/chat/rooms"; printf 'gen-pw\n' > "$T/chat/pw-worca"; printf 'gen-pw\n' > "$T/chat.pw"
-printf '{"organization":"organization.json","directory":{"url":"http://127.0.0.1:%s","basic_file":"%s"},"forge":{"url":"http://127.0.0.1:%s","token_file":"%s","org":"acme"},"chat":{"url":"http://127.0.0.1:%s","user":"worca","password_file":"%s","token_file":"%s","server":"chat.test","owner":"@owner:chat.test","dispatcher":"disp"},"secrets":"%s","table":"%s"}\n' \
+printf '{"organization":"organization.json","directory":{"url":"http://127.0.0.1:%s","basic_file":"%s"},"forge":{"url":"http://127.0.0.1:%s","token_file":"%s","org":"acme"},"chat":{"url":"http://127.0.0.1:%s","user":"worca","password_file":"%s","token_file":"%s","server":"chat.test","owner":"@owner:chat.test"},"dispatcher":"disp","secrets":"%s","table":"%s"}\n' \
 	"$port" "$T/dir.basic" $((port + 1)) "$T/forge.token" $((port + 2)) "$T/chat.pw" "$T/chat.token" "$T/secrets" "$T/table.json" > "$T/config.json"
 DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-directory" "$port" >> "$T/dir.log" 2>&1 & PIDS+=($!)
 FG_STATE=$T/forge DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-forge-org" $((port + 1)) >> "$T/forge.log" 2>&1 & PIDS+=($!)
@@ -45,7 +47,7 @@ fp() { local l=${out##*$'\n'}; [[ $l == "fingerprint"$'\t'* ]] && echo "${l#*$'\
 gen plan
 n=0; while IFS= read -r line; do n=$((n + 1)); done <<< "$out"
 declare -g fp1; fp1=$(fp)
-check "1 plan: everything from nothing (42 actions: 41 and the dispatcher's invite; users first), then its fingerprint" '[[ $rc == 0 && $n == 43 && ${#fp1} == 64 && ${out%%$'"'"'\n'"'"'*} == "user-create	ada	Ada Lind (AI)	staff,worca" ]]' "rc=$rc n=$n ${out:0:300}"
+check "1 plan: everything from nothing (62 actions: users, teams, the dispatcher's team, 16 labels, the room and its invites, the table; users first), then its fingerprint" '[[ $rc == 0 && $n == 63 && ${#fp1} == 64 && ${out%%$'"'"'\n'"'"'*} == "user-create	ada	Ada Lind (AI)	staff,worca" ]]' "rc=$rc n=$n ${out:0:300}"
 check "2 plan changes nothing" '[[ $(writes) == 0 ]]' "$(cat_all)"
 gen apply 0000000000000000000000000000000000000000000000000000000000000000
 check "3 apply with a fingerprint that is not the plan's: refused, nothing done" '[[ $rc != 0 && $out == *"nothing done"* && $(writes) == 0 ]]' "rc=$rc $out"
@@ -73,6 +75,8 @@ else
 	check "8 each member made its own forge token; it and the password are private files, never printed" '[[ $s == *600*600* && $out != *pw-* && $(< "$T/secrets/ada.forge.token") == "$(< "$T/forge/mtoken-ada")" && $(< "$T/forge/mtoken-ada.asked") == *write:issue* && $(< "$T/forge/mtoken-ada.asked") != *write:repository* ]]' "$s"
 	check "8b the MCP server's table is in place, as org/table makes it" '[[ $(< "$T/table.json") == "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/organization.json")" ]]' "$(< "$T/table.json")"
 	check "8c the dispatcher is invited to the room (only invited: it was never logged in as)" '[[ $(< "$T/chat/members-!r1:chat.test") == *"@disp:chat.test invite"* && $(cat_all) != *"disp POST"* ]]' "$(< "$T/chat/members-!r1:chat.test")"
+	check "8d the dispatcher's team writes code and issues on the project repos only, the dispatcher its member" '[[ $(< "$T/forge/team-3.json") == *worca-dispatcher*'"'"'"repo.code":"write"'"'"'* && $(< "$T/forge/team-3.repos") == *acme/shell* && $(< "$T/forge/team-3.repos") != *acme/recipes* && $(< "$T/forge/team-3.members") == *disp* ]]' "$(< "$T/forge/team-3.json")"
+	check "8e Worca's labels are on the project repos, none on the repo that deploys" '[[ $(< "$T/forge/labels-acme_shell.lines") == *agent:owner* && ! -s $T/forge/labels-acme_recipes.lines ]]'
 	check "9 the owner was never written" '[[ $(cat_all) != *"PUT /v1/ldap/users/owner"* ]]'
 	gen plan
 	check "10 a second plan is empty" '[[ $rc == 0 && -z $out ]]' "rc=$rc $out"

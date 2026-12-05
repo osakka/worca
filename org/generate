@@ -11,7 +11,9 @@
 #     "directory": { "url": "https://box", "basic_file": "/path/directory.basic" },
 #     "forge":     { "url": "https://forge", "token_file": "/path/org-owner.token", "org": "acme" },
 #     "chat":      { "url": "https://chat", "user": "worca", "password_file": "/path/chat.password", "token_file": "/path/chat.token",
-#                    "server": "example.org", "owner": "@owner:example.org", "dispatcher": "its chat handle (optional: invited to every room)" },
+#                    "server": "example.org", "owner": "@owner:example.org" },
+#     "dispatcher": "its handle, the same on chat and the forge (optional: its own forge team, writing on every project repo, and an
+#                    invitation to every room)",
 #     "secrets": "/path/members",   (each member's directory app password HANDLE.password and own forge token HANDLE.forge.token, mode 600)
 #     "table":   "/path/table.json" }   (the MCP server's table: org/table's output, written when it differs)
 # Every repo in the organisation file must be in the forge organisation named here (its teams live there).
@@ -22,7 +24,7 @@ need fetch
 need bytes
 declare -g cfg=${1:?usage: org/generate CONFIG plan|apply SHA256} mode=${2:?usage: org/generate CONFIG plan|apply SHA256} here org snap plan want got k t a b c line i n f
 declare -gA G O
-declare -ga ROOMS ACT
+declare -ga ROOMS ACT PROJREPOS
 here=${0%/*}/..
 . "$here/chat/matrix.lib"
 . "$here/org/directory.lib"
@@ -39,6 +41,7 @@ for ((i = 0; i < $(json len O .products 2> /dev/null || echo 0); i++)); do
 	for ((k = 0; k < $(json len O ".products[$i].repos"); k++)); do
 		[[ ${O[products][$i][repos][$k]} == "${G[forge][org]}/"* ]] || die "repo ${O[products][$i][repos][$k]} is not in the forge organisation ${G[forge][org]}"
 	done
+	if [[ ${O[products][$i][deploys]} != true ]]; then for ((k = 0; k < $(json len O ".products[$i].repos"); k++)); do PROJREPOS+=("${O[products][$i][repos][$k]}"); done; fi
 	t=${O[products][$i][room]}; f=0; for a in "${ROOMS[@]}"; do [[ $a == "$t" ]] && f=1; done; (( f )) || ROOMS+=("$t")
 done
 
@@ -54,7 +57,7 @@ mx_init "${G[chat][url]}" "${G[chat][user]}" "${G[chat][password_file]}" 30 "${G
 ch_init "${G[chat][server]}" "${G[chat][owner]}" "${G[secrets]}"
 [[ -n ${G[table]-} ]] || die "the config names no table file"
 snap=${TMPDIR:-/tmp}/worca-generate.$$.snapshot plan=${TMPDIR:-/tmp}/worca-generate.$$.plan
-trap 'rm -f "$snap" "$snap".[utr] "$plan"' EXIT
+trap 'rm -f "$snap" "$snap".[utrl] "$plan"' EXIT
 
 snapshot() {
 	local u t r k="" f h
@@ -79,8 +82,9 @@ snapshot() {
 	t=$(< "$snap.t") r=$(< "$snap.r")
 	# the table in place, as a string (null when there is none)
 	k=null; [[ -e ${G[table]} ]] && k=$(mx_js "$(< "${G[table]}")")
-	f=null; [[ -n ${G[chat][dispatcher]-} ]] && f=$(mx_js "${G[chat][dispatcher]}")
-	printf '{"users":%s,"teams":%s,"rooms":%s,"table":%s,"dispatcher":%s}\n' "$u" "$t" "$r" "$k" "$f" > "$snap"
+	f=null; [[ -n ${G[dispatcher]-} ]] && f=$(mx_js "${G[dispatcher]}")
+	fg_labels "${PROJREPOS[@]}" > "$snap.l" || die "forge: $FG_ERR"
+	printf '{"users":%s,"teams":%s,"rooms":%s,"table":%s,"dispatcher":%s,"labels":%s}\n' "$u" "$t" "$r" "$k" "$f" "$(< "$snap.l")" > "$snap"
 	"$here/org/plan" "$org" "$snap" > "$plan" || die "org/plan refused (above): nothing done"
 }
 
@@ -96,6 +100,8 @@ fi
 got := bytes sha256 -f "$plan" 2> /dev/null || die "this hibr has no 'bytes sha256' (needs 0.99.576 or later)"
 [[ $got == "$want" ]] || die "the plan now has the fingerprint $got, not the approved $want (the file or the systems changed): nothing done"
 
+declare -gA LB
+json parse LB < "$here/org/labels.json"
 mapfile -t ACT < "$plan"
 n=${#ACT[@]}
 echo "applying $n actions"
@@ -123,6 +129,9 @@ for line in "${ACT[@]}"; do
 		room-create) ch_room_create "$a" || die "$line: $CH_ERR" ;;
 		room-invite) ch_invite "$a" "$b" || die "$line: $CH_ERR" ;;
 		room-dispatcher) ch_invite_only "$a" "$b" || die "$line: $CH_ERR" ;;
+		dispatcher-team-create) fg_dteam_create || die "$line: $FG_ERR" ;;
+		dispatcher-team-rights) fg_dteam_rights || die "$line: $FG_ERR" ;;
+		label-set) fg_label_set "$a" "$b" "${LB[$b][color]}" "${LB[$b][description]}" || die "$line: $FG_ERR" ;;
 		room-remove) ch_remove "$a" "$b" || die "$line: $CH_ERR" ;;
 		*) die "unknown action: $line" ;;
 	esac

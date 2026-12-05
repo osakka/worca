@@ -72,6 +72,7 @@ for ((i = 0; i < n; i++)); do
 	t=$(json type D ".products[$i].deploys")
 	[[ $t == boolean ]] || bad "product $p: deploys must be true or false"
 	read -r -a k <<< "$(json keys D ".products[$i]")"
+	[[ $p == worca-dispatcher ]] && bad "product $p: a product may not be named worca-dispatcher (the dispatcher's team)"
 	for v in "${k[@]}"; do isin "$v" name repos room deploys lands || bad "product $p: unknown key $v"; done
 	t=$(json type D ".products[$i].lands" 2> /dev/null)
 	[[ -z $t || $t == null ]] || [[ ${D[products][$i][lands]} == owner || ${D[products][$i][lands]} == qa ]] || bad "product $p: lands must be owner or qa"
