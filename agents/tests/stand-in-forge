@@ -1,7 +1,7 @@
 #!/usr/bin/hibr
 # stand-in-forge: the part of the Gitea API the agents use, with its state in files under $FORGE_STATE, for the agents' tests (agents/tests/run).
 # One repository, o/r, backed by a real git repository ($FORGE_STATE/o/r.git, reached by dispatch as a git remote through SITE_FORGE_GIT): the bundle is a real git operation.
-# Tokens map to users: owner-token -> owner, worker-token -> claude-worker, other-token -> mallory. Every label change records who made it (the timeline).
+# Tokens map to users: owner-token -> owner, worker-token -> claude-worker, member-token-HANDLE -> HANDLE (a member's own token), other-token -> mallory. Every label change records who made it (the timeline).
 # usage: stand-in-forge PORT   (serves until killed; the test records its pid)
 strict
 need sys
@@ -10,7 +10,7 @@ declare -g PORT=$1 ST=${FORGE_STATE:?}
 declare -gA I L T Q M
 LABELS='[{"id":1,"name":"agent:ready"},{"id":2,"name":"agent:working"},{"id":3,"name":"agent:review"},{"id":4,"name":"agent:approved"},{"id":5,"name":"agent:changes"},{"id":6,"name":"agent:blocked"},{"id":7,"name":"agent:question"}]'
 labelname() { case $1 in 1) echo agent:ready ;; 2) echo agent:working ;; 3) echo agent:review ;; 4) echo agent:approved ;; 5) echo agent:changes ;; 6) echo agent:blocked ;; 7) echo agent:question ;; esac; }
-who() { case $1 in *owner-token*) echo owner ;; *worker-token*) echo claude-worker ;; *) echo mallory ;; esac; }
+who() { case $1 in *owner-token*) echo owner ;; *worker-token*) echo claude-worker ;; *member-token-*) echo "${1##*member-token-}" ;; *) echo mallory ;; esac; }
 reply() {
 	# reply STATUS BODY [TYPE]
 	local n

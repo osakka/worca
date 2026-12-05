@@ -7,7 +7,9 @@
 #   agent:review   (set by the worker step)      -> queue a review job with the patch
 #   agent:approved (set by the reviewer step)    -> land the reviewed patch on main with git, exactly as written (no branch)
 # per_project jobs per project at a time (default 1); a job taken but not handed back within its job_minutes + 10 is queued again, and blocked after 2 tries. Runners (claude container) take jobs through site-tools' job tools.
-# usage: dispatch [--live] [--once]   env: SITE_CHAT_PASSWORD_FILE and SITE_MATRIX_LIB (chat, optional), SITE_FORGE, SITE_FORGE_GIT (git remote base, default SITE_FORGE), SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_JOBS, HIBR_TLS_CAFILE, VM_URL (metrics), AGENT_POLL (s, default 30)
+# Each job names the member who does it (the table, SITE_TABLE): an engineer of the ticket's repo for work, its QA for review; with none, the ticket is
+# blocked for the owner. A marker comment counts only from a member with the role that writes it (patch and question: engineer; review: qa) on that repo.
+# usage: dispatch [--live] [--once]   env: SITE_CHAT_PASSWORD_FILE and SITE_MATRIX_LIB (chat, optional), SITE_FORGE, SITE_FORGE_GIT (git remote base, default SITE_FORGE), SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_JOBS, SITE_TABLE, SITE_MEMBERS, HIBR_TLS_CAFILE, VM_URL (metrics), AGENT_POLL (s, default 30)
 strict
 need fetch
 need sys
@@ -97,11 +99,11 @@ scan_comments() {
 	for ((i = 0; i < n; i++)); do
 		cb=${CM[$i]["body"]}
 		login=${CM[$i]["user"]["login"]-}
-		# a marker counts only from the worker account and only at the very start of a comment (site-tools writes it there; its note tool and job_done refuse
-		# text carrying one): anywhere else it is plain text
-		if [[ $login == "$worker" && $cb == "<!-- agent-patch -->"* ]]; then CPATCH=$(jb_patch_of "$cb"); CFEED=""; CANSWERED=0; continue; fi
-		if [[ $login == "$worker" && $cb == "<!-- agent-question -->"* ]]; then CFEED=""; CANSWERED=0; continue; fi
-		if [[ $login == "$worker" && $cb == "<!-- agent-review -->"* ]]; then
+		# a marker counts only at the very start of a comment and only from a member whose role writes it, on this repo (site-tools writes it there, as that
+		# member; its note tool and job_done refuse text carrying one): anywhere else, or from anyone else, it is plain text
+		if [[ $cb == "<!-- agent-patch -->"* ]] && jb_works_on "$login" "$repo" engineer; then CPATCH=$(jb_patch_of "$cb"); CFEED=""; CANSWERED=0; continue; fi
+		if [[ $cb == "<!-- agent-question -->"* ]] && jb_works_on "$login" "$repo" engineer; then CFEED=""; CANSWERED=0; continue; fi
+		if [[ $cb == "<!-- agent-review -->"* ]] && jb_works_on "$login" "$repo" qa; then
 			[[ $cb == *"VERDICT: CHANGES"* ]] && CROUNDS=$((CROUNDS + 1))
 			CFEED="$CFEED
 --- the reviewer wrote:
@@ -117,11 +119,19 @@ $cb
 }
 queue_job() {
 	# queue_job KIND PROJ REPO NUM TITLE BODY [FEEDBACK PREV_PATCH PATCH ROUNDS]
-	local kind=$1 proj=$2 repo=$3 num=$4 title=$5 body=$6 feedback prev patch rounds
+	local kind=$1 proj=$2 repo=$3 num=$4 title=$5 body=$6 feedback prev patch rounds member role=engineer lbl=agent:working
 	shift 6
 	feedback=${1-} prev=${2-} patch=${3-} rounds=${4:-0}
+	[[ $kind == review ]] && { role=qa; lbl=agent:review; }
+	if ! member=$(jb_pick "$role" "$repo"); then
+		jb_comment "$repo" "$num" "No $role works on $repo in the organisation (the table). Marking this blocked for the owner."
+		jb_setlabel "$repo" "$num" "$lbl" agent:blocked
+		echo "  $proj #$num: no $role for $repo: blocked"
+		return 0
+	fi
 	json parse JB_O '{}'
 	json set JB_O .kind "$kind" -s
+	json set JB_O .member "$member" -s
 	json set JB_O .project "$proj" -s
 	json set JB_O .repo "$repo" -s
 	json set JB_O .number "$num" -n
@@ -199,7 +209,7 @@ requeue_stale() {
 		json parse T < "$f"
 		lim=$(( ${T["job_minutes"]-45} * 60 + 600 ))
 		(( ${EPOCHREALTIME%.*} - took > lim )) || continue
-		rm -f "${SITE_TOKENS:-/var/lib/site-tools/tokens}/worker.${T["project"]}~$n"
+		rm -f "${SITE_TOKENS:-/var/lib/site-tools/tokens}/member.${T["member"]-}~$n"
 		att=$(( ${T["attempts"]-0} + 1 ))
 		if (( att >= 2 )); then
 			jb_comment "${T["repo"]}" "${T["number"]}" "A runner took this ${T["kind"]} job twice and never handed it back within ${T["job_minutes"]-45} minutes. Marking this blocked for the owner."
@@ -264,9 +274,13 @@ pass() {
 				# working but no job queued or taken (a restart lost it): rebuild the work job from the ticket
 				agent:working) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; echo "  $proj #$num: working without a job, recovered"; queue_job work "$proj" "$repo" "$num" "$title" "$body" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				*) jb_project_busy "$proj" && continue
+				   if ! who=$(jb_pick engineer "$repo"); then
+					   jb_comment "$repo" "$num" "No engineer works on $repo in the organisation (the table). Marking this blocked for the owner."
+					   jb_setlabel "$repo" "$num" "$act" agent:blocked; continue
+				   fi
 				   jb_setlabel "$repo" "$num" "$act" agent:working
-				   jb_api PATCH "/repos/$repo/issues/$num" "{\"assignees\":[\"$worker\"]}"
-				   jb_comment "$repo" "$num" "Picked up by the dispatcher; a worker will take it shortly. I will report here."
+				   jb_api PATCH "/repos/$repo/issues/$num" "{\"assignees\":[\"$who\"]}"
+				   jb_comment "$repo" "$num" "Picked up by the dispatcher for $who; it will take it shortly and report here."
 				   queue_job work "$proj" "$repo" "$num" "$title" "$body" ;;
 			esac
 		done

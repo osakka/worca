@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 port=${TEST_PORT:-18600}
 T=${TMPDIR:-/tmp}/agents-test.$$
 rm -rf "$T"
-mkdir -p "$T/forge" "$T/jobs" "$T/tokens" "$T/work-r" "$T/work-v" "$T/home/.config/hibr/lib"
+mkdir -p "$T/forge" "$T/jobs" "$T/tokens" "$T/work-r" "$T/work-v" "$T/home/.config/hibr/lib" "$T/members"
 # the runner runs with HOME=$T/home: lib/mcpc goes there, as an install would put it
 for d in ~/.config/hibr/lib "$HIBR_SYSDIR/lib" "${XDG_DATA_HOME:-$HOME/.local/share}/hibr/lib"; do [[ -r $d/mcpc.hibr ]] && { printf "%s\n" "$(< "$d/mcpc.hibr")" > "$T/home/.config/hibr/lib/mcpc.hibr"; break; }; done
 [[ -s $T/home/.config/hibr/lib/mcpc.hibr ]] || { echo "lib/mcpc is not installed"; exit 1; }
@@ -37,6 +37,8 @@ labels() { local f=$T/forge/issue-$1.json s; s=$(< "$f"); s=${s#*\"labels\":}; e
 has_label() { [[ $(labels "$1") == *"\"$2\""* ]]; }
 state() { json parse I < "$T/forge/issue-$1.json"; echo "${I["state"]}"; }
 comments() { echo "$(< "$T/forge/comments-$1.json")"; }
+# the login of the first comment on ticket N whose body starts with TEXT
+author_of() { local i n; json parse I < "$T/forge/comments-$1.json"; n=$(json len I .); for ((i = 0; i < n; i++)); do [[ ${I[$i][body]} == "$2"* ]] && { echo "${I[$i][user][login]}"; return; }; done; }
 nonempty() { local f; for f in "$1"/*; do [[ -e $f ]] && return 0; done; return 1; }
 contains() { local s; s=$(< "$1"); [[ $s == *"$2"* ]]; }
 wc_lines() { local i=0 l; [[ -e $1 ]] || { echo 0; return; }; while read -r l; do i=$((i + 1)); done < "$1"; echo "$i"; }
@@ -51,7 +53,7 @@ owner_says() {
 	json set R .body "$2" -s
 	R := fetch post "$A/issues/$1/comments" -H "Authorization: token owner-token" -H "Content-Type: application/json" -d "$(json emit R)" -t 10
 }
-dispatch() { SITE_CHAT_PASSWORD_FILE=$T/chat.password SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_FORGE=$forge SITE_FORGE_GIT=$T/forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens PATH=$T/bin "$HIBR" "$here/dispatch" --live --once >> "$T/dispatch.log" 2>&1; }
+dispatch() { SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_CHAT_PASSWORD_FILE=$T/chat.password SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_FORGE=$forge SITE_FORGE_GIT=$T/forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens PATH=$T/bin "$HIBR" "$here/dispatch" --live --once >> "$T/dispatch.log" 2>&1; }
 # one round: dispatch, the work runner, dispatch, the review runner, dispatch (lands an approval)
 round() { dispatch; runner work; dispatch; runner review; dispatch; }
 rounds() { local i; for ((i = 0; i < $1; i++)); do round; done; }
@@ -69,7 +71,11 @@ printf '{"forge":"%s","worker":"claude-worker","trusted_label_setters":["owner"]
 mkdir -p "$T/mx"
 printf 'claude-worker\n' > "$T/mx/user"; printf 'chat-pw\n' > "$T/mx/password"; printf 'chat-pw\n' > "$T/chat.password"
 echo 0 > "$T/mx/logins"; echo 0 > "$T/mx/events"; echo 0 > "$T/mx/rooms"
+# the organisation's table (org/table's shape): ada builds, greta checks; eve is an engineer whose role may only read (it is never picked: ada
+# comes first); each member's own forge token, as the generator keeps them
+printf '{"members":{"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},"greta":{"role":"qa","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},"eve":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read"]},"otto":{"role":"engineer","products":["other"],"repos":["o/other"],"may":["ticket_read","ticket_comment"]}}}\n' > "$T/table.json"
 umask 077
+for m in ada greta eve otto; do printf 'member-token-%s\n' "$m" > "$T/members/$m.forge.token"; done
 bytes rand 16 > "$T/tokens/runner.r1"
 bytes rand 16 > "$T/tokens/reviewer.v1"
 umask 022
@@ -78,7 +84,7 @@ PIDS+=($!)
 MX_STATE=$T/mx hibr "$here/../chat/tests/stand-in-matrix" $((port + 7)) > "$T/mx.log" 2>&1 &
 PIDS+=($!)
 # site-tools served by mcp on port+1
-SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens \
+SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members \
 	PATH=$T/bin "$MCPBIN" serve http --tools "$here/site-tools.hibr" --listen 127.0.0.1:$((port + 1)) --tokens "$T/tokens" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/at$$" > "$T/mcp.log" 2>&1 &
 PIDS+=($!)
 runner() {
@@ -97,6 +103,7 @@ rounds 1
 check "1 landed and closed" '[[ $(state 1) == closed ]]'
 check "1 main has the change" '[[ $(git -C "$T/forge/o/r.git" show main:test.txt 2> /dev/null) == "made by the stand-in" ]]'
 check "1 patch, review and landing comments" '[[ $(comments 1) == *"agent-patch"*"agent-review"*"Landed on main"* ]]'
+check "1 members act as themselves: the engineer posted the patch, QA the review; it was picked up for the engineer" '[[ $(author_of 1 "<!-- agent-patch -->") == ada && $(author_of 1 "<!-- agent-review -->") == greta && $(comments 1) == *"Picked up by the dispatcher for ada"* ]]'
 
 # ---- 2. ready set by someone untrusted: ignored ----
 issue 2 '[[change]]' agent:ready mallory
@@ -150,7 +157,7 @@ issue 8 '[[change]]' agent:ready owner
 dispatch
 take
 old=${JOB["secret"]}
-check "8 a worker key was minted" '[[ -e "$T/tokens/worker.sandbox~${JOB["id"]}" ]]'
+check "8 a key was minted for the job's member, naming the member and the job" '[[ ${JOB["member"]} == ada && -e "$T/tokens/member.ada~${JOB["id"]}" ]]'
 t := mcpc_text "$h" job_snapshot "{\"id\":\"${JOB["id"]}\",\"secret\":\"00000000000000000000000000000000\"}"
 check "8 wrong secret refused" '[[ $MCPC_ISERR == true ]]'
 # the worker key: its own ticket only, and no agent markers
@@ -164,7 +171,9 @@ check "8 a worker note with an agent marker is refused" '[[ $MCPC_ISERR == true 
 mcpc_close "$w"
 backdate
 dispatch
-check "8 lost job requeued, worker key revoked" '[[ $(nonempty "$T/jobs/queued" && echo y) == y && ! -e "$T/tokens/worker.sandbox~${JOB["id"]}" ]]'
+check "8 lost job requeued, member key revoked" '[[ $(nonempty "$T/jobs/queued" && echo y) == y && ! -e "$T/tokens/member.ada~${JOB["id"]}" ]]'
+t=""; w := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/wkey" -n test 2> /dev/null && { t := mcpc_text "$w" ticket_read '{}' 2> /dev/null; mcpc_close "$w"; }
+check "8 a revoked member key no longer works" '[[ $t != "Ticket #8:"* ]]'
 t := mcpc_text "$h" job_done "{\"id\":\"${JOB["id"]}\",\"secret\":\"$old\",\"outcome\":\"no-change\"}"
 check "8 late result with the old secret refused" '[[ $MCPC_ISERR == true ]] && has_label 8 agent:working'
 mcpc_close "$h"
@@ -257,7 +266,7 @@ rm -f "$T/mx/down"
 check "18 with chat down the ticket still lands, and the dispatcher says chat failed" '[[ $(state 18) == closed ]] && { contains "$T/dispatch.log" "chat: no room" || contains "$T/dispatch.log" "chat: not posted"; }'
 
 # ---- 10. project names: cix is not busy because cix-build-system is ----
-check "10 cix not busy when cix-build-system is" 'hibr -c "declare -gA JB_CFG; SITE_JOBS=$T/p; mkdir -p \$SITE_JOBS/queued \$SITE_JOBS/taken; : > \$SITE_JOBS/queued/1.cix-build-system.3.json; . $here/jobs.lib; ! jb_project_busy cix && jb_project_busy cix-build-system && jb_busy_set && [[ -n \${JB_BUSY[cix-build-system.3]-} && -z \${JB_BUSY[cix.3]-} ]]" 2> /dev/null'
+check "10 cix not busy when cix-build-system is" 'hibr -c "declare -gA JB_CFG; SITE_TABLE=$T/table.json; SITE_JOBS=$T/p; mkdir -p \$SITE_JOBS/queued \$SITE_JOBS/taken; : > \$SITE_JOBS/queued/1.cix-build-system.3.json; . $here/jobs.lib; ! jb_project_busy cix && jb_project_busy cix-build-system && jb_busy_set && [[ -n \${JB_BUSY[cix-build-system.3]-} && -z \${JB_BUSY[cix.3]-} ]]" 2> /dev/null'
 
 # ---- 11. the time limit stops Claude ----
 if [[ $quick == 0 ]]; then
@@ -266,6 +275,50 @@ if [[ $quick == 0 ]]; then
 	runner work
 	check "11 stopped at the time limit, blocked" 'has_label 11 agent:blocked && [[ $(comments 11) == *"time limit"* ]]'
 fi
+
+# ---- 19. a member's key: its role's tools only, its own repos only, and only a member in the table ----
+# keys as job_next writes them: member.HANDLE~EPOCH.PROJECT.NUMBER
+issue 19 'plain' agent:blocked owner
+mkey() { printf 'k-%s\n' "$1" > "$T/k19"; fmode -s 600 "$T/k19"; printf 'k-%s\n' "$1" > "$T/tokens/member.$1"; fmode -s 600 "$T/tokens/member.$1"; }
+call19() { t=""; w := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/k19" -n test && { t := mcpc_text "$w" "$1" "$2"; mcpc_close "$w"; }; }
+mkey "eve~1700000000.sandbox.19"
+call19 ticket_read '{}'
+check "19 a member reads its own ticket when its role may" '[[ $MCPC_ISERR == false && $t == "Ticket #19:"* ]]'
+call19 ticket_comment '{"text":"hello"}'
+check "19 a tool its role may not use is refused" '[[ $MCPC_ISERR == true && $t == *"may not use ticket_comment"* && $(comments 19) == "[]" ]]'
+rm -f "$T/tokens/member.eve~1700000000.sandbox.19"
+mkey "otto~1700000000.sandbox.19"
+call19 ticket_read '{}'
+check "19 a member on another product's repo is refused" '[[ $MCPC_ISERR == true && $t == *"does not work on o/r"* ]]'
+rm -f "$T/tokens/member.otto~1700000000.sandbox.19"
+mkey "zed~1700000000.sandbox.19"
+call19 ticket_read '{}'
+check "19 someone not in the table (taken out of the file) is refused" '[[ $MCPC_ISERR == true && $t != "Ticket #19:"* ]]'
+rm -f "$T/tokens/member.zed~1700000000.sandbox.19"
+mkey "ada~1700000000.sandbox.19"
+call19 ticket_comment '{"text":"a note"}'
+check "19 a note shows the member as its author" '[[ $MCPC_ISERR == false && $(author_of 19 "a note") == ada ]]'
+rm -f "$T/tokens/member.ada~1700000000.sandbox.19"
+
+# ---- 20. a job naming a member who is not in the table: no key, blocked ----
+issue 20 '[[change]]' agent:working claude-worker
+printf '{"kind":"work","project":"sandbox","repo":"o/r","number":20,"title":"case 20","body":"","feedback":"","prev_patch":"","patch":"","rounds":0,"max_turns":5,"review_max_turns":5,"job_minutes":1,"attempts":0,"member":"zed"}' > "$T/jobs/queued/1700000000.sandbox.20.json"
+runner work
+check "20 a job for someone not in the table gets no key and blocks the ticket" 'has_label 20 agent:blocked && [[ $(comments 20) == *"names '"'"'zed'"'"', who is not an engineer on o/r"* && ! -e $T/tokens/member.zed~1700000000.sandbox.20 ]]'
+
+# ---- 21. no QA for the repo: the review is blocked for the owner, not done by someone else ----
+cp "$T/table.json" "$T/table.keep"
+printf '{"members":{"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]}}}\n' > "$T/table.json"
+issue 21 '[[change]]' agent:review claude-worker
+dispatch
+check "21 no QA on the repo: blocked with a note" 'has_label 21 agent:blocked && [[ $(comments 21) == *"No qa works on o/r"* ]]'
+cp "$T/table.keep" "$T/table.json"
+
+# ---- 22. a review marker from an engineer, or a patch marker from QA, does not count ----
+issue 22 '[[change]]' agent:approved owner
+printf '[{"id":0,"body":"<!-- agent-patch -->\\n````diff\\nx\\n````","user":{"login":"greta"},"created_at":"t0"}]' > "$T/forge/comments-22.json"
+dispatch
+check "22 a patch posted by QA is not landed" '[[ $(state 22) == open ]]'
 
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'

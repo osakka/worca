@@ -1,18 +1,53 @@
 # jobs.lib: the agents' job queue and every forge action, sourced by site-tools.hibr (the runner tools) and agents/dispatch (the loop). Both run inside site-tools,
 # beside the forge token; the claude container holds none. A job is one JSON file that moves queued/ -> taken/ -> done/ under $SITE_JOBS (mv is atomic: one runner wins).
-# Job: {id, kind: work|review, project, repo, number, title, body, feedback, prev_patch, patch, rounds, max_turns, review_max_turns, job_minutes, attempts}; once taken also secret, taker, worker_key. Ticket labels stay the source of truth; a job is only the
-# hand-over to a runner. Needs: SITE_FORGE, the forge token in $JB_TOKEN, SITE_JOBS, SITE_PROJECTS (projects.json) parsed into JB_CFG.
+# Job: {id, kind: work|review, project, repo, number, title, body, feedback, prev_patch, patch, rounds, max_turns, review_max_turns, job_minutes, attempts, member}; once taken also secret, taker, worker_key. Ticket labels stay the source of truth; a job is only the
+# hand-over to a runner. Needs: SITE_FORGE, the forge token in $JB_TOKEN, SITE_JOBS, SITE_PROJECTS (projects.json) parsed into JB_CFG,
+# SITE_TABLE (org/table's output: each member's role, repos and tools) parsed into JB_TB, and SITE_MEMBERS (each member's own forge token, HANDLE.forge.token).
+# A job is done by one member: an engineer of the ticket's product for work, its QA for review. What a member does on the forge is
+# done with its own token (JB_AS), so the forge shows the member as the author; labels and landing stay with the dispatcher's token.
 need fetch
 need sys
 declare -gA JB_R JB_L JB_O JB_J JB_CFG
-declare -g JB_RS JB_RB FETCH_STATUS
+declare -g JB_RS JB_RB FETCH_STATUS JB_AS=""
+declare -gA JB_TB
+json parse JB_TB < "${SITE_TABLE:?SITE_TABLE is not set}"
+# the member for a job: ROLE (engineer or qa) and REPO -> the first member, by handle, with that role on that repo; none: return 1
+jb_pick() {
+	local role=$1 repo=$2 h best="" i
+	local -a H
+	read -r -a H <<< "$(json keys JB_TB .members)"
+	for h in "${H[@]}"; do
+		[[ ${JB_TB[members][$h][role]} == "$role" ]] || continue
+		jb_works_on "$h" "$repo" || continue
+		[[ -z $best || $h < $best ]] && best=$h
+	done
+	[[ -n $best ]] && echo "$best"
+}
+# whether HANDLE is in the table and works on REPO; with ROLE, also has that role
+jb_works_on() {
+	local h=$1 repo=$2 role=${3-} i
+	[[ $(json type JB_TB ".members.$h" 2> /dev/null) == object ]] || return 1
+	[[ -z $role || ${JB_TB[members][$h][role]} == "$role" ]] || return 1
+	for ((i = 0; i < $(json len JB_TB ".members.$h.repos"); i++)); do [[ ${JB_TB[members][$h][repos][$i]} == "$repo" ]] && return 0; done
+	return 1
+}
+# whether HANDLE's role may call TOOL
+jb_may() {
+	local h=$1 tool=$2 i
+	[[ $(json type JB_TB ".members.$h" 2> /dev/null) == object ]] || return 1
+	for ((i = 0; i < $(json len JB_TB ".members.$h.may"); i++)); do [[ ${JB_TB[members][$h][may][$i]} == "$tool" ]] && return 0; done
+	return 1
+}
+# act as HANDLE on the forge until jb_as_none: its own token, read from SITE_MEMBERS
+jb_as() { JB_AS=$(< "${SITE_MEMBERS:?SITE_MEMBERS is not set}/$1.forge.token") && [[ -n $JB_AS ]]; }
+jb_as_none() { JB_AS=""; }
 
 jb_api() {
-	local m=$1 p=$2 b=${3-}
+	local m=$1 p=$2 b=${3-} tok=${JB_AS:-$JB_TOKEN}
 	if [[ -n $b ]]; then
-		JB_R := fetch "${m,,}" "$SITE_FORGE/api/v1$p" -t 60 -H "Authorization: token $JB_TOKEN" -H "Content-Type: application/json" -d "$b"
+		JB_R := fetch "${m,,}" "$SITE_FORGE/api/v1$p" -t 60 -H "Authorization: token $tok" -H "Content-Type: application/json" -d "$b"
 	else
-		JB_R := fetch "${m,,}" "$SITE_FORGE/api/v1$p" -t 60 -H "Authorization: token $JB_TOKEN"
+		JB_R := fetch "${m,,}" "$SITE_FORGE/api/v1$p" -t 60 -H "Authorization: token $tok"
 	fi
 	JB_RS=${JB_R["status"]-0}
 	JB_RB=${JB_R["body"]-}
