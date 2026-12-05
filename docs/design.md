@@ -29,6 +29,10 @@ complete small organisation).
 - A role is one of WORCA's roles; its `may` lists tools WORCA's MCP server offers. A member's `products` may be `["*"]` (all).
 - Every product must have a product manager, an architect, a delivery manager, a QA and an engineer, or work could not flow in it.
 - A member has ONE role; its permissions come from that role and its products. One member may cover several products.
+- A role's tier is fixed by the role (assistant, maintainer, or product for every other role).
+- An engineer counts for a product only where it names it; `"*"` makes a helper (a writer) available everywhere.
+- Maintainers are not generated: their accounts hold platform permissions (identity, system or config write), which the platform lets
+  only the owner change. The generator leaves them alone.
 - A personality is one sentence that changes how the member works. The manifesto wins over it.
 - Every member's display name and profile say it is an AI.
 - Generated from it: directory users, homes, forge and chat accounts, forge teams, keys, deployments, the dispatcher's config, rooms.
@@ -96,3 +100,22 @@ the assistant (the only one that may hold anything of the owner's). Each member 
   directory entry; no member can change the chat service (whoever can, can post as the owner). Messages from members or bots never
   approve.
 - Stopping a member: remove it from the file; its user is disabled.
+
+## The approvals room (how an approval is made and checked)
+- **One verifier**, a library the dispatcher and the generator both use. No model reads, relays or interprets an approval, and no
+  member's tool call can supply one.
+- **The verifier posts the proposal itself**, from its own service account: the exact change (or its full commit hash), the repo, the
+  base commit and the sha256 of the content. The owner replies to text written by code, never to a model's summary.
+- **What counts as approval**: the verifier fetches the reply from the chat server by its id and requires all of: the sender is the
+  owner's full id; the room is the pinned room id (not the alias); the reply points at the verifier's own proposal event; the body is
+  exactly `approve` (exactly `reject` rejects). Reactions, edits and redacted events never count.
+- **Once, and in time**: the verifier keeps its own state per proposal (hash, posted, used). An approval is used once and expires.
+- **At apply time** the verifier recomputes the hash and applies that exact content on that base, never "the current main".
+- **The room**: created by the owner (so he holds the highest power), invite-only, members exactly the owner and the verifier's account.
+  The verifier refuses to run otherwise.
+
+### Who this gate binds (said plainly)
+It binds every product member and catches mistakes. It does NOT bind whoever can change the chat service, the forge, or the verifier
+itself (today the site's maintainer deploys all three). Closing that needs either a platform guard on named deployments, or those
+services being the owner's alone. Until then, changes to the chat service and to the verifier are made only with the owner in a
+session, never by a chat approval.

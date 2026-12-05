@@ -5,10 +5,12 @@
 #   top level   exactly: owner, products, roles, members
 #   owner       the directory user whose word starts work and approves (never a member)
 #   products    name (unique), repos (org/name, each in one product only), room (#name), deploys (true when landing there deploys)
-#   roles       name (unique, one of WORCA's roles), may (MCP tools that exist on WORCA's server), tier (product, maintainer, assistant)
+#   roles       name (unique, one of WORCA's roles), may (MCP tools that exist on WORCA's server), tier (fixed by the role: assistant ->
+#               assistant, maintainer -> maintainer, every other role -> product; a different tier is refused)
 #   members     handle (unique, a valid user name, not the owner), name, role (exists), products (exist, or ["*"]), skills (at least
 #               one), personality (one sentence, at most 200 characters), engine (one WORCA runs)
-#   coverage    every product has a product manager, an architect, a delivery manager, a QA and an engineer
+#   coverage    every product has a product manager, an architect, a delivery manager, a QA and an engineer; an engineer counts only
+#               where it names the product ("*" makes a writer or helper available everywhere, not an engineer of record)
 # usage: org/check FILE   env: WORCA_TOOLS (the MCP server's tool file, default agents/site-tools.hibr next to this)
 app worca-org-check 1.0.0
 strict
@@ -75,7 +77,10 @@ for ((i = 0; i < n; i++)); do
 	isin "$r" "${ROLES[@]}" || bad "role $r: not one of WORCA's roles (${ROLES[*]})"
 	[[ -z ${ROLE[$r]-} ]] || bad "role $r: defined twice"
 	ROLE[$r]=1
-	isin "$(json get D ".roles[$i].tier" 2> /dev/null)" "${TIERS[@]}" || bad "role $r: tier must be one of ${TIERS[*]}"
+	case $r in assistant|maintainer) t=$r ;; *) t=product ;; esac
+	v=$(json get D ".roles[$i].tier" 2> /dev/null)
+	if ! isin "$v" "${TIERS[@]}"; then bad "role $r: tier must be one of ${TIERS[*]}"
+	elif [[ $v != "$t" ]]; then bad "role $r: its tier is $t, not $v"; fi
 	if [[ $(json type D ".roles[$i].may") == array ]]; then
 		for ((j = 0; j < $(json len D ".roles[$i].may"); j++)); do
 			t=$(json get D ".roles[$i].may[$j]")
@@ -104,7 +109,7 @@ for ((i = 0; i < n; i++)); do
 		for ((j = 0; j < $(json len D ".members[$i].products"); j++)); do
 			p=$(json get D ".members[$i].products[$j]")
 			if [[ $p == "*" ]]; then
-				for v in "${!PROD[@]}"; do COVER["$v/$r"]=1; done
+				[[ $r == engineer ]] || for v in "${!PROD[@]}"; do COVER["$v/$r"]=1; done
 			elif [[ -n ${PROD[$p]-} ]]; then
 				COVER["$p/$r"]=1
 			else
