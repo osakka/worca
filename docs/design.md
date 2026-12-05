@@ -125,3 +125,8 @@ itself (today the site's maintainer deploys all three). The owner chose to close
 chat service, the forge and the verifier are protected, and only the owner may change them (the platform refuses anyone else, as it
 already does for admin accounts). Until that guard is live, approvals in chat are not used, and changes to those services and to
 the verifier are made only with the owner in a session, never by a chat approval.
+Only the owner's own login counts for the guard (no app password, no other admin). It covers explicit changes only: protected
+services keep following the packages and recipes they roll on (the owner's choice). So whatever can publish into those packages or
+recipes still reaches them, and the supply path needs its own lock: the recipe and package entries the protected services follow
+live where only the owner may push (the forge's protected file patterns, the owner the only one allowed), and no member or
+maintainer can publish a package those services take.
