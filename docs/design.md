@@ -14,13 +14,20 @@ owner keeps control; inside it, staff act freely.
 | how a product is built | the architecture doc in the product repo | the architect |
 | login and full name | the directory, generated from the organisation file | generated |
 
-## The organisation file: three lists, nothing else
+## The organisation file: the owner and three lists, nothing else
+Checked by `org/check` before anything is made from it (every rule, with a failing example, in org/tests/run; org/example.json is a
+complete small organisation).
 ```json
-{ "products": [ { "name": "shell", "repos": ["org/shell", "org/shell-apps"], "room": "#shell" } ],
-  "roles":    [ { "name": "engineer", "may": ["worca.ticket_read", "worca.ticket_comment", "worca.patch_submit"], "tier": "product" } ],
+{ "owner": "owner",
+  "products": [ { "name": "shell", "repos": ["org/shell", "org/shell-apps"], "room": "#shell", "deploys": false } ],
+  "roles":    [ { "name": "engineer", "may": ["ticket_read", "ticket_comment", "patch_submit"], "tier": "product" } ],
   "members":  [ { "handle": "ada", "name": "Ada Lind", "role": "engineer", "products": ["shell"],
                   "skills": ["C", "systems"], "personality": "Smallest change that works; writes the test first.", "engine": "claude" } ] }
 ```
+- `owner` is the directory user whose word starts work and approves; never a member.
+- `deploys` marks a product whose landing reaches running systems: it lands only after the owner approves that exact change.
+- A role is one of WORCA's roles; its `may` lists tools WORCA's MCP server offers. A member's `products` may be `["*"]` (all).
+- Every product must have a product manager, an architect, a delivery manager, a QA and an engineer, or work could not flow in it.
 - A member has ONE role; its permissions come from that role and its products. One member may cover several products.
 - A personality is one sentence that changes how the member works. The manifesto wins over it.
 - Every member's display name and profile say it is an AI.

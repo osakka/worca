@@ -1,0 +1,135 @@
+#!/usr/bin/hibr
+# org/check: checks an organisation file before anything is made from it. Prints one line per problem; exit 0 only when there are none.
+# The file is the only place a product, role or member is defined (docs/design.md), so a mistake here is a mistake everywhere: every
+# rule below has a failing example in org/tests/run.
+#   top level   exactly: owner, products, roles, members
+#   owner       the directory user whose word starts work and approves (never a member)
+#   products    name (unique), repos (org/name, each in one product only), room (#name), deploys (true when landing there deploys)
+#   roles       name (unique, one of WORCA's roles), may (MCP tools that exist on WORCA's server), tier (product, maintainer, assistant)
+#   members     handle (unique, a valid user name, not the owner), name, role (exists), products (exist, or ["*"]), skills (at least
+#               one), personality (one sentence, at most 200 characters), engine (one WORCA runs)
+#   coverage    every product has a product manager, an architect, a delivery manager, a QA and an engineer
+# usage: org/check FILE   env: WORCA_TOOLS (the MCP server's tool file, default agents/site-tools.hibr next to this)
+app worca-org-check 1.0.0
+strict
+need sys
+declare -g file=${1:?usage: org/check FILE} here n i j k v t r p h problems=0 line
+declare -gA D TOOL SEEN ROLE PROD REPO HANDLE COVER
+declare -ga ROLES=(assistant product-manager architect delivery-manager engineer qa maintainer) TIERS=(product maintainer assistant)
+declare -ga ENGINES=(claude) NEEDED=(product-manager architect delivery-manager qa engineer)
+here=${0%/*}/..
+bad() { problems=$((problems + 1)); echo "$1"; }
+isin() { local x w=$1; shift; for x in "$@"; do [[ $x == "$w" ]] && return 0; done; return 1; }
+# a non-empty string at PATH
+str() { [[ $(json type D "$1") == string && -n $(json get D "$1") ]]; }
+
+[[ -r $file ]] || { echo "cannot read $file"; exit 2; }
+json parse D < "$file" 2> /dev/null || { echo "$file is not JSON"; exit 1; }
+[[ $(json type D .) == object ]] || { echo "the file must be one JSON object"; exit 1; }
+
+# the tools WORCA's MCP server offers: one mcp_tool line each in its tool file
+while read -r line; do
+	[[ $line == "mcp_tool "* ]] || continue
+	read -r _ t _ <<< "$line"
+	TOOL[$t]=1
+done < "${WORCA_TOOLS:-$here/agents/site-tools.hibr}"
+
+read -r -a k <<< "$(json keys D .)"
+for v in "${k[@]}"; do isin "$v" owner products roles members || bad "unknown top-level key: $v"; done
+for v in owner products roles members; do [[ -n $(json type D ".$v") ]] || bad "missing top-level key: $v"; done
+str .owner || bad "owner must be a non-empty string (the owner's directory user)"
+for v in products roles members; do
+	[[ $(json type D ".$v") == array ]] || { bad "$v must be a list"; continue; }
+done
+(( problems == 0 )) || exit 1
+
+# products
+n=$(json len D .products)
+for ((i = 0; i < n; i++)); do
+	p=$(json get D ".products[$i].name" 2> /dev/null)
+	str ".products[$i].name" || { bad "product $((i + 1)): no name"; continue; }
+	[[ -z ${PROD[$p]-} ]] || bad "product $p: the name is used twice"
+	PROD[$p]=1
+	if [[ $(json type D ".products[$i].repos") == array ]] && (( $(json len D ".products[$i].repos") > 0 )); then
+		for ((j = 0; j < $(json len D ".products[$i].repos"); j++)); do
+			r=$(json get D ".products[$i].repos[$j]")
+			[[ $r =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { bad "product $p: repo '$r' is not org/name"; continue; }
+			[[ -z ${REPO[$r]-} ]] || bad "product $p: repo $r already belongs to product ${REPO[$r]}"
+			REPO[$r]=$p
+		done
+	else
+		bad "product $p: repos must be a non-empty list"
+	fi
+	[[ $(json get D ".products[$i].room" 2> /dev/null) == "#"?* ]] || bad "product $p: room must be a room alias starting with #"
+	t=$(json type D ".products[$i].deploys")
+	[[ $t == boolean ]] || bad "product $p: deploys must be true or false"
+	read -r -a k <<< "$(json keys D ".products[$i]")"
+	for v in "${k[@]}"; do isin "$v" name repos room deploys || bad "product $p: unknown key $v"; done
+done
+
+# roles
+n=$(json len D .roles)
+for ((i = 0; i < n; i++)); do
+	r=$(json get D ".roles[$i].name" 2> /dev/null)
+	str ".roles[$i].name" || { bad "role $((i + 1)): no name"; continue; }
+	isin "$r" "${ROLES[@]}" || bad "role $r: not one of WORCA's roles (${ROLES[*]})"
+	[[ -z ${ROLE[$r]-} ]] || bad "role $r: defined twice"
+	ROLE[$r]=1
+	isin "$(json get D ".roles[$i].tier" 2> /dev/null)" "${TIERS[@]}" || bad "role $r: tier must be one of ${TIERS[*]}"
+	if [[ $(json type D ".roles[$i].may") == array ]]; then
+		for ((j = 0; j < $(json len D ".roles[$i].may"); j++)); do
+			t=$(json get D ".roles[$i].may[$j]")
+			[[ -n ${TOOL[$t]-} ]] || bad "role $r: may names '$t', which WORCA's MCP server does not offer"
+		done
+	else
+		bad "role $r: may must be a list of MCP tools"
+	fi
+	read -r -a k <<< "$(json keys D ".roles[$i]")"
+	for v in "${k[@]}"; do isin "$v" name may tier || bad "role $r: unknown key $v"; done
+done
+
+# members
+n=$(json len D .members)
+for ((i = 0; i < n; i++)); do
+	h=$(json get D ".members[$i].handle" 2> /dev/null)
+	str ".members[$i].handle" || { bad "member $((i + 1)): no handle"; continue; }
+	[[ $h =~ ^[a-z][a-z0-9-]{1,31}$ ]] || bad "member $h: a handle is lower case letters, digits and -, starting with a letter, 2 to 32 long"
+	[[ $h != "$(json get D .owner)" ]] || bad "member $h: the owner cannot be a member"
+	[[ -z ${HANDLE[$h]-} ]] || bad "member $h: the handle is used twice"
+	HANDLE[$h]=1
+	str ".members[$i].name" || bad "member $h: no name"
+	r=$(json get D ".members[$i].role" 2> /dev/null)
+	[[ $(json type D ".members[$i].role") == string && -n ${ROLE[$r]-} ]] || bad "member $h: role '$r' is not defined (a member has exactly one role)"
+	if [[ $(json type D ".members[$i].products") == array ]] && (( $(json len D ".members[$i].products") > 0 )); then
+		for ((j = 0; j < $(json len D ".members[$i].products"); j++)); do
+			p=$(json get D ".members[$i].products[$j]")
+			if [[ $p == "*" ]]; then
+				for v in "${!PROD[@]}"; do COVER["$v/$r"]=1; done
+			elif [[ -n ${PROD[$p]-} ]]; then
+				COVER["$p/$r"]=1
+			else
+				bad "member $h: product '$p' is not defined"
+			fi
+		done
+	else
+		bad "member $h: products must be a non-empty list (product names, or \"*\" for all)"
+	fi
+	[[ $(json type D ".members[$i].skills") == array ]] && (( $(json len D ".members[$i].skills") > 0 )) || bad "member $h: skills must be a non-empty list"
+	if str ".members[$i].personality"; then
+		v=$(json get D ".members[$i].personality")
+		(( ${#v} <= 200 )) || bad "member $h: the personality is one sentence of at most 200 characters"
+	else
+		bad "member $h: no personality"
+	fi
+	isin "$(json get D ".members[$i].engine" 2> /dev/null)" "${ENGINES[@]}" || bad "member $h: engine must be one of ${ENGINES[*]}"
+	read -r -a k <<< "$(json keys D ".members[$i]")"
+	for v in "${k[@]}"; do isin "$v" handle name role products skills personality engine || bad "member $h: unknown key $v"; done
+done
+
+# coverage: work cannot flow in a product that lacks one of these
+for p in "${!PROD[@]}"; do
+	for r in "${NEEDED[@]}"; do [[ -n ${COVER["$p/$r"]-} ]] || bad "product $p: no member is its $r"; done
+done
+
+(( problems == 0 )) && { echo "ok: $(json len D .products) products, $(json len D .roles) roles, $(json len D .members) members"; exit 0; }
+exit 1
