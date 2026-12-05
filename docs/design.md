@@ -65,8 +65,11 @@ complete small organisation).
 | who does it | the issue assignee, set by the delivery manager with "ready" |
 | state | labels (ready, in progress, QA, blocked, done); the timeline records who set each |
 | blockers | issue dependencies |
-| time worked | tracked time per member, added by the dispatcher for each job |
+| time worked | tracked time per member, added under the member's own name by the MCP server acting as it (the forge credits time to whoever adds it, never to another user) |
 Not used: project boards (no API in Gitea 1.25). A filtered issue list is the board.
+Checked on the forge in use (2026-12-06): a member's forge account is made by its first API login with its directory credentials, and it
+can set its own full name and profile; the issue timeline names who set each assignee; tracked time always goes to the caller.
+Chat likewise: the first login makes the account, which then sets its own display name.
 
 ## How work flows (one path)
 1. The owner talks to the assistant or a product's PM in chat. They write the ticket, with acceptance criteria.
