@@ -50,7 +50,7 @@ R=(); json parse R "$(< "$T/s1.json")"
 check "2 someone else's account is in the snapshot, not ours, with group names" '[[ ${R[owner][ours]} == false && ${R[owner][groups][1]} == cix-admins && ${R[owner][display]} == "The Owner" ]]' "$(< "$T/s1.json")"
 dir_create ada "Ada Lind (AI)" > "$T/create.out" 2>&1; rc=$?
 user ada
-check "3 a new member: staff + worca, (AI) in its name, a login shell and home" '[[ $rc == 0 && ${U[primarygroup]} == 10001 && ${U[secondary_groups][0]} == 10020 && $(json len U .secondary_groups) == 1 && ${U[givenname]} == "Ada Lind" && ${U[sn]} == "(AI)" && ${U[loginshell]} == /usr/bin/bash && ${U[homedirectory]} == /home/ada ]]' "rc=$rc $DR_ERR"
+check "3 a new member: staff + worca, (AI) in its name, no login shell (nologin), a home" '[[ $rc == 0 && ${U[primarygroup]} == 10001 && ${U[secondary_groups][0]} == 10020 && $(json len U .secondary_groups) == 1 && ${U[givenname]} == "Ada Lind" && ${U[sn]} == "(AI)" && ${U[loginshell]} == /usr/sbin/nologin && ${U[homedirectory]} == /home/ada ]]' "rc=$rc $DR_ERR"
 s=$(< "$T/secrets/ada.password")
 check "4 its app password is in a private file and was never printed" '[[ $s == pw-ada-1 && $(stat -c %a "$T/secrets/ada.password" 2> /dev/null || fmode "$T/secrets/ada.password") == *600* && $(< "$T/create.out") != *pw-ada* && $DR_BODY != *pw-ada* ]]' "$(fmode "$T/secrets/ada.password" 2>&1)"
 dir_snapshot > "$T/s2.json"
@@ -66,6 +66,8 @@ dir_update ada "Ada Lind (AI)"; rc=$?
 user ada
 check "7 an update puts back the name and the fixed groups (a hand-added group is gone)" '[[ $rc == 0 && ${U[givenname]} == "Ada Lind" && ${U[sn]} == "(AI)" && $(json len U .secondary_groups) == 1 && ${U[secondary_groups][0]} == 10020 ]]' "rc=$rc $DR_ERR $(< "$D/user-ada.json")"
 check "8 and keeps every field it does not own (mail, key, shell, home)" '[[ ${U[mail]} == ada@example.test && ${U[ssh_public_key]} == "ssh-ed25519 AAAA test" && ${U[loginshell]} == /usr/bin/bash && ${U[homedirectory]} == /home/ada ]]' "$(< "$D/user-ada.json")"
+dir_snapshot > "$T/snap.out" 2> /dev/null; rc=$?
+check "8b a member with an SSH key in the directory stops the snapshot (members never get a shell)" '[[ $rc != 0 && $DR_ERR == *"ada has an SSH key"* ]]' "rc=$rc $DR_ERR"
 dir_disable ada; user ada; s=${U[disabled]}
 dir_enable ada; user ada
 check "9 disable and enable" '[[ $s == true && ${U[disabled]} == false ]]'

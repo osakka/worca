@@ -41,7 +41,7 @@ complete small organisation).
   actions in order; the drivers gather the snapshot and carry the actions out. It acts only on accounts in its own directory group
   (`worca`, which carries no platform permission); a member whose handle already exists outside that group stops the whole plan. It
   never deletes (a member taken out is disabled), never touches the owner or a maintainer, and gives every member the same fixed
-  groups (`staff`, so chat and the forge let it in, and `worca`). Every display name ends in "(AI)". Applying needs the sha256 of the
+  groups (`staff`, so chat and the forge let it in, and `worca`). Every display name ends in "(AI)". A member never gets a shell: its login shell is nologin, the generator refuses to run while any member has an SSH key in the directory, and every host that runs sshd on directory logins denies the `worca` group (`DenyGroups worca`), because an app password binds like any password. Applying needs the sha256 of the
   approved file and refuses any other; a second run plans nothing.
 - The generator talks to the forge, the directory and chat directly, not through the members' MCP server: it holds the forge
   organisation's owner token, which must never sit on the server members use.

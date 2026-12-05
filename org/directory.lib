@@ -60,6 +60,8 @@ dir_snapshot() {
 			[[ ${DR_J[users][$i][secondary_groups][$j]} == "$DR_WORCA" ]] && ours=true
 		done
 		[[ ${DR_J[users][$i][primarygroup]} == "$DR_WORCA" ]] && ours=true
+		# a member never has an SSH key: with one it could log in by key wherever sshd reads keys from the directory
+		[[ $ours == false || -z ${DR_J[users][$i][ssh_public_key]-} ]] || { DR_ERR="member $name has an SSH key in the directory: remove it (members never get a shell)"; return 1; }
 		out+="${out:+,}$(mx_js "$name"):{\"ours\":$ours,\"disabled\":${DR_J[users][$i][disabled]},\"display\":$(mx_js "$(dir_display "${DR_J[users][$i][givenname]-}" "${DR_J[users][$i][sn]-}")"),\"groups\":[$g]}"
 	done
 	printf '{%s}' "$out"
@@ -71,7 +73,7 @@ dir_create() {
 	local -A K
 	dir_groups || return 1
 	[[ $d == *" (AI)" ]] || { DR_ERR="display name '$d' does not end in (AI)"; return 1; }
-	dir_call post /v1/ldap/users "{\"name\":$(mx_js "$h"),\"primarygroup\":$DR_STAFF,\"secondary_groups\":[$DR_WORCA],\"givenname\":$(mx_js "${d% (AI)}"),\"sn\":\"(AI)\",\"loginshell\":\"/usr/bin/bash\",\"homedirectory\":\"/home/$h\"}" || return 1
+	dir_call post /v1/ldap/users "{\"name\":$(mx_js "$h"),\"primarygroup\":$DR_STAFF,\"secondary_groups\":[$DR_WORCA],\"givenname\":$(mx_js "${d% (AI)}"),\"sn\":\"(AI)\",\"loginshell\":\"/usr/sbin/nologin\",\"homedirectory\":\"/home/$h\"}" || return 1
 	dir_secret "$h"
 }
 
