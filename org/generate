@@ -10,7 +10,7 @@
 #     "directory": { "url": "https://box", "basic_file": "/path/directory.basic" },
 #     "forge":     { "url": "https://forge", "token_file": "/path/org-owner.token", "org": "acme" },
 #     "chat":      { "url": "https://chat", "user": "worca", "password_file": "/path/chat.password", "token_file": "/path/chat.token",
-#                    "server": "example.org", "owner": "@owner:example.org" },
+#                    "server": "example.org", "owner": "@owner:example.org", "dispatcher": "its chat handle (optional: invited to every room)" },
 #     "secrets": "/path/members",   (each member's directory app password HANDLE.password and own forge token HANDLE.forge.token, mode 600)
 #     "table":   "/path/table.json" }   (the MCP server's table: org/table's output, written when it differs)
 # Every repo in the organisation file must be in the forge organisation named here (its teams live there).
@@ -80,7 +80,8 @@ snapshot() {
 	t=$(< "$snap.t") r=$(< "$snap.r")
 	# the table in place, as a string (null when there is none)
 	k=null; [[ -e ${G[table]} ]] && k=$(mx_js "$(< "${G[table]}")")
-	printf '{"users":%s,"teams":%s,"rooms":%s,"table":%s}\n' "$u" "$t" "$r" "$k" > "$snap"
+	f=null; [[ -n ${G[chat][dispatcher]-} ]] && f=$(mx_js "${G[chat][dispatcher]}")
+	printf '{"users":%s,"teams":%s,"rooms":%s,"table":%s,"dispatcher":%s}\n' "$u" "$t" "$r" "$k" "$f" > "$snap"
 	"$here/org/plan" "$org" "$snap" > "$plan" || die "org/plan refused (above): nothing done"
 }
 
@@ -115,6 +116,7 @@ for line in "${ACT[@]}"; do
 		team-remove) fg_team_remove "$a" "$b" || die "$line: $FG_ERR" ;;
 		room-create) ch_room_create "$a" || die "$line: $CH_ERR" ;;
 		room-invite) ch_invite "$a" "$b" || die "$line: $CH_ERR" ;;
+		room-dispatcher) ch_invite_only "$a" "$b" || die "$line: $CH_ERR" ;;
 		room-remove) ch_remove "$a" "$b" || die "$line: $CH_ERR" ;;
 		*) die "unknown action: $line" ;;
 	esac

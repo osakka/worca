@@ -9,7 +9,9 @@
 #                       generator made it"); nothing in the file can name another group
 #   AI in the name      every display name ends in " (AI)"
 #   forge               one team per product: read the product's repos, write issues (landing is the dispatcher's alone)
-#   chat                a product's room holds its product manager, architect and delivery manager, and the assistant is in every room
+#   chat                a product's room holds its product manager, architect and delivery manager, and the assistant is in every room;
+#                       the dispatcher (named in the snapshot; not a member, never ours) is invited to every room, so it can post there, and is
+#                       never removed by this generator
 # snapshot (JSON):
 #   { "users": { "HANDLE": { "ours": true, "disabled": false, "display": "Ada Lind (AI)", "groups": ["staff", "worca"],
 #                            "secret": true, "forge": "Ada Lind (AI)", "chat": "Ada Lind (AI)", "token": true } },
@@ -17,7 +19,8 @@
 #   account yet, and whether its own forge token is stored; so a member half made by a failed run is finished by the next)
 #     "teams": { "PRODUCT": { "rights_ok": true, "repos": ["org/name"], "members": ["handle"] } },
 #     "rooms": [ { "room": "#alias", "members": ["handle"] } ],
-#     "table": "the MCP server's table now in place (org/table's output), or null" }
+#     "table": "the MCP server's table now in place (org/table's output), or null",
+#     "dispatcher": "its chat handle, or null (none)" }
 #   "ours" is true only for a user in the worca group (the drivers decide it; the plan trusts nothing else)
 # actions (tab separated):
 #   user-create HANDLE DISPLAY GROUPS   user-update HANDLE DISPLAY GROUPS   user-disable HANDLE   user-enable HANDLE
@@ -28,6 +31,7 @@
 #   team-rights PRODUCT (its rights differ from a product team's: set back; the snapshot says "rights_ok")
 #   team-add PRODUCT HANDLE             team-remove PRODUCT HANDLE          room-invite ROOM HANDLE    room-remove ROOM HANDLE
 #   room-create ROOM                    (a room the snapshot does not list; the driver makes it private, the owner invited with full power)
+#   room-dispatcher ROOM NAME           (invite the dispatcher; it joins itself when it first posts)
 # usage: org/plan ORG-FILE SNAPSHOT-FILE    exit 0 with the plan; 1 when it refuses (the reason on stderr; no actions printed)
 app worca-org-plan 1.0.0
 strict
@@ -87,6 +91,12 @@ done
 for h in "$owner" $(for h in "${!OF_ROLE[@]}"; do [[ ${OF_ROLE[$h]} == maintainer ]] && echo "$h"; done); do
 	[[ $(json get S ".users.$h.ours" 2> /dev/null) != true ]] || refuse "the snapshot marks $h as ours, but $h is the owner or a maintainer"
 done
+# the dispatcher: an account apart from the members (it lands and labels; a member must not), so never one of ours or a handle in the file
+declare -g disp=""
+[[ $(json type S .dispatcher 2> /dev/null) == string ]] && disp=$(json get S .dispatcher)
+if [[ -n $disp ]]; then
+	[[ $(json get S ".users.$disp.ours" 2> /dev/null) != true && -z ${OF_ROLE[$disp]-} && $disp != "$owner" ]] || refuse "the dispatcher $disp is a member, the owner or one of ours: it must be an account of its own"
+fi
 
 # directory users and their forge tokens
 read -r -a keys <<< "$(json keys S .users)"
@@ -163,6 +173,7 @@ for r in "${ROOMS[@]}"; do
 	done
 	(( isroom )) || act room-create "$r"
 	for v in "${!WANT_ROOM[@]}"; do [[ ${v%%$TAB*} == "$r" && -z ${HAVE[${v#*$TAB}]-} ]] && act room-invite "$r" "${v#*$TAB}"; done
+	[[ -n $disp && -z ${HAVE[$disp]-} ]] && act room-dispatcher "$r" "$disp"
 	for v in "${!HAVE[@]}"; do
 		[[ -n ${WANT_ROOM["$r$TAB$v"]-} ]] && continue
 		[[ $(json get S ".users.$v.ours" 2> /dev/null) == true ]] && act room-remove "$r" "$v"
@@ -171,7 +182,7 @@ done
 
 # the order they must run in: users and their tokens before teams and rooms, the table after them; within a kind, sorted so a plan is the same every time
 declare -ga KIND
-for v in user-create user-enable user-update user-secret user-accounts user-token team-create team-rights team-repo team-add room-create room-invite room-remove team-remove team-repo-remove table-write user-disable; do
+for v in user-create user-enable user-update user-secret user-accounts user-token team-create team-rights team-repo team-add room-create room-invite room-dispatcher room-remove team-remove team-repo-remove table-write user-disable; do
 	KIND=()
 	for t in "${OUT[@]}"; do [[ ${t%%$TAB*} == "$v" ]] && KIND+=("$t"); done
 	# insertion sort (a plan is small)

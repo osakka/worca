@@ -10,6 +10,7 @@
 #                                      its display name
 #   ch_room_create ROOM                a private room, the owner invited with full power (matrix.lib mx_room)
 #   ch_invite ROOM HANDLE              invites the member, which then joins as itself
+#   ch_invite_only ROOM NAME           invites NAME (the dispatcher) only; it joins itself
 #   ch_remove ROOM HANDLE              removes the member from the room
 # Every call fails (return 1, CH_ERR) on any HTTP error. Needs: need fetch, need sys; matrix.lib.
 declare -g CH_SERVER CH_OWNER CH_SECRETS CH_ERR="" CH_RS=0 CH_BODY=""
@@ -105,6 +106,15 @@ ch_invite() {
 	ch_login "$2" || return 1
 	ch_as post "/_matrix/client/v3/join/$(mx_pe "${CH_ROOM[$1]}")" '{}' || { ch_logout; return 1; }
 	ch_logout
+}
+
+# invite NAME (not a member: the dispatcher) without logging in as it; it joins itself when it first posts
+ch_invite_only() {
+	local rc
+	ch_id "$1"; rc=$?
+	(( rc == 0 )) || { [[ $rc == 1 ]] && CH_ERR="no room $1"; return 1; }
+	mx_call post "/_matrix/client/v3/rooms/$(mx_pe "${CH_ROOM[$1]}")/invite" "{\"user_id\":$(mx_js "@$2:$CH_SERVER")}"
+	[[ $MX_RS == 200 ]] || { CH_ERR="inviting $2 to $1: HTTP $MX_RS"; return 1; }
 }
 
 ch_remove() {
