@@ -1,0 +1,106 @@
+#!/usr/bin/hibr
+# stand-in-forge-org: the forge calls the generator makes (Gitea-style), with state in files under $FG_STATE, for org/tests/drivers.
+# As the real one (probed 2026-12-06): a member's first API login with its directory credential makes its account; it may then set its
+# own full name and profile; a team member must have an account. Lists page at most $FG_STATE/page items (default 50).
+#   $FG_STATE/token            the organisation owner's token          $FG_STATE/dir-USER   a directory user's password (login works)
+#   $FG_STATE/user-USER.json   a forge account (made by first login)   $FG_STATE/team-ID.json, team-ID.repos, team-ID.members
+#   $FG_STATE/requests         "WHO METHOD PATH" per call
+# usage: stand-in-forge-org PORT
+strict
+need sys
+need bytes
+declare -g PORT=$1 ST=${FG_STATE:?}
+declare -gA B
+reply() {
+	local n
+	n := bytes len "$2"
+	printf 'HTTP/1.1 %s X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "$1" "$n" "$2"
+}
+# PATH?query -> page items of FILE's lines (each line one JSON value), as a JSON array
+page() {
+	local f=$1 q=$2 limit=50 pg=1 kv i=0 out="" l max=50
+	[[ -s $ST/page ]] && read -r max < "$ST/page"
+	while [[ -n $q ]]; do kv=${q%%&*}; case $kv in limit=*) limit=${kv#limit=} ;; page=*) pg=${kv#page=} ;; esac; [[ $q == *"&"* ]] && q=${q#*&} || q=""; done
+	(( limit > max )) && limit=$max
+	if [[ -s $f ]]; then
+		while read -r l; do
+			i=$((i + 1))
+			(( i > (pg - 1) * limit && i <= pg * limit )) && out+="${out:+,}$l"
+		done < "$f"
+	fi
+	printf '[%s]' "$out"
+}
+handle() {
+	local line hdr cl=0 body="" m p q="" auth="" who="" u pw id f
+	read -r line
+	m=${line%% *}; p=${line#* }; p=${p%% *}
+	while read -r hdr; do
+		hdr=${hdr%$'\r'}
+		[[ -z $hdr ]] && break
+		case ${hdr,,} in content-length:*) cl=${hdr#*: } ;; authorization:*) auth=${hdr#*: } ;; esac
+	done
+	(( cl > 0 )) && recv -n "$cl" 0 body
+	[[ $p == *\?* ]] && { q=${p#*\?}; p=${p%%\?*}; }
+	p=${p#/api/v1}
+	if [[ $auth == "token $(< "$ST/token")" ]]; then who=owner
+	elif [[ $auth == "Basic "* ]]; then
+		u := bytes unb64 "${auth#Basic }"
+		pw=${u#*:} u=${u%%:*}
+		[[ -s $ST/dir-$u && $pw == "$(< "$ST/dir-$u")" ]] && who=$u
+	fi
+	echo "${who:-nobody} $m $p" >> "$ST/requests"
+	[[ -n $who ]] || { reply "401 Unauthorized" '{"message":"unauthorized"}'; return; }
+	if [[ $who != owner ]]; then
+		# a member: its first login makes its account
+		[[ -e $ST/user-$who.json ]] || printf '{"login":"%s","full_name":"%s","description":""}\n' "$who" "$who" > "$ST/user-$who.json"
+		case "$m $p" in
+			"GET /user") reply "200 OK" "$(< "$ST/user-$who.json")" ;;
+			"PATCH /user/settings")
+				B=(); json parse B "$(< "$ST/user-$who.json")"
+				local -A P; json parse P "$body"
+				[[ -n ${P[full_name]-} ]] && json set B .full_name "${P[full_name]}" -s
+				[[ -n ${P[description]-} ]] && json set B .description "${P[description]}" -s
+				json emit B > "$ST/user-$who.json"
+				reply "200 OK" "$(< "$ST/user-$who.json")" ;;
+			*) reply "403 Forbidden" '{"message":"forbidden"}' ;;
+		esac
+		return
+	fi
+	case "$m $p" in
+		"GET /orgs/"*"/teams")
+			: > "$ST/teams.lines"
+			for f in "$ST"/team-*.json; do [[ -e $f ]] && { printf '%s\n' "$(< "$f")" >> "$ST/teams.lines"; }; done
+			reply "200 OK" "$(page "$ST/teams.lines" "$q")" ;;
+		"POST /orgs/"*"/teams")
+			B=(); json parse B "$body"
+			for f in "$ST"/team-*.json; do [[ -e $f && $(< "$f") == *"\"name\":\"${B[name]}\""* ]] && { reply "422 Unprocessable Entity" '{"message":"team already exists"}'; return; }; done
+			id=$(( $(< "$ST/teams") + 1 )); echo "$id" > "$ST/teams"
+			printf '{"id":%s,"name":"%s","permission":"%s","units_map":{"repo.code":"%s","repo.issues":"%s"}}' "$id" "${B[name]}" "${B[permission]}" "${B[units_map][repo.code]-}" "${B[units_map][repo.issues]-}" > "$ST/team-$id.json"
+			: > "$ST/team-$id.repos"; : > "$ST/team-$id.members"
+			reply "201 Created" "$(< "$ST/team-$id.json")" ;;
+		"GET /teams/"*"/repos") id=${p#/teams/}; id=${id%%/*}; reply "200 OK" "$(page "$ST/team-$id.repos" "$q")" ;;
+		"GET /teams/"*"/members") id=${p#/teams/}; id=${id%%/*}; reply "200 OK" "$(page "$ST/team-$id.members" "$q")" ;;
+		"PUT /teams/"*"/repos/"*)
+			id=${p#/teams/}; id=${id%%/*}; f=${p#/teams/$id/repos/}
+			[[ $(< "$ST/team-$id.repos") == *"\"$f\""* ]] || printf '{"full_name":"%s"}\n' "$f" >> "$ST/team-$id.repos"
+			reply "204 No Content" "" ;;
+		"DELETE /teams/"*"/repos/"*)
+			id=${p#/teams/}; id=${id%%/*}; f=${p#/teams/$id/repos/}
+			mapfile -t L < "$ST/team-$id.repos"; : > "$ST/team-$id.repos"
+			for line in "${L[@]}"; do [[ $line == "{\"full_name\":\"$f\"}" ]] || printf '%s\n' "$line" >> "$ST/team-$id.repos"; done
+			reply "204 No Content" "" ;;
+		"PUT /teams/"*"/members/"*)
+			id=${p#/teams/}; id=${id%%/*}; u=${p##*/}
+			[[ -e $ST/user-$u.json ]] || { reply "404 Not Found" '{"message":"user does not exist"}'; return; }
+			[[ $(< "$ST/team-$id.members") == *"\"$u\""* ]] || printf '{"login":"%s"}\n' "$u" >> "$ST/team-$id.members"
+			reply "204 No Content" "" ;;
+		"DELETE /teams/"*"/members/"*)
+			id=${p#/teams/}; id=${id%%/*}; u=${p##*/}
+			mapfile -t L < "$ST/team-$id.members"; : > "$ST/team-$id.members"
+			for line in "${L[@]}"; do [[ $line == "{\"login\":\"$u\"}" ]] || printf '%s\n' "$line" >> "$ST/team-$id.members"; done
+			reply "204 No Content" "" ;;
+		*) reply "404 Not Found" '{"message":"not found"}' ;;
+	esac
+}
+declare -ga L
+listen "$PORT" handle

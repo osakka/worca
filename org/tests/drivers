@@ -1,11 +1,11 @@
 #!/usr/bin/hibr
 # org/tests/drivers: the generator's drivers against stand-ins (stand-in-directory). No real system.
-# usage: org/tests/drivers   env: TEST_PORT (default 18700; uses +10)
+# usage: org/tests/drivers   env: TEST_PORT (default 18700; uses +10 and +11)
 strict
 need sys
 need fetch
 need bytes
-declare -g here T D port fails=0 passes=0 HIBR out rc s
+declare -g F here T D port fails=0 passes=0 HIBR out rc s
 declare -gA R U
 declare -ga PIDS
 here=${0%/*}/../..
@@ -16,6 +16,7 @@ rm -rf "$T"; mkdir -p "$T"
 HIBR=$(command -v hibr)
 . "$here/chat/matrix.lib"
 . "$here/org/directory.lib"
+. "$here/org/forge.lib"
 stop() { local p; for p in "${PIDS[@]}"; do kill -TERM "$p" 2> /dev/null; done; PIDS=(); sleepms 300; }
 trap stop EXIT
 ok() { passes=$((passes + 1)); echo "  ok   $1"; }
@@ -73,6 +74,42 @@ printf '%s' "$(< "$T/keep.json")" | { read -r s; printf '%s' "${s%\}},\"quota\":
 dir_disable ada; rc=$?
 check "10 a field the driver does not know goes back unchanged" '[[ $rc == 0 && $(< "$D/last-put") == *'"'"'"quota":5'"'"'* && $(< "$D/last-put") == *'"'"'"disabled":true'"'"'* ]]' "rc=$rc $DR_ERR $(< "$D/last-put")"
 printf '%s' "$(< "$T/keep.json")" > "$D/user-ada.json"
+
+# ---- forge ----
+F=$T/forge; mkdir -p "$F"
+printf 'owner-token\n' > "$F/token"; printf 'owner-token\n' > "$T/forge.token"; echo 0 > "$F/teams"
+printf '%s' "$(< "$T/secrets/ada.password")" > "$F/dir-ada"
+FG_STATE=$F PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-forge-org" $((port + 1)) >> "$T/forge.log" 2>&1 &
+PIDS+=($!)
+up "http://127.0.0.1:$((port + 1))/"
+fg_init "http://127.0.0.1:$((port + 1))" "$T/forge.token" acme "$T/secrets"
+fg_snapshot > "$T/f1.json"; rc=$?
+check "11 a forge with no teams: an empty snapshot" '[[ $rc == 0 && $(< "$T/f1.json") == "{}" ]]' "rc=$rc $FG_ERR $(< "$T/f1.json")"
+fg_team_add shell ada; rc=$?
+fg_team_create shell; rc=$?
+fg_team_add shell ada; s=$?
+check "12 a team member must have an account first" '[[ $s != 0 && $FG_ERR == *404* ]]' "rc=$s $FG_ERR"
+fg_account ada "Ada Lind (AI)"; rc=$?
+U=(); json parse U "$(< "$F/user-ada.json")"
+check "13 the member's first login (as itself) makes its account, and it says it is an AI" '[[ $rc == 0 && ${U[full_name]} == "Ada Lind (AI)" && ${U[description]} == *"AI member"* && $(< "$F/requests") == *"ada GET /user"* ]]' "rc=$rc $FG_ERR $(< "$F/user-ada.json")"
+U=(); json parse U "$(< "$F/team-1.json")"
+check "14 a product team reads code and writes issues, nothing more" '[[ ${U[permission]} == read && ${U[units_map][repo.code]} == read && ${U[units_map][repo.issues]} == write ]]' "$(< "$F/team-1.json")"
+fg_team_repo shell acme/shell && fg_team_repo shell acme/shell-apps && fg_team_add shell ada; rc=$?
+fg_snapshot > "$T/f2.json"
+R=(); json parse R "$(< "$T/f2.json")"
+check "15 repos and members show in the snapshot" '[[ $rc == 0 && $(json len R .shell.repos) == 2 && ${R[shell][members][0]} == ada ]]' "rc=$rc $FG_ERR $(< "$T/f2.json")"
+fg_team_repo_remove shell acme/shell-apps && fg_team_remove shell ada; rc=$?
+fg_snapshot > "$T/f3.json"
+check "16 a repo and a member taken off" '[[ $rc == 0 && $(< "$T/f3.json") == "{\"shell\":{\"repos\":[\"acme/shell\"],\"members\":[]}}" ]]' "rc=$rc $FG_ERR $(< "$T/f3.json")"
+echo 2 > "$F/page"
+fg_team_create recipes && fg_team_create docs; FG_TEAM=()
+fg_snapshot > "$T/f4.json"
+R=(); json parse R "$(< "$T/f4.json")"
+check "17 every page is read (3 teams, 2 a page)" '[[ $(json type R .shell) == object && $(json type R .recipes) == object && $(json type R .docs) == object ]]' "$(< "$T/f4.json")"
+rm -f "$F/page"
+printf 'wrong\n' > "$T/bad.token"; fg_init "http://127.0.0.1:$((port + 1))" "$T/bad.token" acme "$T/secrets"
+fg_snapshot > /dev/null; rc=$?
+check "18 a wrong token stops the driver" '[[ $rc != 0 && $FG_ERR == *401* ]]' "rc=$rc $FG_ERR"
 
 echo "$passes passed, $fails failed (files in $T)"
 (( fails == 0 ))

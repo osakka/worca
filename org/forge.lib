@@ -1,0 +1,102 @@
+# forge.lib: the generator's forge driver (a Gitea-style API). Sourced by org/generate.
+#   fg_init URL TOKEN_FILE ORG SECRETS_DIR   the forge, the organisation owner's token (a file), the organisation, the members' secrets
+#   fg_snapshot                              prints the snapshot's "teams" object: every team in ORG with its repos and members
+#   fg_account HANDLE DISPLAY                logs in once as the member (its directory app password from SECRETS_DIR/HANDLE.password),
+#                                            which makes its forge account, and sets its full name and profile to say it is an AI
+#   fg_team_create PRODUCT                   a team that reads its repos' code and writes issues; nothing else (landing is the dispatcher's)
+#   fg_team_repo PRODUCT REPO / fg_team_repo_remove PRODUCT REPO
+#   fg_team_add PRODUCT HANDLE / fg_team_remove PRODUCT HANDLE
+# Every call fails (return 1, FG_ERR) on any HTTP error. Lists are read page by page until an empty page.
+# Needs: need fetch, need sys, need bytes; matrix.lib (mx_js).
+declare -g FG_URL FG_TOKEN FG_ORG FG_SECRETS FG_RS=0 FG_BODY="" FG_ERR="" FG_LIST=""
+declare -gA FG_J FG_TEAM
+declare -gr FG_PROFILE="An AI member of this organisation, made by WORCA. It acts only through its role's tools."
+
+fg_init() {
+	FG_URL=$1 FG_TOKEN=$2 FG_ORG=$3 FG_SECRETS=$4
+	[[ -r $FG_TOKEN ]] || { FG_ERR="cannot read the forge token $FG_TOKEN"; return 1; }
+	FG_TEAM=()
+}
+
+# fg_call METHOD PATH [BODY] [as HANDLE]: as the organisation owner, or as a member with its own credential
+fg_call() {
+	local m=$1 p=$2 b=${3-} who=${4-} cred
+	local -a a=(-H 'Content-Type: application/json' -t 30)
+	local -A R
+	if [[ -n $who ]]; then
+		read -r cred < "$FG_SECRETS/$who.password" || { FG_ERR="no secret for $who"; return 1; }
+		cred := bytes b64 "$who:$cred"
+		a+=(-H "Authorization: Basic $cred")
+	else
+		read -r cred < "$FG_TOKEN"
+		a+=(-H "Authorization: token $cred")
+	fi
+	cred=""
+	[[ -n $b ]] && a+=(-d "$b")
+	R := fetch "$m" "$FG_URL/api/v1$p" "${a[@]}"
+	FG_RS=${R[status]:-0} FG_BODY=${R[body]-}
+	(( FG_RS >= 200 && FG_RS < 300 )) || { FG_ERR="$m $p: HTTP $FG_RS ${FG_BODY:0:200}"; return 1; }
+}
+
+# every page of a list, joined into one JSON array in FG_LIST
+fg_list() {
+	local p=$1 page=1 n sep
+	FG_LIST=""
+	while true; do
+		[[ $p == *\?* ]] && sep='&' || sep='?'
+		fg_call get "$p${sep}limit=50&page=$page" || return 1
+		FG_J=(); json parse FG_J "{\"l\":$FG_BODY}"
+		n=$(json len FG_J .l)
+		# the forge may return fewer than asked (its own page cap), so only an empty page ends the list
+		(( n == 0 )) && break
+		FG_LIST+="${FG_LIST:+,}${FG_BODY:1:${#FG_BODY}-2}"
+		page=$((page + 1))
+		(( page > 200 )) && { FG_ERR="$p: more than 200 pages"; return 1; }
+	done
+	FG_LIST="[$FG_LIST]"
+}
+
+# team name -> id
+fg_teams() {
+	local i n
+	fg_list "/orgs/$FG_ORG/teams" || return 1
+	FG_J=(); json parse FG_J "{\"l\":$FG_LIST}"
+	n=$(json len FG_J .l)
+	FG_TEAM=()
+	for ((i = 0; i < n; i++)); do FG_TEAM[${FG_J[l][$i][name]}]=${FG_J[l][$i][id]}; done
+}
+fg_id() {
+	[[ -n ${FG_TEAM[$1]-} ]] || fg_teams || return 1
+	[[ -n ${FG_TEAM[$1]-} ]] || { FG_ERR="no team $1 in $FG_ORG"; return 1; }
+}
+
+fg_snapshot() {
+	local t i n r m out=""
+	local -A L
+	fg_teams || return 1
+	for t in "${!FG_TEAM[@]}"; do
+		r="" m=""
+		fg_list "/teams/${FG_TEAM[$t]}/repos" || return 1
+		L=(); json parse L "{\"l\":$FG_LIST}"; n=$(json len L .l)
+		for ((i = 0; i < n; i++)); do r+="${r:+,}$(mx_js "${L[l][$i][full_name]}")"; done
+		fg_list "/teams/${FG_TEAM[$t]}/members" || return 1
+		L=(); json parse L "{\"l\":$FG_LIST}"; n=$(json len L .l)
+		for ((i = 0; i < n; i++)); do m+="${m:+,}$(mx_js "${L[l][$i][login]}")"; done
+		out+="${out:+,}$(mx_js "$t"):{\"repos\":[$r],\"members\":[$m]}"
+	done
+	printf '{%s}' "$out"
+}
+
+fg_account() {
+	fg_call get /user "" "$1" || return 1
+	fg_call patch /user/settings "{\"full_name\":$(mx_js "$2"),\"description\":$(mx_js "$FG_PROFILE")}" "$1"
+}
+
+fg_team_create() {
+	fg_call post "/orgs/$FG_ORG/teams" "{\"name\":$(mx_js "$1"),\"description\":$(mx_js "Product $1 (made by WORCA)"),\"permission\":\"read\",\"includes_all_repositories\":false,\"can_create_org_repo\":false,\"units_map\":{\"repo.code\":\"read\",\"repo.issues\":\"write\",\"repo.pulls\":\"read\",\"repo.releases\":\"read\",\"repo.wiki\":\"read\"}}" || return 1
+	FG_J=(); json parse FG_J "$FG_BODY"; FG_TEAM[$1]=${FG_J[id]}
+}
+fg_team_repo() { fg_id "$1" && fg_call put "/teams/${FG_TEAM[$1]}/repos/$2"; }
+fg_team_repo_remove() { fg_id "$1" && fg_call delete "/teams/${FG_TEAM[$1]}/repos/$2"; }
+fg_team_add() { fg_id "$1" && fg_call put "/teams/${FG_TEAM[$1]}/members/$2"; }
+fg_team_remove() { fg_id "$1" && fg_call delete "/teams/${FG_TEAM[$1]}/members/$2"; }
