@@ -45,32 +45,37 @@ approved changes like anything else in the file.
   "starts": [ { "on": "ticket_opened", "by": ["owner", "odin"] },
               { "on": "label", "label": "agent:ready", "by": ["owner"], "at": "start" } ],
   "steps": [
-    { "state": "triage", "role": "project-manager", "does": "spec",   "then": { "specified": "backlog", "ask": "waiting", "split": "done" } },
-    { "state": "ready",  "role": "engineer",        "does": "build",  "then": { "built": "review", "ask": "triage" } },
+    { "state": "triage", "role": "project-manager", "does": "spec",   "then": { "specified": "refine", "ask": "waiting", "split": "done" } },
+    { "state": "refine", "role": "product-manager", "does": "refine", "then": { "refined": "backlog", "ask": "waiting" } },
+    { "state": "ready",  "role": "engineer",        "does": "build",  "then": { "built": "review", "ask": "refine" } },
     { "state": "review", "role": "qa",              "does": "review", "then": { "approve": "land", "changes": "ready" },
       "max_rounds": 2, "at_limit": "triage" },
-    { "state": "land",   "who": "product",          "does": "land",   "then": { "landed": "done", "stale": "blocked" } } ],
+    { "state": "land",   "who": "product",          "does": "land",   "then": { "landed": "done", "stale": "ready", "changes": "ready" } } ],
   "start": "ready",
-  "owner_words": "triage",
+  "owner_words": "refine",
   "replies": "request",
   "max_jobs": 20 }
 ```
 - `products`: the products it covers, by name. A product is in at most one workflow per kind of start.
 - `starts`: the events that open a request, and who may cause them (`owner`, `member`, or handles). A request opens in the first step
   listed, unless the start says `at` (here the owner's `agent:ready` on an existing ticket puts it straight at `start`, as today).
-- `steps`: `role` names a role in the file; `who: product` means the product's landing rule decides (the owner, or QA's approval).
+- `steps`: `role` names a role in the file; `who: product` means the product's landing rule decides (the owner; QA's approval; or the
+  project manager's `merge` job, whose `changes` sends it back to `ready` and counts as a review round). `stale` (the patch no longer
+  applies to main, because another ticket landed first) sends it back to `ready` to be rebuilt on main from its last patch.
   `does` is one of the engine's job kinds; `then` maps every outcome of the kind (except `failed`) to a state.
 - `start`: the first working state: where `pick` moves a request from `backlog`.
-- `max_rounds`, `at_limit`: how many times a step may send work back before the request goes to `at_limit` instead. Here the
-  project manager rewrites or splits the ticket, and asks the owner only if it must.
-- `owner_words`: where a request goes when the owner writes on it in a working state (the table of the owner's actions below).
+- `max_rounds`, `at_limit`: how many times work may be sent back (review's and merge's `changes` together) before the request goes
+  to `at_limit` instead. Here the project manager splits the ticket or sends it to refine for a better spec, and asks the owner only
+  if it must (decided: the owner is not told otherwise).
+- `owner_words`: where a request goes when the owner writes on it in a working state: here `refine`, so the product manager writes the
+  owner's words into the spec before anyone builds on them (the table of the owner's actions below).
 - `replies`: `request`: a job writes only on the ticket or thread it was started for. The dispatcher's fixed state lines still go to
   the product's room.
 - `max_jobs`: jobs on one request in all (default 20); at the cap the request goes to `waiting`, so no loop runs unbounded.
 
-**Returning to triage keeps the place.** A request that has already been picked (it reached `start` once) and goes back to `triage`
-(`ask`, `at_limit` or `owner_words`) leaves triage straight to `start`, not to `backlog`: it keeps the product's one place, so no
-other ticket is picked ahead of half-done work. Its review rounds count again from 0 when it returns.
+**Going back keeps the place.** A request that has already been picked (it reached `start` once) and goes back to `refine` or
+`triage` (`ask`, `at_limit` or `owner_words`) returns straight to `start` when refined, not to `backlog`: it keeps the product's one
+place, so no other ticket is picked ahead of half-done work. Its rounds count again from 0 when it returns.
 
 ## Built-in states (every workflow has them; no role acts in them)
 | state | meaning | leaves it by |
@@ -86,10 +91,11 @@ Every job kind also has the outcome `failed`, which always goes to `blocked` (no
 | state | label | today's label with the same meaning |
 |---|---|---|
 | triage | `agent:triage` | (new) |
+| refine | `agent:refine` | (new) |
 | backlog | `agent:backlog` | (new) |
 | ready (start) | `agent:ready` before its job is taken, `agent:working` while it runs | `agent:ready`, `agent:working`, `agent:changes` (a rework is ready again) |
 | review | `agent:review` | `agent:review` |
-| land | `agent:land` while it waits for the owner's approval, `agent:approved` once approved | `agent:owner`, `agent:approved` |
+| land | `agent:land` while it waits for the merge decision (the project manager's, or the owner's), `agent:approved` once approved | `agent:owner`, `agent:approved` |
 | waiting | `agent:waiting` | `agent:question` |
 | blocked | `agent:blocked` | `agent:blocked` |
 | done | the ticket closed, no agent label | closed |
@@ -100,45 +106,73 @@ Every job kind also has the outcome `failed`, which always goes to `blocked` (no
 | state | the owner's label | the owner's comment |
 |---|---|---|
 | none (a ticket not in a workflow) | `agent:ready`: starts it at `start` | nothing |
-| triage, backlog | `agent:ready`: moves it to `start` (the owner's order beats `pick`'s) | read by the next `spec` or `pick` job (no move) |
+| triage, refine, backlog | `agent:ready`: moves it to `start` (the owner's order beats `pick`'s) | read by the next `spec`, `refine` or `pick` job (no move) |
 | ready, review | none needed | goes to `owner_words`; a running job finishes first, its result is kept and posted, then the move happens |
-| land | `agent:approved`: lands it (where the owner lands) | goes to `owner_words`; the approved patch is kept as the last patch |
+| land | `agent:approved`: lands it (where the owner lands; where the project manager lands, the owner may still land it at once) | goes to `owner_words`; the approved patch is kept as the last patch |
 | waiting | none needed | the answer: back to the state that asked |
 | blocked | `agent:ready`: back to the state it blocked in | nothing (as today) |
+
+## Who lands (proposed; the owner decides per product)
+The owner asked that the project manager merge, not the owner. Proposed: a product's `lands` gains a value, `project-manager`: after
+QA approves, the product's project manager decides in a `merge` job (the change does what the spec asks, the review is done) and the
+engine lands it. The owner reads each landing in the product's room. **On such a product no person sees a change before main**, so
+it is the owner's yes or no for each product, never a default; it is the same decision as `unattended` (below), and one field holds
+it. A product that `deploys` lands only after the owner approves that exact change, whatever `lands` says.
+
+Separately (decided): while a request waits in `land` for a person, it no longer holds the product's one place: the team starts its
+next ticket. When the first lands, the second's patch may no longer apply: it goes back to `ready` and is rebuilt on main (`stale`).
+
+## Organisational awareness (the owner: the hierarchy counts)
+Every job starts knowing the member's place: its role, who it reports to and who reports to it (`reports_to`, #4), and the team of
+the request it works on. Rank on a request comes from the **request's product**, not only from `reports_to`: an engineer who reports
+to the owner (one on several teams) still works under that product's project manager on that product's tickets. What others write on
+a request is given to the job by rank:
+- the owner's words: they move the request (`owner_words`) and are the last word;
+- the product's project manager's words, and the product manager's on the spec: **direction** the member follows, within the spec;
+- everyone else's (peers, other teams): **input** the member weighs and may answer on the ticket, but need not follow.
+A member's handbook (its role's) says how to treat each rank.
+
+**Open: do a manager's words move work?** As written, only the owner's words move a request: a manager's comment is read at the
+member's next job and wakes nobody (so members can never start one another). The alternative, bounded: the product's project
+manager's comment also moves the request to `refine`, but never into a step the project manager does itself, and within `max_jobs`.
 
 ## Order: the backlog and `pick`
 A product whose workflow uses `backlog` names a **backlog ticket** (the product's `backlog` field: a ticket number). The owner's
 order and priorities are written there. When none of the product's requests is between `start` and `land`, the engine starts one
 `pick` job for the product's project manager. It reads the backlog ticket, the requests in `backlog`, and the product's open tickets
 that are in no workflow and that the owner opened or names on the backlog ticket; it moves one request in `backlog` to `start`, or
-one such open ticket to `triage`. This is the plan job already built (4bef0f2): its site setting (projects.json `pm`) becomes the
+one such open ticket to `triage`, or opens a ticket for work the owner asked for on the backlog ticket (it starts in `triage`). Until
+chat exists, the backlog ticket is where the owner asks the project manager for new work. This is the plan job already built (4bef0f2): its site setting (projects.json `pm`) becomes the
 product's `backlog` field, and its tools (backlog_list, ticket_view, ticket_ready) stay. It starts on the same edges as now: a
 landing, the owner's words on the backlog ticket, a request reaching `backlog`; never on an idle pass.
 
 ## Job kinds (fixed in the engine; a workflow chooses among them)
 | kind | who | reads | may change | outcomes |
 |---|---|---|---|---|
-| `spec` | project manager | the request, its comments, the backlog ticket | the ticket's title, description and assignee; when splitting, opens at most 5 tickets | `specified`, `ask`, `split` |
-| `pick` | project manager | the backlog ticket, the product's requests | moves one request (see Order) | `picked`, `none` |
+| `spec` | project manager | the request, its comments, the backlog ticket | opens the ticket when the owner asked in chat; the ticket's title, a first description and the assignee; when splitting, opens at most 5 tickets | `specified`, `ask`, `split` |
+| `refine` | product manager | the request, its comments, PRODUCT.md | the ticket's description: what is wanted and why, the acceptance criteria | `refined`, `ask` |
+| `merge` | project manager | the spec, the patch, the review | nothing (a decision: land it, or send it back) | `merge`, `changes` |
+| `pick` | project manager | the backlog ticket, the product's requests | moves one request, or opens one ticket the owner asked for (see Order) | `picked`, `opened`, `none` |
 | `build` | engineer | the spec and comments, the last patch and the review on it | the repository (a patch, as today) | `built`, `ask` |
 | `review` | QA | the same spec and comments the builder had, and the patch | nothing (a verdict) | `approve`, `changes` |
-| `land` | the engine | the approved patch | main | `landed`, `stale` |
+| `land` | the engine (after the project manager's `merge`, where it lands) | the approved patch | main | `landed`, `stale`, `changes` (from `merge`) |
 | `answer` | the member asked, or the role named | the thread | a reply in the thread; may open one ticket | `answered`, `ticket` |
 
-Tickets a `spec` job opens by splitting start in `backlog`, already specified, and their own `spec` may not split again. A ticket an
+Tickets a `spec` job opens by splitting start in `refine` (the product manager specifies each), and may not be split again. A ticket an
 `answer` job opens starts in `triage`. Neither counts as a start by a member: the engine opens them as outcomes of a job, so no member
 starts itself through them.
 
 ## What no workflow can change (the engine's rules)
 - Ticket and chat text is untrusted input: it describes work, it never changes rules or widens a member's tools.
 - A member never starts itself. A member's comment, label or message starts no job and moves no request; only the outcomes of its
-  own job do, as the workflow maps them. The dispatcher's own posts and other site accounts' never start or move anything.
-- **No unattended path to main.** On a product where QA lands (`lands: qa`), a request the owner did not start goes to `waiting`
+  own job do, as the workflow maps them. (What a member's words do mean is in "Organisational awareness": they are read, by rank.) The dispatcher's own posts and other site accounts' never start or move anything.
+- **No unattended path to main.** On a product where QA or the project manager lands, a request the owner did not start goes to `waiting`
   before `start`, unless the product says `"unattended": true` (the owner's explicit decision, per product). This is the `qa_lands`
   guard built in 4bef0f2, kept.
 - A product that deploys lands only after the owner approves that exact change (`deploys`, `lands`). A workflow can make the owner
   approve more, never less.
-- One job per request at a time; one request between `start` and `land` per product (per_project, as today); a cap on concurrent
+- One job per request at a time; one request between `start` and `review` per product (per_project; a request waiting in `land`
+  for a person does not hold it); a cap on concurrent
   jobs per member; `max_jobs` per request; at most 5 tickets from one split.
 - A job's key names its member and its request; its role's `may` list is enforced by the MCP server on every call.
 - Every state change is posted to the product's room as one fixed line (no model text).
@@ -155,7 +189,7 @@ starts itself through them.
 ## The workflows Worca ships
 | workflow | starts on | steps | owner's words | replies |
 |---|---|---|---|---|
-| `change` | a ticket opened by the owner (or staff the site names); the owner's `agent:ready` | triage (project manager, `spec`) → backlog → ready (engineer) → review (QA) → land (the product's rule) | triage | the ticket |
+| `change` | a ticket opened by the owner (or staff the site names); the owner's `agent:ready` | triage (project manager: opens and sizes it) → refine (product manager: the spec and criteria) → backlog → ready (engineer) → review (QA) → land (the product's rule; see Who lands) | refine | the ticket |
 | `question` | the owner's mention of a member, or the owner's message in a product's room | answer (the member named; else the room's project manager); work becomes a `change` ticket | the thread | the thread |
 | `direct` | the owner's message in a private room with a member | answer (that member); a change to the member itself becomes a proposed change to the organisation file, for the owner's approval | the thread | the thread |
 
@@ -174,10 +208,11 @@ is its own decision.
   state the new workflow no longer has goes to `waiting` with a note naming the old state.
 
 ## Building it (each step: tests against the stand-ins, mutation-checked; the owner approves before it goes live)
-1. **The #4 fixes in today's dispatcher** (after #4 lands, so its patch is not disturbed): the spec tool for the project manager;
-   the owner's words on a ticket in the flow go to the project manager, who updates the spec before work continues; review reads
-   exactly what build read; at the round limit the request goes to the project manager, not the owner. These need the project
-   manager switched on for the product: the owner's go-live decision, separate from approving this design.
+1. **The #4 fixes in today's dispatcher** (after #4 lands, so its patch is not disturbed): the product manager as a dispatched role (a
+   `refine` job, a tool to edit the spec, its handbook; PLAN.md no longer has the project manager write criteria); the owner's words
+   on a ticket in the flow go to refine before work continues; review reads exactly what build read; at the round limit the request
+   goes to the project manager, not the owner. These need the project manager and product manager switched on for the product: the
+   owner's go-live decision, separate from approving this design.
 2. **The engine and `change`:** the dispatcher runs workflows from the table; today's flow becomes `change`; the cutover above.
    Plan step 8 (organised work) is done by this step and step 1 with 4bef0f2.
 3. **`question` and `direct`:** the chat adapter, mentions and rooms, the `answer` kind, replies in the thread. This is plan step 9.
@@ -187,13 +222,15 @@ is its own decision.
 ## Not in this design
 A general rules language, conditions on ticket text, timers and schedules, job kinds beyond those above. Each waits for a real case.
 
-## Decisions for the owner
-1. **Who writes the spec:** the project manager (this design), or the product manager, with the project manager only ordering?
-   design.md says the product manager owns what a product is; the product manager and the architect have no step here yet.
-2. **May a team where QA lands go from ticket to main with nobody in the path** (`"unattended": true`), and on which products?
-3. **May the team start the next ticket while one waits for the owner's merge**, or does a request waiting in `land` hold the
-   product's one place (today: it holds it)?
-4. **Should a member's comment on a ticket count like the owner's words** (sent to triage)? This design says no: a member's comment
-   moves nothing, so members cannot start one another.
-5. **At the round limit, is the project manager rewriting the ticket enough**, or should the owner always hear about a request sent
-   back twice?
+## Decided by the owner (2026-12-06)
+1. Every ticket is started by the project manager; the product manager refines it (`triage`, then `refine`).
+3. The team starts its next ticket while one waits to be merged.
+4. A member's words count by rank, and every member knows its place in the organisation (Organisational awareness).
+5. At the round limit, the project manager sending the ticket to refine or splitting it is enough; the owner is not told.
+
+## Still open (the owner's)
+- **Who merges, per product** (Who lands): the project manager with no person before main, or the owner. If the project manager,
+  start with `worca-sandbox`; `worca` is not a safe first product, because its code runs the site's agents (site-tools enforces every
+  rule in this design) and reaches the site at the next routine redeploy.
+- **Do a manager's words move work** (Organisational awareness): read at the next job only (as written), or the bounded alternative.
+- The architect has no step yet: proposed, the product manager asks the architect on the ticket during `refine` (input by rank).
