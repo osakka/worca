@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worca</title><link rel="stylesheet" href="/static/worca.css"></head><body>
+<header><a class="brand" href="/">Worca</a><nav><a href="/">Organisation</a><a href="/members">Members</a><a href="/queue">Queue</a></nav>
+{{#user}}<form method="post" action="/logout" class="who"><span>{{user}}</span><input type="hidden" name="csrf" value="{{csrf}}"><button>Log out</button></form>{{/user}}</header>
+<main>
+<h1>Queue</h1>
+{{#errors}}<p class="err">{{.}}</p>{{/errors}}
+{{^tickets}}<p>No ticket carries an agent label.</p>{{/tickets}}
+<table><thead><tr><th>Project</th><th>Ticket</th><th>Title</th><th>State</th><th>Assignee</th></tr></thead><tbody>
+{{#tickets}}<tr><td>{{project}}</td><td><a href="{{url}}">#{{number}}</a></td><td>{{title}}</td><td><span class="st st-{{state}}">{{state}}</span></td><td>{{assignee}}</td></tr>
+{{/tickets}}</tbody></table>
+</main></body></html>

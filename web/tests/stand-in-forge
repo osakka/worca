@@ -1,0 +1,23 @@
+#!/usr/bin/hibr
+# web/tests/stand-in-forge: the forge's issue list for the web tests. GET /api/v1/repos/ORG/REPO/issues answers $FORGE_STATE/ORG_REPO.json
+# (or [] when there is none); a token other than read-token gets 401, a repo whose file is "BROKEN" gets 500.
+#   stand-in-forge PORT   (serves until killed)
+strict
+need sys
+need bytes
+declare -g PORT=$1 ST=${FORGE_STATE:?}
+answer() {
+	local req line auth="" p f b n
+	read -r req
+	while read -r line; do line=${line%$'\r'}; [[ -z $line ]] && break; [[ ${line,,} == authorization:* ]] && auth=${line#*: }; done
+	read -r _ p _ <<< "$req"; p=${p%%\?*}
+	if [[ $auth != "token read-token" ]]; then b='{"message":"token"}' n=401
+	elif [[ $p == /api/v1/repos/*/*/issues ]]; then
+		f=${p#/api/v1/repos/}; f=${f%/issues}; f=$ST/${f/\//_}.json
+		b='[]' n=200; [[ -e $f ]] && b=$(< "$f")
+		[[ $b == BROKEN ]] && { b='{}' n=500; }
+	else b='{}' n=404; fi
+	local len; len := bytes len "$b"
+	printf 'HTTP/1.1 %s X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "$n" "$len" "$b"
+}
+listen -f "127.0.0.1:$PORT" answer

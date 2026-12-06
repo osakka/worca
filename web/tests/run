@@ -1,0 +1,71 @@
+#!/usr/bin/hibr
+# web/tests/run: Worca's web UI and JSON API, against the example organisation, its table and a stand-in forge.
+# usage: web/tests/run   env: TEST_PORT (default 18800; uses +0 and +1)
+strict
+need sys
+need fetch
+declare -g here T port fails=0 passes=0 HIBR b s
+declare -gA R
+declare -ga PIDS
+here=$0; [[ $here == /* ]] || here=$PWD/$here; here=${here%/*}/..
+port=${TEST_PORT:-18800}
+T=${TMPDIR:-/tmp}/web-test.$$
+rm -rf "$T"; mkdir -p "$T/forge"
+HIBR=$(command -v hibr)
+stop() { local p; for p in "${PIDS[@]}"; do kill -TERM "$p" 2> /dev/null; done; PIDS=(); sleepms 300; }
+trap stop EXIT
+ok() { passes=$((passes + 1)); echo "  ok   $1"; }
+bad() { fails=$((fails + 1)); echo "  FAIL $1"; [[ -n ${2-} ]] && printf '       got: %s\n' "${2:0:400}"; }
+check() { if eval "$2"; then ok "$1"; else bad "$1" "${3-}"; fi; }
+up() { local i; for ((i = 0; i < 50; i++)); do R=(); R := fetch get "$1" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && return 0; sleepms 100; done; return 1; }
+get() { R=(); R := fetch get "http://127.0.0.1:$port$1" -t 10 2> /dev/null; s=${R[status]-0} b=${R[body]-}; }
+
+echo "web tests in $T"
+printf '%s\n' "$(< "$here/../org/example.json")" > "$T/org.json"
+PATH=/nonexistent "$HIBR" "$here/../org/table" "$T/org.json" > "$T/table.json"
+printf 'read-token\n' > "$T/read.token"
+# a hostile title on an open ticket of acme/shell, an unlabelled ticket that must not show, and a project whose forge fails
+printf '[{"number":4,"title":"<script>alert(1)</script> & \\"quotes\\"","labels":[{"name":"bug"},{"name":"agent:review"}],"assignee":{"login":"ada"}},{"number":5,"title":"not ours","labels":[{"name":"bug"}],"assignee":null}]' > "$T/forge/acme_shell.json"
+printf 'BROKEN' > "$T/forge/acme_shell-apps.json"
+printf '{"organization":"%s","table":"%s","forge":{"url":"http://127.0.0.1:%s","token_file":"%s"},"listen":"127.0.0.1:%s"}\n' "$T/org.json" "$T/table.json" $((port + 1)) "$T/read.token" "$port" > "$T/conf.json"
+FORGE_STATE=$T/forge PATH=/nonexistent "$HIBR" "$here/tests/stand-in-forge" $((port + 1)) >> "$T/forge.log" 2>&1 & PIDS+=($!)
+PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf.json" --test >> "$T/web.log" 2>&1 & PIDS+=($!)
+up "http://127.0.0.1:$port/static/worca.css" || { echo "web/serve did not start: $(< "$T/web.log")"; exit 1; }
+
+# ---- 1. the organisation ----
+get /api/org
+declare -gA O; O=(); json parse O "$b" 2> /dev/null
+check "1 /api/org: the owner, every product with who lands (QA, the owner, nobody where landing deploys), the counts" '[[ $s == 200 && ${O[owner]} == owner && ${O[members]} == 6 && $b == *'"'"'"name":"recipes"'"'"'*'"'"'"landing":"nobody: landing deploys"'"'"'* && $b == *'"'"'"name":"shell"'"'"'* ]]' "$s $b"
+get /
+check "1 the overview page shows the same: the products, their repositories and who lands" '[[ $s == 200 && $b == *"acme/shell, acme/shell-apps"* && $b == *"nobody: landing deploys"* ]]' "$s"
+
+# ---- 2. members ----
+get /api/members/mira
+check "2 a member: role, products, skills, personality, and the tools its role may call (from the table)" '[[ $s == 200 && $b == *'"'"'"role":"assistant"'"'"'* && $b == *'"'"'"may":["ticket_read","ticket_comment"]'"'"'* ]]' "$s $b"
+get /members/mira
+check "2 the member page" '[[ $s == 200 && $b == *"Mira Hale"* && $b == *"<code>ticket_read</code>"* ]]' "$s"
+get /members
+check "2 the members page lists every member with a link" '[[ $s == 200 && $b == *'"'"'href="/members/tomas"'"'"'* && $b == *">all<"* ]]' "$s"
+for v in nobody NOPE "a%2Fb" "..%2Fetc" "x%00y" "%3Cscript%3E"; do
+	get "/api/members/$v"
+	[[ $s == 404 ]] || bad "2 /api/members/$v: 404 (got $s)" "$b"
+done
+ok "2 an unknown or malformed handle is 404, never looked up as a path"
+
+# ---- 3. the queue: only agent tickets, the forge's text escaped ----
+get /api/queue
+check "3 /api/queue: the labelled ticket with its state and assignee, not the unlabelled one; the failing project named" '[[ $s == 200 && $b == *'"'"'"number":4'"'"'* && $b == *'"'"'"state":"review"'"'"'* && $b == *'"'"'"assignee":"ada"'"'"'* && $b != *"not ours"* && $b == *"acme/shell-apps: the forge answered 500"* ]]' "$s $b"
+get /queue
+check "3 the queue page escapes the forge's title (no markup from a ticket reaches the page)" '[[ $s == 200 && $b != *"<script>alert"* && $b == *"&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot;"* ]]' "$s"
+check "3 the ticket links to the forge, built from the configured forge and the table's repo, never from ticket text" '[[ $b == *'"'"'href="http://127.0.0.1:'"'"'$((port + 1))'"'"'/acme/shell/issues/4"'"'"'* ]]'
+
+# ---- 4. safety ----
+get /static/../serve
+check "4 nothing above the static folder" '[[ $s == 404 ]]' "$s"
+printf '%s\n' "$(< "$T/conf.json")" > "$T/conf2.json"; v=$(< "$T/conf2.json"); printf '%s\n' "${v/127.0.0.1:$port/0.0.0.0:$((port + 5))}" > "$T/conf2.json"
+out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf2.json" --test 2>&1); rc=$?
+check "4 test mode (no login) refuses to listen anywhere but 127.0.0.1" '[[ $rc != 0 && $out == *"127.0.0.1 only"* ]]' "rc=$rc $out"
+
+stop
+echo "$passes passed, $fails failed (files in $T)"
+(( fails == 0 ))

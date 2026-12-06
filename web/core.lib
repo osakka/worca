@@ -1,0 +1,103 @@
+# web/core.lib: Worca's read side, one place for the web pages, the JSON API and (later) the MCP tools. Each function writes one JSON
+# document to stdout, built only from the organisation file, the table and the forge; nothing here changes anything.
+# Needs: need fetch, need bytes; WC (the parsed config, below), and org/check next to it.
+#   CONFIG (JSON; paths only, no secrets):
+#     { "organization": "/path/organization.json",   (the site's organisation file, as checked by org/check)
+#       "table": "/path/table.json",                  (org/table's output, as the generator wrote it)
+#       "forge": { "url": "https://forge", "token_file": "/path/read.token" },   (a token that reads issues and repositories only)
+#       "listen": "127.0.0.1:8443", "tls": ["/path/cert", "/path/key"], "sessions": "/path/sessions",
+#       "directory": { "url": "ldaps://dir:636", "user": "cn=%s,ou=staff,ou=users,dc=...", "group": "ou=groups,dc=..." },
+#       "viewers": "staff" }   (the directory group whose members may look; empty: any logged-in user)
+# A name that comes from a URL is checked against org/check's rule for its kind before it is looked up; ticket text is never trusted.
+declare -gA WC WC_O WC_T WC_R
+declare -g WC_ERR=""
+
+# wc_name KIND VALUE: VALUE is a valid KIND (handle, product): lower case letters, digits and -, starting with a letter, at most 32
+wc_name() { [[ $2 =~ ^[a-z][a-z0-9-]{0,31}$ ]]; }
+# a JSON string
+wc_js() { local s=$1; s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}; printf '"%s"' "$s"; }
+
+# wc_load: the organisation file and the table, read again for every request (a new organisation shows without a restart)
+wc_load() {
+	WC_O=(); WC_T=()
+	json parse WC_O < "${WC[organization]}" 2> /dev/null || { WC_ERR="cannot read the organisation file"; return 1; }
+	json parse WC_T < "${WC[table]}" 2> /dev/null || { WC_ERR="cannot read the table"; return 1; }
+}
+
+# wc_overview: {"owner", "products":[{name, repos:[..], repo_list, room, deploys, lands, landing}], "roles":[{name, count}], "members": N,
+# "projects": N}. repo_list and landing are ready text for the pages (a list of plain strings inside a list does not render).
+wc_overview() {
+	local i j p="" r rs rl c="" n m k w
+	local -A RC
+	for ((i = 0; i < $(json len WC_O .products); i++)); do
+		rs="" rl=""
+		for ((j = 0; j < $(json len WC_O ".products[$i].repos"); j++)); do rs+="${rs:+,}$(wc_js "${WC_O[products][$i][repos][$j]}")"; rl+="${rl:+, }${WC_O[products][$i][repos][$j]}"; done
+		k=owner w="the owner"; [[ ${WC_O[products][$i][lands]-owner} == qa ]] && { k=qa; w="QA"; }
+		[[ ${WC_O[products][$i][deploys]} == true ]] && w="nobody: landing deploys"
+		p+="${p:+,}{\"name\":$(wc_js "${WC_O[products][$i][name]}"),\"repos\":[$rs],\"repo_list\":$(wc_js "$rl"),\"room\":$(wc_js "${WC_O[products][$i][room]}"),\"deploys\":${WC_O[products][$i][deploys]},\"lands\":\"$k\",\"landing\":$(wc_js "$w")}"
+	done
+	n=$(json len WC_O .members)
+	for ((i = 0; i < n; i++)); do r=${WC_O[members][$i][role]}; RC[$r]=$(( ${RC[$r]-0} + 1 )); done
+	for ((i = 0; i < $(json len WC_O .roles); i++)); do r=${WC_O[roles][$i][name]}; c+="${c:+,}{\"name\":$(wc_js "$r"),\"count\":${RC[$r]-0}}"; done
+	m=0; [[ $(json type WC_T .projects 2> /dev/null) == object ]] && m=$(json len WC_T .projects)
+	printf '{"owner":%s,"products":[%s],"roles":[%s],"members":%s,"projects":%s}' "$(wc_js "${WC_O[owner]}")" "$p" "$c" "$n" "$m"
+}
+
+# wc_members: {"members":[{handle, name, role, products:[..] or ["*"], product_list (text), engine}]}
+wc_members() {
+	local i j out="" ps pl
+	for ((i = 0; i < $(json len WC_O .members); i++)); do
+		ps="" pl=""
+		for ((j = 0; j < $(json len WC_O ".members[$i].products"); j++)); do ps+="${ps:+,}$(wc_js "${WC_O[members][$i][products][$j]}")"; pl+="${pl:+, }${WC_O[members][$i][products][$j]}"; done
+		[[ $pl == "*" ]] && pl="all"
+		out+="${out:+,}{\"handle\":$(wc_js "${WC_O[members][$i][handle]}"),\"name\":$(wc_js "${WC_O[members][$i][name]}"),\"role\":$(wc_js "${WC_O[members][$i][role]}"),\"products\":[$ps],\"product_list\":$(wc_js "$pl"),\"engine\":$(wc_js "${WC_O[members][$i][engine]}")}"
+	done
+	printf '{"members":[%s]}' "$out"
+}
+
+# wc_member HANDLE: {handle, name, role, products, skills, personality, engine, repos:[..], may:[..]} or return 1 (WC_ERR) when unknown
+wc_member() {
+	local h=$1 i j k ps sk rp="" my=""
+	wc_name handle "$h" || { WC_ERR="no such member"; return 1; }
+	for ((i = 0; i < $(json len WC_O .members); i++)); do
+		[[ ${WC_O[members][$i][handle]} == "$h" ]] || continue
+		ps="" sk=""
+		for ((j = 0; j < $(json len WC_O ".members[$i].products"); j++)); do ps+="${ps:+,}$(wc_js "${WC_O[members][$i][products][$j]}")"; done
+		for ((j = 0; j < $(json len WC_O ".members[$i].skills"); j++)); do sk+="${sk:+,}$(wc_js "${WC_O[members][$i][skills][$j]}")"; done
+		if [[ $(json type WC_T ".members.$h" 2> /dev/null) == object ]]; then
+			for ((k = 0; k < $(json len WC_T ".members.$h.repos"); k++)); do rp+="${rp:+,}$(wc_js "${WC_T[members][$h][repos][$k]}")"; done
+			for ((k = 0; k < $(json len WC_T ".members.$h.may"); k++)); do my+="${my:+,}$(wc_js "${WC_T[members][$h][may][$k]}")"; done
+		fi
+		printf '{"handle":%s,"name":%s,"role":%s,"products":[%s],"skills":[%s],"personality":%s,"engine":%s,"repos":[%s],"may":[%s]}' \
+			"$(wc_js "$h")" "$(wc_js "${WC_O[members][$i][name]}")" "$(wc_js "${WC_O[members][$i][role]}")" "$ps" "$sk" \
+			"$(wc_js "${WC_O[members][$i][personality]}")" "$(wc_js "${WC_O[members][$i][engine]}")" "$rp" "$my"
+		return 0
+	done
+	WC_ERR="no such member"; return 1
+}
+
+# wc_queue: {"tickets":[{project, repo, number, title, state (the agent label without "agent:"), assignee, url}], "errors":[..]}
+# Every open ticket carrying an agent label, on every project of the table. The title is the forge's, untrusted: the pages escape it.
+wc_queue() {
+	local p repo i j n l st asg tok out="" er="" page
+	local -a PS
+	local -A L
+	tok=$(< "${WC[forge][token_file]}") || { WC_ERR="cannot read the forge token"; return 1; }
+	[[ $(json type WC_T .projects 2> /dev/null) == object ]] && read -r -a PS <<< "$(json keys WC_T .projects)"
+	for p in "${PS[@]}"; do
+		repo=${WC_T[projects][$p][repo]}
+		WC_R=(); WC_R := fetch get "${WC[forge][url]}/api/v1/repos/$repo/issues?state=open&type=issues&limit=50" -t 20 -H "Authorization: token $tok" 2> /dev/null
+		if [[ ${WC_R[status]-0} != 200 ]]; then er+="${er:+,}$(wc_js "$repo: the forge answered ${WC_R[status]-nothing}")"; continue; fi
+		L=(); json parse L "{\"l\":${WC_R[body]}}" 2> /dev/null || { er+="${er:+,}$(wc_js "$repo: not JSON")"; continue; }
+		n=$(json len L .l)
+		for ((i = 0; i < n; i++)); do
+			st=""
+			for ((j = 0; j < $(json len L ".l[$i].labels"); j++)); do l=${L[l][$i][labels][$j][name]}; [[ $l == agent:* ]] && st=${l#agent:}; done
+			[[ -n $st ]] || continue
+			asg=""; [[ $(json type L ".l[$i].assignee" 2> /dev/null) == object ]] && asg=${L[l][$i][assignee][login]}
+			out+="${out:+,}{\"project\":$(wc_js "$p"),\"repo\":$(wc_js "$repo"),\"number\":${L[l][$i][number]},\"title\":$(wc_js "${L[l][$i][title]}"),\"state\":$(wc_js "$st"),\"assignee\":$(wc_js "$asg"),\"url\":$(wc_js "${WC[forge][url]}/$repo/issues/${L[l][$i][number]}")}"
+		done
+	done
+	tok=""
+	printf '{"tickets":[%s],"errors":[%s]}' "$out" "$er"
+}
