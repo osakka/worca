@@ -548,6 +548,26 @@ json parse I < "${f:-/dev/null}" 2> /dev/null
 check "34 after 'no longer applies', ready again starts from main" '[[ -n $f && -z ${I["prev_patch"]-} ]]' "$(< "$T/dispatch.log")"
 done_with 341
 
+# ---- 35. build and review get the same input: the description and every word of the owner (#4: the reviewer saw the description only) ----
+qfile() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && echo "$f"; done; }
+issue 350 '[[change]]' agent:ready owner
+owner_says 350 "Use two lines, not one."
+dispatch
+json parse I < "$(qfile 350)"
+check "35 the work job has the description and the owner's words" '[[ ${I["body"]} == "[[change]]"*"the owner wrote:"*"Use two lines, not one."* ]]' "${I["body"]-}"
+runner work; dispatch
+json parse I < "$(qfile 350)"
+check "35 the review job has the same description and the owner's words" '[[ ${I["kind"]} == review && ${I["body"]} == "[[change]]"*"the owner wrote:"*"Use two lines, not one."* ]]' "${I["body"]-}"
+runner review; dispatch
+done_with 350
+# a question after a review: the rework gets the review and the answer (the question no longer wipes the review)
+issue 351 'plain' agent:question claude-worker
+printf '[{"id":9101,"body":"<!-- agent-patch -->\\nx\\n\\n````diff\\nnot applied here\\n````","user":{"login":"ada"}},{"id":9102,"body":"<!-- agent-review -->\\nIt needs a test.\\n\\nVERDICT: CHANGES","user":{"login":"greta"}},{"id":9103,"body":"<!-- agent-question -->\\nWhich test?","user":{"login":"ada"}},{"id":9104,"body":"The unit test.","user":{"login":"owner"}}]' > "$T/forge/comments-351.json"
+dispatch
+json parse I < "$(qfile 351)"
+check "35 after a question, the rework has the review and the owner's answer" '[[ ${I["feedback"]} == *"It needs a test."*"The unit test."* ]]' "${I["feedback"]-}"
+done_with 351
+
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
 

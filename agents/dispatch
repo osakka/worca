@@ -145,13 +145,15 @@ setter() {
 }
 # comments: the last patch, the review count since the ticket was last picked up (marking it ready again gives it fresh rounds), and everything
 # said to the worker since it last spoke (review text, owner's words)
-declare -g CPATCH CFEED CROUNDS CANSWERED
+# CSPEC: every word of the owner and of the project's project manager on the ticket, oldest first; build and review are both given it with the
+# description (spec), so the reviewer judges against exactly what the engineer was told (#4: it saw the description only)
+declare -g CPATCH CFEED CROUNDS CANSWERED CSPEC
 scan_comments() {
 	local repo=$1 num=$2 n i cb login
 	jb_api GET "/repos/$repo/issues/$num/comments?limit=100"
 	json parse CM "$JB_RB"
 	n := json len CM .
-	CPATCH="" CFEED="" CROUNDS=0 CANSWERED=0
+	CPATCH="" CFEED="" CROUNDS=0 CANSWERED=0 CSPEC=""
 	for ((i = 0; i < n; i++)); do
 		cb=${CM[$i]["body"]}
 		login=${CM[$i]["user"]["login"]-}
@@ -162,7 +164,7 @@ scan_comments() {
 		# a marker counts only at the very start of a comment and only from a member whose role writes it, on this repo (site-tools writes it there, as that
 		# member; its note tool and job_done refuse text carrying one): anywhere else, or from anyone else, it is plain text
 		if [[ $cb == "<!-- agent-patch -->"* ]] && jb_works_on "$login" "$repo" engineer; then CPATCH=$(jb_patch_of "$cb"); CFEED=""; CANSWERED=0; continue; fi
-		if [[ $cb == "<!-- agent-question -->"* ]] && jb_works_on "$login" "$repo" engineer; then CFEED=""; CANSWERED=0; continue; fi
+		if [[ $cb == "<!-- agent-question -->"* ]] && jb_works_on "$login" "$repo" engineer; then CANSWERED=0; continue; fi
 		if [[ $cb == "<!-- agent-review -->"* ]] && jb_works_on "$login" "$repo" qa; then
 			[[ $cb == *"VERDICT: CHANGES"* ]] && CROUNDS=$((CROUNDS + 1))
 			CFEED="$CFEED
@@ -174,8 +176,20 @@ ${cb#*<!-- agent-review -->}
 		if [[ $login == "$owner" ]]; then CANSWERED=1; CFEED="$CFEED
 --- the owner wrote:
 $cb
+"; CSPEC="$CSPEC
+--- the owner wrote:
+$cb
+"
+		elif jb_may "$login" ticket_ready && jb_works_on "$login" "$repo"; then CSPEC="$CSPEC
+--- the project manager ($login) wrote:
+$cb
 "; fi
 	done
+}
+# spec BODY: the description, and after it what the owner and the project manager said on the ticket (CSPEC, from scan_comments)
+spec() {
+	if [[ -n $CSPEC ]]; then printf '%s\n\nWHAT THE OWNER AND THE PROJECT MANAGER SAID ON THIS TICKET (oldest first; where it differs from the description above, the newest word wins):\n%s' "$1" "$CSPEC"
+	else printf '%s' "$1"; fi
 }
 queue_job() {
 	# queue_job KIND PROJ REPO NUM TITLE BODY [FEEDBACK PREV_PATCH PATCH ROUNDS]
@@ -352,11 +366,11 @@ pass() {
 			if [[ $live == 0 ]]; then echo "  $proj #$num \"$title\": $act -> WOULD act"; continue; fi
 			case $act in
 				agent:approved) scan_comments "$repo" "$num"; [[ -n $CPATCH ]] && land "$repo" "$num" "$title" ;;
-				agent:review) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; queue_job review "$proj" "$repo" "$num" "$title" "$body" "" "" "$CPATCH" "$CROUNDS" ;;
-				agent:changes) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:changes agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$body" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
-				agent:question) scan_comments "$repo" "$num"; [[ $CANSWERED == 1 ]] || continue; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$body" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
+				agent:review) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; queue_job review "$proj" "$repo" "$num" "$title" "$(spec "$body")" "" "" "$CPATCH" "$CROUNDS" ;;
+				agent:changes) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:changes agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
+				agent:question) scan_comments "$repo" "$num"; [[ $CANSWERED == 1 ]] || continue; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				# working but no job queued or taken (a restart lost it): rebuild the work job from the ticket
-				agent:working) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; echo "  $proj #$num: working without a job, recovered"; queue_job work "$proj" "$repo" "$num" "$title" "$body" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
+				agent:working) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; echo "  $proj #$num: working without a job, recovered"; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				*) jb_project_busy "$proj" && continue
 				   if ! who=$(jb_pick engineer "$repo" "$ASSIGNEE"); then
 					   jb_comment "$repo" "$num" "No engineer works on $repo in the organisation (the table). Marking this blocked for the owner."
@@ -368,10 +382,10 @@ pass() {
 				   jb_api PATCH "/repos/$repo/issues/$num" "{\"assignees\":[\"$who\"]}"
 				   if [[ -n $CPATCH ]]; then
 					   jb_comment "$repo" "$num" "Picked up by the dispatcher for $who; it goes on from the last patch above and what was said since, and will report here."
-					   queue_job work "$proj" "$repo" "$num" "$title" "$body" "$CFEED" "$CPATCH" "" 0
+					   queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" 0
 				   else
 					   jb_comment "$repo" "$num" "Picked up by the dispatcher for $who; it will take it shortly and report here."
-					   queue_job work "$proj" "$repo" "$num" "$title" "$body"
+					   queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")"
 				   fi ;;
 			esac
 		done

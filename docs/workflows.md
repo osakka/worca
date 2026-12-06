@@ -136,6 +136,19 @@ A member's handbook (its role's) says how to treat each rank.
 member's next job and wakes nobody (so members can never start one another). The alternative, bounded: the product's project
 manager's comment also moves the request to `refine`, but never into a step the project manager does itself, and within `max_jobs`.
 
+## How the team works: Kanban, with epics (decided 2026-12-06)
+No sprints and no time boxes: engineers take the next ticket when they are free, the product manager keeps refining, the project
+manager keeps the order. An idea from the owner is an **epic**: one parent ticket. The project manager splits it (`split`) into
+child tickets, the product manager refines each, the team works through them, and the epic closes when its last child lands. That is
+the owner's "sprint that ends when the work is done". Teams work in parallel; within one repository one ticket is in progress at a
+time until a stale patch rebuilds by itself (then `per_project` may rise).
+- **Acceptance criteria** belong to each ticket (the product manager writes them in `refine`).
+- **The definition of done** belongs to each product, written once in its PRODUCT.md ("how a change is checked", design.md); every
+  review checks against it.
+- **Tests:** today neither the engineer nor QA can run a repository's tests: running them runs model-written code where the runner's
+  key and Claude's login live, which the runner forbids on purpose. Until a sealed place to run tests exists (the owner's decision),
+  QA's approval means the change was read, not run, and IT runs the suites on every approved change before the owner lands it.
+
 ## Order: the backlog and `pick`
 A product whose workflow uses `backlog` names a **backlog ticket** (the product's `backlog` field: a ticket number). The owner's
 order and priorities are written there. When none of the product's requests is between `start` and `land`, the engine starts one
@@ -228,9 +241,12 @@ A general rules language, conditions on ticket text, timers and schedules, job k
 4. A member's words count by rank, and every member knows its place in the organisation (Organisational awareness).
 5. At the round limit, the project manager sending the ticket to refine or splitting it is enough; the owner is not told.
 
+6. The project manager merges (Who lands), product by product: `worca-sandbox` first; products that deploy keep the owner's approval.
+7. A manager's words start work, bounded (Organisational awareness: the alternative is the rule).
+8. Kanban with epics (How the team works).
+
+**Frozen** until worca #5 and #6 have landed: new ideas go on a ticket, not into this design.
+
 ## Still open (the owner's)
-- **Who merges, per product** (Who lands): the project manager with no person before main, or the owner. If the project manager,
-  start with `worca-sandbox`; `worca` is not a safe first product, because its code runs the site's agents (site-tools enforces every
-  rule in this design) and reaches the site at the next routine redeploy.
-- **Do a manager's words move work** (Organisational awareness): read at the next job only (as written), or the bounded alternative.
+- Where tests run (How the team works).
 - The architect has no step yet: proposed, the product manager asks the architect on the ticket during `refine` (input by rank).
