@@ -6,7 +6,10 @@
 #       "table": "/path/table.json",                  (org/table's output, as the generator wrote it)
 #       "forge": { "url": "https://forge", "token_file": "/path/read.token" },   (a token that reads issues and repositories only)
 #       "listen": "127.0.0.1:8443", "tls": ["/path/cert", "/path/key"], "sessions": "/path/sessions",
-#       "directory": { "url": "ldaps://dir:636", "user": "cn=%s,ou=staff,ou=users,dc=...", "group": "ou=groups,dc=..." },
+#       "directory": { "url": "ldaps://dir:636", "find": "ou=users,dc=...", "filter": "(uid=%s)",
+#                      "as": "cn=SERVICE,ou=svc-accounts,ou=users,dc=...", "passfile": "/path/0600", "group": "ou=groups,dc=..." },
+#         (a user's DN is found by searching "find" as the read-only service account "as", whose password is in "passfile";
+#          or, when every DN has one shape, "user": "cn=%s,ou=...,dc=..." in place of find/filter/as/passfile)
 #       "viewers": "staff" }   (the directory group whose members may look; empty: any logged-in user)
 # A name that comes from a URL is checked against org/check's rule for its kind before it is looked up; ticket text is never trusted.
 declare -gA WC WC_O WC_T WC_R

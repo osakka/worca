@@ -28,7 +28,13 @@ if (( test )); then
 	RO=(-o)
 else
 	webserve sessions "${WC[sessions]:?sessions is not set}"
-	webserve ldap url "${WC[directory][url]}" user "${WC[directory][user]}" group "${WC[directory][group]}"
+	if [[ -n ${WC[directory][find]-} ]]; then
+		webserve ldap url "${WC[directory][url]}" find "${WC[directory][find]}" filter "${WC[directory][filter]:-(uid=%s)}" \
+			as "${WC[directory][as]:?directory.as is not set}" passfile "${WC[directory][passfile]:?directory.passfile is not set}" \
+			group "${WC[directory][group]}"
+	else
+		webserve ldap url "${WC[directory][url]}" user "${WC[directory][user]:?directory.user or directory.find is needed}" group "${WC[directory][group]}"
+	fi
 	webserve login /login /
 	webserve logout /logout
 	[[ -n ${WC[viewers]-} ]] && RO=(-g "${WC[viewers]}")
