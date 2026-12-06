@@ -268,7 +268,7 @@ rm -f "$T/mx/down"
 check "18 with chat down the ticket still lands, and the dispatcher says chat failed" '[[ $(state 18) == closed ]] && { contains "$T/dispatch.log" "chat: no room" || contains "$T/dispatch.log" "chat: not posted"; }'
 
 # ---- 10. project names: cix is not busy because cix-build-system is ----
-check "10 cix not busy when cix-build-system is" 'hibr -c "declare -gA JB_CFG; SITE_TABLE=$T/table.json; SITE_JOBS=$T/p; mkdir -p \$SITE_JOBS/queued \$SITE_JOBS/taken; : > \$SITE_JOBS/queued/1.cix-build-system.3.json; . $here/jobs.lib; ! jb_project_busy cix && jb_project_busy cix-build-system && jb_busy_set && [[ -n \${JB_BUSY[cix-build-system.3]-} && -z \${JB_BUSY[cix.3]-} ]]" 2> /dev/null'
+check "10 cix not busy when cix-build-system is" 'hibr -c "declare -gA JB_CFG; SITE_TABLE=$T/table.json; SITE_PROJECTS=$T/projects.json; SITE_JOBS=$T/p; mkdir -p \$SITE_JOBS/queued \$SITE_JOBS/taken; : > \$SITE_JOBS/queued/1.cix-build-system.3.json; . $here/jobs.lib; ! jb_project_busy cix && jb_project_busy cix-build-system && jb_busy_set && [[ -n \${JB_BUSY[cix-build-system.3]-} && -z \${JB_BUSY[cix.3]-} ]]" 2> /dev/null'
 
 # ---- 11. the time limit stops Claude ----
 if [[ $quick == 0 ]]; then
@@ -400,6 +400,18 @@ check "30 the project comes from the table: the job is the table's project r" '[
 cp "$T/table.keep" "$T/table.json"
 done_with 30
 for v in "$T"/jobs/queued/*.r.30.json; do rm -f "$v"; done
+
+# ---- 31. who lands comes from the table in the tool server too (the review tool), not projects.json: the live site's projects.json has
+# no projects, and a project that QA lands must land on QA's approval ----
+cp "$T/table.json" "$T/table.keep"; cp "$T/projects.json" "$T/projects.keep"
+v=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":true'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+v=$(< "$T/table.json"); printf '%s\n' "${v%\}},\"projects\":{\"sandbox\":{\"repo\":\"o/r\",\"product\":\"sandbox\",\"room\":\"#agents\",\"owner_lands\":false}}}" > "$T/table.json"
+issue 31 '[[change]]' agent:ready owner
+round
+check "31 the table says QA lands (projects.json says the owner): QA's approval lands it" '[[ $(state 31) == closed && $(comments 31) == *"Landed on main"* && $(comments 31) != *"waits for the owner"* ]]' "$(comments 31)"
+cp "$T/table.keep" "$T/table.json"; cp "$T/projects.keep" "$T/projects.json"
+done_with 31
 
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'

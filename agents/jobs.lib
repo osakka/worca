@@ -13,12 +13,12 @@ declare -gA JB_TB
 # the table is read again at every dispatcher pass (mcp loads the tool file, and so this, for every call), so a new organisation takes effect without a restart
 # The table's projects (made by the generator from the organisation file: repo, product, room, owner_lands) replace projects.json's, so
 # a site writes its projects in one place; a table without them leaves projects.json's (a site not yet on the generator's projects).
+# This is the ONE place JB_CFG is read: nothing else may parse projects.json, or it would put projects.json's projects back over the table's.
 jb_table() {
 	JB_TB=(); json parse JB_TB < "${SITE_TABLE:?SITE_TABLE is not set}"
-	if [[ $(json type JB_TB .projects 2> /dev/null) == object ]]; then
-		JB_CFG=(); json parse JB_CFG < "${SITE_PROJECTS:?SITE_PROJECTS is not set}"
-		json parse JB_CFG["projects"] "$(json get JB_TB .projects)"
-	fi
+	JB_CFG=(); json parse JB_CFG < "${SITE_PROJECTS:?SITE_PROJECTS is not set}"
+	[[ $(json type JB_TB .projects 2> /dev/null) == object ]] && json parse JB_CFG["projects"] "$(json get JB_TB .projects)"
+	return 0
 }
 jb_table
 # the member for a job: ROLE (engineer or qa), REPO and the ticket's ASSIGNEE -> the assignee when it has that role on that repo (the owner, or

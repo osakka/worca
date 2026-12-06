@@ -13,7 +13,6 @@ SITE_FORGE=${SITE_FORGE:-}
 SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 SITE_TOKENS=${SITE_TOKENS:-/var/lib/site-tools/tokens}
 . "${SITE_JOBS_LIB:-${BASH_SOURCE[0]%/*}/jobs.lib}"
-json parse JB_CFG < "${SITE_PROJECTS:?SITE_PROJECTS is not set}"
 [[ -n $SITE_FORGE ]] || SITE_FORGE=${JB_CFG["forge"]}
 JB_TOKEN=$(< "${SITE_FORGE_TOKEN_FILE:?SITE_FORGE_TOKEN_FILE is not set}")
 declare -gA ST_JOB

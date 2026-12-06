@@ -19,12 +19,11 @@ declare -gA C T CM PI SC
 # the ticket being handled: its first assignee (jb_pick prefers it)
 declare -g ASSIGNEE=""
 for a in "$@"; do case $a in --live) live=1 ;; --once) once=1 ;; esac; done
-json parse JB_CFG < "${SITE_PROJECTS:?}"
-SITE_FORGE=${SITE_FORGE:-${JB_CFG["forge"]}}
 JB_TOKEN=$(< "${SITE_FORGE_TOKEN_FILE:?}")
 SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 interval=${AGENT_POLL:-30}
 . "${0%/*}/jobs.lib"
+SITE_FORGE=${SITE_FORGE:-${JB_CFG["forge"]}}
 owner=${JB_CFG["trusted_label_setters"][0]}
 worker=${JB_CFG["worker"]}
 # the projects and their repos, again every pass (the table may have changed them)
