@@ -24,10 +24,13 @@
 #     "rooms": [ { "room": "#alias", "members": ["handle"] } ],
 #     "table": "the MCP server's table now in place (org/table's output), or null",
 #     "dispatcher": "its handle (chat and forge), or null (none)",
-#     "labels": { "org/repo": { "agent:ready": { "color": "#0e8a16", "description": "..." } } } }  (each project repo's labels)
+#     "labels": { "org/repo": { "agent:ready": { "color": "#0e8a16", "description": "..." } } },  (each project repo's labels)
+#     "server": { "version": "1.4.2", "table": "sha256 of the table file the running MCP server reads" } or null (not checked) }
 #   "ours" is true only for a user in the worca group (the drivers decide it; the plan trusts nothing else)
 # actions (tab separated):
 #   user-create HANDLE DISPLAY GROUPS   user-update HANDLE DISPLAY GROUPS   user-disable HANDLE   user-enable HANDLE
+#   server-table SHA                    (the running MCP server reads another table: the site deploys it with this one, the table file plus
+#                                        a newline; apply checks it, last, and stops until it is so. It is never "nothing to do" while behind)
 #   user-secret HANDLE (a new app password: the stored one is missing)    user-accounts HANDLE DISPLAY (log in once as it: make or rename
 #   its forge and chat accounts)
 #   user-token HANDLE (its own forge token, made by it, kept for the MCP server)   table-write SHA256 (org/table's output, put in place; the
@@ -136,6 +139,11 @@ done
 # the MCP server's table: org/table is its one source
 v=$("$here/org/table" "$org") || refuse "org/table failed"
 if [[ $(json type S .table 2> /dev/null) != string || $(json get S .table) != "$v" ]]; then t := bytes sha256 "$v"; act table-write "$t"; fi
+# the table the running server reads (the file as written: the table and a newline)
+if [[ $(json type S .server 2> /dev/null) == object ]]; then
+	t := bytes sha256 "$v"$'\n'
+	[[ $(json get S .server.table 2> /dev/null) == "$t" ]] || act server-table "$t"
+fi
 
 # forge teams
 # a member in any team that is not a product's (an admin or a writing team) is refused: this generator never puts one there, and a
@@ -234,7 +242,7 @@ done
 
 # the order they must run in: users and their tokens before teams and rooms, the table after them; within a kind, sorted so a plan is the same every time
 declare -ga KIND
-for v in user-create user-enable user-update user-secret user-accounts user-token team-create team-rights dispatcher-team-create dispatcher-team-rights team-repo team-add label-set room-create room-invite room-dispatcher room-remove team-remove team-repo-remove table-write user-disable; do
+for v in user-create user-enable user-update user-secret user-accounts user-token team-create team-rights dispatcher-team-create dispatcher-team-rights team-repo team-add label-set room-create room-invite room-dispatcher room-remove team-remove team-repo-remove table-write user-disable server-table; do
 	KIND=()
 	for t in "${OUT[@]}"; do [[ ${t%%$TAB*} == "$v" ]] && KIND+=("$t"); done
 	# insertion sort (a plan is small)

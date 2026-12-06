@@ -1,0 +1,10 @@
+# org/tests/stand-in-server.hibr: a stand-in for a site's MCP server, as the generator reads it back: server_status for the observer role,
+# reading the table file named by SITE_TABLE (served by hibr's `mcp serve http --tools` in org/tests/generate).
+mcp_server stand-in 0.0.1
+need bytes
+sv_status() {
+	local t
+	t := bytes sha256 -f "${SITE_TABLE:?}" || { mcp_error "cannot read the table"; return 0; }
+	mcp_text "{\"version\":\"0.0.1\",\"table\":\"$t\"}"
+}
+mcp_tool server_status sv_status --description "version and table sha" --read-only --role observer

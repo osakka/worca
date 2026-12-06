@@ -15,7 +15,9 @@
 #     "dispatcher": "its handle, the same on chat and the forge (optional: its own forge team, writing on every project repo, and an
 #                    invitation to every room)",
 #     "secrets": "/path/members",   (each member's directory app password HANDLE.password and own forge token HANDLE.forge.token, mode 600)
-#     "table":   "/path/table.json" }   (the MCP server's table: org/table's output, written when it differs)
+#     "table":   "/path/table.json",   (the MCP server's table: org/table's output, written when it differs)
+#     "server":  { "url": "https://tools/mcp", "key_file": "/path/observer.key" } }   (optional: the running MCP server, read back with its
+#                server_status tool, an observer key, so a plan sees a server that runs another table; the site deploys the server)
 # Every repo in the organisation file must be in the forge organisation named here (its teams live there).
 app worca-org-generate 1.0.0
 strict
@@ -60,6 +62,21 @@ ch_init "${G[chat][server]}" "${G[chat][owner]}" "${G[secrets]}"
 snap=${TMPDIR:-/tmp}/worca-generate.$$.snapshot plan=${TMPDIR:-/tmp}/worca-generate.$$.plan
 trap 'rm -f "$snap" "$snap".[utrl] "$plan"' EXIT
 
+# the running MCP server's status (server_status, as an observer): its JSON in SV_OUT
+declare -g SV_OUT="" SV_ERR=""
+server_status() {
+	local d s
+	SV_OUT="" SV_ERR=""
+	if ! declare -F mcpc_open > /dev/null; then
+		for d in ~/.config/hibr/lib "${HIBR_SYSDIR-}/lib" "${XDG_DATA_HOME:-$HOME/.local/share}/hibr/lib"; do [[ -r $d/mcpc.hibr ]] && { . "$d/mcpc.hibr"; break; }; done
+		declare -F mcpc_open > /dev/null || { SV_ERR="hibr's lib/mcpc is not installed"; return 1; }
+	fi
+	s := mcpc_open "${G[server][url]}" -t "${G[server][key_file]:?server.key_file is not set}" -n worca-generate -w 30 || { SV_ERR="no session: $MCPC_ERR"; return 1; }
+	SV_OUT := mcpc_text "$s" server_status '{}' || { SV_ERR="server_status: $MCPC_ERR"; mcpc_close "$s"; return 1; }
+	mcpc_close "$s"
+	[[ $MCPC_ISERR == false && $SV_OUT == '{'*'"table":"'* ]] || { SV_ERR="server_status answered: ${SV_OUT:0:200}"; return 1; }
+}
+
 snapshot() {
 	local u t r k="" f h
 	local -A U
@@ -85,7 +102,8 @@ snapshot() {
 	k=null; [[ -e ${G[table]} ]] && k=$(mx_js "$(< "${G[table]}")")
 	f=null; [[ -n ${G[dispatcher]-} ]] && f=$(mx_js "${G[dispatcher]}")
 	fg_labels "${PROJREPOS[@]}" > "$snap.l" || die "forge: $FG_ERR"
-	printf '{"users":%s,"teams":%s,"rooms":%s,"table":%s,"dispatcher":%s,"labels":%s}\n' "$u" "$t" "$r" "$k" "$f" "$(< "$snap.l")" > "$snap"
+	h=null; [[ -n ${G[server][url]-} ]] && { server_status || die "server: $SV_ERR"; h=$SV_OUT; }
+	printf '{"users":%s,"teams":%s,"rooms":%s,"table":%s,"dispatcher":%s,"labels":%s,"server":%s}\n' "$u" "$t" "$r" "$k" "$f" "$(< "$snap.l")" "$h" > "$snap"
 	"$here/org/plan" "$org" "$snap" > "$plan" || die "org/plan refused (above): nothing done"
 }
 
@@ -101,7 +119,7 @@ fi
 got := bytes sha256 -f "$plan" 2> /dev/null || die "this hibr has no 'bytes sha256' (needs 0.99.576 or later)"
 [[ $got == "$want" ]] || die "the plan now has the fingerprint $got, not the approved $want (the file or the systems changed): nothing done"
 
-declare -gA LB
+declare -gA LB SV
 json parse LB < "$here/org/labels.json"
 lc() { local c=${1#\#}; echo "${c,,}"; }
 mapfile -t ACT < "$plan"
@@ -138,6 +156,10 @@ for line in "${ACT[@]}"; do
 			[[ ${h:0:16} == "$c" ]] || die "$line: org/labels.json changed since the plan: nothing more done"
 			fg_label_set "$a" "$b" "${LB[$b][color]}" "${LB[$b][description]}" || die "$line: $FG_ERR" ;;
 		room-remove) ch_remove "$a" "$b" || die "$line: $CH_ERR" ;;
+		server-table)
+			server_status || die "$line: $SV_ERR"
+			json parse SV "$SV_OUT"
+			[[ ${SV[table]} == "$a" ]] || die "$line: the running server ${SV[version]} still reads another table (${SV[table]:0:12}): deploy it with ${G[table]}, then plan again (an empty plan says it is done)" ;;
 		*) die "unknown action: $line" ;;
 	esac
 	echo "done: ${line//$'\t'/ }"

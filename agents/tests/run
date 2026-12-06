@@ -80,6 +80,7 @@ umask 077
 for m in ada greta eve otto; do printf 'member-token-%s\n' "$m" > "$T/members/$m.forge.token"; done
 bytes rand 16 > "$T/tokens/runner.r1"
 bytes rand 16 > "$T/tokens/reviewer.v1"
+bytes rand 16 > "$T/tokens/observer.gen"
 umask 022
 FORGE_STATE=$T/forge hibr "$here/tests/stand-in-forge" "$port" > "$T/forge.log" 2>&1 &
 PIDS+=($!)
@@ -412,6 +413,21 @@ round
 check "31 the table says QA lands (projects.json says the owner): QA's approval lands it" '[[ $(state 31) == closed && $(comments 31) == *"Landed on main"* && $(comments 31) != *"waits for the owner"* ]]' "$(comments 31)"
 cp "$T/table.keep" "$T/table.json"; cp "$T/projects.keep" "$T/projects.json"
 done_with 31
+
+# ---- 32. server_status: the observer reads the version and the table's sha; no other role may, and the observer may do nothing else ----
+declare -gA SS
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/observer.gen" -n test
+t := mcpc_text "$h" server_status '{}'
+SS=(); json parse SS "$t" 2> /dev/null
+w := bytes sha256 -f "$T/table.json"
+check "32 the observer reads the version and the sha of the table the server runs" '[[ ${SS["version"]-} == [0-9]*.[0-9]*.[0-9]* && ${SS["table"]-} == "$w" ]]' "$t"
+t := mcpc_text "$h" job_next '{}'
+check "32 the observer may not take jobs" '[[ $MCPC_ISERR == true || $t != *'"'"'"id"'"'"'* ]]' "$t"
+mcpc_close "$h"
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t=""; t := mcpc_text "$h" server_status '{}'
+check "32 a runner may not call server_status (refused: no answer with a table)" '[[ $t != *'"'"'"table"'"'"'* ]]' "$t"
+mcpc_close "$h"
 
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'

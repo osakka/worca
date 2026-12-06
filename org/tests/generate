@@ -1,11 +1,11 @@
 #!/usr/bin/hibr
 # org/tests/generate: org/generate end to end against the three stand-ins (directory, forge, chat), with the example organisation.
-# usage: org/tests/generate   env: TEST_PORT (default 18700; uses +20, +21, +22)
+# usage: org/tests/generate   env: TEST_PORT (default 18700; uses +20 .. +23), MCP_CMD (default: mcp)
 strict
 need sys
 need fetch
 need bytes
-declare -g here T port fails=0 passes=0 HIBR out rc s sha n line
+declare -g here T port fails=0 passes=0 HIBR out rc s sha n line MCPBIN
 declare -gA R
 declare -ga PIDS
 here=${0%/*}/../..
@@ -13,7 +13,7 @@ here=${0%/*}/../..
 port=$(( ${TEST_PORT:-18700} + 20 ))
 T=${TMPDIR:-/tmp}/generate-test.$$
 rm -rf "$T"; mkdir -p "$T"/{dir,forge,chat}
-HIBR=$(command -v hibr)
+HIBR=$(command -v hibr) MCPBIN=$(command -v "${MCP_CMD:-mcp}")
 stop() { local p; for p in "${PIDS[@]}"; do kill -TERM "$p" 2> /dev/null; done; PIDS=(); sleepms 300; }
 trap stop EXIT
 ok() { passes=$((passes + 1)); echo "  ok   $1"; }
@@ -35,19 +35,22 @@ printf '{"name":"owner","uidnumber":10001,"primarygroup":10001,"secondary_groups
 printf '{"login":"disp","full_name":"Dispatcher","description":""}\n' > "$T/forge/user-disp.json"
 printf 'org-token\n' > "$T/forge/token"; printf 'org-token\n' > "$T/forge.token"; echo 0 > "$T/forge/teams"
 echo 0 > "$T/chat/rooms"; printf 'gen-pw\n' > "$T/chat/pw-worca"; printf 'gen-pw\n' > "$T/chat.pw"
-printf '{"organization":"organization.json","directory":{"url":"http://127.0.0.1:%s","basic_file":"%s"},"forge":{"url":"http://127.0.0.1:%s","token_file":"%s","org":"acme"},"chat":{"url":"http://127.0.0.1:%s","user":"worca","password_file":"%s","token_file":"%s","server":"chat.test","owner":"@owner:chat.test"},"dispatcher":"disp","secrets":"%s","table":"%s"}\n' \
-	"$port" "$T/dir.basic" $((port + 1)) "$T/forge.token" $((port + 2)) "$T/chat.pw" "$T/chat.token" "$T/secrets" "$T/table.json" > "$T/config.json"
+printf '{"organization":"organization.json","directory":{"url":"http://127.0.0.1:%s","basic_file":"%s"},"forge":{"url":"http://127.0.0.1:%s","token_file":"%s","org":"acme"},"chat":{"url":"http://127.0.0.1:%s","user":"worca","password_file":"%s","token_file":"%s","server":"chat.test","owner":"@owner:chat.test"},"dispatcher":"disp","secrets":"%s","table":"%s","server":{"url":"http://127.0.0.1:%s/mcp","key_file":"%s"}}\n' \
+	"$port" "$T/dir.basic" $((port + 1)) "$T/forge.token" $((port + 2)) "$T/chat.pw" "$T/chat.token" "$T/secrets" "$T/table.json" $((port + 3)) "$T/tokens/observer.gen" > "$T/config.json"
+# the running server: it reads its own copy of the table (the site deploys it), empty at first
+mkdir -p "$T/tokens" "$T/server"; bytes rand 16 > "$T/tokens/observer.gen"; fmode -s 600 "$T/tokens/observer.gen"; : > "$T/server/table.json"
+SITE_TABLE=$T/server/table.json "$MCPBIN" serve http --tools "$here/org/tests/stand-in-server.hibr" --listen 127.0.0.1:$((port + 3)) --tokens "$T/tokens" --state "${XDG_RUNTIME_DIR:-/tmp}/gt$$" > "$T/server.log" 2>&1 & PIDS+=($!)
 DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-directory" "$port" >> "$T/dir.log" 2>&1 & PIDS+=($!)
 FG_STATE=$T/forge DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-forge-org" $((port + 1)) >> "$T/forge.log" 2>&1 & PIDS+=($!)
 CH_STATE=$T/chat DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-chat-org" $((port + 2)) >> "$T/chat.log" 2>&1 & PIDS+=($!)
-up "http://127.0.0.1:$port/"; up "http://127.0.0.1:$((port + 1))/"; up "http://127.0.0.1:$((port + 2))/"
+up "http://127.0.0.1:$port/"; up "http://127.0.0.1:$((port + 1))/"; up "http://127.0.0.1:$((port + 2))/"; up "http://127.0.0.1:$((port + 3))/mcp"
 
 # the fingerprint a plan ends with (its last line: fingerprint<TAB>SHA)
 fp() { local l=${out##*$'\n'}; [[ $l == "fingerprint"$'\t'* ]] && echo "${l#*$'\t'}"; }
 gen plan
 n=0; while IFS= read -r line; do n=$((n + 1)); done <<< "$out"
 declare -g fp1; fp1=$(fp)
-check "1 plan: everything from nothing (62 actions: users, teams, the dispatcher's team, 16 labels, the room and its invites, the table; users first), then its fingerprint" '[[ $rc == 0 && $n == 63 && ${#fp1} == 64 && ${out%%$'"'"'\n'"'"'*} == "user-create	ada	Ada Lind (AI)	staff,worca" ]]' "rc=$rc n=$n ${out:0:300}"
+check "1 plan: everything from nothing (63 actions: users, teams, the dispatcher's team, 16 labels, the room and its invites, the table, the server check last; users first), then its fingerprint" '[[ $rc == 0 && $n == 64 && $out == *$'"'"'\nserver-table\t'"'"'*$'"'"'\nfingerprint'"'"'* && ${#fp1} == 64 && ${out%%$'"'"'\n'"'"'*} == "user-create	ada	Ada Lind (AI)	staff,worca" ]]' "rc=$rc n=$n ${out:0:300}"
 check "2 plan changes nothing" '[[ $(writes) == 0 ]]' "$(cat_all)"
 gen apply 0000000000000000000000000000000000000000000000000000000000000000
 check "3 apply with a fingerprint that is not the plan's: refused, nothing done" '[[ $rc != 0 && $out == *"nothing done"* && $(writes) == 0 ]]' "rc=$rc $out"
@@ -65,7 +68,11 @@ else
 	gen apply "$fp1"
 	check "4d the first approval does not cover what is left now (the plan changed): refused, nothing done" '[[ $rc != 0 && $out == *"not the approved"* && $out == *"nothing done"* ]]' "rc=$rc $out"
 	gen apply "$sha"
-	check "4c apply with the approved hash: done, and a fresh plan is empty" '[[ $rc == 0 && $out == *"applied: the systems match the organisation file"* ]]' "rc=$rc $out"
+	check "4e apply does everything, then stops at the server check: the running server still reads the old table" '[[ $rc != 0 && $out == *"done: table-write"* && $out == *"still reads another table"* ]]' "rc=$rc ${out: -300}"
+	# the site deploys the server with the new table
+	printf '%s\n' "$(< "$T/table.json")" > "$T/server/table.json"
+	gen plan
+	check "4c once the site has deployed it, the plan is empty" '[[ $rc == 0 && -z $out ]]' "rc=$rc $out"
 	R=(); json parse R "$(< "$T/dir/user-mira.json")"
 	check "5 members are in the directory: staff + worca, (AI)" '[[ ${R[primarygroup]} == 10001 && ${R[secondary_groups][0]} == 10020 && ${R[sn]} == "(AI)" ]]'
 	R=(); json parse R "$(< "$T/forge/user-mira.json")"
@@ -80,6 +87,10 @@ else
 	check "9 the owner was never written" '[[ $(cat_all) != *"PUT /v1/ldap/users/owner"* ]]'
 	gen plan
 	check "10 a second plan is empty" '[[ $rc == 0 && -z $out ]]' "rc=$rc $out"
+	: > "$T/server/table.json"
+	gen plan
+	check "10b a server that falls behind makes the plan not empty again" '[[ $rc == 0 && $out == "server-table	"* ]]' "rc=$rc $out"
+	printf '%s\n' "$(< "$T/table.json")" > "$T/server/table.json"
 fi
 
 # the generator's own account marked as ours: it refuses before doing anything (it would act on itself)
