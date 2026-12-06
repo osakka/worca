@@ -1,11 +1,14 @@
 #!/usr/bin/hibr
 # dispatch: the agents' dispatcher, running inside site-tools beside the forge token (the claude container holds none). Each pass, for every project's open tickets,
 # acting on a label only when an account we trust applied it (ticket text is untrusted input):
-#   agent:ready    (set by the owner)            -> claim the ticket, queue a work job
+#   agent:ready    (set by the owner, or by the project manager where the site has one: jobs.lib, jb_pm) -> claim the ticket, queue a work job
 #   agent:changes  (set by the reviewer step)    -> queue a work job with the review as feedback and the earlier patch
 #   agent:question (owner answered after it)     -> queue a work job with the answer as feedback
 #   agent:review   (set by the worker step)      -> queue a review job with the patch
 #   agent:approved (set by the reviewer step)    -> land the reviewed patch on main with git, exactly as written (no branch)
+# The project manager (a project in projects.json "pm"): a plan job on the project's backlog ticket when the owner opens a ticket, writes on the
+# backlog ticket or on a ticket not yet in the flow, or a change lands; one at a time per project, and only on those edges: an idle pass starts
+# nothing, and nothing the project manager does wakes it again (it opens no ticket, and its labels and comments are not the owner's).
 # per_project jobs per project at a time (default 1); a job taken but not handed back within its job_minutes + 10 is queued again, and blocked after 2 tries. Runners (claude container) take jobs through site-tools' job tools.
 # Each job names the member who does it (the table, SITE_TABLE, read again every pass): an engineer of the ticket's repo for work, its QA for review: the
 # ticket's assignee when it is one, else the first by handle; with none, the ticket is blocked for the owner. A marker comment counts only from a member with the role that writes it (patch and question: engineer; review: qa) on that repo.
@@ -86,6 +89,49 @@ save_seen() {
 	seeded=1 seen_dirty=0
 }
 
+# ---- the project manager's wake-ups, kept in $SITE_JOBS/pm-seen: PMS["PROJ.num"] the highest ticket number seen, PMS["PROJ.cid"] the
+# highest comment id seen, PMS["PROJ.t"] when comments were last read, PMS["PROJ.pend"] why it should start (kept until a plan job can be queued).
+# PL: this pass's open tickets of the project being read, number -> labels.
+declare -gA PMS PL
+if [[ -e $SITE_JOBS/pm-seen ]]; then while read -r k v; do [[ -n $k ]] && PMS[$k]=$v; done < "$SITE_JOBS/pm-seen"; fi
+# engineers REPO: the handles of its engineers, comma-separated
+engineers() {
+	local h out=""
+	local -a H
+	read -r -a H <<< "$(json keys JB_TB .members)"
+	for h in "${H[@]}"; do jb_works_on "$h" "$1" engineer && out+="${out:+, }$h"; done
+	echo "${out:-none}"
+}
+pm_wake() { [[ -n ${PMS["$1.pend"]-} ]] || PMS["$1.pend"]=$2; echo "  $1: wake the project manager: $2"; }
+save_pm() {
+	local k out=""
+	for k in "${!PMS[@]}"; do [[ -n ${PMS[$k]} ]] && out+="$k ${PMS[$k]}"$'\n'; done
+	printf '%s' "$out" > "$SITE_JOBS/pm-seen.new" && mv "$SITE_JOBS/pm-seen.new" "$SITE_JOBS/pm-seen"
+}
+# pm_comments PROJ REPO BACKLOG: the owner's new comments on the backlog ticket, or on an open ticket not in the flow (on one in it, they are
+# for its engineer). Read since the last read, less two minutes; a comment counts once, by its id. The first read only records.
+pm_comments() {
+	local proj=$1 repo=$2 bl=$3 since t i n id iss first=0 cid
+	t=${EPOCHREALTIME%.*}
+	[[ -n ${PMS["$proj.t"]-} ]] || first=1
+	TZ=UTC printf -v since '%(%Y-%m-%dT%H:%M:%SZ)T' $(( ${PMS["$proj.t"]:-$t} - 120 ))
+	jb_api GET "/repos/$repo/issues/comments?since=$since&limit=50"
+	[[ $JB_RS == 200 ]] || { echo "  $proj: comments not read (HTTP $JB_RS)"; return 0; }
+	json parse CM "$JB_RB"
+	n := json len CM .
+	cid=${PMS["$proj.cid"]-0}
+	for ((i = 0; i < n; i++)); do
+		id=${CM[$i]["id"]}
+		(( id > cid )) || continue
+		(( id > ${PMS["$proj.cid"]-0} )) && PMS["$proj.cid"]=$id
+		(( first )) && continue
+		[[ ${CM[$i]["user"]["login"]-} == "$owner" ]] || continue
+		iss=${CM[$i]["issue_url"]-}; iss=${iss##*/}
+		if [[ $iss == "$bl" ]]; then pm_wake "$proj" "the owner wrote on the backlog #$bl"
+		elif [[ -n ${PL[$iss]-} && ${PL[$iss]} != *" agent:"* ]]; then pm_wake "$proj" "the owner wrote on #$iss"; fi
+	done
+	PMS["$proj.t"]=$t
+}
 # who applied LABEL last on ticket NUM (from its own history)
 setter() {
 	local repo=$1 num=$2 label=$3 ne j who=""
@@ -132,7 +178,9 @@ queue_job() {
 	shift 6
 	feedback=${1-} prev=${2-} patch=${3-} rounds=${4:-0}
 	[[ $kind == review ]] && { role=qa; lbl=agent:review; }
-	if ! member=$(jb_pick "$role" "$repo" "$ASSIGNEE"); then
+	if [[ $kind == plan ]]; then
+		member=$(jb_pick_may ticket_ready "$repo") || { echo "  $proj: no member may mark tickets ready on $repo: no plan job"; return 0; }
+	elif ! member=$(jb_pick "$role" "$repo" "$ASSIGNEE"); then
 		jb_comment "$repo" "$num" "No $role works on $repo in the organisation (the table). Marking this blocked for the owner."
 		jb_setlabel "$repo" "$num" "$lbl" agent:blocked
 		echo "  $proj #$num: no $role for $repo: blocked"
@@ -152,7 +200,8 @@ queue_job() {
 	json set JB_O .rounds "$rounds" -n
 	json set JB_O .max_turns "${JB_CFG["max_turns"]-30}" -n
 	json set JB_O .review_max_turns "${JB_CFG["review_max_turns"]-20}" -n
-	json set JB_O .job_minutes "${JB_CFG["job_minutes"]-45}" -n
+	json set JB_O .plan_max_turns "${JB_CFG["plan_max_turns"]-20}" -n
+	if [[ $kind == plan ]]; then json set JB_O .job_minutes "${JB_CFG["plan_minutes"]-15}" -n; else json set JB_O .job_minutes "${JB_CFG["job_minutes"]-45}" -n; fi
 	json set JB_O .attempts 0 -n
 	jb_enqueue "${EPOCHREALTIME%.*}.$proj.$num"
 	echo "  $proj #$num: queued a $kind job"
@@ -202,6 +251,7 @@ $(< "$LD.err")
 	jb_metric agent_job_outcome "project=$proj" kind=land outcome=landed
 	echo "  #$num: landed as ${commit:0:7}"
 	note "$proj" "$proj #$num: landed on main as ${commit:0:7}  $SITE_FORGE/$repo/issues/$num"
+	jb_pm "$proj" > /dev/null && pm_wake "$proj" "#$num landed"
 	rm -rf "$LD" "$LD.index" "$LD.patch" "$LD.err"
 }
 # a job taken longer ago than its time limit plus 10 minutes was lost (the runner stops Claude at the limit): revoke its secret and worker key, and queue it again;
@@ -220,6 +270,12 @@ requeue_stale() {
 		(( ${EPOCHREALTIME%.*} - took > lim )) || continue
 		rm -f "${SITE_TOKENS:-/var/lib/site-tools/tokens}/member.${T["member"]-}~$n"
 		att=$(( ${T["attempts"]-0} + 1 ))
+		if (( att >= 2 )) && [[ ${T["kind"]} == plan ]]; then
+			jb_metric agent_job_outcome "project=${T["project"]}" kind=plan outcome=lost
+			mv "$f" "$SITE_JOBS/done/$n.json"
+			echo "  $n: a plan job lost twice, dropped"
+			continue
+		fi
 		if (( att >= 2 )); then
 			jb_comment "${T["repo"]}" "${T["number"]}" "A runner took this ${T["kind"]} job twice and never handed it back within ${T["job_minutes"]-45} minutes. Marking this blocked for the owner."
 			jb_setlabel "${T["repo"]}" "${T["number"]}" "$([[ ${T["kind"]} == review ]] && echo agent:review || echo agent:working)" agent:blocked
@@ -238,7 +294,7 @@ requeue_stale() {
 	done
 }
 pass() {
-	local proj repo n i num title body lbls nl k act who
+	local proj repo n i num title body lbls nl k act who bl top hw
 	SC=()
 	jb_table
 	projects
@@ -251,6 +307,8 @@ pass() {
 		[[ $JB_RS == 200 ]] || { echo "agent_poll_error{project=\"$proj\"} 1  # HTTP $JB_RS"; continue; }
 		json parse C "$JB_RB"
 		n := json len C .
+		bl=$(jb_pm "$proj") || bl=""
+		top=0 PL=() hw=${PMS["$proj.num"]-}
 		for ((i = 0; i < n; i++)); do
 			num=${C[$i]["number"]} title=${C[$i]["title"]} body=${C[$i]["body"]-} ASSIGNEE=${C[$i]["assignees"][0]["login"]-}
 			lbls=" "
@@ -259,6 +317,12 @@ pass() {
 				lbls="$lbls${C[$i]["labels"][$k]["name"]} "
 				[[ ${C[$i]["labels"][$k]["name"]} == agent:* ]] && SC["$proj|${C[$i]["labels"][$k]["name"]}"]=$((${SC["$proj|${C[$i]["labels"][$k]["name"]}"]-0} + 1))
 			done
+			PL[$num]=$lbls
+			# the backlog ticket is the project manager's, never in the flow
+			[[ $num == "$bl" ]] && continue
+			# a ticket the owner opened since the last pass, not yet in the flow
+			[[ -n $bl && -n $hw && $lbls != *" agent:"* && ${C[$i]["user"]["login"]-} == "$owner" ]] && (( num > hw )) && pm_wake "$proj" "the owner opened #$num"
+			(( num > top )) && top=$num
 			seen "$proj" "$repo" "$num" "$lbls"
 			case $lbls in
 				*" agent:approved "*) act=agent:approved ;;
@@ -270,8 +334,11 @@ pass() {
 				*) continue ;;
 			esac
 			who=$(setter "$repo" "$num" "$act")
-			if [[ $act == "${JB_CFG["ready_label"]}" ]] || { [[ $act == agent:approved ]] && jb_owner_lands "$proj"; }; then
-				# agent:ready, and agent:approved on a repo where only the owner lands, count only from the owner
+			if [[ $act == "${JB_CFG["ready_label"]}" ]]; then
+				# agent:ready counts from the owner, or from the project's project manager (a member whose role may call ticket_ready, on this repo)
+				[[ $who == "$owner" ]] || { [[ -n $bl ]] && jb_may "$who" ticket_ready && jb_works_on "$who" "$repo"; } || { echo "  $proj #$num: $act set by '${who:-unknown}' (not the owner or the project manager): ignored"; continue; }
+			elif [[ $act == agent:approved ]] && jb_owner_lands "$proj"; then
+				# agent:approved on a repo where only the owner lands counts only from the owner
 				[[ $who == "$owner" ]] || { echo "  $proj #$num: $act set by '${who:-unknown}' (not the owner): ignored"; continue; }
 			else
 				[[ $who == "$owner" || $who == "$worker" ]] || { echo "  $proj #$num: $act set by '${who:-unknown}' (not trusted): ignored"; continue; }
@@ -296,6 +363,15 @@ pass() {
 				   queue_job work "$proj" "$repo" "$num" "$title" "$body" ;;
 			esac
 		done
+		[[ -n $bl ]] || continue
+		# the project manager: the first pass only records where things stand; later passes start it on what changed since
+		if [[ -z ${PMS["$proj.num"]-} ]]; then PMS["$proj.num"]=$top; echo "  $proj: project manager on, backlog #$bl"
+		elif (( top > hw )); then PMS["$proj.num"]=$top; fi
+		pm_comments "$proj" "$repo" "$bl"
+		[[ -n ${PMS["$proj.pend"]-} ]] || continue
+		jb_plan_busy "$proj" && continue
+		if (( live )); then queue_job plan "$proj" "$repo" "$bl" "the backlog" "THE ENGINEERS YOU MAY CHOOSE: $(engineers "$repo")" "${PMS["$proj.pend"]}"; PMS["$proj.pend"]=""
+		else echo "  $proj: project manager (${PMS["$proj.pend"]}) -> WOULD start"; fi
 	done
 }
 pushmetrics() {
@@ -314,7 +390,7 @@ pushmetrics() {
 }
 while true; do
 	pass
-	(( live )) && save_seen
+	(( live )) && { save_seen; save_pm; }
 	pushmetrics
 	[[ $once == 1 ]] && break
 	sleepms $((interval * 1000))

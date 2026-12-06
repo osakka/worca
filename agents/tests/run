@@ -429,6 +429,99 @@ t=""; t := mcpc_text "$h" server_status '{}'
 check "32 a runner may not call server_status (refused: no answer with a table)" '[[ $t != *'"'"'"table"'"'"'* ]]' "$t"
 mcpc_close "$h"
 
+# ---- 33. the project manager (projects.json "pm"): started on edges only, marks one ticket ready as itself, and that starts the engineer ----
+# lena's role may mark tickets ready on o/r; ticket 330 is the backlog. Earlier cases' tickets are closed first (some are still labelled).
+for v in "$T"/forge/issue-*.json; do v=${v##*issue-}; done_with "${v%.json}"; done
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
+cp "$T/table.json" "$T/table.keep"; cp "$T/projects.json" "$T/projects.keep"
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"delivery-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","backlog_list","ticket_view","ticket_ready"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+(umask 077; printf 'member-token-lena\n' > "$T/members/lena.forge.token")
+# a ticket with no label: ticket NUM BODY AUTHOR
+ticket() {
+	printf '{"number":%s,"title":"case %s","body":"%s","state":"open","labels":[],"user":{"login":"%s"}}' "$1" "$1" "$2" "$3" > "$T/forge/issue-$1.json"
+	printf '[]' > "$T/forge/timeline-$1.json"; printf '[]' > "$T/forge/comments-$1.json"
+}
+# plan jobs queued or taken
+plans() { local f n=0; for f in "$T"/jobs/queued/*.sandbox.330.json "$T"/jobs/taken/*.sandbox.330@*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
+member_says() { json parse R '{}'; json set R .body "$3" -s; R := fetch post "$A/issues/$2/comments" -H "Authorization: token member-token-$1" -H "Content-Type: application/json" -d "$(json emit R)" -t 10; }
+ticket 330 'The backlog: 332 first.' owner
+# sandbox is a project where QA lands: a project manager there is refused unless the site says qa_lands
+v=$(< "$T/projects.keep") f='{"forge":' r='{"pm":{"sandbox":{"backlog":330}},"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+dispatch; ticket 331 '[[change]]' owner; dispatch
+check "33 no project manager where QA lands and the site did not say qa_lands" '[[ $(plans) == 0 && $(< "$T/dispatch.log") != *"project manager on"* ]]'
+r='{"pm":{"sandbox":{"backlog":330,"qa_lands":true}},"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+dispatch
+check "33 the first pass only records (331, opened before, starts nothing)" '[[ $(plans) == 0 && $(< "$T/dispatch.log") == *"project manager on, backlog #330"* ]]'
+dispatch; dispatch
+check "33 idle passes start nothing" '[[ $(plans) == 0 ]]'
+ticket 332 '[[change]]' owner
+ticket 333 '[[change]]' mallory
+dispatch
+check "33 the owner opens a ticket: one plan job, for lena, on the backlog ticket" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "\"member\":\"lena\""' "$(< "$T/dispatch.log")"
+dispatch
+check "33 the next pass adds no second plan job" '[[ $(plans) == 1 ]]'
+check "33 the plan job carries why it started and the engineers to choose from" 'contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "the owner opened #332" && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "ada, eve"'
+runner work
+check "33 a runner takes the plan job; its summary is posted on the backlog as lena" '[[ $(plans) == 0 && $(author_of 330 "done") == lena ]]' "$(< "$T/runner.log")"
+dispatch
+check "33 the project manager's own comment does not start it again" '[[ $(plans) == 0 ]]'
+check "33 someone else opening a ticket (333) did not start it" '[[ $(< "$T/dispatch.log") != *"opened #333"* ]]'
+# its tools, with a plan job's key (on the backlog ticket)
+mkey "lena~1700000000.sandbox.330"
+call19 backlog_list '{}'
+check "33 backlog_list: the open tickets, the backlog marked" '[[ $MCPC_ISERR == false && $t == *"#332: case 332"*"opened by: owner"* && $t == *"(the backlog ticket)"* ]]' "$t"
+call19 ticket_view '{"number":332}'
+check "33 ticket_view reads another ticket of the project" '[[ $MCPC_ISERR == false && $t == "Ticket #332:"* ]]' "$t"
+call19 ticket_ready '{"number":332,"engineer":"greta","note":"done when x"}'
+check "33 ticket_ready refuses someone who is not an engineer of the repo" '[[ $MCPC_ISERR == true && $t == *"not an engineer"* ]] && ! has_label 332 agent:ready' "$t"
+call19 ticket_ready '{"number":330,"engineer":"ada","note":"x"}'
+check "33 the backlog ticket is never marked ready" '[[ $MCPC_ISERR == true ]] && ! has_label 330 agent:ready' "$t"
+call19 ticket_ready '{"number":332,"engineer":"ada","note":"<!-- agent-patch --> x"}'
+check "33 a note with an agent marker is refused" '[[ $MCPC_ISERR == true ]] && ! has_label 332 agent:ready' "$t"
+call19 ticket_ready '{"number":332,"engineer":"ada","note":"- [ ] test.txt says so"}'
+check "33 ticket_ready: assigned, noted and labelled as lena" '[[ $MCPC_ISERR == false ]] && has_label 332 agent:ready && [[ $(author_of 332 "Ready for ada") == lena && $(< "$T/forge/timeline-332.json") == *"\"login\":\"lena\""* && $(< "$T/forge/issue-332.json") == *"\"assignees\":[{\"login\":\"ada\"}]"* ]]' "$t"
+call19 ticket_ready '{"number":331,"engineer":"ada","note":"next"}'
+check "33 one ticket at a time: a second is refused while 332 is in the flow" '[[ $MCPC_ISERR == true && $t == *"still in the flow"* ]] && ! has_label 331 agent:ready' "$t"
+rm -f "$T/tokens/member.lena~1700000000.sandbox.330"
+mkey "lena~1700000000.sandbox.331"
+call19 backlog_list '{}'
+check "33 the project manager's tools need a key for the backlog ticket" '[[ $MCPC_ISERR == true && $t == *"not the backlog ticket"* ]]' "$t"
+rm -f "$T/tokens/member.lena~1700000000.sandbox.331"
+mkey "ada~1700000000.sandbox.330"
+call19 ticket_ready '{"number":331,"engineer":"ada","note":"x"}'
+check "33 an engineer's role may not mark tickets ready, even with a backlog key" '[[ $MCPC_ISERR == true && $t == *"may not use ticket_ready"* ]]' "$t"
+rm -f "$T/tokens/member.ada~1700000000.sandbox.330"
+# eve (an engineer) labels 331 ready herself, straight on the forge
+R := fetch post "$A/issues/331/labels" -H "Authorization: token member-token-eve" -H "Content-Type: application/json" -d '{"labels":[1]}' -t 10
+dispatch
+check "33 the dispatcher accepts lena's ready: a work job for ada on 332" '[[ -n $(for v in "$T"/jobs/queued/*.sandbox.332.json; do [[ -e $v ]] && echo y; done) ]] && has_label 332 agent:working' "$(< "$T/dispatch.log")"
+check "33 an engineer's own ready is ignored" '[[ $(< "$T/dispatch.log") == *"#331: agent:ready set by '"'"'eve'"'"' (not the owner or the project manager): ignored"* ]]'
+check "33 lena's label and note did not start the project manager" '[[ $(plans) == 0 ]]'
+owner_says 332 "Keep it short."
+dispatch
+check "33 the owner's comment on a ticket in the flow is for its engineer: the project manager is not started" '[[ $(plans) == 0 ]]'
+v=$(< "$T/forge/issue-331.json") f='{"name":"agent:ready"}'; printf '%s\n' "${v/"$f"/}" > "$T/forge/issue-331.json"
+# the engineer builds 332, QA approves, it lands: that starts the project manager for the next ticket
+runner work; dispatch; runner review; dispatch
+check "33 332 landed, and the landing started the project manager" '[[ $(state 332) == closed && $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "#332 landed"' "$(< "$T/dispatch.log")"
+runner work
+member_says ada 330 "an engineer's word on the backlog"
+dispatch
+check "33 a member's comment on the backlog does not start it" '[[ $(plans) == 0 ]]'
+owner_says 330 "Now 331, please."
+dispatch
+check "33 the owner's comment on the backlog starts it" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "the owner wrote on the backlog #330"'
+runner work
+owner_says 331 "Make it two lines."
+dispatch
+check "33 the owner's comment on a ticket not yet in the flow starts it" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "the owner wrote on #331"'
+runner work
+cp "$T/table.keep" "$T/table.json"; cp "$T/projects.keep" "$T/projects.json"
+for v in 330 331 333; do done_with $v; done
+
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
 

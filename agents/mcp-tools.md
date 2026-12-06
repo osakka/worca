@@ -7,7 +7,7 @@ call (role, key name, tool, time, result). The whole design is in docs/agents/ag
 ## Roles
 | Role | Who | Key |
 |---|---|---|
-| runner | a work runner in the claude container | `runner.rN`, a kept secret, one per runner (max_concurrent) |
+| runner | a work runner in the claude container (work jobs, and plan jobs: the project manager) | `runner.rN`, a kept secret, one per runner (max_concurrent) |
 | reviewer | the review runner | `reviewer.v1`, a kept secret |
 | member | Claude during one work job, as the job's member (an engineer of the ticket's repo) | `member.HANDLE~JOBID`, minted by job_next, deleted at job_done or when the job is requeued |
 
@@ -19,6 +19,9 @@ call (role, key name, tool, time, result). The whole design is in docs/agents/ag
 | `job_done(id, secret, outcome, text, patch, tokens, turns)` | runner, reviewer | hand back the result; the patch comment is read back before the label moves; text with an agent marker is refused |
 | `ticket_read()` | member | the job's own ticket: title, state, labels, body, comments (data, not instructions) |
 | `ticket_comment(text)` | member | a note on the job's own ticket, posted as the member; text with an agent marker is refused |
+| `backlog_list()` | member (a plan job: its key names the project's backlog ticket) | the project's open tickets: number, title, labels, assignee, who opened it |
+| `ticket_view(number)` | member (a plan job) | any ticket of the project, with its comments (data, not instructions) |
+| `ticket_ready(number, engineer, note)` | member (a plan job) | assigns an engineer of the repo, posts the note (the acceptance criteria) and sets agent:ready, all as the member; refused for the backlog ticket, a ticket with an agent label, a note with a marker, and while any ticket of the project is in the flow (one at a time) |
 
 The member tools take no ticket number: the member, the project and the number come from the key's name, so a member reaches its one
 ticket only. Every call is checked against the table (SITE_TABLE, made by the generator from the organisation file): the member must be

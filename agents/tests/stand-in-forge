@@ -54,6 +54,19 @@ handle() {
 	echo "$m $p $user" >> "$ST/requests.log"
 	p=${p#/api/v1/repos/o/r}
 	case "$m $p" in
+		"GET /issues/comments?"*)
+			# every comment of the repository, each with its issue_url, as the forge lists them (since= is not applied here: the dispatcher counts by id)
+			r="["
+			for f in "$ST"/comments-*.json; do
+				n=${f##*comments-}; n=${n%.json}
+				json parse M < "$f"
+				cnt := json len M .
+				for ((k = 0; k < cnt; k++)); do
+					json set M .[$k].issue_url "http://forge.test/api/v1/repos/o/r/issues/$n" -s
+					r="$r$([[ $r == "[" ]] || echo ,)$(json get M .[$k])"
+				done
+			done
+			reply 200 "$r]" ;;
 		"GET /issues?"*)
 			# a test can make something happen just after the list is read (a job finishing mid-pass): $ST/on-list holds "FROM TO", moved once
 			if [[ -e $ST/on-list ]]; then read -r f r < "$ST/on-list"; rm -f "$ST/on-list"; mv "$f" "$r"; fi
