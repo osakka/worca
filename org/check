@@ -9,18 +9,19 @@
 #               letters, digits and -, and no two repos share it
 #   roles       name (unique, one of Worca's roles), may (MCP tools that exist on Worca's server), tier (fixed by the role: assistant ->
 #               assistant, maintainer -> maintainer, every other role -> product; a different tier is refused)
-#   members     handle (unique, a valid user name, not the owner), name, role (exists), products (exist, or ["*"]), skills (at least
+#   members     handle (unique, a valid user name, not the owner user), name, role (exists), reports_to, products (exist, or ["*"]), skills (at least
 #               one), personality (one sentence, at most 200 characters), engine (one Worca runs)
-#   coverage    every product has a product manager, an architect, a delivery manager, a QA and an engineer; an engineer counts only
+#   coverage    every product has a product manager, an architect, a project manager, a QA and an engineer; an engineer counts only
 #               where it names the product ("*" makes a writer or helper available everywhere, not an engineer of record)
+#   reports_to  see "Reporting lines" in docs/design.md
 # usage: org/check FILE   env: WORCA_TOOLS (the MCP server's tool file, default agents/site-tools.hibr next to this)
 app worca-org-check 1.0.0
 strict
 need sys
-declare -g file=${1:?usage: org/check FILE} here n i j k v t r p h problems=0 line
-declare -gA D TOOL SEEN ROLE PROD REPO HANDLE COVER SHORT
-declare -ga ROLES=(assistant product-manager architect delivery-manager engineer qa maintainer) TIERS=(product maintainer assistant)
-declare -ga ENGINES=(claude) NEEDED=(product-manager architect delivery-manager qa engineer)
+declare -g file=${1:?usage: org/check FILE} here n i j k v t r p h want cov problems=0 line
+declare -gA D TOOL SEEN ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN
+declare -ga ROLES=(assistant product-manager architect project-manager engineer qa maintainer) TIERS=(product maintainer assistant)
+declare -ga ENGINES=(claude) NEEDED=(product-manager architect project-manager qa engineer)
 here=${0%/*}/..
 bad() { problems=$((problems + 1)); echo "$1"; }
 isin() { local x w=$1; shift; for x in "$@"; do [[ $x == "$w" ]] && return 0; done; return 1; }
@@ -108,19 +109,25 @@ for ((i = 0; i < n; i++)); do
 	h=$(json get D ".members[$i].handle" 2> /dev/null)
 	str ".members[$i].handle" || { bad "member $((i + 1)): no handle"; continue; }
 	[[ $h =~ ^[a-z][a-z0-9-]{1,31}$ ]] || bad "member $h: a handle is lower case letters, digits and -, starting with a letter, 2 to 32 long"
-	[[ $h != "$(json get D .owner)" ]] || bad "member $h: the owner cannot be a member"
+	[[ $h != "$(json get D .owner)" && $h != owner ]] || bad "member $h: the owner cannot be a member"
 	[[ -z ${HANDLE[$h]-} ]] || bad "member $h: the handle is used twice"
 	HANDLE[$h]=1
 	str ".members[$i].name" || bad "member $h: no name"
 	r=$(json get D ".members[$i].role" 2> /dev/null)
 	[[ $(json type D ".members[$i].role") == string && -n ${ROLE[$r]-} ]] || bad "member $h: role '$r' is not defined (a member has exactly one role)"
+	[[ $(json type D ".members[$i].role") == string ]] && MROLE[$h]=$r
+	MPROD[$h]=""
+	if str ".members[$i].reports_to"; then MGR[$h]=$(json get D ".members[$i].reports_to"); else bad "member $h: reports_to must be one handle, or owner"; fi
 	if [[ $(json type D ".members[$i].products") == array ]] && (( $(json len D ".members[$i].products") > 0 )); then
 		for ((j = 0; j < $(json len D ".members[$i].products"); j++)); do
 			p=$(json get D ".members[$i].products[$j]")
+			MPROD[$h]+="$p "
 			if [[ $p == "*" ]]; then
 				[[ $r == engineer ]] || for v in "${!PROD[@]}"; do COVER["$v/$r"]=1; done
+				[[ $r != project-manager ]] || for v in "${!PROD[@]}"; do PMN[$v]=$((${PMN[$v]-0} + 1)); done
 			elif [[ -n ${PROD[$p]-} ]]; then
 				COVER["$p/$r"]=1
+				[[ $r != project-manager ]] || PMN[$p]=$((${PMN[$p]-0} + 1))
 			else
 				bad "member $h: product '$p' is not defined"
 			fi
@@ -137,11 +144,32 @@ for ((i = 0; i < n; i++)); do
 	fi
 	isin "$(json get D ".members[$i].engine" 2> /dev/null)" "${ENGINES[@]}" || bad "member $h: engine must be one of ${ENGINES[*]}"
 	read -r -a k <<< "$(json keys D ".members[$i]")"
-	for v in "${k[@]}"; do isin "$v" handle name role products skills personality engine || bad "member $h: unknown key $v"; done
+	for v in "${k[@]}"; do isin "$v" handle name role reports_to products skills personality engine || bad "member $h: unknown key $v"; done
+done
+
+# reporting lines (the rule is in docs/design.md)
+for h in "${!MGR[@]}"; do
+	v=${MGR[$h]}
+	if [[ $v != owner && -z ${HANDLE[$v]-} ]]; then bad "member $h: reports_to '$v' is not a member"; continue; fi
+	want=owner
+	if [[ ${MROLE[$h]-} != project-manager ]]; then
+		for t in "${!MROLE[@]}"; do
+			[[ ${MROLE[$t]} == project-manager ]] || continue
+			# $t covers $h when $t names "*", or $h does not and every product of $h is one of $t's
+			cov=1
+			if [[ " ${MPROD[$t]} " != *" * "* ]]; then
+				[[ " ${MPROD[$h]} " != *" * "* ]] || cov=0
+				for p in ${MPROD[$h]}; do [[ " ${MPROD[$t]} " == *" $p "* ]] || cov=0; done
+			fi
+			(( cov )) && want=$t
+		done
+	fi
+	[[ $v == "$want" ]] || bad "member $h: reports_to is '$v', the rule gives '$want'"
 done
 
 # coverage: work cannot flow in a product that lacks one of these
 for p in "${!PROD[@]}"; do
+	(( ${PMN[$p]-0} < 2 )) || bad "product $p: more than one project manager"
 	for r in "${NEEDED[@]}"; do [[ -n ${COVER["$p/$r"]-} ]] || bad "product $p: no member is its $r"; done
 done
 

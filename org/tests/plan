@@ -103,7 +103,7 @@ refuses "3 a member whose handle exists unmarked stops the whole plan" "the dire
 plan "$ex" "$(sub "$cv" '"owner":  { "ours": false' '"owner":  { "ours": true')"
 refuses "4 the owner marked as ours stops the plan" "the snapshot marks owner as ours"
 org=$(sub "$ex" '"members": [' '"members": [
-    { "handle": "felix", "name": "Felix Grant", "role": "maintainer", "products": ["*"], "skills": ["operations"], "personality": "Careful.", "engine": "claude" },')
+    { "handle": "felix", "name": "Felix Grant", "role": "maintainer", "reports_to": "owner", "products": ["*"], "skills": ["operations"], "personality": "Careful.", "engine": "claude" },')
 org=$(sub "$org" '{ "name": "qa",' '{ "name": "maintainer", "may": ["ticket_read"], "tier": "maintainer" },
     { "name": "qa",')
 plan "$org" "$cv"
@@ -166,11 +166,11 @@ expect "16c no table in place: it is written" "table-write $tsha"
 # the table itself (org/table)
 declare -gA TB
 TB=(); json parse TB "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"
-if [[ $(json len TB .members) == 6 && ${TB[members][mira][products][1]} == recipes && $(json len TB .members.mira.repos) == 3 && ${TB[members][ada][role]} == engineer && ${TB[members][ada][may][1]} == ticket_comment ]]; then
-	ok "16d the table: every member with its role and tools; products \"*\" means every product and all their repos"
+if [[ $(json len TB .members) == 6 && ${TB[members][mira][products][1]} == recipes && $(json len TB .members.mira.repos) == 3 && ${TB[members][ada][role]} == engineer && ${TB[members][ada][may][1]} == ticket_comment && ${TB[members][ada][reports_to]} == tomas && ${TB[members][tomas][reports_to]} == owner ]]; then
+	ok "16d the table: every member with its role, manager and tools; products \"*\" means every product and all their repos"
 else bad "16d the table"; fi
 d=$(sub "$ex" '"roles": [' '"roles": [ { "name": "maintainer", "may": ["ticket_read"], "tier": "maintainer" },')
-d=$(sub "$d" '"members": [' '"members": [ { "handle": "sol", "name": "Sol", "role": "maintainer", "products": ["shell"], "skills": ["ops"], "personality": "x", "engine": "claude" },')
+d=$(sub "$d" '"members": [' '"members": [ { "handle": "sol", "name": "Sol", "role": "maintainer", "reports_to": "tomas", "products": ["shell"], "skills": ["ops"], "personality": "x", "engine": "claude" },')
 printf '%s\n' "$d" > "$T/exm.json"
 TB=(); json parse TB "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/exm.json" 2>&1)" 2> /dev/null
 if [[ $(json len TB .members 2> /dev/null) == 6 && $(json type TB .members.sol 2> /dev/null) != object ]]; then ok "16e a maintainer is not in the table (not generated, takes no jobs)"

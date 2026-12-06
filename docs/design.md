@@ -21,13 +21,17 @@ complete small organisation).
 { "owner": "owner",
   "products": [ { "name": "shell", "repos": ["org/shell", "org/shell-apps"], "room": "#shell", "deploys": false } ],
   "roles":    [ { "name": "engineer", "may": ["ticket_read", "ticket_comment", "patch_submit"], "tier": "product" } ],
-  "members":  [ { "handle": "ada", "name": "Ada Lind", "role": "engineer", "products": ["shell"],
+  "members":  [ { "handle": "ada", "name": "Ada Lind", "role": "engineer", "reports_to": "tomas", "products": ["shell"],
                   "skills": ["C", "systems"], "personality": "Smallest change that works; writes the test first.", "engine": "claude" } ] }
 ```
 - `owner` is the directory user whose word starts work and approves; never a member.
 - `deploys` marks a product whose landing reaches running systems: it lands only after the owner approves that exact change.
 - A role is one of Worca's roles; its `may` lists tools Worca's MCP server offers. A member's `products` may be `["*"]` (all).
-- Every product must have a product manager, an architect, a delivery manager, a QA and an engineer, or work could not flow in it.
+- Every product must have a product manager, an architect, a project manager, a QA and an engineer, or work could not flow in it.
+- **Reporting lines.** The project manager is each team's single-threaded lead and people manager. Every member has `reports_to`:
+  exactly one handle, or `owner`. A member reports to the one project manager whose products cover all of the member's products; if
+  no project manager covers them (including `["*"]` members), they report to `owner`. Project managers report to `owner`. A product
+  has one project manager, and no member is named `owner`. org/check refuses anything else; the table carries `reports_to`.
 - A member has ONE role; its permissions come from that role and its products. One member may cover several products.
 - A role's tier is fixed by the role (assistant, maintainer, or product for every other role).
 - An engineer counts for a product only where it names it; `"*"` makes a helper (a writer) available everywhere.
@@ -36,7 +40,7 @@ complete small organisation).
 - A personality is one sentence that changes how the member works. The manifesto wins over it.
 - Every member's display name and profile say it is an AI.
 - Generated from it: directory users, homes, forge and chat accounts, each member's own forge token, forge teams, rooms, and the table
-  the MCP server and the dispatcher read (org/table: each member's role, products, repos and tools).
+  the MCP server and the dispatcher read (org/table: each member's role, reports_to, products, repos and tools).
 - A member never holds a long-lived key: the engine reads untrusted ticket text and could be led to post what it can read. Each job
   gets its own key, naming the member and the one ticket, revoked when the job ends; the server acts with the member's forge token,
   which only the server holds.
@@ -56,7 +60,7 @@ complete small organisation).
 | assistant (chief of staff) | owner | talks with the owner; turns requests into tickets for the right product; brings approvals |
 | product manager | product | owns the backlog and PRODUCT.md: what and why; writes acceptance criteria on every ticket |
 | architect | product | owns the architecture doc; shapes how; removes what is not needed |
-| delivery manager | product | orders the backlog, marks tickets ready and assigns the engineer, splits what is too big, chases blockers |
+| project manager | product | leads the team (see Reporting lines); orders the backlog, marks tickets ready and assigns the engineer, splits what is too big, chases blockers |
 | engineer | skill | builds a ready ticket in any product that needs its skill |
 | QA | product | checks a change against the ticket's criteria; never QA of a change it wrote or specified |
 | maintainer | site / platform | operates the running systems. Product teams change code. |
@@ -66,7 +70,7 @@ complete small organisation).
 |---|---|
 | who may change which repo | one team per product, generated: read its repos, write issues; no member writes code (the dispatcher alone lands; it is an account of its own, never a member: the generator gives it its own team, worca-dispatcher, writing code and issues on every project repo and holding it alone, and invites it to every product room so it can post there). Every project repo carries Worca's labels (org/labels.json), set back by the generator when they drift. The generator also reads the running MCP server back (its server_status tool, with an observer key: the version and the sha256 of the table it reads), so a plan is never empty while the server runs another table; deploying the server is the site's, and apply stops at that check until it is done. Every run reads each team's rights back, and a team with any other rights (a unit raised, all repositories, making repositories) is set back |
 | what next, in order | the ready label and milestones (a milestone = a release) |
-| who does it | the issue assignee, set by the delivery manager with "ready" |
+| who does it | the issue assignee, set by the project manager with "ready" |
 | state | labels (ready, in progress, QA, blocked, done); the timeline records who set each |
 | blockers | issue dependencies |
 | time worked | tracked time per member, added under the member's own name by the MCP server acting as it (the forge credits time to whoever adds it, never to another user) |
@@ -78,15 +82,15 @@ Chat likewise: the first login makes the account, which then sets its own displa
 ## How work flows (one path)
 1. The owner talks to the assistant or a product's PM in chat. They write the ticket, with acceptance criteria.
 2. The architect comments where the "how" matters.
-3. The delivery manager marks it ready (criteria present, fits one job; too big: split) and assigns the engineer. The dispatcher accepts
-   "ready" only from that product's delivery manager or the owner.
+3. The project manager marks it ready (criteria present, fits one job; too big: split) and assigns the engineer. The dispatcher accepts
+   "ready" only from that product's project manager or the owner.
 4. The dispatcher starts the assigned engineer. No claiming, no discussion round: objections go on the ticket. More load means more
    copies of the same engineer.
 5. The engineer builds; QA checks; it lands. Two gates only: "ready" before, QA after.
 6. Every state change is posted to the product's room.
 
 Members talk to each other on tickets, never in chat. Chat is for the owner: a room per product family and a general room; the assistant
-sits in every room; a product's PM, architect and delivery manager sit in its room. Support rooms come when a product has outside users.
+sits in every room; a product's PM, architect and project manager sit in its room. Support rooms come when a product has outside users.
 
 The owner also talks with staff directly: a private room with each member, rooms with a few members the owner picks, and one room
 with everyone. What a member should take from such a talk becomes a written change, never something it quietly remembers (see Memory).

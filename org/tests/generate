@@ -77,7 +77,7 @@ else
 	check "5 members are in the directory: staff + worca, (AI)" '[[ ${R[primarygroup]} == 10001 && ${R[secondary_groups][0]} == 10020 && ${R[sn]} == "(AI)" ]]'
 	R=(); json parse R "$(< "$T/forge/user-mira.json")"
 	check "6 each made its own forge account, named as an AI, and is in its product teams" '[[ ${R[full_name]} == "Mira Hale (AI)" && $(< "$T/forge/team-1.members") == *mira* && $(< "$T/forge/team-2.members") == *mira* ]]'
-	check "7 the product room exists; its PM, architect, DM and the assistant joined as themselves" '[[ $(< "$T/chat/members-!r1:chat.test") == *"@mira:chat.test join"* && $(< "$T/chat/members-!r1:chat.test") == *"@tomas:chat.test join"* && $(< "$T/chat/members-!r1:chat.test") != *"@ada:chat.test"* ]]'
+	check "7 the product room exists; its PM, architect, project manager and the assistant joined as themselves" '[[ $(< "$T/chat/members-!r1:chat.test") == *"@mira:chat.test join"* && $(< "$T/chat/members-!r1:chat.test") == *"@tomas:chat.test join"* && $(< "$T/chat/members-!r1:chat.test") != *"@ada:chat.test"* ]]'
 	s=$(fmode "$T/secrets/ada.forge.token" 2>&1)$(fmode "$T/secrets/ada.password" 2>&1)
 	check "8 each member made its own forge token; it and the password are private files, never printed" '[[ $s == *600*600* && $out != *pw-* && $(< "$T/secrets/ada.forge.token") == "$(< "$T/forge/mtoken-ada")" && $(< "$T/forge/mtoken-ada.asked") == *write:issue* && $(< "$T/forge/mtoken-ada.asked") != *write:repository* ]]' "$s"
 	check "8b the MCP server's table is in place, as org/table makes it" '[[ $(< "$T/table.json") == "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/organization.json")" ]]' "$(< "$T/table.json")"

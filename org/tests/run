@@ -59,6 +59,9 @@ refuses "a member without a handle" "$(with '"handle": "greta", ' '')" "member 6
 refuses "a handle used twice" "$(with '"handle": "greta"' '"handle": "ada"')" "member ada: the handle is used twice"
 refuses "a handle that is not a user name" "$(with '"handle": "greta"' '"handle": "Greta H"')" "member Greta H: a handle is lower case"
 refuses "the owner as a member" "$(with '"handle": "greta"' '"handle": "owner"')" "member owner: the owner cannot be a member"
+boss=${ex/'"owner": "owner",'/'"owner": "boss",'}
+boss=${boss/'"handle": "greta"'/'"handle": "owner"'}
+refuses "a member named owner when the owner user is someone else" "$boss" "member owner: the owner cannot be a member"
 refuses "no name" "$(with '"name": "Greta Holm"' '"name": ""')" "member greta: no name"
 refuses "a role that is not defined" "$(with '"role": "qa"' '"role": "tester"')" "member greta: role 'tester' is not defined"
 refuses "two roles" "$(with '"role": "qa"' '"role": ["qa", "engineer"]')" "member greta: role"
@@ -73,9 +76,24 @@ refuses "an engine Worca does not run" "$(with '"skills": ["testing"],
       "personality": "Assumes it is broken until shown otherwise; checks the unhappy path first.", "engine": "other"')" "member greta: engine must be one of"
 refuses "an unknown member key" "$(with '"handle": "greta",' '"handle": "greta", "password": "x",')" "member greta: unknown key password"
 
+# reporting lines
+refuses "no reports_to" "$(with '"reports_to": "tomas", "products": ["shell", "recipes"], "skills": ["testing"]' '"products": ["shell", "recipes"], "skills": ["testing"]')" "member greta: reports_to must be one handle, or owner"
+refuses "two managers" "$(with '"reports_to": "tomas", "products": ["shell", "recipes"], "skills": ["testing"]' '"reports_to": ["tomas", "owner"], "products": ["shell", "recipes"], "skills": ["testing"]')" "member greta: reports_to must be one handle, or owner"
+refuses "a manager who is not a member" "$(with '"reports_to": "tomas", "products": ["shell", "recipes"], "skills": ["testing"]' '"reports_to": "nobody", "products": ["shell", "recipes"], "skills": ["testing"]')" "member greta: reports_to 'nobody' is not a member"
+refuses "a manager who is not the covering project manager" "$(with '"reports_to": "tomas", "products": ["shell", "recipes"], "skills": ["testing"]' '"reports_to": "ada", "products": ["shell", "recipes"], "skills": ["testing"]')" "member greta: reports_to is 'ada', the rule gives 'tomas'"
+refuses "owner where a project manager covers" "$(with '"reports_to": "tomas", "products": ["shell", "recipes"], "skills": ["testing"]' '"reports_to": "owner", "products": ["shell", "recipes"], "skills": ["testing"]')" "member greta: reports_to is 'owner', the rule gives 'tomas'"
+refuses "a project manager who reports to a project manager" "$(with '"role": "project-manager", "reports_to": "owner", "products": ["shell", "recipes"]' '"role": "project-manager", "reports_to": "tomas", "products": ["shell", "recipes"]')" "member tomas: reports_to is 'tomas', the rule gives 'owner'"
+# a second project manager, mira, on recipes: tomas now covers only shell
+pm2='"handle": "mira", "name": "Mira Hale", "role": "project-manager", "reports_to": "owner", "products": ["recipes"]'
+two=$(with '"handle": "mira", "name": "Mira Hale", "role": "assistant", "reports_to": "owner", "products": ["*"]' "$pm2")
+two=${two/'"role": "project-manager", "reports_to": "owner", "products": ["shell", "recipes"]'/'"role": "project-manager", "reports_to": "owner", "products": ["shell"]'}
+refuses "a member on two products no one project manager covers reports to the owner, not to one of them" "$two" "member greta: reports_to is 'tomas', the rule gives 'owner'"
+refuses "a product with two project managers" "$(with '"handle": "mira", "name": "Mira Hale", "role": "assistant", "reports_to": "owner", "products": ["*"]' "$pm2")" "product recipes: more than one project manager"
+
 # coverage
 refuses "a product without QA" "$(with '"role": "qa", "products": ["shell", "recipes"]' '"role": "qa", "products": ["shell"]')" "product recipes: no member is its qa"
-refuses "a product without a delivery manager" "$(with '"role": "delivery-manager", "products": ["shell", "recipes"]' '"role": "delivery-manager", "products": ["recipes"]')" "product shell: no member is its delivery-manager"
+refuses "a product without a project manager" "$(with '"role": "project-manager", "reports_to": "owner", "products": ["shell", "recipes"]' '"role": "project-manager", "reports_to": "owner", "products": ["recipes"]')" "product shell: no member is its project-manager"
+refuses "the old role name delivery-manager is gone" "$(with '"name": "project-manager"' '"name": "delivery-manager"')" "role delivery-manager: not one of Worca's roles"
 refuses "an engineer on \"*\" is not an engineer of record" "$(with '"role": "engineer", "products": ["shell", "recipes"]' '"role": "engineer", "products": ["*"]')" "product shell: no member is its engineer"
 run "$(with '"role": "qa", "products": ["shell", "recipes"]' '"role": "qa", "products": ["*"]')"
 if [[ $rc == 0 ]]; then ok "\"*\" covers every product"; else bad "\"*\" covers every product" "$out"; fi

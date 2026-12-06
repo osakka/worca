@@ -12,7 +12,7 @@
 #                       dispatcher's own team, worca-dispatcher, writes code and issues on every project repo (a repo of a product
 #                       whose landing does not deploy) and holds the dispatcher alone; every project repo carries Worca's labels
 #                       (org/labels.json), as written there
-#   chat                a product's room holds its product manager, architect and delivery manager, and the assistant is in every room;
+#   chat                a product's room holds its product manager, architect and project manager, and the assistant is in every room;
 #                       the dispatcher (named in the snapshot; not a member, never ours) is invited to every room, so it can post there, and is
 #                       never removed by this generator
 # snapshot (JSON):
@@ -93,7 +93,7 @@ for ((i = 0; i < n; i++)); do
 		for p in "$@"; do
 			WANT_TEAM["$p$TAB$h"]=1
 			case $r in
-				product-manager|architect|delivery-manager|assistant)
+				product-manager|architect|project-manager|assistant)
 					for ((k = 0; k < $(json len O .products); k++)); do
 						[[ ${O[products][$k][name]} == "$p" ]] && WANT_ROOM["${O[products][$k][room]}$TAB$h"]=1
 					done ;;

@@ -1,9 +1,9 @@
 #!/usr/bin/hibr
 # org/table: the table the MCP server and the dispatcher read, made from an organisation file that passes org/check. It is the one place
-# that says, for each generated member: its role, the products and repos it works on, and the tools it may call (its role's "may").
+# that says, for each generated member: its role, who it reports to, the products and repos it works on, and the tools it may call (its role's "may").
 # Maintainers are not in it (they are not generated and take no jobs). The output is the same for the same file, so the generator can
 # compare it with the copy in place and write it only when it differs.
-#   org/table ORG-FILE   -> {"members":{"HANDLE":{"role":R,"products":[..],"repos":[..],"may":[..]}, ..},
+#   org/table ORG-FILE   -> {"members":{"HANDLE":{"role":R,"reports_to":M,"products":[..],"repos":[..],"may":[..]}, ..},
 #                           "projects":{"NAME":{"repo":"org/NAME","product":P,"room":"#room","owner_lands":B}, ..}}  (one line)
 # projects: one per repo of every product whose landing does not deploy (deploys: those are not the dispatcher's until a release gate
 # exists); owner_lands is true unless the product says "lands": "qa".
@@ -34,7 +34,7 @@ for ((m = 0; m < $(json len O .members); m++)); do
 		prods+="${prods:+,}\"$p\""
 		for ((j = 0; j < $(json len O ".products[$i].repos"); j++)); do repos+="${repos:+,}\"${O[products][$i][repos][$j]}\""; done
 	done
-	out+="${out:+,}\"$h\":{\"role\":\"$r\",\"products\":[$prods],\"repos\":[$repos],\"may\":[${MAY[$r]}]}"
+	out+="${out:+,}\"$h\":{\"role\":\"$r\",\"reports_to\":\"${O[members][$m][reports_to]}\",\"products\":[$prods],\"repos\":[$repos],\"may\":[${MAY[$r]}]}"
 done
 # the dispatcher's projects
 declare -g pr=""

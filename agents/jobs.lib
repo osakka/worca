@@ -22,7 +22,7 @@ jb_table() {
 }
 jb_table
 # the member for a job: ROLE (engineer or qa), REPO and the ticket's ASSIGNEE -> the assignee when it has that role on that repo (the owner, or
-# later the delivery manager, chose it; a rework stays with it), else the first member by handle with that role on that repo; none: return 1
+# later the project manager, chose it; a rework stays with it), else the first member by handle with that role on that repo; none: return 1
 jb_pick() {
 	local role=$1 repo=$2 asg=${3-} h best="" i
 	[[ -n $asg ]] && jb_works_on "$asg" "$repo" "$role" && { echo "$asg"; return 0; }
