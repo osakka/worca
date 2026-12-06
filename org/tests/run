@@ -13,7 +13,7 @@ HIBR=$(command -v hibr)
 ex=$(< "$here/org/example.json")
 ok() { passes=$((passes + 1)); echo "  ok   $1"; }
 bad() { fails=$((fails + 1)); echo "  FAIL $1"; [[ -n ${2-} ]] && echo "       got: $2"; }
-run() { printf '%s\n' "$1" > "$T/org.json"; out=$(PATH=/nonexistent "$HIBR" "$here/org/check" "$T/org.json" 2>&1); rc=$?; }
+run() { [[ -n $1 ]] || { rc=99 out="test bug: the text a case replaces is not in the example"; return; }; printf '%s\n' "$1" > "$T/org.json"; out=$(PATH=/nonexistent "$HIBR" "$here/org/check" "$T/org.json" 2>&1); rc=$?; }
 # refuses NAME TEXT EXPECTED-MESSAGE-PART
 refuses() { run "$2"; if [[ $rc != 0 && $out == *"$3"* ]]; then ok "$1"; else bad "$1" "rc=$rc $out"; fi; }
 # the example with FROM replaced by TO (FROM must be in it)
@@ -65,8 +65,8 @@ refuses "a member named owner when the owner user is someone else" "$boss" "memb
 refuses "no name" "$(with '"name": "Greta Holm"' '"name": ""')" "member greta: no name"
 refuses "a role that is not defined" "$(with '"role": "qa"' '"role": "tester"')" "member greta: role 'tester' is not defined"
 refuses "two roles" "$(with '"role": "qa"' '"role": ["qa", "engineer"]')" "member greta: role"
-refuses "a product that is not defined" "$(with '"role": "qa", "products": ["shell", "recipes"]' '"role": "qa", "products": ["shell", "web"]')" "member greta: product 'web' is not defined"
-refuses "no products" "$(with '"role": "qa", "products": ["shell", "recipes"]' '"role": "qa", "products": []')" "member greta: products must be a non-empty list"
+refuses "a product that is not defined" "$(with '"role": "qa", "reports_to": "tomas", "products": ["shell", "recipes"]' '"role": "qa", "reports_to": "tomas", "products": ["shell", "web"]')" "member greta: product 'web' is not defined"
+refuses "no products" "$(with '"role": "qa", "reports_to": "tomas", "products": ["shell", "recipes"]' '"role": "qa", "reports_to": "tomas", "products": []')" "member greta: products must be a non-empty list"
 refuses "no skills" "$(with '"skills": ["testing"]' '"skills": []')" "member greta: skills must be a non-empty list"
 long=""; for ((i = 0; i < 21; i++)); do long+="ten chars "; done
 refuses "a personality that is too long" "$(with 'Assumes it is broken until shown otherwise; checks the unhappy path first.' "$long")" "member greta: the personality is one sentence"
@@ -81,6 +81,8 @@ refuses "no reports_to" "$(with '"reports_to": "tomas", "products": ["shell", "r
 refuses "two managers" "$(with '"reports_to": "tomas", "products": ["shell", "recipes"], "skills": ["testing"]' '"reports_to": ["tomas", "owner"], "products": ["shell", "recipes"], "skills": ["testing"]')" "member greta: reports_to must be one handle, or owner"
 refuses "a manager who is not a member" "$(with '"reports_to": "tomas", "products": ["shell", "recipes"], "skills": ["testing"]' '"reports_to": "nobody", "products": ["shell", "recipes"], "skills": ["testing"]')" "member greta: reports_to 'nobody' is not a member"
 refuses "a manager who is not the covering project manager" "$(with '"reports_to": "tomas", "products": ["shell", "recipes"], "skills": ["testing"]' '"reports_to": "ada", "products": ["shell", "recipes"], "skills": ["testing"]')" "member greta: reports_to is 'ada', the rule gives 'tomas'"
+run "$(with '"reports_to": "tomas", "products": ["shell", "recipes"], "skills": ["testing"]' '"reports_to": "tomas", "products": ["recipes", "shell"], "skills": ["testing"]')"
+if [[ $rc == 0 ]]; then ok "a member whose products are listed in another order than its project manager's is covered"; else bad "a member whose products are listed in another order than its project manager's is covered" "rc=$rc $out"; fi
 refuses "owner where a project manager covers" "$(with '"reports_to": "tomas", "products": ["shell", "recipes"], "skills": ["testing"]' '"reports_to": "owner", "products": ["shell", "recipes"], "skills": ["testing"]')" "member greta: reports_to is 'owner', the rule gives 'tomas'"
 refuses "a project manager who reports to a project manager" "$(with '"role": "project-manager", "reports_to": "owner", "products": ["shell", "recipes"]' '"role": "project-manager", "reports_to": "tomas", "products": ["shell", "recipes"]')" "member tomas: reports_to is 'tomas', the rule gives 'owner'"
 # a second project manager, mira, on recipes: tomas now covers only shell
@@ -91,11 +93,11 @@ refuses "a member on two products no one project manager covers reports to the o
 refuses "a product with two project managers" "$(with '"handle": "mira", "name": "Mira Hale", "role": "assistant", "reports_to": "owner", "products": ["*"]' "$pm2")" "product recipes: more than one project manager"
 
 # coverage
-refuses "a product without QA" "$(with '"role": "qa", "products": ["shell", "recipes"]' '"role": "qa", "products": ["shell"]')" "product recipes: no member is its qa"
+refuses "a product without QA" "$(with '"role": "qa", "reports_to": "tomas", "products": ["shell", "recipes"]' '"role": "qa", "reports_to": "tomas", "products": ["shell"]')" "product recipes: no member is its qa"
 refuses "a product without a project manager" "$(with '"role": "project-manager", "reports_to": "owner", "products": ["shell", "recipes"]' '"role": "project-manager", "reports_to": "owner", "products": ["recipes"]')" "product shell: no member is its project-manager"
 refuses "the old role name delivery-manager is gone" "$(with '"name": "project-manager"' '"name": "delivery-manager"')" "role delivery-manager: not one of Worca's roles"
-refuses "an engineer on \"*\" is not an engineer of record" "$(with '"role": "engineer", "products": ["shell", "recipes"]' '"role": "engineer", "products": ["*"]')" "product shell: no member is its engineer"
-run "$(with '"role": "qa", "products": ["shell", "recipes"]' '"role": "qa", "products": ["*"]')"
+refuses "an engineer on \"*\" is not an engineer of record" "$(with '"role": "engineer", "reports_to": "tomas", "products": ["shell", "recipes"]' '"role": "engineer", "reports_to": "owner", "products": ["*"]')" "product shell: no member is its engineer"
+run "$(with '"role": "qa", "reports_to": "tomas", "products": ["shell", "recipes"]' '"role": "qa", "reports_to": "owner", "products": ["*"]')"
 if [[ $rc == 0 ]]; then ok "\"*\" covers every product"; else bad "\"*\" covers every product" "$out"; fi
 
 # the dispatcher's projects in the table: one per repo, none for a product whose landing deploys; the owner lands unless lands is qa

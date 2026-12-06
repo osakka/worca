@@ -21,7 +21,7 @@ need sys
 declare -g file=${1:?usage: org/check FILE} here n i j k v t r p h want cov problems=0 line
 declare -gA D TOOL SEEN ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN
 declare -ga ROLES=(assistant product-manager architect project-manager engineer qa maintainer) TIERS=(product maintainer assistant)
-declare -ga ENGINES=(claude) NEEDED=(product-manager architect project-manager qa engineer)
+declare -ga PP=() ENGINES=(claude) NEEDED=(product-manager architect project-manager qa engineer)
 here=${0%/*}/..
 bad() { problems=$((problems + 1)); echo "$1"; }
 isin() { local x w=$1; shift; for x in "$@"; do [[ $x == "$w" ]] && return 0; done; return 1; }
@@ -159,7 +159,9 @@ for h in "${!MGR[@]}"; do
 			cov=1
 			if [[ " ${MPROD[$t]} " != *" * "* ]]; then
 				[[ " ${MPROD[$h]} " != *" * "* ]] || cov=0
-				for p in ${MPROD[$h]}; do [[ " ${MPROD[$t]} " == *" $p "* ]] || cov=0; done
+				# a real array: hibr does not split an unquoted expansion in a for loop
+				read -r -a PP <<< "${MPROD[$h]}"
+				for p in "${PP[@]}"; do [[ " ${MPROD[$t]} " == *" $p "* ]] || cov=0; done
 			fi
 			(( cov )) && want=$t
 		done
