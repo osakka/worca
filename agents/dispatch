@@ -143,7 +143,8 @@ setter() {
 	done
 	echo "$who"
 }
-# comments: the last patch, the review count, and everything said to the worker since it last spoke (review text, owner's words)
+# comments: the last patch, the review count since the ticket was last picked up (marking it ready again gives it fresh rounds), and everything
+# said to the worker since it last spoke (review text, owner's words)
 declare -g CPATCH CFEED CROUNDS CANSWERED
 scan_comments() {
 	local repo=$1 num=$2 n i cb login
@@ -154,6 +155,10 @@ scan_comments() {
 	for ((i = 0; i < n; i++)); do
 		cb=${CM[$i]["body"]}
 		login=${CM[$i]["user"]["login"]-}
+		# the dispatcher's own pick-up note: the review rounds count from here
+		if [[ $login == "$worker" && $cb == "Picked up by the dispatcher"* ]]; then CROUNDS=0; continue; fi
+		# the last patch no longer applies to main (at landing, or when a rework started from it): ready again redoes the work from main
+		if [[ $login == "$worker" && ( $cb == "The approved change no longer applies"* || $cb == *"the earlier patch no longer applies to main"* ) ]]; then CPATCH=""; continue; fi
 		# a marker counts only at the very start of a comment and only from a member whose role writes it, on this repo (site-tools writes it there, as that
 		# member; its note tool and job_done refuse text carrying one): anywhere else, or from anyone else, it is plain text
 		if [[ $cb == "<!-- agent-patch -->"* ]] && jb_works_on "$login" "$repo" engineer; then CPATCH=$(jb_patch_of "$cb"); CFEED=""; CANSWERED=0; continue; fi
@@ -357,10 +362,17 @@ pass() {
 					   jb_comment "$repo" "$num" "No engineer works on $repo in the organisation (the table). Marking this blocked for the owner."
 					   jb_setlabel "$repo" "$num" "$act" agent:blocked; continue
 				   fi
+				   # ready again after a block: the work goes on from the last patch, with what was said since it (the review, the owner's words)
+				   scan_comments "$repo" "$num"
 				   jb_setlabel "$repo" "$num" "$act" agent:working
 				   jb_api PATCH "/repos/$repo/issues/$num" "{\"assignees\":[\"$who\"]}"
-				   jb_comment "$repo" "$num" "Picked up by the dispatcher for $who; it will take it shortly and report here."
-				   queue_job work "$proj" "$repo" "$num" "$title" "$body" ;;
+				   if [[ -n $CPATCH ]]; then
+					   jb_comment "$repo" "$num" "Picked up by the dispatcher for $who; it goes on from the last patch above and what was said since, and will report here."
+					   queue_job work "$proj" "$repo" "$num" "$title" "$body" "$CFEED" "$CPATCH" "" 0
+				   else
+					   jb_comment "$repo" "$num" "Picked up by the dispatcher for $who; it will take it shortly and report here."
+					   queue_job work "$proj" "$repo" "$num" "$title" "$body"
+				   fi ;;
 			esac
 		done
 		[[ -n $bl ]] || continue

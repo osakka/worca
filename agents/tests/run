@@ -522,6 +522,32 @@ runner work
 cp "$T/table.keep" "$T/table.json"; cp "$T/projects.keep" "$T/projects.json"
 for v in 330 331 333; do done_with $v; done
 
+# ---- 34. ready again after a block: the work goes on from the last patch with the review, and gets fresh review rounds ----
+owner_ready() {
+	R := fetch delete "$A/issues/$1/labels/6" -H "Authorization: token owner-token" -t 10
+	R := fetch post "$A/issues/$1/labels" -H "Authorization: token owner-token" -H "Content-Type: application/json" -d '{"labels":[1]}' -t 10
+}
+issue 340 '[[change]] [[review-changes]]' agent:ready owner
+rounds 2
+check "34 blocked after two review rounds" 'has_label 340 agent:blocked'
+# the reviewer will approve from now on; the owner marks it ready again
+v=$(< "$T/forge/issue-340.json") f='[[change]] [[review-changes]]' r='[[change]]'; printf '%s\n' "${v/"$f"/"$r"}" > "$T/forge/issue-340.json"
+owner_ready 340
+dispatch
+f=""; for v in "$T"/jobs/queued/*.sandbox.340.json; do [[ -e $v ]] && f=$v; done
+json parse I < "${f:-/dev/null}" 2> /dev/null
+check "34 the job goes on from the last patch, with the review, and fresh rounds" '[[ -n $f && -n ${I["prev_patch"]-} && ${I["feedback"]-} == *"The change needs a test."* && ${I["rounds"]-x} == 0 ]] && [[ $(comments 340) == *"goes on from the last patch"* ]]' "$(< "$T/dispatch.log")"
+runner work; dispatch; runner review; dispatch
+check "34 it lands, with the earlier change and the rework on main" '[[ $(state 340) == closed && $(git -C "$T/forge/o/r.git" show main:test.txt) == *"made by the stand-in"*answered* ]]' "$(comments 340)"
+# a patch that no longer applied when landing: ready again redoes the work from main
+issue 341 '[[change]]' agent:ready owner
+printf '[{"id":9001,"body":"<!-- agent-patch -->\\nold\\n\\n````diff\\nnot a patch\\n````","user":{"login":"ada"}},{"id":9002,"body":"The approved change no longer applies to main (main moved since the review).","user":{"login":"claude-worker"}}]' > "$T/forge/comments-341.json"
+dispatch
+f=""; for v in "$T"/jobs/queued/*.sandbox.341.json; do [[ -e $v ]] && f=$v; done
+json parse I < "${f:-/dev/null}" 2> /dev/null
+check "34 after 'no longer applies', ready again starts from main" '[[ -n $f && -z ${I["prev_patch"]-} ]]' "$(< "$T/dispatch.log")"
+done_with 341
+
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
 
