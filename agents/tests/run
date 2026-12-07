@@ -28,6 +28,8 @@ mkdir -p "$T/bin"
 printf '#!/bin/sh\nexec %s "$@"\n' "$GIT" > "$T/bin/git"
 fmode -s 755 "$T/bin/git"
 
+# copy FROM TO, byte for byte: the box has no coreutils (no cp, no touch)
+copy() { local c; IFS= read -r -d "" c < "$1"; printf "%s" "$c" > "$2"; }
 stop_all() { local p; for p in "${PIDS[@]}"; do kill -TERM "$p" 2> /dev/null; done; sleepms 500; rm -rf "${XDG_RUNTIME_DIR:-/tmp}/at$$"; }
 trap stop_all EXIT
 ok() { passes=$((passes + 1)); echo "  ok   $1"; }
@@ -262,7 +264,7 @@ dispatch; dispatch
 check "17 passes with no change post nothing (and a new dispatcher process does not post again)" '[[ $(wc_lines "$T/mx/by-room") == $n0 ]]'
 
 # ---- 18. chat down: the ticket flow is the same ----
-touch "$T/mx/down"
+: >> "$T/mx/down"
 issue 18 '[[change]]' agent:ready owner
 rounds 2
 rm -f "$T/mx/down"
@@ -290,13 +292,13 @@ check "19 a member reads its own ticket when its role may" '[[ $MCPC_ISERR == fa
 call19 ticket_comment '{"text":"hello"}'
 check "19 a tool its role may not use is refused" '[[ $MCPC_ISERR == true && $t == *"may not use ticket_comment"* && $(comments 19) == "[]" ]]'
 # the organisation changes while the server runs: eve's role now may comment; the next call sees it, with no restart
-cp "$T/table.json" "$T/table.keep"
+copy "$T/table.json" "$T/table.keep"
 v=$(< "$T/table.json") f='"may":["ticket_read"]}' r='"may":["ticket_read","ticket_comment"]}'
 [[ $v == *"$f"* ]] || bad "19 test bug: eve's tools not found in the table"
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 call19 ticket_comment '{"text":"eve may now"}'
 check "19 a changed table takes effect on the next call, without a restart" '[[ $MCPC_ISERR == false && $(author_of 19 "eve may now") == eve ]]'
-cp "$T/table.keep" "$T/table.json"
+copy "$T/table.keep" "$T/table.json"
 rm -f "$T/tokens/member.eve~1700000000.sandbox.19"
 mkey "otto~1700000000.sandbox.19"
 call19 ticket_read '{}'
@@ -318,12 +320,12 @@ runner work
 check "20 a job for someone not in the table gets no key and blocks the ticket" 'has_label 20 agent:blocked && [[ $(comments 20) == *"names '"'"'zed'"'"', who is not an engineer on o/r"* && ! -e $T/tokens/member.zed~1700000000.sandbox.20 ]]'
 
 # ---- 21. no QA for the repo: the review is blocked for the owner, not done by someone else ----
-cp "$T/table.json" "$T/table.keep"
+copy "$T/table.json" "$T/table.keep"
 printf '{"members":{"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]}}}\n' > "$T/table.json"
 issue 21 '[[change]]' agent:review claude-worker
 dispatch
 check "21 no QA on the repo: blocked with a note" 'has_label 21 agent:blocked && [[ $(comments 21) == *"No qa works on o/r"* ]]'
-cp "$T/table.keep" "$T/table.json"
+copy "$T/table.keep" "$T/table.json"
 
 # ---- 22. a patch marker from QA, or a review marker from an engineer, does not count ----
 issue 22 '[[change]]' agent:approved owner
@@ -338,14 +340,14 @@ check "23 a review posted by an engineer is not taken as a review: the rework ge
 done_with 23
 
 # ---- 24. the dispatcher's loop reads the table again every pass: a member added while it runs gets the next ticket ----
-cp "$T/table.json" "$T/table.keep"
+copy "$T/table.json" "$T/table.keep"
 printf '{"members":{"greta":{"role":"qa","products":["sandbox"],"repos":["o/r"],"may":["ticket_read"]}}}\n' > "$T/table.json"
 issue 24 '[[change]]' agent:ready owner
 SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_FORGE=$forge SITE_FORGE_GIT=$T/forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens AGENT_POLL=1 PATH=$T/bin "$HIBR" "$here/dispatch" --live >> "$T/dispatch-loop.log" 2>&1 &
 PIDS+=($!); r=$!
 for ((i = 0; i < 40; i++)); do has_label 24 agent:blocked && break; sleepms 250; done
 check "24 (loop) no engineer in the table: blocked" 'has_label 24 agent:blocked'
-cp "$T/table.keep" "$T/table.json"
+copy "$T/table.keep" "$T/table.json"
 issue 25 '[[change]]' agent:ready owner
 for ((i = 0; i < 40; i++)); do [[ $(comments 25) == *"for ada"* ]] && break; sleepms 250; done
 kill -TERM "$r" 2> /dev/null; sleepms 300
@@ -367,7 +369,7 @@ done_with 27
 
 # ---- 28. a repo where only the owner lands: QA's approval waits for the owner; the dispatcher's own approval does not count ----
 relabel() { local v; v=$(< "$T/forge/issue-$1.json"); v=${v%%,\"labels\"*}; printf '%s,"labels":[{"name":"%s"}]}\n' "$v" "$2" > "$T/forge/issue-$1.json"; printf '[{"type":"label","label":{"name":"%s"},"user":{"login":"%s"}}]' "$2" "$3" > "$T/forge/timeline-$1.json"; }
-cp "$T/projects.json" "$T/projects.keep"
+copy "$T/projects.json" "$T/projects.keep"
 v=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":true'
 [[ $v == *"$f"* ]] || bad "28 test bug: no o/r project"
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
@@ -380,7 +382,7 @@ check "28 agent:approved set by the dispatcher's own account does not land it" '
 relabel 28 agent:approved owner
 dispatch
 check "28 the owner's agent:approved lands it" '[[ $(state 28) == closed && $(comments 28) == *"Landed on main"* ]]'
-cp "$T/projects.keep" "$T/projects.json"
+copy "$T/projects.keep" "$T/projects.json"
 
 # ---- 29. a project that does not say who lands: the owner does ----
 v=$(< "$T/projects.json") f=',"owner_lands":false' r=''
@@ -388,30 +390,30 @@ printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 issue 29 '[[change]]' agent:ready owner
 round
 check "29 no landing rule given: QA's approval waits for the owner" 'has_label 29 agent:owner && [[ $(state 29) == open ]]'
-cp "$T/projects.keep" "$T/projects.json"
+copy "$T/projects.keep" "$T/projects.json"
 done_with 29
 
 # ---- 30. the table's projects (from the organisation file) replace projects.json's, read again every pass ----
-cp "$T/table.json" "$T/table.keep"
+copy "$T/table.json" "$T/table.keep"
 v=$(< "$T/table.json"); printf '%s\n' "${v%\}},\"projects\":{\"r\":{\"repo\":\"o/r\",\"product\":\"sandbox\",\"room\":\"#agents\",\"owner_lands\":true}}}" > "$T/table.json"
 issue 30 '[[change]]' agent:ready owner
 dispatch
 f=""; for v in "$T"/jobs/queued/*.r.30.json; do [[ -e $v ]] && f=$v; done
 check "30 the project comes from the table: the job is the table's project r" '[[ -n $f ]]'
-cp "$T/table.keep" "$T/table.json"
+copy "$T/table.keep" "$T/table.json"
 done_with 30
 for v in "$T"/jobs/queued/*.r.30.json; do rm -f "$v"; done
 
 # ---- 31. who lands comes from the table in the tool server too (the review tool), not projects.json: the live site's projects.json has
 # no projects, and a project that QA lands must land on QA's approval ----
-cp "$T/table.json" "$T/table.keep"; cp "$T/projects.json" "$T/projects.keep"
+copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
 v=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":true'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 v=$(< "$T/table.json"); printf '%s\n' "${v%\}},\"projects\":{\"sandbox\":{\"repo\":\"o/r\",\"product\":\"sandbox\",\"room\":\"#agents\",\"owner_lands\":false}}}" > "$T/table.json"
 issue 31 '[[change]]' agent:ready owner
 round
 check "31 the table says QA lands (projects.json says the owner): QA's approval lands it" '[[ $(state 31) == closed && $(comments 31) == *"Landed on main"* && $(comments 31) != *"waits for the owner"* ]]' "$(comments 31)"
-cp "$T/table.keep" "$T/table.json"; cp "$T/projects.keep" "$T/projects.json"
+copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 done_with 31
 
 # ---- 32. server_status: the observer reads the version and the table's sha; no other role may, and the observer may do nothing else ----
@@ -433,7 +435,7 @@ mcpc_close "$h"
 # lena's role may mark tickets ready on o/r; ticket 330 is the backlog. Earlier cases' tickets are closed first (some are still labelled).
 for v in "$T"/forge/issue-*.json; do v=${v##*issue-}; done_with "${v%.json}"; done
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
-cp "$T/table.json" "$T/table.keep"; cp "$T/projects.json" "$T/projects.keep"
+copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
 v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","backlog_list","ticket_view","ticket_ready"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 (umask 077; printf 'member-token-lena\n' > "$T/members/lena.forge.token")
@@ -519,7 +521,7 @@ owner_says 331 "Make it two lines."
 dispatch
 check "33 the owner's comment on a ticket not yet in the flow starts it" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "the owner wrote on #331"'
 runner work
-cp "$T/table.keep" "$T/table.json"; cp "$T/projects.keep" "$T/projects.json"
+copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 for v in 330 331 333; do done_with $v; done
 
 # ---- 34. ready again after a block: the work goes on from the last patch with the review, and gets fresh review rounds ----
