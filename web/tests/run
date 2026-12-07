@@ -67,8 +67,9 @@ get /chart
 check "5 the chart page links every person to the member page, the team nested under the project manager" '[[ $s == 200 && $b == *'"'"'href="/members/tomas"'"'"'* && $b == *'"'"'href="/members/ada"'"'"'* && $b == *"Tomas Reyne"*"Ada Lind"* ]]' "$s"
 # a hostile name must reach the page escaped, in the page and in the JSON
 v=$(< "$T/org.json"); hostile='"<script>alert(1)</script> & \"q\""'
-# the replacement is quoted, so bash 5.2's "&" (the matched text) and backslashes are not interpreted
-printf '%s\n' "${v/'"Ada Lind"'/"$hostile"}" > "$T/org.json"
+# the replacement is quoted, so "&" (the matched text) and backslashes stay literal; the pattern's quotes are escaped, not single-quoted
+# (hibr keeps single quotes inside a double-quoted ${v/…} as characters, so '"Ada Lind"' never matched)
+printf '%s\n' "${v/\"Ada Lind\"/"$hostile"}" > "$T/org.json"
 get /chart
 check "5 the chart page escapes a member's name" '[[ $s == 200 && $b != *"<script>alert"* && $b == *"&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;q&quot;"* ]]' "$s"
 get /api/chart
