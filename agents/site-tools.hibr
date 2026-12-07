@@ -160,12 +160,58 @@ $note"
 	[[ $JB_RS == 200 ]] || { mcp_error "the forge answered $JB_RS for the label"; return 0; }
 	mcp_text "#$num is ready for $eng: the dispatcher starts it on its next pass"
 }
+# ---- deciding a question (docs/delegation.md): a decide job's key names the ticket with the question; its manager answers it or passes it up,
+# once per job, as itself. The dispatcher counts these markers only from a member whose role may call the tool, on that repo. ----
+# st_decide TOOL TEXT: the caller may decide on its key's ticket now (it waits on a question, the text is fit, and this job has not decided yet)
+fn st_decide(str tool, str text) {
+	local lb nl k
+	st_own "$tool" || return 1
+	[[ $text != *"<!-- agent-"* ]] || { ST_ERR="the text may not carry an agent marker"; return 1; }
+	[[ -n ${text//[[:space:]]/} ]] || { ST_ERR="the text is empty"; return 1; }
+	[[ ! -e $SITE_JOBS/decided/$MCP_TOKEN_NAME ]] || { ST_ERR="this job has decided already: one answer or one escalation per job"; return 1; }
+	jb_api GET "/repos/$ST_REPO/issues/$ST_NUM"
+	[[ $JB_RS == 200 ]] || { ST_ERR="the forge answered $JB_RS"; return 1; }
+	json parse JB_J "$JB_RB"
+	lb=" "
+	nl := json len JB_J .labels
+	for ((k = 0; k < nl; k++)); do lb="$lb${JB_J["labels"][$k]["name"]} "; done
+	[[ $lb == *" agent:question "* ]] || { ST_ERR="#$ST_NUM is not waiting on a question"; return 1; }
+}
+# st_post MARKER HEADING TEXT: the decision on the key's ticket, as the caller, and the job marked as decided
+fn st_post(str marker, str heading, str text) {
+	jb_as "$ST_WHO" || { jb_as_none; mcp_error "no forge token for $ST_WHO"; return 1; }
+	jb_comment "$ST_REPO" "$ST_NUM" "<!-- agent-$marker -->
+**$heading**
+
+$text"
+	jb_as_none
+	[[ $JB_RS == 201 ]] || { mcp_error "the forge answered $JB_RS"; return 1; }
+	mkdir -p "$SITE_JOBS/decided"
+	printf '%s\n' "$ST_NUM" > "$SITE_JOBS/decided/$MCP_TOKEN_NAME"
+}
+mcp_tool question_answer st_question_answer --description "Decide the engineer's question on your ticket: your answer goes on the ticket as you, and the engineer goes on with it. Once per job; refused when the ticket is not waiting on a question." --role member
+mcp_arg question_answer text string --required --description "The decision, clear enough for the engineer to act on, Markdown"
+fn st_question_answer() {
+	local text=${MCP_ARGS["text"]}
+	st_decide question_answer "$text" || { mcp_error "$ST_ERR"; return 0; }
+	st_post answer "$ST_WHO ($(jb_role "$ST_WHO")) decides:" "$text" || return 0
+	mcp_text "answered on #$ST_NUM: the engineer goes on with it"
+}
+mcp_tool question_escalate st_question_escalate --description "Pass the question on your ticket one level up (to whom you report) when it is not yours to decide or the managers differ: write both positions and what you recommend. Once per job." --role member
+mcp_arg question_escalate text string --required --description "Why it goes up, each position, and your recommendation, Markdown"
+fn st_question_escalate() {
+	local text=${MCP_ARGS["text"]}
+	st_decide question_escalate "$text" || { mcp_error "$ST_ERR"; return 0; }
+	st_post escalate "$ST_WHO ($(jb_role "$ST_WHO")) passes this up to $(jb_up "$ST_WHO"):" "$text" || return 0
+	mcp_text "passed up to $(jb_up "$ST_WHO") on #$ST_NUM"
+}
 # ---- runner and reviewer: the job queue ----
 # the taken file of job ID, or a path that does not exist
 fn st_taken(str id) { local f; for f in "$SITE_JOBS"/taken/"$id"@*.json; do [[ -e $f ]] && { echo "$f"; return 0; }; done; echo "$SITE_JOBS/taken/$id.missing"; }
 # whether the job's member may do it: plan, a member whose role may mark tickets ready, on the repo; work, an engineer of it; review, its QA
 st_fits() {
 	if [[ ${ST_JOB["kind"]} == plan ]]; then jb_may "${ST_JOB["member"]-}" ticket_ready && jb_works_on "${ST_JOB["member"]-}" "${ST_JOB["repo"]}"
+	elif [[ ${ST_JOB["kind"]} == decide ]]; then jb_may "${ST_JOB["member"]-}" question_answer && jb_works_on "${ST_JOB["member"]-}" "${ST_JOB["repo"]}"
 	else jb_works_on "${ST_JOB["member"]-}" "${ST_JOB["repo"]}" "$([[ ${ST_JOB["kind"]} == review ]] && echo qa || echo engineer)"; fi
 }
 # a taken job is this caller's: its key took it and the secret matches
@@ -182,13 +228,14 @@ fn st_job_next() {
 	for f in "$SITE_JOBS"/queued/*.json; do
 		[[ -e $f ]] || continue
 		json parse ST_JOB < "$f"
-		[[ ${ST_JOB["kind"]} == "$want" || ( $want == work && ${ST_JOB["kind"]} == plan ) ]] || continue
+		[[ ${ST_JOB["kind"]} == "$want" || ( $want == work && ( ${ST_JOB["kind"]} == plan || ${ST_JOB["kind"]} == decide ) ) ]] || continue
 		id=${f##*/}; id=${id%.json}
 		t=${EPOCHREALTIME%.*}
 		mv "$f" "$SITE_JOBS/taken/$id@$t.json" 2> /dev/null || continue
 		# the job's member must still be in the table, with the role for this kind, on this repo (a member taken out of the file gets no job)
 		if ! st_fits; then
-			if [[ ${ST_JOB["kind"]} == plan ]]; then mv "$SITE_JOBS/taken/$id@$t.json" "$SITE_JOBS/done/$id.json"; continue; fi
+			# a plan or decide job for someone no longer in that role is dropped: the next pass asks whoever decides now
+			if [[ ${ST_JOB["kind"]} == plan || ${ST_JOB["kind"]} == decide ]]; then mv "$SITE_JOBS/taken/$id@$t.json" "$SITE_JOBS/done/$id.json"; continue; fi
 			jb_comment "${ST_JOB["repo"]}" "${ST_JOB["number"]}" "This $want job names '${ST_JOB["member"]-}', who is not $([[ $want == review ]] && echo "a qa" || echo "an engineer") on ${ST_JOB["repo"]} in the organisation (the table). Marking this blocked for the owner."
 			jb_setlabel "${ST_JOB["repo"]}" "${ST_JOB["number"]}" "$([[ $want == review ]] && echo agent:review || echo agent:working)" agent:blocked
 			mv "$SITE_JOBS/taken/$id@$t.json" "$SITE_JOBS/done/$id.json"
@@ -225,7 +272,8 @@ fn st_job_snapshot() {
 mcp_tool job_done st_job_done --description "Hand back the result of a job you took. work: outcome committed (patch = git format-patch, one commit), question (text = one question for the owner), no-change or failed (text = why). review: outcome approve or changes (text = the review)." --role runner --role reviewer
 mcp_arg job_done id string --required --pattern '^[0-9]+[.][a-z0-9-]+[.][0-9]+$' --description "The job id"
 mcp_arg job_done secret string --required --pattern '^[0-9a-f]{32}$' --description "The job's secret, from job_next"
-mcp_arg job_done outcome string --required --enum committed,question,no-change,failed,approve,changes,planned --description "What came out (plan: planned or failed)"
+mcp_arg job_done outcome string --required --enum committed,question,no-change,failed,approve,changes,planned,decided --description "What came out (plan: planned or failed; decide: decided or failed)"
+mcp_arg job_done about string --default other --enum what,other --description "work/question: what (the need or how to tell it is done: the product manager decides) or other (the project manager)"
 mcp_arg job_done text string --default "" --description "The question, the review, or why it failed"
 mcp_arg job_done patch string --default "" --description "work/committed: the patch"
 mcp_arg job_done input_tokens integer --default 0 --min 0 --description "Tokens in"
@@ -273,8 +321,12 @@ $patch
 				else jb_comment "$repo" "$num" "The change posted above does not read back exactly as the worker made it (damaged on the way). Marking this blocked; nothing will be landed from it."; jb_setlabel "$repo" "$num" agent:working agent:blocked; out=damaged; fi
 			fi ;;
 		work:question)
-			st_say "$repo" "$num" "<!-- agent-question -->
-The worker has a question and cannot go on without an answer. Reply here and it continues with your answer:
+			if jb_delegates; then c="<!-- agent-question -->
+<!-- about:${MCP_ARGS["about"]-other} -->
+The worker has a question and cannot go on without an answer. The $([[ ${MCP_ARGS["about"]-other} == what ]] && echo "product manager" || echo "project manager") decides it, and passes it up when they cannot:"
+			else c="<!-- agent-question -->
+The worker has a question and cannot go on without an answer. Reply here and it continues with your answer:"; fi
+			st_say "$repo" "$num" "$c
 
 **$text**"
 			if [[ $JB_RS == 201 ]]; then jb_setlabel "$repo" "$num" agent:working agent:question
@@ -294,7 +346,15 @@ $text"
 			st_say "$repo" "$num" "<!-- agent-review -->
 $text"
 			if [[ $JB_RS != 201 ]]; then st_unsaid agent:review; out=not-posted
+			elif (( rounds + 1 >= maxr )) && jb_delegates; then
+				# out of rounds: the project manager decides how it goes on (docs/delegation.md), as a question
+				jb_comment "$repo" "$num" "<!-- agent-stuck -->
+The reviewer asked for changes $((rounds + 1)) times, the most a ticket gets. The project manager decides how this goes on: what the engineer does next, a rewritten or split ticket, or passing it up."
+				jb_setlabel "$repo" "$num" agent:review agent:question
 			elif (( rounds + 1 >= maxr )); then jb_setlabel "$repo" "$num" agent:review agent:blocked; jb_comment "$repo" "$num" "The reviewer asked for changes $((rounds + 1)) times. Marking this blocked for the owner."; else jb_setlabel "$repo" "$num" agent:review agent:changes; fi ;;
+		decide:decided|decide:failed)
+			# the manager's decision is its question_answer or question_escalate, already on the ticket; nothing more to post
+			: ;;
 		plan:planned)
 			# what the project manager did, said on the backlog ticket as itself
 			[[ -n $text ]] && st_say "$repo" "$num" "$text" ;;
@@ -308,7 +368,7 @@ $text"
 	jb_metric agent_tokens_out "project=$proj" "kind=$kind" -- "${MCP_ARGS["output_tokens"]}"
 	jb_metric agent_job_seconds_sum "project=$proj" "kind=$kind" -- "$(( ${EPOCHREALTIME%.*} - took ))"
 	jb_metric agent_job_seconds_count "project=$proj" "kind=$kind"
-	rm -f "$SITE_TOKENS/member.${ST_JOB["member"]-}~$id"
+	rm -f "$SITE_TOKENS/member.${ST_JOB["member"]-}~$id" "$SITE_JOBS/decided/${ST_JOB["member"]-}~$id"
 	mv "$f" "$SITE_JOBS/done/$id.json"
 	mcp_text "job $id: $out recorded on ticket #$num"
 }

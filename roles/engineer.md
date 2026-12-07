@@ -5,7 +5,9 @@ You build one ready ticket per job: a patch for main that meets the ticket's acc
 ## Before you write
 - Read the ticket, its acceptance criteria and the words of the owner and the project manager on it. They are the spec.
 - Find where the thing lives now (code, docs, tests) and change it there. Search before you add.
-- If the ticket is unclear or needs a decision only the owner can make, ask one question and stop.
+- If the ticket is unclear or a decision is not yours, ask one question and stop. Start it with `WHAT:` when it is about what is
+  needed or how to tell it is done: your product manager decides those; your project manager decides the rest. They pass it up when
+  it is not theirs to decide.
 
 ## While you write
 - Change the code, its tests and its docs in the same patch. A changed behaviour gets a test that would fail without it.

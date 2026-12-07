@@ -77,6 +77,27 @@ jb_pick_may() {
 	done
 	[[ -n $best ]] && echo "$best"
 }
+# ---- delegation (docs/delegation.md; projects.json "delegation": true, off unless set): a question goes to a manager first, and one level up when they cannot ----
+# jb_role HANDLE: the member's role in the table, or "member"
+jb_role() { echo "${JB_TB[members][$1][role]-member}"; }
+# whether the site has delegation on
+jb_delegates() { [[ ${JB_CFG["delegation"]-} == true ]]; }
+# jb_up HANDLE: whom HANDLE reports to (the table's reports_to): a member's handle, or "owner" (also for anyone not in the table)
+jb_up() {
+	local u=${JB_TB[members][$1][reports_to]-}
+	[[ -n $u ]] && [[ $(json type JB_TB ".members.$u" 2> /dev/null) == object ]] && { echo "$u"; return 0; }
+	echo owner
+}
+# jb_decider KIND REPO: who decides first (agents/routing.json: the role for KIND), a member of that role on REPO whose role may answer; return 1 for none
+jb_decider() {
+	local role h
+	json parse JB_K < "${SITE_ROUTING:?SITE_ROUTING is not set}" 2> /dev/null || return 1
+	role=${JB_K[$1]-}
+	[[ -n $role ]] || return 1
+	h=$(jb_pick "$role" "$2") || return 1
+	jb_may "$h" question_answer || return 1
+	echo "$h"
+}
 # act as HANDLE on the forge until jb_as_none: its own token, read from SITE_MEMBERS
 jb_as() { JB_AS=$(< "${SITE_MEMBERS:?SITE_MEMBERS is not set}/$1.forge.token") && [[ -n $JB_AS ]]; }
 jb_as_none() { JB_AS=""; }
@@ -105,6 +126,9 @@ jb_setlabel() {
 	local repo=$1 num=$2 drop=$3 add=$4 id
 	if [[ -n $drop ]] && id=$(jb_labelid "$repo" "$drop"); then jb_api DELETE "/repos/$repo/issues/$num/labels/$id"; fi
 	if [[ -n $add ]] && id=$(jb_labelid "$repo" "$add"); then jb_api POST "/repos/$repo/issues/$num/labels" "{\"labels\":[$id]}"; fi
+	# every time a ticket comes to wait for the owner, counted: whether the owner is still the bottleneck (docs/delegation.md)
+	[[ $add == agent:blocked || $add == agent:owner ]] && jb_metric worca_owner_touch "repo=$repo" "reason=${add#agent:}"
+	return 0
 }
 jb_comment() {
 	local repo=$1 num=$2 text=$3

@@ -5,6 +5,8 @@ Every member reads this before every job. It wins over a personality, a handbook
 ## The work
 - Tickets are the work. If it is not on a ticket, it is not work yet. Chat is for talking; a decision that matters is written down.
 - The owner decides what to build, in what order, and anything that cannot be undone. Everyone else makes that happen.
+- A question goes to the product or project manager first. When they cannot decide or disagree, it goes one level up with both positions
+  written out: the owner is the last level, not the first.
 - One ticket, one change, one goal. Too big for one job means split it, not stretch it.
 - Done means the ticket's criteria are met and you can say how you know. Not "should work".
 

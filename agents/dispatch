@@ -3,7 +3,8 @@
 # acting on a label only when an account we trust applied it (ticket text is untrusted input):
 #   agent:ready    (set by the owner, or by the project manager where the site has one: jobs.lib, jb_pm) -> claim the ticket, queue a work job
 #   agent:changes  (set by the reviewer step)    -> queue a work job with the review as feedback and the earlier patch
-#   agent:question (owner answered after it)     -> queue a work job with the answer as feedback
+#   agent:question (owner, or with delegation a manager, answered after it) -> queue a work job with the answer as feedback;
+#                  unanswered, with delegation (projects.json "delegation": true, docs/delegation.md) -> a decide job for the manager who decides it
 #   agent:review   (set by the worker step)      -> queue a review job with the patch
 #   agent:approved (set by the reviewer step)    -> land the reviewed patch on main with git, exactly as written (no branch)
 # The project manager (a project in projects.json "pm"): a plan job on the project's backlog ticket when the owner opens a ticket, writes on the
@@ -26,6 +27,7 @@ JB_TOKEN=$(< "${SITE_FORGE_TOKEN_FILE:?}")
 SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 interval=${AGENT_POLL:-30}
 . "${0%/*}/jobs.lib"
+SITE_ROUTING=${SITE_ROUTING:-${0%/*}/routing.json}
 SITE_FORGE=${SITE_FORGE:-${JB_CFG["forge"]}}
 owner=${JB_CFG["trusted_label_setters"][0]}
 worker=${JB_CFG["worker"]}
@@ -147,24 +149,53 @@ setter() {
 # said to the worker since it last spoke (review text, owner's words)
 # CSPEC: every word of the owner and of the project's project manager on the ticket, oldest first; build and review are both given it with the
 # description (spec), so the reviewer judges against exactly what the engineer was told (#4: it saw the description only)
-declare -g CPATCH CFEED CROUNDS CANSWERED CSPEC
+declare -g CPATCH CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CQN
 scan_comments() {
 	local repo=$1 num=$2 n i cb login
 	jb_api GET "/repos/$repo/issues/$num/comments?limit=100"
 	json parse CM "$JB_RB"
 	n := json len CM .
-	CPATCH="" CFEED="" CROUNDS=0 CANSWERED=0 CSPEC=""
+	CPATCH="" CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CQN=0
 	for ((i = 0; i < n; i++)); do
 		cb=${CM[$i]["body"]}
 		login=${CM[$i]["user"]["login"]-}
-		# the dispatcher's own pick-up note: the review rounds count from here
-		if [[ $login == "$worker" && $cb == "Picked up by the dispatcher"* ]]; then CROUNDS=0; continue; fi
+		# the dispatcher's own pick-up note: the review rounds and the questions count from here
+		if [[ $login == "$worker" && $cb == "Picked up by the dispatcher"* ]]; then CROUNDS=0 CQN=0; continue; fi
+		# delegation (docs/delegation.md): the dispatcher's own notes, who it asked to decide (<!-- agent-asked:HANDLE -->), and a review that ran out of
+		# rounds (<!-- agent-stuck -->: a question for the project manager); a manager's answer or escalation, as that member, from site-tools' tools
+		if [[ $login == "$worker" && $cb == "<!-- agent-asked:"* ]]; then cb=${cb#<!-- agent-asked:}; CASKED+="${cb%% *} "; continue; fi
+		if [[ $login == "$worker" && $cb == "<!-- agent-stuck -->"* ]]; then CANSWERED=0 CQABOUT=stuck_review CQTEXT=${cb#<!-- agent-stuck -->} CESC="" CESCTEXT="" CASKED=" "; continue; fi
+		if [[ $cb == "<!-- agent-answer -->"* ]] && jb_may "$login" question_answer && jb_works_on "$login" "$repo"; then
+			CANSWERED=1 CROUNDS=0
+			CFEED="$CFEED
+--- $login ($(jb_role "$login")) decided:
+${cb#*<!-- agent-answer -->}
+"
+			continue
+		fi
+		if [[ $cb == "<!-- agent-escalate -->"* ]] && jb_may "$login" question_escalate && jb_works_on "$login" "$repo"; then
+			CESC=$login CESCTEXT="$CESCTEXT
+--- $login ($(jb_role "$login")) passed it up:
+${cb#*<!-- agent-escalate -->}
+"
+			continue
+		fi
+		# IT (projects.json "feedback_from": the site's maintainers): what it found goes to the engineer as feedback, like a review
+		if [[ " ${JB_CFG["feedback_from"][*]-} " == *" $login "* ]] && jb_delegates; then CFEED="$CFEED
+--- IT ($login) wrote:
+$cb
+"; continue; fi
 		# the last patch no longer applies to main (at landing, or when a rework started from it): ready again redoes the work from main
 		if [[ $login == "$worker" && ( $cb == "The approved change no longer applies"* || $cb == *"the earlier patch no longer applies to main"* ) ]]; then CPATCH=""; continue; fi
 		# a marker counts only at the very start of a comment and only from a member whose role writes it, on this repo (site-tools writes it there, as that
 		# member; its note tool and job_done refuse text carrying one): anywhere else, or from anyone else, it is plain text
 		if [[ $cb == "<!-- agent-patch -->"* ]] && jb_works_on "$login" "$repo" engineer; then CPATCH=$(jb_patch_of "$cb"); CFEED=""; CANSWERED=0; continue; fi
-		if [[ $cb == "<!-- agent-question -->"* ]] && jb_works_on "$login" "$repo" engineer; then CANSWERED=0; continue; fi
+		if [[ $cb == "<!-- agent-question -->"* ]] && jb_works_on "$login" "$repo" engineer; then
+			# a new question: nobody has been asked or has passed it up yet; its kind (<!-- about:what --> on the next line) says who decides first
+			CANSWERED=0 CQABOUT=other CQTEXT=${cb#<!-- agent-question -->} CESC="" CESCTEXT="" CASKED=" " CQN=$((CQN + 1))
+			[[ $CQTEXT == $'\n<!-- about:what -->'* ]] && CQABOUT=what
+			continue
+		fi
 		if [[ $cb == "<!-- agent-review -->"* ]] && jb_works_on "$login" "$repo" qa; then
 			[[ $cb == *"VERDICT: CHANGES"* ]] && CROUNDS=$((CROUNDS + 1))
 			CFEED="$CFEED
@@ -199,6 +230,8 @@ queue_job() {
 	[[ $kind == review ]] && { role=qa; lbl=agent:review; }
 	if [[ $kind == plan ]]; then
 		member=$(jb_pick_may ticket_ready "$repo") || { echo "  $proj: no member may mark tickets ready on $repo: no plan job"; return 0; }
+	elif [[ $kind == decide ]]; then
+		member=$DECIDER
 	elif ! member=$(jb_pick "$role" "$repo" "$ASSIGNEE"); then
 		jb_comment "$repo" "$num" "No $role works on $repo in the organisation (the table). Marking this blocked for the owner."
 		jb_setlabel "$repo" "$num" "$lbl" agent:blocked
@@ -220,10 +253,43 @@ queue_job() {
 	json set JB_O .max_turns "${JB_CFG["max_turns"]-30}" -n
 	json set JB_O .review_max_turns "${JB_CFG["review_max_turns"]-20}" -n
 	json set JB_O .plan_max_turns "${JB_CFG["plan_max_turns"]-20}" -n
-	if [[ $kind == plan ]]; then json set JB_O .job_minutes "${JB_CFG["plan_minutes"]-15}" -n; else json set JB_O .job_minutes "${JB_CFG["job_minutes"]-45}" -n; fi
+	json set JB_O .role "$(jb_role "$member")" -s
+	if [[ $kind == plan || $kind == decide ]]; then json set JB_O .job_minutes "${JB_CFG["plan_minutes"]-15}" -n; else json set JB_O .job_minutes "${JB_CFG["job_minutes"]-45}" -n; fi
 	json set JB_O .attempts 0 -n
 	jb_enqueue "${EPOCHREALTIME%.*}.$proj.$num"
 	echo "  $proj #$num: queued a $kind job"
+}
+# ---- delegation (docs/delegation.md): an unanswered question goes to the manager who decides it (agents/routing.json), then one level up
+# (the table's reports_to) each time a manager passes it up, and to the owner only at the top, when a manager asked did neither, or after
+# too many questions since the ticket was picked up. Each member is asked once per question (<!-- agent-asked:HANDLE -->, the dispatcher's own note).
+declare -g DECIDER=""
+route_question() {
+	local proj=$1 repo=$2 num=$3 title=$4 body=$5 who max why=""
+	json parse JB_K < "$SITE_ROUTING" 2> /dev/null
+	max=${JB_K["max_questions"]-3}
+	if (( CQN > max )); then why="the engineer asked more than $max questions on this pickup"
+	elif [[ -n $CESC ]]; then who=$(jb_up "$CESC"); [[ $who == owner ]] && why="$CESC passed it up, and $CESC reports to the owner"
+	elif ! who=$(jb_decider "$CQABOUT" "$repo"); then why="no $( [[ $CQABOUT == what ]] && echo "product manager" || echo "project manager") on $repo decides it"; fi
+	[[ -z $why && $CASKED == *" $who "* ]] && why="$who was asked and neither decided nor passed it up"
+	if [[ -n $why ]]; then
+		[[ $CASKED == *" owner "* ]] && return 0
+		jb_comment "$repo" "$num" "<!-- agent-asked:owner -->
+This needs the owner: $why. Reply here and the engineer goes on with your answer.${CESCTEXT:+
+
+What the managers said:
+$CESCTEXT}"
+		jb_metric worca_owner_touch "project=$proj" reason=question
+		note "$proj" "$proj #$num needs the owner: $why  $SITE_FORGE/$repo/issues/$num"
+		echo "  $proj #$num: question to the owner ($why)"
+		return 0
+	fi
+	jb_project_busy "$proj" && return 0
+	jb_comment "$repo" "$num" "<!-- agent-asked:$who -->
+Asked $who ($(jb_role "$who")) to decide this."
+	DECIDER=$who
+	queue_job decide "$proj" "$repo" "$num" "$title" "$(spec "$body")" "THE QUESTION:${CQTEXT}${CESCTEXT:+
+
+PASSED UP TO YOU:$CESCTEXT}"
 }
 # git for landing: no user or system config, no hooks; the forge token and CA only through the environment (never on a command line)
 lg() {
@@ -368,7 +434,7 @@ pass() {
 				agent:approved) scan_comments "$repo" "$num"; [[ -n $CPATCH ]] && land "$repo" "$num" "$title" ;;
 				agent:review) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; queue_job review "$proj" "$repo" "$num" "$title" "$(spec "$body")" "" "" "$CPATCH" "$CROUNDS" ;;
 				agent:changes) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:changes agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
-				agent:question) scan_comments "$repo" "$num"; [[ $CANSWERED == 1 ]] || continue; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
+				agent:question) scan_comments "$repo" "$num"; [[ $CANSWERED == 1 ]] || { jb_delegates && route_question "$proj" "$repo" "$num" "$title" "$body"; continue; }; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				# working but no job queued or taken (a restart lost it): rebuild the work job from the ticket
 				agent:working) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; echo "  $proj #$num: working without a job, recovered"; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				*) jb_project_busy "$proj" && continue

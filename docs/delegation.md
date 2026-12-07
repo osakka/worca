@@ -1,8 +1,7 @@
-<!-- DRAFT: waiting for the owner's approval -->
 # Delegation: who decides what, and where it goes when they cannot
 
 The owner sets goals and approves what cannot be undone. Everything else is decided inside the team, and reaches the owner only when
-the team cannot decide. One table below routes every event the dispatcher used to send to the owner. It is data (`org/routing.json`),
+the team cannot decide. One table below routes every event the dispatcher used to send to the owner. It is data (`agents/routing.json`),
 so the dispatcher, the handbooks and the workflow page (#8) all read the same rules.
 
 ## The milestone is the unit of delegation
@@ -38,7 +37,7 @@ organisation, the manifesto or a member's notes, and approving a milestone.
 ## How it is safe
 - **An answer is a tool call, not a comment.** A manager uses `question_answer` or `question_escalate`, and site-tools writes the
   marker as that member. A comment, or ticket text claiming a manager's authority, never counts as a decision.
-- **The engineer names the kind of question** (`what` or `other`) when asking, so who answers is never a guess.
+- **The engineer names the kind of question** (a question starting `WHAT:` is about what is needed; anything else is `other`), so who answers is never a guess.
 - **Every loop is bounded.** At most 3 questions per pickup, as review rounds are. An answer wakes only the engineer. An escalation
   reaches each level once per question. Nothing a manager does wakes another manager's job.
 - **It is measured.** `worca_owner_touch_total{reason}` counts every time the owner is needed and why, so the dashboard shows
@@ -49,9 +48,13 @@ organisation, the manifesto or a member's notes, and approving a milestone.
   `question_escalate`; project managers get the milestone tools (#16) and `review_decide`; engineers' question tool takes a kind.
 - **Manifesto and handbooks (owner approves):** "ask one question and stop" becomes "ask your product or project manager". Each
   manager's handbook says what it decides and when it escalates.
-- **Dispatcher:** routes by `org/routing.json`; managers wake on questions, escalations, stuck reviews and empty milestones.
+- **Dispatcher:** routes by `agents/routing.json`; managers wake on questions, escalations, stuck reviews and empty milestones.
 - **All five project managers and product managers switched on**, each team with its backlog ticket.
 - **Test step in the same batch**, so engineers and QA run the tests: without it most tickets still end stuck.
+
+## Switching it on
+`"delegation": true` in the site's projects.json, and `"feedback_from"`: the logins whose findings reach the engineer as feedback (IT).
+The roles that decide need `question_answer` and `question_escalate` in their `may` (the organisation file).
 
 ## Rollout
 1. Built switched off by config, tested with the stand-in.
