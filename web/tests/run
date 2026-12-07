@@ -59,6 +59,23 @@ get /queue
 check "3 the queue page escapes the forge's title (no markup from a ticket reaches the page)" '[[ $s == 200 && $b != *"<script>alert"* && $b == *"&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot;"* ]]' "$s"
 check "3 the ticket links to the forge, built from the configured forge and the table's repo, never from ticket text" '[[ $b == *'"'"'href="http://127.0.0.1:'"'"'$((port + 1))'"'"'/acme/shell/issues/4"'"'"'* ]]'
 
+# ---- 3b. the chart: built from reports_to, the owner at the top, a project manager's team under them ----
+get /api/chart
+declare -gA C; C=(); json parse C "$b" 2> /dev/null
+check "5 /api/chart: the owner at the top; the project manager and the assistant under them; the team under the project manager" '[[ $s == 200 && ${C[owner]} == owner && ${C[people][0][handle]} == mira && ${C[people][1][handle]} == tomas && $(json len C .people.1.team) == 4 && ${C[people][1][team][0][handle]} == elena && $(json len C .people.0.team) == 0 ]]' "$s $b"
+get /chart
+check "5 the chart page links every person to the member page, the team nested under the project manager" '[[ $s == 200 && $b == *'"'"'href="/members/tomas"'"'"'* && $b == *'"'"'href="/members/ada"'"'"'* && $b == *"Tomas Reyne"*"Ada Lind"* ]]' "$s"
+# a hostile name must reach the page escaped, in the page and in the JSON
+v=$(< "$T/org.json"); hostile='"<script>alert(1)</script> & \"q\""'
+# the replacement is quoted, so bash 5.2's "&" (the matched text) and backslashes are not interpreted
+printf '%s\n' "${v/'"Ada Lind"'/"$hostile"}" > "$T/org.json"
+get /chart
+check "5 the chart page escapes a member's name" '[[ $s == 200 && $b != *"<script>alert"* && $b == *"&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;q&quot;"* ]]' "$s"
+get /api/chart
+declare -gA C2; C2=(); json parse C2 "$b" 2> /dev/null
+check "5 /api/chart keeps the name as data (valid JSON, the text unchanged)" '[[ $s == 200 && ${C2[people][1][team][2][name]} == "<script>alert(1)</script> & \"q\"" ]]' "$s $b"
+printf '%s\n' "$v" > "$T/org.json"
+
 # ---- 4. safety ----
 get /static/../serve
 check "4 nothing above the static folder" '[[ $s == 404 ]]' "$s"

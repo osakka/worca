@@ -58,6 +58,24 @@ wc_members() {
 	printf '{"members":[%s]}' "$out"
 }
 
+# wc_chart: {"owner", "people":[{handle, name, role, team:[{handle, name, role}]}]}: the members who report to the owner, each with the
+# members who report to them (from reports_to; the rule is "Reporting lines" in docs/design.md). Nested lists of objects, which hibr
+# 0.99.580+ templates render.
+wc_chart() {
+	local i j n out="" tm h
+	n=$(json len WC_O .members)
+	for ((i = 0; i < n; i++)); do
+		[[ ${WC_O[members][$i][reports_to]} == owner ]] || continue
+		h=${WC_O[members][$i][handle]} tm=""
+		for ((j = 0; j < n; j++)); do
+			[[ ${WC_O[members][$j][reports_to]} == "$h" ]] || continue
+			tm+="${tm:+,}{\"handle\":$(wc_js "${WC_O[members][$j][handle]}"),\"name\":$(wc_js "${WC_O[members][$j][name]}"),\"role\":$(wc_js "${WC_O[members][$j][role]}")}"
+		done
+		out+="${out:+,}{\"handle\":$(wc_js "$h"),\"name\":$(wc_js "${WC_O[members][$i][name]}"),\"role\":$(wc_js "${WC_O[members][$i][role]}"),\"team\":[$tm]}"
+	done
+	printf '{"owner":%s,"people":[%s]}' "$(wc_js "${WC_O[owner]}")" "$out"
+}
+
 # wc_member HANDLE: {handle, name, role, products, skills, personality, engine, repos:[..], may:[..]} or return 1 (WC_ERR) when unknown
 wc_member() {
 	local h=$1 i j k ps sk rp="" my=""

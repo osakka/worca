@@ -55,16 +55,20 @@ page_member() {
 	show member "$o"
 }
 page_queue() { loaded || return 0; o=$(wc_queue) || { webserve error 502 "$WC_ERR"; return 0; }; show queue "$o"; }
+page_chart() { loaded || return 0; show chart "$(wc_chart)"; }
+api_chart() { loaded || return 0; api "$(wc_chart)"; }
 api_org() { loaded || return 0; api "$(wc_overview)"; }
 api_members() { loaded || return 0; api "$(wc_members)"; }
 api_member() { loaded || return 0; o=$(wc_member "${WS["param"]["handle"]}") || { webserve error 404 "no such member"; return 0; }; api "$o"; }
 api_queue() { loaded || return 0; o=$(wc_queue) || { webserve error 502 "$WC_ERR"; return 0; }; api "$o"; }
 
 webserve on GET / page_home "${RO[@]}"
+webserve on GET /chart page_chart "${RO[@]}"
 webserve on GET /members page_members "${RO[@]}"
 webserve on GET /members/{handle} page_member "${RO[@]}"
 webserve on GET /queue page_queue "${RO[@]}"
 webserve on GET /api/org api_org -a "${RO[@]}"
+webserve on GET /api/chart api_chart -a "${RO[@]}"
 webserve on GET /api/members api_members -a "${RO[@]}"
 webserve on GET /api/members/{handle} api_member -a "${RO[@]}"
 webserve on GET /api/queue api_queue -a "${RO[@]}"
