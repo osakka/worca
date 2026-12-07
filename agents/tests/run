@@ -587,7 +587,7 @@ copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
 v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","question_answer","question_escalate"]},"pia":{"role":"product-manager","reports_to":"lena","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","question_answer","question_escalate"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 (umask 077; for v in lena pia; do printf 'member-token-%s\n' "$v" > "$T/members/$v.forge.token"; done)
-v=$(< "$T/projects.keep") f='{"forge":' r='{"delegation":true,"feedback_from":["odin"],"forge":'
+v=$(< "$T/projects.keep") f='{"forge":' r='{"delegation":["other","sandbox"],"feedback_from":["odin"],"forge":'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 # the decide job queued for ticket N, its member, and a key for it (as a runner would mint)
 djob() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && { json parse I < "$f"; [[ ${I["kind"]} == decide ]] && { echo "${I["member"]}"; return 0; }; }; done; return 1; }

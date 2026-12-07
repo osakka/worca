@@ -181,7 +181,7 @@ ${cb#*<!-- agent-escalate -->}
 			continue
 		fi
 		# IT (projects.json "feedback_from": the site's maintainers): what it found goes to the engineer as feedback, like a review
-		if [[ " ${JB_CFG["feedback_from"][*]-} " == *" $login "* ]] && jb_delegates; then CFEED="$CFEED
+		if [[ " ${JB_CFG["feedback_from"][*]-} " == *" $login "* ]] && jb_delegates "$proj"; then CFEED="$CFEED
 --- IT ($login) wrote:
 $cb
 "; continue; fi
@@ -434,7 +434,7 @@ pass() {
 				agent:approved) scan_comments "$repo" "$num"; [[ -n $CPATCH ]] && land "$repo" "$num" "$title" ;;
 				agent:review) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; queue_job review "$proj" "$repo" "$num" "$title" "$(spec "$body")" "" "" "$CPATCH" "$CROUNDS" ;;
 				agent:changes) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:changes agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
-				agent:question) scan_comments "$repo" "$num"; [[ $CANSWERED == 1 ]] || { jb_delegates && route_question "$proj" "$repo" "$num" "$title" "$body"; continue; }; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
+				agent:question) scan_comments "$repo" "$num"; [[ $CANSWERED == 1 ]] || { jb_delegates "$proj" && route_question "$proj" "$repo" "$num" "$title" "$body"; continue; }; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				# working but no job queued or taken (a restart lost it): rebuild the work job from the ticket
 				agent:working) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; echo "  $proj #$num: working without a job, recovered"; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				*) jb_project_busy "$proj" && continue

@@ -80,8 +80,8 @@ jb_pick_may() {
 # ---- delegation (docs/delegation.md; projects.json "delegation": true, off unless set): a question goes to a manager first, and one level up when they cannot ----
 # jb_role HANDLE: the member's role in the table, or "member"
 jb_role() { echo "${JB_TB[members][$1][role]-member}"; }
-# whether the site has delegation on
-jb_delegates() { [[ ${JB_CFG["delegation"]-} == true ]]; }
+# jb_delegates PROJECT: whether delegation is on for PROJECT (projects.json "delegation": true for all, or a list of projects, to switch it on one team at a time)
+jb_delegates() { [[ ${JB_CFG["delegation"]-} == true || " ${JB_CFG["delegation"][*]-} " == *" $1 "* ]]; }
 # jb_up HANDLE: whom HANDLE reports to (the table's reports_to): a member's handle, or "owner" (also for anyone not in the table)
 jb_up() {
 	local u=${JB_TB[members][$1][reports_to]-}
