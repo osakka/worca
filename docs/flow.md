@@ -29,11 +29,11 @@ flowchart TD
 | Start a ticket | the project manager (`ticket_ready`) | `agent:ready` |
 | Build | the engineer the project manager picked | `agent:working` |
 | Check | the product's QA | `agent:review` |
-| Approve a product that deploys | the owner | `agent:owner` → `agent:approved` |
+| Approve | QA, where the site says `lands: qa` (Worca does); otherwise the owner | `agent:owner` → `agent:approved` |
 | Land | the dispatcher | closed |
 
 ## Known gap
 
 Nobody in the flow can run the tests yet: the engineer and QA only read code. Until the test step exists
-(a sealed test runner on the `testing` network), IT runs the suites on each approved change before the
-owner lands it.
+(a sealed test runner on the `testing` network), changes reach main untested where QA lands them, and IT
+runs the suites after each landing and before anything is deployed.
