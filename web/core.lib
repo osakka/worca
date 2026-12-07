@@ -76,7 +76,8 @@ wc_chart() {
 	printf '{"owner":%s,"people":[%s]}' "$(wc_js "${WC_O[owner]}")" "$out"
 }
 
-# wc_member HANDLE: {handle, name, role, products, skills, personality, engine, repos:[..], may:[..]} or return 1 (WC_ERR) when unknown
+# wc_member HANDLE: {handle, name, role, products, skills, personality, engine, model, effort, job_description ("" when left out),
+# repos:[..], may:[..]} or return 1 (WC_ERR) when unknown
 wc_member() {
 	local h=$1 i j k ps sk rp="" my=""
 	wc_name handle "$h" || { WC_ERR="no such member"; return 1; }
@@ -89,9 +90,10 @@ wc_member() {
 			for ((k = 0; k < $(json len WC_T ".members.$h.repos"); k++)); do rp+="${rp:+,}$(wc_js "${WC_T[members][$h][repos][$k]}")"; done
 			for ((k = 0; k < $(json len WC_T ".members.$h.may"); k++)); do my+="${my:+,}$(wc_js "${WC_T[members][$h][may][$k]}")"; done
 		fi
-		printf '{"handle":%s,"name":%s,"role":%s,"products":[%s],"skills":[%s],"personality":%s,"engine":%s,"repos":[%s],"may":[%s]}' \
+		printf '{"handle":%s,"name":%s,"role":%s,"products":[%s],"skills":[%s],"personality":%s,"engine":%s,"model":%s,"effort":%s,"job_description":%s,"repos":[%s],"may":[%s]}' \
 			"$(wc_js "$h")" "$(wc_js "${WC_O[members][$i][name]}")" "$(wc_js "${WC_O[members][$i][role]}")" "$ps" "$sk" \
-			"$(wc_js "${WC_O[members][$i][personality]}")" "$(wc_js "${WC_O[members][$i][engine]}")" "$rp" "$my"
+			"$(wc_js "${WC_O[members][$i][personality]}")" "$(wc_js "${WC_O[members][$i][engine]}")" \
+			"$(wc_js "${WC_O[members][$i][model]-}")" "$(wc_js "${WC_O[members][$i][effort]-}")" "$(wc_js "${WC_O[members][$i][job_description]-}")" "$rp" "$my"
 		return 0
 	done
 	WC_ERR="no such member"; return 1

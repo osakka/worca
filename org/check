@@ -10,7 +10,8 @@
 #   roles       name (unique, one of Worca's roles), may (MCP tools that exist on Worca's server), tier (fixed by the role: assistant ->
 #               assistant, maintainer -> maintainer, every other role -> product; a different tier is refused)
 #   members     handle (unique, a valid user name, not the owner user), name, role (exists), reports_to, products (exist, or ["*"]), skills (at least
-#               one), personality (one sentence, at most 200 characters), engine (one Worca runs)
+#               one), personality (one sentence, at most 200 characters), engine (one Worca runs); optional: model, effort, job_description
+#               (see "The organisation file" in docs/design.md)
 #   coverage    every product has a product manager, an architect, a project manager, a QA and an engineer; an engineer counts only
 #               where it names the product ("*" makes a writer or helper available everywhere, not an engineer of record)
 #   reports_to  see "Reporting lines" in docs/design.md
@@ -22,6 +23,8 @@ declare -g file=${1:?usage: org/check FILE} here n i j k v t r p h want cov prob
 declare -gA D TOOL SEEN ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN
 declare -ga ROLES=(assistant product-manager architect project-manager engineer qa maintainer) TIERS=(product maintainer assistant)
 declare -ga PP=() ENGINES=(claude) NEEDED=(product-manager architect project-manager qa engineer)
+declare -ga MODELS=(claude-fable-5-2 claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5) EFFORTS=(low medium high xhigh max)
+MARKUP='[<>&`]'
 here=${0%/*}/..
 bad() { problems=$((problems + 1)); echo "$1"; }
 isin() { local x w=$1; shift; for x in "$@"; do [[ $x == "$w" ]] && return 0; done; return 1; }
@@ -139,12 +142,28 @@ for ((i = 0; i < n; i++)); do
 	if str ".members[$i].personality"; then
 		v=$(json get D ".members[$i].personality")
 		(( ${#v} <= 200 )) || bad "member $h: the personality is one sentence of at most 200 characters"
+		[[ ! $v =~ $MARKUP ]] || bad "member $h: the personality must be plain text (none of < > & or a backtick)"
 	else
 		bad "member $h: no personality"
 	fi
 	isin "$(json get D ".members[$i].engine" 2> /dev/null)" "${ENGINES[@]}" || bad "member $h: engine must be one of ${ENGINES[*]}"
+	# optional profile fields: absent is fine, present must be valid
+	t=$(json type D ".members[$i].model" 2> /dev/null)
+	if [[ -n $t ]]; then isin "$(json get D ".members[$i].model" 2> /dev/null)" "${MODELS[@]}" || bad "member $h: model must be one of ${MODELS[*]}"; fi
+	t=$(json type D ".members[$i].effort" 2> /dev/null)
+	if [[ -n $t ]]; then isin "$(json get D ".members[$i].effort" 2> /dev/null)" "${EFFORTS[@]}" || bad "member $h: effort must be one of ${EFFORTS[*]}"; fi
+	t=$(json type D ".members[$i].job_description" 2> /dev/null)
+	if [[ -n $t ]]; then
+		if str ".members[$i].job_description"; then
+			v=$(json get D ".members[$i].job_description")
+			(( ${#v} <= 600 )) || bad "member $h: the job description is at most 600 characters"
+			[[ ! $v =~ $MARKUP ]] || bad "member $h: the job description must be plain text (none of < > & or a backtick)"
+		else
+			bad "member $h: the job description must be a non-empty string"
+		fi
+	fi
 	read -r -a k <<< "$(json keys D ".members[$i]")"
-	for v in "${k[@]}"; do isin "$v" handle name role reports_to products skills personality engine || bad "member $h: unknown key $v"; done
+	for v in "${k[@]}"; do isin "$v" handle name role reports_to products skills personality engine model effort job_description || bad "member $h: unknown key $v"; done
 done
 
 # reporting lines (the rule is in docs/design.md)

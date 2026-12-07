@@ -38,6 +38,9 @@ complete small organisation).
 - Maintainers are not generated: their accounts hold platform permissions (identity, system or config write), which the platform lets
   only the owner change. The generator leaves them alone.
 - A personality is one sentence that changes how the member works. The manifesto wins over it.
+- A member may also have a `model`, an `effort` and a `job_description` (at most 600 characters). All three are optional and are
+  only shown for now (the member page); no job reads them yet. `org/check` holds the known models and efforts. The text fields
+  (personality, job description) are plain text: `org/check` refuses `<`, `>`, `&` and backticks.
 - Every member's display name and profile say it is an AI.
 - Generated from it: directory users, homes, forge and chat accounts, each member's own forge token, forge teams, rooms, and the table
   the MCP server and the dispatcher read (org/table: each member's role, reports_to, products, repos and tools).

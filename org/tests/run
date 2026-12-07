@@ -74,6 +74,19 @@ refuses "no personality" "$(with '"personality": "Assumes it is broken until sho
 refuses "an engine Worca does not run" "$(with '"skills": ["testing"],
       "personality": "Assumes it is broken until shown otherwise; checks the unhappy path first.", "engine": "claude"' '"skills": ["testing"],
       "personality": "Assumes it is broken until shown otherwise; checks the unhappy path first.", "engine": "other"')" "member greta: engine must be one of"
+refuses "a model Worca does not know" "$(with '"model": "claude-sonnet-5-5", "effort": "high", "job_description": "Checks' '"model": "gpt-9", "effort": "high", "job_description": "Checks')" "member greta: model must be one of"
+refuses "a model that is not a string" "$(with '"model": "claude-sonnet-5-5", "effort": "high", "job_description": "Checks' '"model": ["claude-sonnet-5-5"], "effort": "high", "job_description": "Checks')" "member greta: model must be one of"
+refuses "an effort that is not known" "$(with '"effort": "high", "job_description": "Checks' '"effort": "extreme", "job_description": "Checks')" "member greta: effort must be one of"
+refuses "an empty effort" "$(with '"effort": "high", "job_description": "Checks' '"effort": "", "job_description": "Checks')" "member greta: effort must be one of"
+refuses "an effort that is not a string" "$(with '"effort": "high", "job_description": "Checks' '"effort": 3, "job_description": "Checks')" "member greta: effort must be one of"
+run "$(with ',
+      "model": "claude-sonnet-5-5", "effort": "high", "job_description": "Checks each change against its acceptance criteria and sends back what does not meet them."' '')"
+if [[ $rc == 0 ]]; then ok "a member with none of the profile fields passes"; else bad "a member with none of the profile fields passes" "rc=$rc $out"; fi
+refuses "an empty job description" "$(with '"job_description": "Checks each change against its acceptance criteria and sends back what does not meet them."' '"job_description": ""')" "member greta: the job description must be a non-empty string"
+long=""; for ((i = 0; i < 61; i++)); do long+="ten chars "; done
+refuses "a job description that is too long" "$(with 'Checks each change against its acceptance criteria and sends back what does not meet them.' "$long")" "member greta: the job description is at most 600"
+refuses "markup in a job description" "$(with 'Checks each change' 'Checks <b>each</b> change')" "member greta: the job description must be plain text"
+refuses "markup in a personality" "$(with 'Assumes it is broken' 'Assumes <i>it</i> is broken')" "member greta: the personality must be plain text"
 refuses "an unknown member key" "$(with '"handle": "greta",' '"handle": "greta", "password": "x",')" "member greta: unknown key password"
 
 # reporting lines
