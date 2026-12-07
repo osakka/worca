@@ -11,3 +11,23 @@ th{font-weight:600;color:var(--mute);font-size:.85rem}code{font-size:.85rem}a{co
 .roles{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.5rem}.roles li{border:1px solid var(--line);border-radius:4px;padding:.2rem .6rem}
 .n{color:var(--mute)}dl{display:grid;grid-template-columns:12rem 1fr;gap:.4rem 1rem}dt{color:var(--mute)}dd{margin:0}
 .err{color:#b60205}.st{padding:.05rem .45rem;border-radius:3px;border:1px solid var(--line);font-size:.85rem}
+/* the chart: a CSS tree (nested lists), connectors drawn with borders; a box per member, coloured by role; scrolls sideways when wide */
+.legend{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 1rem}.legend .box{padding:.1rem .6rem;font-size:.8rem;min-width:0}
+.orgchart{overflow-x:auto;padding-bottom:1rem}.tree,.tree ul{list-style:none;margin:0;padding:0}.tree{width:max-content;margin:0 auto}
+.tree ul{display:flex;justify-content:center;position:relative;padding-top:1.2rem}
+.tree ul::before{content:"";position:absolute;top:0;left:50%;height:1.2rem;border-left:1px solid var(--mute)}
+.tree li{position:relative;display:flex;flex-direction:column;align-items:center;padding:1.2rem .4rem 0}
+.tree>li{padding-top:0}.tree li:only-child{padding-top:0}
+.tree li::before,.tree li::after{content:"";position:absolute;top:0;width:50%;height:1.2rem;border-top:1px solid var(--mute)}
+.tree li::before{right:50%}.tree li::after{left:50%;border-left:1px solid var(--mute)}
+.tree>li::before,.tree>li::after,.tree li:only-child::before,.tree li:only-child::after{display:none}
+.tree li:first-child::before,.tree li:last-child::after{border-top:0}.tree li:last-child::before{border-right:1px solid var(--mute)}
+.rowlabel{color:var(--mute);font-size:.85rem;margin-bottom:-.6rem}
+.box{--rc:#6b7280;display:flex;gap:.5rem;align-items:center;width:12.5rem;min-width:12.5rem;padding:.4rem;text-align:left;text-decoration:none;color:var(--ink);
+ border:1px solid var(--line);border-left:5px solid var(--rc);border-radius:6px;background:color-mix(in srgb,var(--rc) 12%,var(--bg))}
+a.box:hover{border-color:var(--rc);outline:1px solid var(--rc)}
+.pic{flex:none;width:3rem;height:3rem;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:4px;background:var(--rc);color:#fff;font-weight:700}
+.pic img{width:100%;height:100%;object-fit:cover}
+.txt{display:flex;flex-direction:column;min-width:0;line-height:1.25;font-size:.8rem}.txt b{font-size:.9rem;overflow-wrap:anywhere}.txt span{color:var(--mute);overflow-wrap:anywhere}
+.r-owner{--rc:#1b1f23}.r-project-manager{--rc:#1f6f5c}.r-product-manager{--rc:#7c3aed}.r-architect{--rc:#b45309}.r-engineer{--rc:#1d4ed8}.r-qa{--rc:#be185d}.r-assistant{--rc:#0e7490}.r-maintainer{--rc:#4d7c0f}
+@media (prefers-color-scheme:dark){.r-owner{--rc:#9aa3ab}}

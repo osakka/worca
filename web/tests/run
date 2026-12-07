@@ -71,6 +71,19 @@ declare -gA C; C=(); json parse C "$b" 2> /dev/null
 check "5 /api/chart: the owner at the top; the project manager and the assistant under them; the team under the project manager" '[[ $s == 200 && ${C[owner]} == owner && ${C[people][0][handle]} == mira && ${C[people][1][handle]} == tomas && $(json len C .people.1.team) == 4 && ${C[people][1][team][0][handle]} == elena && $(json len C .people.0.team) == 0 ]]' "$s $b"
 get /chart
 check "5 the chart page links every person to the member page, the team nested under the project manager" '[[ $s == 200 && $b == *'"'"'href="/members/tomas"'"'"'* && $b == *'"'"'href="/members/ada"'"'"'* && $b == *"Tomas Reyne"*"Ada Lind"* ]]' "$s"
+check "12 the chart page has a box for every member (a link each), the owner and the legend" '[[ $b == *"class=\"box r-owner\""* && $b == *"Reports to the owner"* ]] && for v in mira elena viktor tomas ada greta; do [[ $b == *"class=\"box r-"*"href=\"/members/$v\""* ]] || exit 1; done' "$s"
+check "12 each box has the title from the role, the products and the initials when there is no portrait" '[[ $b == *"Project Manager"* && $b == *"QA Engineer"* && $b == *"Product Manager"* && $b == *"Architect"* && $b == *"Engineer"* && $b == *"Assistant"* && $b == *">TR<"* && $b == *">AL<"* && $b == *"shell, recipes"* && $b == *">all<"* && $b != *"<img"* ]]' "$b"
+check "12 the page is plain HTML and CSS: no script, no external address" '[[ $b != *"<script"* && $b != *"https://"* && $b != *"@import"* ]]' "$b"
+check "12 /api/chart: a title (the role'"'"'s), an empty portrait and the initials per person" '[[ ${C[people][1][title]} == "Project Manager" && ${C[people][1][portrait]} == "" && ${C[people][1][initials]} == TR && ${C[people][1][team][2][title]} == Engineer && ${C[people][1][team][3][title]} == "QA Engineer" ]]' "$b"
+# a member's own title and a portrait replace the role's title and the initials
+v=$(< "$T/org.json")
+printf '%s\n' "${v/\"handle\": \"ada\",/\"handle\": \"ada\", \"title\": \"Staff Engineer\", \"portrait\": \"/static/portraits/ada.png\",}" > "$T/org.json"
+get /chart
+check "12 a member's title and portrait show instead of the role's title and the initials" '[[ $s == 200 && $b == *"Staff Engineer"* && $b == *"<img src=\"/static/portraits/ada.png\""* && $b != *">AL<"* ]]' "$s"
+get /api/chart
+declare -gA C3; C3=(); json parse C3 "$b" 2> /dev/null
+check "12 /api/chart carries the title and the portrait" '[[ ${C3[people][1][team][2][title]} == "Staff Engineer" && ${C3[people][1][team][2][portrait]} == "/static/portraits/ada.png" ]]' "$b"
+printf '%s\n' "$v" > "$T/org.json"
 # a hostile name must reach the page escaped, in the page and in the JSON
 v=$(< "$T/org.json"); hostile='"<script>alert(1)</script> & \"q\""'
 # the replacement is quoted, so "&" (the matched text) and backslashes stay literal; the pattern's quotes are escaped, not single-quoted

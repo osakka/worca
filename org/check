@@ -10,7 +10,8 @@
 #   roles       name (unique, one of Worca's roles), may (MCP tools that exist on Worca's server), tier (fixed by the role: assistant ->
 #               assistant, maintainer -> maintainer, every other role -> product; a different tier is refused)
 #   members     handle (unique, a valid user name, not the owner user), name, role (exists), reports_to, products (exist, or ["*"]), skills (at least
-#               one), personality (one sentence, at most 200 characters), engine (one Worca runs); optional: model, effort, job_description
+#               one), personality (one sentence, at most 200 characters), engine (one Worca runs); optional: model, effort, job_description,
+#               title (plain text, at most 60: the chart's title instead of the role's), portrait (https URL or /static/portraits/NAME)
 #               (see "The organisation file" in docs/design.md)
 #   coverage    every product has a product manager, an architect, a project manager, a QA and an engineer; an engineer counts only
 #               where it names the product ("*" makes a writer or helper available everywhere, not an engineer of record)
@@ -25,6 +26,9 @@ declare -ga ROLES=(assistant product-manager architect project-manager engineer 
 declare -ga PP=() ENGINES=(claude) NEEDED=(product-manager architect project-manager qa engineer)
 declare -ga MODELS=(claude-fable-5-2 claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5) EFFORTS=(low medium high xhigh max)
 MARKUP='[<>&`]'
+# a portrait is safe to put in an img src: no spaces, quotes, < > & or backslash
+PORTRAIT_URL='^https://[A-Za-z0-9._~%/?#:@+=,;-]+$'
+PORTRAIT_PATH='^/static/portraits/[A-Za-z0-9._-]+$'
 here=${0%/*}/..
 bad() { problems=$((problems + 1)); echo "$1"; }
 isin() { local x w=$1; shift; for x in "$@"; do [[ $x == "$w" ]] && return 0; done; return 1; }
@@ -162,8 +166,28 @@ for ((i = 0; i < n; i++)); do
 			bad "member $h: the job description must be a non-empty string"
 		fi
 	fi
+	# title (shown on the chart in place of the role's title) and portrait (the chart's picture): both optional
+	t=$(json type D ".members[$i].title" 2> /dev/null)
+	if [[ -n $t ]]; then
+		if str ".members[$i].title"; then
+			v=$(json get D ".members[$i].title")
+			(( ${#v} <= 60 )) || bad "member $h: the title is at most 60 characters"
+			[[ ! $v =~ $MARKUP ]] || bad "member $h: the title must be plain text (none of < > & or a backtick)"
+		else
+			bad "member $h: the title must be a non-empty string"
+		fi
+	fi
+	t=$(json type D ".members[$i].portrait" 2> /dev/null)
+	if [[ -n $t ]]; then
+		if str ".members[$i].portrait"; then
+			v=$(json get D ".members[$i].portrait")
+			{ [[ $v =~ $PORTRAIT_URL || $v =~ $PORTRAIT_PATH ]] && [[ $v != *..* ]]; } || bad "member $h: the portrait must be an https URL or a path under /static/portraits/"
+		else
+			bad "member $h: the portrait must be a non-empty string"
+		fi
+	fi
 	read -r -a k <<< "$(json keys D ".members[$i]")"
-	for v in "${k[@]}"; do isin "$v" handle name role reports_to products skills personality engine model effort job_description || bad "member $h: unknown key $v"; done
+	for v in "${k[@]}"; do isin "$v" handle name role reports_to products skills personality engine model effort job_description title portrait || bad "member $h: unknown key $v"; done
 done
 
 # reporting lines (the rule is in docs/design.md)

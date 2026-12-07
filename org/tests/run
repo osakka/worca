@@ -87,6 +87,20 @@ long=""; for ((i = 0; i < 61; i++)); do long+="ten chars "; done
 refuses "a job description that is too long" "$(with 'Checks each change against its acceptance criteria and sends back what does not meet them.' "$long")" "member greta: the job description is at most 600"
 refuses "markup in a job description" "$(with 'Checks each change' 'Checks <b>each</b> change')" "member greta: the job description must be plain text"
 refuses "markup in a personality" "$(with 'Assumes it is broken' 'Assumes <i>it</i> is broken')" "member greta: the personality must be plain text"
+greta='"handle": "greta",'
+run "$(with "$greta" "$greta \"title\": \"Head of Testing\", \"portrait\": \"https://img.example.org/a/greta.png?v=2\",")"
+if [[ $rc == 0 ]]; then ok "a title and an https portrait pass"; else bad "a title and an https portrait pass" "rc=$rc $out"; fi
+run "$(with "$greta" "$greta \"portrait\": \"/static/portraits/greta.jpg\",")"
+if [[ $rc == 0 ]]; then ok "a portrait under /static/portraits/ passes"; else bad "a portrait under /static/portraits/ passes" "rc=$rc $out"; fi
+long=""; for ((i = 0; i < 7; i++)); do long+="ten chars "; done
+refuses "a title of 61 characters" "$(with "$greta" "$greta \"title\": \"${long}x\",")" "member greta: the title is at most 60"
+refuses "an empty title" "$(with "$greta" "$greta \"title\": \"\",")" "member greta: the title must be a non-empty string"
+refuses "a title that is not a string" "$(with "$greta" "$greta \"title\": 3,")" "member greta: the title must be a non-empty string"
+refuses "markup in a title" "$(with "$greta" "$greta \"title\": \"<b>QA</b>\",")" "member greta: the title must be plain text"
+for v in "http://img.example.org/a.png" "javascript:alert(1)" "//img.example.org/a.png" "/static/other/a.png" "/static/portraits/../a.png" "/static/portraits/" "https://x.org/a b.png" "https://x.org/a\\\"b.png" "https://x.org/a<b>.png" "data:image/png;base64,AAAA" "https://x.org/a&b.png" "https://x.org/../a.png"; do
+	refuses "the portrait $v" "$(with "$greta" "$greta \"portrait\": \"$v\",")" "member greta: the portrait must be an https URL or a path under /static/portraits/"
+done
+refuses "an empty portrait" "$(with "$greta" "$greta \"portrait\": \"\",")" "member greta: the portrait must be a non-empty string"
 refuses "an unknown member key" "$(with '"handle": "greta",' '"handle": "greta", "password": "x",')" "member greta: unknown key password"
 
 # reporting lines
