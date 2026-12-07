@@ -54,8 +54,8 @@ complete small organisation).
 - `/board` (and `/api/board`) lists the teams; `/board/<project-manager>` (and `/api/board/<project-manager>`) is that team's Kanban
   board, read-only, plain HTML and CSS. The team is every product the project manager covers; its repositories are read through
   `wc_issues`, once per repository per page load (`state=all`, the 50 most recently updated tickets; a repository that fills the limit is
-  named on the page as cut short). Columns: backlog (open, no agent label), the agent states of `org/labels.json` in the order of that
-  file (the flow order, so keep it so), and done (closed in the last 14 days). A transient `agent:approved` ticket has no column and is
+  named on the page as cut short). Columns: backlog (open, no agent label), the agent states in flow order (`WC_STATES` in `web/core.lib`, the one
+  list the pages use; the tests check it against the agent labels of `org/labels.json`), and done (closed in the last 14 days). A transient `agent:approved` ticket has no column and is
   left out. Rows are epics: a forge milestone by title across the repositories, then "no epic". A card is number and title (linked to the
   forge), repository, assignee and age; the age is the time since the ticket was last updated (closed, for done), as the forge does not
   record when a label was set. An unreadable repository is named on the page. Moving a card waits for the one status gate (#13).

@@ -15,10 +15,11 @@
 # A name that comes from a URL is checked against org/check's rule for its kind before it is looked up; ticket text is never trusted.
 declare -gA WC WC_O WC_T WC_R WC_L WC_P
 declare -g WC_ERR=""
-# the Worca states the projects page counts, in the order it shows them: the agent:STATE labels of org/labels.json except "approved" (a
-# moment between the owner's word and the landing, not a place a ticket waits; web/tests/run compares this list with the file);
+# the Worca states the pages show, in flow order (the one list: the projects page counts them, the board makes them its columns): the
+# agent:STATE labels of org/labels.json except "approved" (a moment between the owner's word and the landing, not a place a ticket
+# waits; web/tests/run compares this list with the file);
 # and the roles of a product's team on its card, in the order it shows them (the assistant serves everyone and is not on a team)
-declare -ga WC_STATES=(ready working review changes owner blocked question)
+declare -ga WC_STATES=(ready working review changes question owner blocked)
 declare -ga WC_TEAM_ROLES=(project-manager product-manager architect qa engineer)
 # the role titles, in the legend's order: the one table for the chart's boxes (wc_person) and its legend (wc_chart).
 # org/check holds which roles exist; a role missing here shows under its own name.
@@ -225,23 +226,10 @@ wc_age() {
 	if (( s < 3600 )); then printf '%sm' $((s / 60)); elif (( s < 86400 )); then printf '%sh' $((s / 3600)); else printf '%sd' $((s / 86400)); fi
 }
 
-# the board's columns in flow order: backlog (open, no agent label), the agent states, done (closed within WC_DONE_DAYS). The agent states
-# are the agent:STATE labels of org/labels.json (WC[labels]) except "approved", in the file's order, which is the flow order.
+# the board's columns: backlog (open, no agent label), WC_STATES, done (closed within WC_DONE_DAYS)
 declare -g WC_DONE_DAYS=14 WC_BOARD_LIMIT=50
-declare -ga WC_BOARD_COLUMNS=()
+declare -ga WC_BOARD_COLUMNS=(backlog "${WC_STATES[@]}" done)
 
-# wc_columns: WC_BOARD_COLUMNS from the labels file; return 1 (WC_ERR) when it cannot be read
-wc_columns() {
-	local t rest; local -a C=(backlog)
-	t=$(< "${WC[labels]}") || { WC_ERR="cannot read the labels file"; return 1; }
-	rest=$t
-	while [[ $rest =~ \"agent:([a-z]+)\"[[:space:]]*: ]]; do
-		[[ ${BASH_REMATCH[1]} == approved ]] || C+=("${BASH_REMATCH[1]}")
-		rest=${rest#*"${BASH_REMATCH[0]}"}
-	done
-	(( ${#C[@]} > 1 )) || { WC_ERR="no agent states in the labels file"; return 1; }
-	WC_BOARD_COLUMNS=("${C[@]}" done)
-}
 
 # wc_boards: {"teams":[{handle, name, product_list}]}: one team per project manager of the organisation file
 wc_boards() {
@@ -258,7 +246,10 @@ wc_boards() {
 
 # wc_board HANDLE: the Kanban board of the team of project manager HANDLE (every product they cover; "*" is all), or return 1 (WC_ERR):
 #   {"handle", "name", "product_list", "columns":[state..],
-#    "lanes":[{name, none ("yes" for the "no epic" lane), cells:[{state, count, cards:[{number, title, url, repo, assignee, age}]}]}], "errors":[..]}
+#    "lanes":[{name, none ("yes" for the "no epic" lane), cells:[{state, count, cards:[{number, title, url, repo, assignee, age}]}],
+#              items:[..]}], "errors":[..]}
+# items is the same lane flat, for the page (its templates nest lists two deep at most): per column an item with open "yes", state and
+# count, then one item per card, then an item with close "yes".
 # A lane is one forge milestone (its title, across the team's repositories) in name order, then "no epic"; only lanes with a card show. Each
 # repository is read once through wc_issues (state=all, the WC_BOARD_LIMIT most recently updated tickets); when that many come back the
 # repository is named in errors as cut short. Open: the agent label's state, or backlog with none; an agent:approved ticket (no column)
@@ -266,7 +257,7 @@ wc_boards() {
 # done): the forge does not record when a label was set. A repository the forge cannot read is named in errors and never fails the board.
 # Titles are the forge's, untrusted: the pages escape them.
 wc_board() {
-	local h=$1 mi=-1 i j k n r s li st ts asg ms key now cut age lanes="" cells cols="" er="" pl="" pn
+	local h=$1 mi=-1 i j k n r s li st ts asg ms key now cut age lanes="" cells items cols="" er="" pl="" pn
 	local -a RP LN ORD
 	local -A SEEN OK CELL
 	wc_name handle "$h" || { WC_ERR="no such project manager"; return 1; }
@@ -285,7 +276,6 @@ wc_board() {
 		done
 	done
 	[[ $pl == "*" ]] && pl="all"
-	wc_columns || return 1
 	for s in "${WC_BOARD_COLUMNS[@]}"; do OK[$s]=1; done
 	now=${EPOCHREALTIME%.*} cut=$(( ${EPOCHREALTIME%.*} - WC_DONE_DAYS * 86400 ))
 	for r in "${RP[@]}"; do
@@ -318,12 +308,13 @@ wc_board() {
 	done
 	for ((i = 0; i < ${#LN[@]}; i++)); do [[ -z ${LN[$i]} ]] && ORD+=("$i"); done
 	for li in "${ORD[@]}"; do
-		cells=""
+		cells="" items=""
 		for s in "${WC_BOARD_COLUMNS[@]}"; do
 			cells+="${cells:+,}{\"state\":$(wc_js "$s"),\"count\":${CELL["$li:$s#"]-0},\"cards\":[${CELL[$li:$s]-}]}"
+			items+="${items:+,}{\"open\":\"yes\",\"state\":$(wc_js "$s"),\"count\":${CELL["$li:$s#"]-0}}${CELL[$li:$s]:+,}${CELL[$li:$s]-},{\"close\":\"yes\"}"
 		done
-		if [[ -n ${LN[$li]} ]]; then lanes+="${lanes:+,}{\"name\":$(wc_js "${LN[$li]}"),\"none\":\"\",\"cells\":[$cells]}"
-		else lanes+="${lanes:+,}{\"name\":\"no epic\",\"none\":\"yes\",\"cells\":[$cells]}"; fi
+		if [[ -n ${LN[$li]} ]]; then lanes+="${lanes:+,}{\"name\":$(wc_js "${LN[$li]}"),\"none\":\"\",\"cells\":[$cells],\"items\":[$items]}"
+		else lanes+="${lanes:+,}{\"name\":\"no epic\",\"none\":\"yes\",\"cells\":[$cells],\"items\":[$items]}"; fi
 	done
 	for s in "${WC_BOARD_COLUMNS[@]}"; do cols+="${cols:+,}$(wc_js "$s")"; done
 	printf '{"handle":%s,"name":%s,"product_list":%s,"columns":[%s],"lanes":[%s],"errors":[%s]}' "$(wc_js "$h")" \

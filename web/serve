@@ -19,8 +19,7 @@ here=${0%/*}
 . "$here/core.lib"
 json parse WC < "$conf" || { echo "web/serve: $conf is not JSON" >&2; exit 1; }
 die() { echo "web/serve: $1" >&2; exit 1; }
-[[ -n ${WC[labels]-} ]] || WC[labels]="$here/../org/labels.json"
-for d in organization table labels; do [[ -r ${WC[$d]-} ]] || die "cannot read $d (${WC[$d]-unset})"; done
+for d in organization table; do [[ -r ${WC[$d]-} ]] || die "cannot read $d (${WC[$d]-unset})"; done
 [[ -r ${WC[forge][token_file]-} ]] || die "cannot read the forge token file"
 
 # route options: every page and API route needs a login and, when set, the viewers group; --test opens them on loopback only

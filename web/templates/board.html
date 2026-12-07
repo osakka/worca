@@ -10,10 +10,10 @@
 <div class="board">
 {{#lanes}}<section class="lane">
 <h2 class="{{#none}}n{{/none}}">{{name}}</h2>
-<div class="brow">{{#cells}}<div class="cell"><h3>{{state}} <span class="n">{{count}}</span></h3>
-{{#cards}}<article class="tk"><a href="{{url}}">#{{number}} {{title}}</a>
+<div class="brow">{{#items}}{{#open}}<div class="cell"><h3>{{state}} <span class="n">{{count}}</span></h3>
+{{/open}}{{#url}}<article class="tk"><a href="{{url}}">#{{number}} {{title}}</a>
 <p class="n"><code>{{repo}}</code> · {{#assignee}}{{assignee}}{{/assignee}}{{^assignee}}unassigned{{/assignee}} · {{age}}</p></article>
-{{/cards}}</div>{{/cells}}</div>
+{{/url}}{{#close}}</div>{{/close}}{{/items}}</div>
 </section>
 {{/lanes}}</div>
 </main></body></html>
