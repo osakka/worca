@@ -5,15 +5,19 @@
 {{#user}}<form method="post" action="/logout" class="who"><span>{{user}}</span><input type="hidden" name="csrf" value="{{csrf}}"><button>Log out</button></form>{{/user}}</header>
 <main>
 <h1>Board <span class="sub">{{name}}'s team · {{product_list}}</span></h1>
+<form method="get" action="/board/{{handle}}" class="pick"><label>Project <select name="project"><option value="">all of the team</option>{{#products}}<option value="{{name}}"{{#selected}} selected{{/selected}}>{{name}}</option>{{/products}}</select></label>
+<label>Cards per column <select name="limit">{{#limits}}<option value="{{value}}"{{#selected}} selected{{/selected}}>{{value}}</option>{{/limits}}</select></label><button>Show</button>
+<a href="/board">other teams</a></form>
 {{#errors}}<p class="err">{{.}}</p>{{/errors}}
 {{^lanes}}<p>No tickets to show.</p>{{/lanes}}
 <div class="board">
 {{#lanes}}<section class="lane">
 <h2 class="{{#none}}n{{/none}}">{{name}}</h2>
 <div class="brow">{{#items}}{{#open}}<div class="cell"><h3>{{state}} <span class="n">{{count}}</span></h3>
-{{/open}}{{#url}}<article class="tk"><a href="{{url}}">#{{number}} {{title}}</a>
-<p class="n"><code>{{repo}}</code> · {{#assignee}}{{assignee}}{{/assignee}}{{^assignee}}unassigned{{/assignee}} · {{age}}</p></article>
-{{/url}}{{#close}}</div>{{/close}}{{/items}}</div>
+{{/open}}{{#url}}<a class="tk" href="{{url}}" title="open #{{number}} on the forge">#{{number}} {{title}}
+<span class="n"><code>{{repo}}</code> · {{#assignee}}{{assignee}}{{/assignee}}{{^assignee}}unassigned{{/assignee}} · {{age}}</span></a>
+{{/url}}{{#more}}<a class="more" href="{{href}}">{{hidden}} more: show all</a>
+{{/more}}{{#close}}</div>{{/close}}{{/items}}</div>
 </section>
 {{/lanes}}</div>
 </main></body></html>

@@ -63,10 +63,19 @@ api_projects() { loaded || return 0; api "$(wc_projects)"; }
 api_org() { loaded || return 0; api "$(wc_overview)"; }
 api_members() { loaded || return 0; api "$(wc_members)"; }
 api_member() { loaded || return 0; o=$(wc_member "${WS["param"]["handle"]}") || { webserve error 404 "no such member"; return 0; }; api "$o"; }
-page_boards() { loaded || return 0; show boards "$(wc_boards)"; }
-page_board() { loaded || return 0; o=$(wc_board "${WS["param"]["handle"]}") || { webserve error 404 "no such project manager"; return 0; }; show board "$o"; }
+# /board?project=NAME: that product's team board, narrowed to it (the picker on the pages sends this); /board/HANDLE?project=NAME&limit=N|all
+page_boards() {
+	local h p=${WS["query"]["project"]-}
+	loaded || return 0
+	if [[ -n $p ]]; then
+		h=$(wc_board_of "$p") || { webserve error 404 "no team has the product $p"; return 0; }
+		webserve reply 303 "" -l "/board/$h?project=$p"; return 0
+	fi
+	show boards "$(wc_boards)"
+}
+page_board() { loaded || return 0; o=$(wc_board "${WS["param"]["handle"]}" "${WS["query"]["project"]-}" "${WS["query"]["limit"]-}") || { webserve error 404 "$WC_ERR"; return 0; }; show board "$o"; }
 api_boards() { loaded || return 0; api "$(wc_boards)"; }
-api_board() { loaded || return 0; o=$(wc_board "${WS["param"]["handle"]}") || { webserve error 404 "no such project manager"; return 0; }; api "$o"; }
+api_board() { loaded || return 0; o=$(wc_board "${WS["param"]["handle"]}" "${WS["query"]["project"]-}" "${WS["query"]["limit"]-}") || { webserve error 404 "$WC_ERR"; return 0; }; api "$o"; }
 api_queue() { loaded || return 0; o=$(wc_queue) || { webserve error 502 "$WC_ERR"; return 0; }; api "$o"; }
 
 webserve on GET / page_home "${RO[@]}"

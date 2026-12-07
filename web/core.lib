@@ -227,13 +227,14 @@ wc_age() {
 }
 
 # the board's columns: backlog (open, no agent label), WC_STATES, done (closed within WC_DONE_DAYS)
-declare -g WC_DONE_DAYS=14 WC_BOARD_LIMIT=50
+# WC_COLUMN_LIMIT: the cards a column shows by default (most recently updated first); its count is always the true one, and a link shows all
+declare -g WC_DONE_DAYS=14 WC_BOARD_LIMIT=50 WC_COLUMN_LIMIT=10
 declare -ga WC_BOARD_COLUMNS=(backlog "${WC_STATES[@]}" done)
 
 
 # wc_boards: {"teams":[{handle, name, product_list}]}: one team per project manager of the organisation file
 wc_boards() {
-	local i j out="" pl
+	local i j out="" pl pr=""
 	for ((i = 0; i < $(json len WC_O .members); i++)); do
 		[[ ${WC_O[members][$i][role]} == project-manager ]] || continue
 		pl=""
@@ -241,7 +242,20 @@ wc_boards() {
 		[[ $pl == "*" ]] && pl="all"
 		out+="${out:+,}{\"handle\":$(wc_js "${WC_O[members][$i][handle]}"),\"name\":$(wc_js "${WC_O[members][$i][name]}"),\"product_list\":$(wc_js "$pl")}"
 	done
-	printf '{"teams":[%s]}' "$out"
+	for ((i = 0; i < $(json len WC_O .products); i++)); do pr+="${pr:+,}{\"name\":$(wc_js "${WC_O[products][$i][name]}")}"; done
+	printf '{"teams":[%s],"products":[%s]}' "$out" "$pr"
+}
+# wc_board_of PRODUCT: the handle of the project manager whose team has PRODUCT (a named product before "*"), or return 1
+wc_board_of() {
+	local i j star=""
+	for ((i = 0; i < $(json len WC_O .members); i++)); do
+		[[ ${WC_O[members][$i][role]} == project-manager ]] || continue
+		for ((j = 0; j < $(json len WC_O ".members[$i].products"); j++)); do
+			[[ ${WC_O[members][$i][products][$j]} == "$1" ]] && { echo "${WC_O[members][$i][handle]}"; return 0; }
+			[[ ${WC_O[members][$i][products][$j]} == "*" && -z $star ]] && star=${WC_O[members][$i][handle]}
+		done
+	done
+	[[ -n $star ]] && echo "$star"
 }
 
 # wc_board HANDLE: the Kanban board of the team of project manager HANDLE (every product they cover; "*" is all), or return 1 (WC_ERR):
@@ -257,9 +271,10 @@ wc_boards() {
 # done): the forge does not record when a label was set. A repository the forge cannot read is named in errors and never fails the board.
 # Titles are the forge's, untrusted: the pages escape them.
 wc_board() {
-	local h=$1 mi=-1 i j k n r s li st ts asg ms key now cut age lanes="" cells items cols="" er="" pl="" pn
+	local h=$1 only=${2-} lim=${3:-$WC_COLUMN_LIMIT} mi=-1 i j k n r s li st ts asg ms key now cut age lanes="" cells items cols="" er="" pl="" pn prods="" more q lims
 	local -a RP LN ORD
 	local -A SEEN OK CELL
+	[[ $lim == all || $lim =~ ^[1-9][0-9]{0,2}$ ]] || lim=$WC_COLUMN_LIMIT
 	wc_name handle "$h" || { WC_ERR="no such project manager"; return 1; }
 	for ((i = 0; i < $(json len WC_O .members); i++)); do
 		[[ ${WC_O[members][$i][handle]} == "$h" && ${WC_O[members][$i][role]} == project-manager ]] && mi=$i
@@ -269,6 +284,8 @@ wc_board() {
 		pn=${WC_O[members][$mi][products][$j]}; pl+="${pl:+, }$pn"
 		for ((i = 0; i < $(json len WC_O .products); i++)); do
 			[[ $pn == "*" || $pn == "${WC_O[products][$i][name]}" ]] || continue
+			prods+="${prods:+,}{\"name\":$(wc_js "${WC_O[products][$i][name]}"),\"selected\":\"$([[ ${WC_O[products][$i][name]} == "$only" ]] && echo yes)\"}"
+			[[ -z $only || $only == "${WC_O[products][$i][name]}" ]] || continue
 			for ((k = 0; k < $(json len WC_O ".products[$i].repos"); k++)); do
 				r=${WC_O[products][$i][repos][$k]}
 				[[ -n ${SEEN[$r]-} ]] || { SEEN[$r]=1; RP+=("$r"); }
@@ -276,6 +293,8 @@ wc_board() {
 		done
 	done
 	[[ $pl == "*" ]] && pl="all"
+	[[ -z $only || $prods == *"\"name\":$(wc_js "$only"),"* ]] || { WC_ERR="$only is not a product of this team"; return 1; }
+	[[ -n $only ]] && pl=$only
 	for s in "${WC_BOARD_COLUMNS[@]}"; do OK[$s]=1; done
 	now=${EPOCHREALTIME%.*} cut=$(( ${EPOCHREALTIME%.*} - WC_DONE_DAYS * 86400 ))
 	for r in "${RP[@]}"; do
@@ -296,29 +315,35 @@ wc_board() {
 			li=-1; for ((j = 0; j < ${#LN[@]}; j++)); do [[ ${LN[$j]} == "$ms" ]] && li=$j; done
 			(( li >= 0 )) || { li=${#LN[@]}; LN+=("$ms"); }
 			key="$li:$st"
-			CELL[$key]="${CELL[$key]-}${CELL[$key]:+,}{\"number\":${WC_L[l][$i][number]},\"title\":$(wc_js "${WC_L[l][$i][title]}"),\"url\":$(wc_js "${WC[forge][url]}/$r/issues/${WC_L[l][$i][number]}"),\"repo\":$(wc_js "$r"),\"assignee\":$(wc_js "$asg"),\"age\":$(wc_js "$age")}"
 			CELL["$key#"]=$(( ${CELL["$key#"]-0} + 1 ))
+			[[ $lim == all ]] || (( ${CELL["$key#"]} <= lim )) || continue
+			CELL[$key]="${CELL[$key]-}${CELL[$key]:+,}{\"number\":${WC_L[l][$i][number]},\"title\":$(wc_js "${WC_L[l][$i][title]}"),\"url\":$(wc_js "${WC[forge][url]}/$r/issues/${WC_L[l][$i][number]}"),\"repo\":$(wc_js "$r"),\"assignee\":$(wc_js "$asg"),\"age\":$(wc_js "$age")}"
 		done
 	done
-	# milestones in name order (insertion sort), then the "no epic" lane
+	# milestones in name order (insertion sort), then the "no milestone" lane
 	for ((i = 0; i < ${#LN[@]}; i++)); do
 		[[ -n ${LN[$i]} ]] || continue
 		for ((j = 0; j < ${#ORD[@]}; j++)); do [[ ${LN[${ORD[$j]}]} > ${LN[$i]} ]] && break; done
 		ORD=("${ORD[@]:0:$j}" "$i" "${ORD[@]:$j}")
 	done
 	for ((i = 0; i < ${#LN[@]}; i++)); do [[ -z ${LN[$i]} ]] && ORD+=("$i"); done
+	# the "show all" link: this board, the same project, no limit (product names are lower case letters, digits and -: nothing to encode)
+	q="/board/$h?${only:+project=$only&}limit=all"
 	for li in "${ORD[@]}"; do
 		cells="" items=""
 		for s in "${WC_BOARD_COLUMNS[@]}"; do
 			cells+="${cells:+,}{\"state\":$(wc_js "$s"),\"count\":${CELL["$li:$s#"]-0},\"cards\":[${CELL[$li:$s]-}]}"
-			items+="${items:+,}{\"open\":\"yes\",\"state\":$(wc_js "$s"),\"count\":${CELL["$li:$s#"]-0}}${CELL[$li:$s]:+,}${CELL[$li:$s]-},{\"close\":\"yes\"}"
+			more=""
+			[[ $lim != all ]] && (( ${CELL["$li:$s#"]-0} > lim )) && more=",{\"more\":\"yes\",\"hidden\":$(( ${CELL["$li:$s#"]} - lim )),\"href\":$(wc_js "$q")}"
+			items+="${items:+,}{\"open\":\"yes\",\"state\":$(wc_js "$s"),\"count\":${CELL["$li:$s#"]-0}}${CELL[$li:$s]:+,}${CELL[$li:$s]-}$more,{\"close\":\"yes\"}"
 		done
 		if [[ -n ${LN[$li]} ]]; then lanes+="${lanes:+,}{\"name\":$(wc_js "${LN[$li]}"),\"none\":\"\",\"cells\":[$cells],\"items\":[$items]}"
-		else lanes+="${lanes:+,}{\"name\":\"no epic\",\"none\":\"yes\",\"cells\":[$cells],\"items\":[$items]}"; fi
+		else lanes+="${lanes:+,}{\"name\":\"no milestone\",\"none\":\"yes\",\"cells\":[$cells],\"items\":[$items]}"; fi
 	done
+	lims=""; for k in 10 25 50 all; do lims+="${lims:+,}{\"value\":\"$k\",\"selected\":\"$([[ $k == "$lim" ]] && echo yes)\"}"; done
 	for s in "${WC_BOARD_COLUMNS[@]}"; do cols+="${cols:+,}$(wc_js "$s")"; done
-	printf '{"handle":%s,"name":%s,"product_list":%s,"columns":[%s],"lanes":[%s],"errors":[%s]}' "$(wc_js "$h")" \
-		"$(wc_js "${WC_O[members][$mi][name]}")" "$(wc_js "$pl")" "$cols" "$lanes" "$er"
+	printf '{"handle":%s,"name":%s,"product_list":%s,"project":%s,"limit":%s,"limits":[%s],"products":[%s],"columns":[%s],"lanes":[%s],"errors":[%s]}' "$(wc_js "$h")" \
+		"$(wc_js "${WC_O[members][$mi][name]}")" "$(wc_js "$pl")" "$(wc_js "$only")" "$(wc_js "$lim")" "$lims" "$prods" "$cols" "$lanes" "$er"
 }
 
 # wc_backlog REPO: the number of the backlog ticket of the dispatcher's project that works REPO (the table maps project to repo), or nothing

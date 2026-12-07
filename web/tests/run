@@ -153,9 +153,9 @@ get /api/board/tomas
 declare -gA B; B=(); json parse B "$b" 2> /dev/null
 check "15 /api/board/tomas: the columns in flow order" '[[ $s == 200 && $(json len B .columns) == 9 && ${B[columns][0]} == backlog && ${B[columns][1]} == ready && ${B[columns][2]} == working && ${B[columns][3]} == review && ${B[columns][4]} == changes && ${B[columns][5]} == question && ${B[columns][6]} == owner && ${B[columns][7]} == blocked && ${B[columns][8]} == done ]]' "$s $b"
 check "15 the cells of every lane follow the same order" '[[ ${B[lanes][1][cells][0][state]} == backlog && ${B[lanes][1][cells][3][state]} == review && ${B[lanes][1][cells][8][state]} == done ]]' "$b"
-check "15 lanes: milestones by name, then no epic" '[[ $(json len B .lanes) == 3 && ${B[lanes][0][name]} == "<i>v2</i>" && ${B[lanes][1][name]} == v1 && ${B[lanes][2][name]} == "no epic" && ${B[lanes][2][none]} == yes ]]' "$b"
+check "15 lanes: milestones by name, then no milestone" '[[ $(json len B .lanes) == 3 && ${B[lanes][0][name]} == "<i>v2</i>" && ${B[lanes][1][name]} == v1 && ${B[lanes][2][name]} == "no milestone" && ${B[lanes][2][none]} == yes ]]' "$b"
 check "15 a ticket in a milestone sits in that lane and the right column (review, ready, done; working in another milestone, across repositories)" '[[ ${B[lanes][1][cells][3][cards][0][number]} == 4 && ${B[lanes][1][cells][1][cards][0][number]} == 6 && ${B[lanes][1][cells][8][cards][0][number]} == 3 && ${B[lanes][0][cells][2][cards][0][number]} == 1 && ${B[lanes][0][cells][2][cards][0][repo]} == acme/recipes ]]' "$b"
-check "15 a ticket without a milestone sits in no epic, in backlog when it has no agent label" '[[ ${B[lanes][2][cells][0][cards][0][number]} == 5 && $(json len B .lanes.2.cells.0.cards) == 1 ]]' "$b"
+check "15 a ticket without a milestone sits in no milestone, in backlog when it has no agent label" '[[ ${B[lanes][2][cells][0][cards][0][number]} == 5 && $(json len B .lanes.2.cells.0.cards) == 1 ]]' "$b"
 check "15 a ticket closed more than 14 days ago is left out" '[[ $b != *"landed long ago"* && $(json len B .lanes.1.cells.8.cards) == 1 ]]' "$b"
 check "15 the card: assignee, age in its state, a link built from the configured forge" '[[ ${B[lanes][1][cells][3][cards][0][assignee]} == ada && ${B[lanes][1][cells][3][cards][0][age]} == 2d && ${B[lanes][2][cells][0][cards][0][age]} == 1d && ${B[lanes][1][cells][3][cards][0][url]} == "http://127.0.0.1:$((port + 1))/acme/shell/issues/4" ]]' "$b"
 check "15 an unreadable repository is named; the board is still 200" '[[ $s == 200 && $(json len B .errors) == 1 && ${B[errors][0]} == "acme/shell-apps: the forge answered 500" ]]' "$s $b"
@@ -181,7 +181,7 @@ for v in /api/board/mira /api/board/nobody /board/NOPE "/board/%3Cscript%3E" "/b
 done
 ok "15 a handle that is not a project manager, or is malformed, is 404"
 get /board/tomas
-check "15 the board page: lanes, columns, cards linked to the forge, an unreadable repository named" '[[ $s == 200 && $b == *"no epic"* && $b == *">v1<"* && $b == *'"'"'href="http://127.0.0.1:'"'"'$((port + 1))'"'"'/acme/shell/issues/6"'"'"'* && $b == *"acme/shell-apps: the forge answered 500"* ]]' "$s $b"
+check "15 the board page: lanes, columns, cards linked to the forge, an unreadable repository named" '[[ $s == 200 && $b == *"no milestone"* && $b == *">v1<"* && $b == *'"'"'href="http://127.0.0.1:'"'"'$((port + 1))'"'"'/acme/shell/issues/6"'"'"'* && $b == *"acme/shell-apps: the forge answered 500"* ]]' "$s $b"
 check "15 the board page escapes a hostile title and a hostile milestone" '[[ $b != *"<script>alert"* && $b != *"<i>v2"* && $b == *"&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot;"* && $b == *"&lt;i&gt;v2&lt;/i&gt;"* ]]' "$b"
 check "15 the board page is plain HTML and CSS: no script, no external address" '[[ $b != *"<script"* && $b != *"https://"* ]]' "$b"
 nav=1; for v in / /chart /members /members/tomas /queue /projects /board /board/tomas; do
@@ -192,6 +192,33 @@ get /board
 check "15 /board lists the teams, each linked to its board" '[[ $s == 200 && $b == *'"'"'href="/board/tomas"'"'"'* ]]' "$s $b"
 get /api/board
 check "15 /api/board: the teams" '[[ $s == 200 && $b == *'"'"'"handle":"tomas"'"'"'* ]]' "$s $b"
+# the owner's board asks (2026-12-07): one project at a time, a limit per column with the true count and a link to all, whole cards that open the forge
+get "/api/board/tomas?project=recipes"
+B=(); json parse B "$b" 2> /dev/null
+check "15 ?project= narrows the board to that product: only its repositories, the picker marks it" '[[ $s == 200 && ${B[project]} == recipes && ${B[product_list]} == recipes && $b != *"acme/shell"* && $b == *"acme/recipes"* && $b == *"\"name\":\"recipes\",\"selected\":\"yes\""* ]]' "$s $b"
+get "/api/board/tomas?project=nothere"
+check "15 a product that is not the team s is 404" '[[ $s == 404 ]]' "$s $b"
+v=$(< "$T/forge/acme_recipes.all.json"); t=""
+for ((i = 1; i <= 14; i++)); do t+="${t:+,}{\"number\":$i,\"title\":\"t$i\",\"state\":\"open\",\"updated_at\":\"$(ago 1)\",\"labels\":[]}"; done
+printf '[%s]\n' "$t" > "$T/forge/acme_recipes.all.json"
+get "/api/board/tomas?project=recipes"
+B=(); json parse B "$b" 2> /dev/null
+check "15 a column shows 10 cards by default, counts all 14, and links to all of them" '[[ ${B[limit]} == 10 && ${B[lanes][0][cells][0][count]} == 14 && $(json len B .lanes.0.cells.0.cards) == 10 && $b == *"\"more\":\"yes\",\"hidden\":4,\"href\":\"/board/tomas?project=recipes&limit=all\""* ]]' "$b"
+get "/api/board/tomas?project=recipes&limit=all"
+B=(); json parse B "$b" 2> /dev/null
+check "15 limit=all shows every card, and no more link" '[[ $(json len B .lanes.0.cells.0.cards) == 14 && $b != *"\"more\""* ]]' "$b"
+get "/api/board/tomas?project=recipes&limit=9999x"
+B=(); json parse B "$b" 2> /dev/null
+check "15 a limit that is not a number falls back to 10" '[[ ${B[limit]} == 10 ]]' "$b"
+get "/board/tomas?project=recipes"
+check "15 the page: each card is one link to the forge, the more link, the pickers" '[[ $s == 200 && $b == *"<a class=\"tk\" href=\"http://127.0.0.1:$((port + 1))/acme/recipes/issues/1\""* && $b == *"4 more: show all"* && $b == *"<option value=\"recipes\" selected>"* && $b == *"<option value=\"10\" selected>"* ]]' "$s $b"
+printf '%s\n' "$v" > "$T/forge/acme_recipes.all.json"
+R=(); R := fetch get "http://127.0.0.1:$port/board?project=shell" -t 10 -n 2> /dev/null
+check "15 /board?project= sends you to that product s team board, narrowed to it" '[[ ${R[status]-} == 303 && ${R[headers][location]-} == "/board/tomas?project=shell" ]]' "${R[status]-} ${R[headers][location]-}"
+get "/board?project=nope"
+check "15 a product no team has is 404" '[[ $s == 404 ]]' "$s"
+get /board
+check "15 /board has a project search box listing every product" '[[ $b == *"<input name=\"project\" list=\"projects\""* && $b == *"<option value=\"shell\">"* && $b == *"<option value=\"recipes\">"* ]]' "$b"
 
 # ---- 4. safety ----
 get /static/../serve
