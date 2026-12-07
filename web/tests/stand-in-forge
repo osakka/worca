@@ -14,7 +14,7 @@ answer() {
 	read -r _ p _ <<< "$req"
 	printf '%s\n' "$p" >> "$ST/reads.log"
 	local q="" st=""; [[ $p == *\?* ]] && q=${p#*\?}; p=${p%%\?*}
-	[[ "&$q&" =~ \&state=(open|closed)\& ]] && st=${BASH_REMATCH[1]}
+	[[ "&$q&" =~ \&state=(open|closed|all)\& ]] && st=${BASH_REMATCH[1]}
 	if [[ $auth != "token read-token" ]]; then b='{"message":"token"}' n=401
 	elif [[ $p == /api/v1/repos/*/*/issues ]]; then
 		f=${p#/api/v1/repos/}; f=${f%/issues}; f=$ST/${f/\//_}

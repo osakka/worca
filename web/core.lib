@@ -188,8 +188,8 @@ wc_queue() {
 	printf '{"tickets":[%s],"errors":[%s]}' "$out" "$er"
 }
 
-# wc_issues REPO STATE LIMIT [SORT]: the one forge read of REPO's issues of STATE (open, closed), at most LIMIT, parsed into WC_L as
-# {"l":[..]}; the queue and the projects page both read through it (open, 50: the same read for both). Return 1 with WC_ERR ("REPO: why") when the forge cannot be read; the caller decides what that costs.
+# wc_issues REPO STATE LIMIT [SORT]: the one forge read of REPO's issues of STATE (open, closed, all), at most LIMIT, parsed into WC_L as
+# {"l":[..]}; the queue, the projects page and the board all read through it (open, 50: the same read for the first two). Return 1 with WC_ERR ("REPO: why") when the forge cannot be read; the caller decides what that costs.
 wc_issues() {
 	local tok
 	tok=$(< "${WC[forge][token_file]}") || { WC_ERR="$1: cannot read the forge token"; return 1; }
@@ -203,6 +203,131 @@ wc_state() {
 	local j l st=""
 	for ((j = 0; j < $(json len WC_L ".l[$1].labels"); j++)); do l=${WC_L[l][$1][labels][$j][name]}; [[ $l == agent:* ]] && st=${l#agent:}; done
 	printf '%s' "$st"
+}
+
+# wc_epoch TIMESTAMP: the seconds since 1970 of an RFC 3339 time as the forge writes it (Z or +HH:MM), in WC_EP; return 1 when it is not one
+wc_epoch() {
+	local y m d days
+	[[ ${1-} =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(Z|([+-])([0-9]{2}):([0-9]{2}))? ]] || return 1
+	y=$((10#${BASH_REMATCH[1]})) m=$((10#${BASH_REMATCH[2]})) d=$((10#${BASH_REMATCH[3]}))
+	(( m > 2 )) || y=$((y - 1))
+	days=$(( y / 400 * 146097 + (y % 400) * 365 + (y % 400) / 4 - (y % 400) / 100 + (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1 - 719468 ))
+	WC_EP=$(( days * 86400 + 10#${BASH_REMATCH[4]} * 3600 + 10#${BASH_REMATCH[5]} * 60 + 10#${BASH_REMATCH[6]} ))
+	if [[ -n ${BASH_REMATCH[8]} ]]; then
+		d=$(( 10#${BASH_REMATCH[9]} * 3600 + 10#${BASH_REMATCH[10]} * 60 ))
+		[[ ${BASH_REMATCH[8]} == + ]] && WC_EP=$((WC_EP - d)) || WC_EP=$((WC_EP + d))
+	fi
+}
+# wc_age SECONDS: "5m", "3h" or "12d", the largest whole unit
+wc_age() {
+	local s=$1
+	(( s >= 0 )) || s=0
+	if (( s < 3600 )); then printf '%sm' $((s / 60)); elif (( s < 86400 )); then printf '%sh' $((s / 3600)); else printf '%sd' $((s / 86400)); fi
+}
+
+# the board's columns in flow order: backlog (open, no agent label), the agent states, done (closed within WC_DONE_DAYS). The agent states
+# are the agent:STATE labels of org/labels.json (WC[labels]) except "approved", in the file's order, which is the flow order.
+declare -g WC_DONE_DAYS=14 WC_BOARD_LIMIT=50
+declare -ga WC_BOARD_COLUMNS=()
+
+# wc_columns: WC_BOARD_COLUMNS from the labels file; return 1 (WC_ERR) when it cannot be read
+wc_columns() {
+	local t rest; local -a C=(backlog)
+	t=$(< "${WC[labels]}") || { WC_ERR="cannot read the labels file"; return 1; }
+	rest=$t
+	while [[ $rest =~ \"agent:([a-z]+)\"[[:space:]]*: ]]; do
+		[[ ${BASH_REMATCH[1]} == approved ]] || C+=("${BASH_REMATCH[1]}")
+		rest=${rest#*"${BASH_REMATCH[0]}"}
+	done
+	(( ${#C[@]} > 1 )) || { WC_ERR="no agent states in the labels file"; return 1; }
+	WC_BOARD_COLUMNS=("${C[@]}" done)
+}
+
+# wc_boards: {"teams":[{handle, name, product_list}]}: one team per project manager of the organisation file
+wc_boards() {
+	local i j out="" pl
+	for ((i = 0; i < $(json len WC_O .members); i++)); do
+		[[ ${WC_O[members][$i][role]} == project-manager ]] || continue
+		pl=""
+		for ((j = 0; j < $(json len WC_O ".members[$i].products"); j++)); do pl+="${pl:+, }${WC_O[members][$i][products][$j]}"; done
+		[[ $pl == "*" ]] && pl="all"
+		out+="${out:+,}{\"handle\":$(wc_js "${WC_O[members][$i][handle]}"),\"name\":$(wc_js "${WC_O[members][$i][name]}"),\"product_list\":$(wc_js "$pl")}"
+	done
+	printf '{"teams":[%s]}' "$out"
+}
+
+# wc_board HANDLE: the Kanban board of the team of project manager HANDLE (every product they cover; "*" is all), or return 1 (WC_ERR):
+#   {"handle", "name", "product_list", "columns":[state..],
+#    "lanes":[{name, none ("yes" for the "no epic" lane), cells:[{state, count, cards:[{number, title, url, repo, assignee, age}]}]}], "errors":[..]}
+# A lane is one forge milestone (its title, across the team's repositories) in name order, then "no epic"; only lanes with a card show. Each
+# repository is read once through wc_issues (state=all, the WC_BOARD_LIMIT most recently updated tickets); when that many come back the
+# repository is named in errors as cut short. Open: the agent label's state, or backlog with none; an agent:approved ticket (no column)
+# is left out. Closed: done, when closed within WC_DONE_DAYS. The age is the time since the ticket was last updated (since closed, for
+# done): the forge does not record when a label was set. A repository the forge cannot read is named in errors and never fails the board.
+# Titles are the forge's, untrusted: the pages escape them.
+wc_board() {
+	local h=$1 mi=-1 i j k n r s li st ts asg ms key now cut age lanes="" cells cols="" er="" pl="" pn
+	local -a RP LN ORD
+	local -A SEEN OK CELL
+	wc_name handle "$h" || { WC_ERR="no such project manager"; return 1; }
+	for ((i = 0; i < $(json len WC_O .members); i++)); do
+		[[ ${WC_O[members][$i][handle]} == "$h" && ${WC_O[members][$i][role]} == project-manager ]] && mi=$i
+	done
+	(( mi >= 0 )) || { WC_ERR="no such project manager"; return 1; }
+	for ((j = 0; j < $(json len WC_O ".members[$mi].products"); j++)); do
+		pn=${WC_O[members][$mi][products][$j]}; pl+="${pl:+, }$pn"
+		for ((i = 0; i < $(json len WC_O .products); i++)); do
+			[[ $pn == "*" || $pn == "${WC_O[products][$i][name]}" ]] || continue
+			for ((k = 0; k < $(json len WC_O ".products[$i].repos"); k++)); do
+				r=${WC_O[products][$i][repos][$k]}
+				[[ -n ${SEEN[$r]-} ]] || { SEEN[$r]=1; RP+=("$r"); }
+			done
+		done
+	done
+	[[ $pl == "*" ]] && pl="all"
+	wc_columns || return 1
+	for s in "${WC_BOARD_COLUMNS[@]}"; do OK[$s]=1; done
+	now=${EPOCHREALTIME%.*} cut=$(( ${EPOCHREALTIME%.*} - WC_DONE_DAYS * 86400 ))
+	for r in "${RP[@]}"; do
+		wc_issues "$r" all "$WC_BOARD_LIMIT" recentupdate || { er+="${er:+,}$(wc_js "$WC_ERR")"; continue; }
+		n=$(json len WC_L .l)
+		(( n < WC_BOARD_LIMIT )) || er+="${er:+,}$(wc_js "$r: only the $WC_BOARD_LIMIT most recently updated tickets are shown")"
+		for ((i = 0; i < n; i++)); do
+			if [[ ${WC_L[l][$i][state]-open} == closed ]]; then
+				st=done; ts=${WC_L[l][$i][closed_at]-}
+				wc_epoch "$ts" && (( WC_EP >= cut )) || continue
+			else
+				st=$(wc_state "$i"); st=${st:-backlog}; ts=${WC_L[l][$i][updated_at]-}
+			fi
+			[[ -n ${OK[$st]-} ]] || continue
+			age=""; wc_epoch "$ts" && age=$(wc_age $((now - WC_EP)))
+			asg=""; [[ $(json type WC_L ".l[$i].assignee" 2> /dev/null) == object ]] && asg=${WC_L[l][$i][assignee][login]}
+			ms=""; [[ $(json type WC_L ".l[$i].milestone" 2> /dev/null) == object ]] && ms=${WC_L[l][$i][milestone][title]-}
+			li=-1; for ((j = 0; j < ${#LN[@]}; j++)); do [[ ${LN[$j]} == "$ms" ]] && li=$j; done
+			(( li >= 0 )) || { li=${#LN[@]}; LN+=("$ms"); }
+			key="$li:$st"
+			CELL[$key]="${CELL[$key]-}${CELL[$key]:+,}{\"number\":${WC_L[l][$i][number]},\"title\":$(wc_js "${WC_L[l][$i][title]}"),\"url\":$(wc_js "${WC[forge][url]}/$r/issues/${WC_L[l][$i][number]}"),\"repo\":$(wc_js "$r"),\"assignee\":$(wc_js "$asg"),\"age\":$(wc_js "$age")}"
+			CELL["$key#"]=$(( ${CELL["$key#"]-0} + 1 ))
+		done
+	done
+	# milestones in name order (insertion sort), then the "no epic" lane
+	for ((i = 0; i < ${#LN[@]}; i++)); do
+		[[ -n ${LN[$i]} ]] || continue
+		for ((j = 0; j < ${#ORD[@]}; j++)); do [[ ${LN[${ORD[$j]}]} > ${LN[$i]} ]] && break; done
+		ORD=("${ORD[@]:0:$j}" "$i" "${ORD[@]:$j}")
+	done
+	for ((i = 0; i < ${#LN[@]}; i++)); do [[ -z ${LN[$i]} ]] && ORD+=("$i"); done
+	for li in "${ORD[@]}"; do
+		cells=""
+		for s in "${WC_BOARD_COLUMNS[@]}"; do
+			cells+="${cells:+,}{\"state\":$(wc_js "$s"),\"count\":${CELL["$li:$s#"]-0},\"cards\":[${CELL[$li:$s]-}]}"
+		done
+		if [[ -n ${LN[$li]} ]]; then lanes+="${lanes:+,}{\"name\":$(wc_js "${LN[$li]}"),\"none\":\"\",\"cells\":[$cells]}"
+		else lanes+="${lanes:+,}{\"name\":\"no epic\",\"none\":\"yes\",\"cells\":[$cells]}"; fi
+	done
+	for s in "${WC_BOARD_COLUMNS[@]}"; do cols+="${cols:+,}$(wc_js "$s")"; done
+	printf '{"handle":%s,"name":%s,"product_list":%s,"columns":[%s],"lanes":[%s],"errors":[%s]}' "$(wc_js "$h")" \
+		"$(wc_js "${WC_O[members][$mi][name]}")" "$(wc_js "$pl")" "$cols" "$lanes" "$er"
 }
 
 # wc_backlog REPO: the number of the backlog ticket of the dispatcher's project that works REPO (the table maps project to repo), or nothing

@@ -138,6 +138,61 @@ declare -gA C2; C2=(); json parse C2 "$b" 2> /dev/null
 check "5 /api/chart keeps the name as data (valid JSON, the text unchanged)" '[[ $s == 200 && ${C2[people][1][team][2][name]} == "<script>alert(1)</script> & \"q\"" ]]' "$s $b"
 printf '%s\n' "$v" > "$T/org.json"
 
+# ---- 3d. the board: Worca states as columns, milestones as lanes, dates relative to now ----
+now=$EPOCHREALTIME; now=${now%.*}
+ago() { TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' $((now - $1 * 86400)); }
+# acme/shell: #4 review in v1 (hostile title), #5 no label and no milestone, #6 ready in v1, #3 closed 3 days ago in v1, #2 closed 20 days ago in v1
+printf '[{"number":4,"title":"<script>alert(1)</script> & \\"quotes\\"","state":"open","updated_at":"%s","labels":[{"name":"bug"},{"name":"agent:review"}],"assignee":{"login":"ada"},"milestone":{"title":"v1"}},{"number":5,"title":"plain backlog","state":"open","updated_at":"%s","labels":[],"assignee":null,"milestone":null},{"number":6,"title":"next up","state":"open","updated_at":"%s","labels":[{"name":"agent:ready"}],"assignee":null,"milestone":{"title":"v1"}}]' "$(ago 2)" "$(ago 1)" "$(ago 0)" > "$T/forge/acme_shell.open.json"
+printf '[{"number":3,"title":"landed","state":"closed","closed_at":"%s","updated_at":"%s","labels":[],"milestone":{"title":"v1"}},{"number":2,"title":"landed long ago","state":"closed","closed_at":"%s","labels":[],"milestone":{"title":"v1"}}]' "$(ago 3)" "$(ago 3)" "$(ago 20)" > "$T/forge/acme_shell.closed.json"
+# the board reads each repository once, state=all: the open and the closed tickets above in one answer
+v=$(< "$T/forge/acme_shell.open.json"); k=$(< "$T/forge/acme_shell.closed.json"); printf '%s,%s\n' "${v%]}" "${k#[}" > "$T/forge/acme_shell.all.json"
+# acme/recipes: a working ticket in a milestone with a hostile title
+printf '[{"number":1,"title":"cook","state":"open","updated_at":"%s","labels":[{"name":"agent:working"}],"assignee":{"login":"ada"},"milestone":{"title":"<i>v2</i>"}}]' "$(ago 5)" > "$T/forge/acme_recipes.all.json"
+: > "$T/forge/reads.log"
+get /api/board/tomas
+declare -gA B; B=(); json parse B "$b" 2> /dev/null
+check "15 /api/board/tomas: the columns in flow order" '[[ $s == 200 && $(json len B .columns) == 9 && ${B[columns][0]} == backlog && ${B[columns][1]} == ready && ${B[columns][2]} == working && ${B[columns][3]} == review && ${B[columns][4]} == changes && ${B[columns][5]} == question && ${B[columns][6]} == owner && ${B[columns][7]} == blocked && ${B[columns][8]} == done ]]' "$s $b"
+check "15 the cells of every lane follow the same order" '[[ ${B[lanes][1][cells][0][state]} == backlog && ${B[lanes][1][cells][3][state]} == review && ${B[lanes][1][cells][8][state]} == done ]]' "$b"
+check "15 lanes: milestones by name, then no epic" '[[ $(json len B .lanes) == 3 && ${B[lanes][0][name]} == "<i>v2</i>" && ${B[lanes][1][name]} == v1 && ${B[lanes][2][name]} == "no epic" && ${B[lanes][2][none]} == yes ]]' "$b"
+check "15 a ticket in a milestone sits in that lane and the right column (review, ready, done; working in another milestone, across repositories)" '[[ ${B[lanes][1][cells][3][cards][0][number]} == 4 && ${B[lanes][1][cells][1][cards][0][number]} == 6 && ${B[lanes][1][cells][8][cards][0][number]} == 3 && ${B[lanes][0][cells][2][cards][0][number]} == 1 && ${B[lanes][0][cells][2][cards][0][repo]} == acme/recipes ]]' "$b"
+check "15 a ticket without a milestone sits in no epic, in backlog when it has no agent label" '[[ ${B[lanes][2][cells][0][cards][0][number]} == 5 && $(json len B .lanes.2.cells.0.cards) == 1 ]]' "$b"
+check "15 a ticket closed more than 14 days ago is left out" '[[ $b != *"landed long ago"* && $(json len B .lanes.1.cells.8.cards) == 1 ]]' "$b"
+check "15 the card: assignee, age in its state, a link built from the configured forge" '[[ ${B[lanes][1][cells][3][cards][0][assignee]} == ada && ${B[lanes][1][cells][3][cards][0][age]} == 2d && ${B[lanes][2][cells][0][cards][0][age]} == 1d && ${B[lanes][1][cells][3][cards][0][url]} == "http://127.0.0.1:$((port + 1))/acme/shell/issues/4" ]]' "$b"
+check "15 an unreadable repository is named; the board is still 200" '[[ $s == 200 && $(json len B .errors) == 1 && ${B[errors][0]} == "acme/shell-apps: the forge answered 500" ]]' "$s $b"
+n=0; k=0; z=0; while read -r v; do
+	[[ $v == "/api/v1/repos/acme/shell/issues?"* ]] && n=$((n + 1))
+	[[ $v == "/api/v1/repos/acme/recipes/issues?"* ]] && k=$((k + 1))
+	[[ $v == *"state=closed"* ]] && z=$((z + 1))
+done < "$T/forge/reads.log"
+check "15 per page load a repository is read once, open and closed tickets together" '(( n == 1 && k == 1 && z == 0 ))' "shell: $n, recipes: $k, closed reads: $z"
+want=""; for v in "${WA[@]}"; do want+=" $v"; done; got=""; for ((i = 1; i < 8; i++)); do got+=" ${B[columns][$i]}"; done
+same=1; for v in "${WA[@]}"; do [[ "$got " == *" $v "* ]] || same=0; done; (( ${#WA[@]} == 7 )) || same=0
+check "15 the agent columns are the agent states of org/labels.json without approved" '(( same ))' "$want | $got"
+# a read that fills the limit is named on the page
+v=$(< "$T/forge/acme_recipes.all.json"); t=""
+for ((i = 1; i <= 50; i++)); do t+="${t:+,}{\"number\":$i,\"title\":\"t\",\"state\":\"open\",\"updated_at\":\"$(ago 1)\",\"labels\":[]}"; done
+printf '[%s]\n' "$t" > "$T/forge/acme_recipes.all.json"
+get /api/board/tomas
+check "15 a repository with as many tickets as the limit is named as cut short" '[[ $s == 200 && $b == *"acme/recipes: only the 50 most recently updated tickets are shown"* ]]' "$s $b"
+printf '%s\n' "$v" > "$T/forge/acme_recipes.all.json"
+for v in /api/board/mira /api/board/nobody /board/NOPE "/board/%3Cscript%3E" "/board/a%2Fb"; do
+	get "$v"
+	[[ $s == 404 ]] || bad "15 $v: 404 (got $s)" "$b"
+done
+ok "15 a handle that is not a project manager, or is malformed, is 404"
+get /board/tomas
+check "15 the board page: lanes, columns, cards linked to the forge, an unreadable repository named" '[[ $s == 200 && $b == *"no epic"* && $b == *">v1<"* && $b == *'"'"'href="http://127.0.0.1:'"'"'$((port + 1))'"'"'/acme/shell/issues/6"'"'"'* && $b == *"acme/shell-apps: the forge answered 500"* ]]' "$s $b"
+check "15 the board page escapes a hostile title and a hostile milestone" '[[ $b != *"<script>alert"* && $b != *"<i>v2"* && $b == *"&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot;"* && $b == *"&lt;i&gt;v2&lt;/i&gt;"* ]]' "$b"
+check "15 the board page is plain HTML and CSS: no script, no external address" '[[ $b != *"<script"* && $b != *"https://"* ]]' "$b"
+nav=1; for v in / /chart /members /members/tomas /queue /projects /board /board/tomas; do
+	get "$v"; [[ $s == 200 && $b == *'href="/board">Board'* ]] || { nav=0; echo "       no Board link on $v ($s)"; }
+done
+check "15 Board is in the navigation of every page" '(( nav ))'
+get /board
+check "15 /board lists the teams, each linked to its board" '[[ $s == 200 && $b == *'"'"'href="/board/tomas"'"'"'* ]]' "$s $b"
+get /api/board
+check "15 /api/board: the teams" '[[ $s == 200 && $b == *'"'"'"handle":"tomas"'"'"'* ]]' "$s $b"
+
 # ---- 4. safety ----
 get /static/../serve
 check "4 nothing above the static folder" '[[ $s == 404 ]]' "$s"

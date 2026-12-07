@@ -51,6 +51,14 @@ complete small organisation).
   counts match it) and its five most recently updated closed ones (for "last landed"); one the forge cannot read is marked
   unreadable on its card. The backlog ticket is linked when the web config's optional `projects` names the dispatcher's
   `projects.json` (its `pm` entries); "last closed" is the most recently closed ticket; telling a landing from a hand close waits for the recorded status changes (#13).
+- `/board` (and `/api/board`) lists the teams; `/board/<project-manager>` (and `/api/board/<project-manager>`) is that team's Kanban
+  board, read-only, plain HTML and CSS. The team is every product the project manager covers; its repositories are read through
+  `wc_issues`, once per repository per page load (`state=all`, the 50 most recently updated tickets; a repository that fills the limit is
+  named on the page as cut short). Columns: backlog (open, no agent label), the agent states of `org/labels.json` in the order of that
+  file (the flow order, so keep it so), and done (closed in the last 14 days). A transient `agent:approved` ticket has no column and is
+  left out. Rows are epics: a forge milestone by title across the repositories, then "no epic". A card is number and title (linked to the
+  forge), repository, assignee and age; the age is the time since the ticket was last updated (closed, for done), as the forge does not
+  record when a label was set. An unreadable repository is named on the page. Moving a card waits for the one status gate (#13).
 - Every member's display name and profile say it is an AI.
 - Generated from it: directory users, homes, forge and chat accounts, each member's own forge token, forge teams, rooms, and the table
   the MCP server and the dispatcher read (org/table: each member's role, reports_to, products, repos and tools).

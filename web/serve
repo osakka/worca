@@ -3,7 +3,7 @@
 # (web/core.lib). Login is the site's directory; only the "viewers" group may look (WS["groups"]).
 #   web/serve CONFIG          (see web/core.lib for CONFIG)
 #   web/serve CONFIG --test   for the tests only: no login, and refused unless it listens on 127.0.0.1
-# Pages: / /chart /members /members/HANDLE /queue /projects, and /api/org /chart /members /members/HANDLE /queue /projects.
+# Pages: / /chart /members /members/HANDLE /queue /projects /board /board/HANDLE, and /api/org /chart /members /members/HANDLE /queue /projects /board /board/HANDLE.
 # Nothing private is in web/static (webserve serves it without a login). Ticket titles are the forge's: templates use {{x}} only.
 app worca-web 0.1.0
 strict
@@ -19,7 +19,8 @@ here=${0%/*}
 . "$here/core.lib"
 json parse WC < "$conf" || { echo "web/serve: $conf is not JSON" >&2; exit 1; }
 die() { echo "web/serve: $1" >&2; exit 1; }
-for d in organization table; do [[ -r ${WC[$d]-} ]] || die "cannot read $d (${WC[$d]-unset})"; done
+[[ -n ${WC[labels]-} ]] || WC[labels]="$here/../org/labels.json"
+for d in organization table labels; do [[ -r ${WC[$d]-} ]] || die "cannot read $d (${WC[$d]-unset})"; done
 [[ -r ${WC[forge][token_file]-} ]] || die "cannot read the forge token file"
 
 # route options: every page and API route needs a login and, when set, the viewers group; --test opens them on loopback only
@@ -63,6 +64,10 @@ api_projects() { loaded || return 0; api "$(wc_projects)"; }
 api_org() { loaded || return 0; api "$(wc_overview)"; }
 api_members() { loaded || return 0; api "$(wc_members)"; }
 api_member() { loaded || return 0; o=$(wc_member "${WS["param"]["handle"]}") || { webserve error 404 "no such member"; return 0; }; api "$o"; }
+page_boards() { loaded || return 0; show boards "$(wc_boards)"; }
+page_board() { loaded || return 0; o=$(wc_board "${WS["param"]["handle"]}") || { webserve error 404 "no such project manager"; return 0; }; show board "$o"; }
+api_boards() { loaded || return 0; api "$(wc_boards)"; }
+api_board() { loaded || return 0; o=$(wc_board "${WS["param"]["handle"]}") || { webserve error 404 "no such project manager"; return 0; }; api "$o"; }
 api_queue() { loaded || return 0; o=$(wc_queue) || { webserve error 502 "$WC_ERR"; return 0; }; api "$o"; }
 
 webserve on GET / page_home "${RO[@]}"
@@ -71,6 +76,10 @@ webserve on GET /members page_members "${RO[@]}"
 webserve on GET /members/{handle} page_member "${RO[@]}"
 webserve on GET /queue page_queue "${RO[@]}"
 webserve on GET /projects page_projects "${RO[@]}"
+webserve on GET /board page_boards "${RO[@]}"
+webserve on GET /board/{handle} page_board "${RO[@]}"
+webserve on GET /api/board api_boards -a "${RO[@]}"
+webserve on GET /api/board/{handle} api_board -a "${RO[@]}"
 webserve on GET /api/projects api_projects -a "${RO[@]}"
 webserve on GET /api/org api_org -a "${RO[@]}"
 webserve on GET /api/chart api_chart -a "${RO[@]}"
