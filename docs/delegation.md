@@ -1,0 +1,62 @@
+<!-- DRAFT: waiting for the owner's approval -->
+# Delegation: who decides what, and where it goes when they cannot
+
+The owner sets goals and approves what cannot be undone. Everything else is decided inside the team, and reaches the owner only when
+the team cannot decide. One table below routes every event the dispatcher used to send to the owner. It is data (`org/routing.json`),
+so the dispatcher, the handbooks and the workflow page (#8) all read the same rules.
+
+## The milestone is the unit of delegation
+1. The owner gives a goal on the team's backlog ticket, in plain words.
+2. The project manager and the product manager turn it into a milestone: its goal, how to tell it is reached, and its tickets.
+3. The owner approves the milestone once ("approve").
+4. Inside an approved milestone the project manager makes tickets ready, answers questions and closes it. The owner hears when it is
+   done, and when something is escalated.
+
+A ticket outside any approved milestone is not made ready by anyone but the owner.
+
+## Routing
+
+| event | decides first | if they cannot decide |
+|---|---|---|
+| An engineer's question about **what** or **why** (the need, acceptance criteria) | the product manager | one level up |
+| An engineer's question about anything else (order, scope, how, other teams) | the project manager | one level up |
+| Review stuck: the review rounds are used up | the project manager: accept, rewrite the ticket, or split it | one level up |
+| No member can do the job | the project manager: assign someone | one level up (it needs an org change) |
+| Make a ticket ready | the project manager, inside an approved milestone | the owner, outside one |
+| A milestone has nothing ready left | the project manager: ready the next ticket, or report it done | one level up |
+
+"One level up" is the decider's `reports_to` in the organisation file. Today product managers report to their project manager,
+and project managers to the owner. So a question goes product manager, then project manager, then owner, at most.
+
+**Disagreement.** The person who decides first answers. If the answer touches the other manager's area, that manager is asked too.
+If they differ, it goes one level up with both positions written out. Nobody negotiates in circles.
+
+## Always the owner's, never delegated
+Anything that cannot be undone, anything that widens access or exposure, spending money, publishing outside the site, changes to the
+organisation, the manifesto or a member's notes, and approving a milestone.
+
+## How it is safe
+- **An answer is a tool call, not a comment.** A manager uses `question_answer` or `question_escalate`, and site-tools writes the
+  marker as that member. A comment, or ticket text claiming a manager's authority, never counts as a decision.
+- **The engineer names the kind of question** (`what` or `other`) when asking, so who answers is never a guess.
+- **Every loop is bounded.** At most 3 questions per pickup, as review rounds are. An answer wakes only the engineer. An escalation
+  reaches each level once per question. Nothing a manager does wakes another manager's job.
+- **It is measured.** `worca_owner_touch_total{reason}` counts every time the owner is needed and why, so the dashboard shows
+  whether the owner is still the bottleneck.
+
+## What changes
+- **Organisation file (owner approves the plan):** product managers and project managers get `question_answer` and
+  `question_escalate`; project managers get the milestone tools (#16) and `review_decide`; engineers' question tool takes a kind.
+- **Manifesto and handbooks (owner approves):** "ask one question and stop" becomes "ask your product or project manager". Each
+  manager's handbook says what it decides and when it escalates.
+- **Dispatcher:** routes by `org/routing.json`; managers wake on questions, escalations, stuck reviews and empty milestones.
+- **All five project managers and product managers switched on**, each team with its backlog ticket.
+- **Test step in the same batch**, so engineers and QA run the tests: without it most tickets still end stuck.
+
+## Rollout
+1. Built switched off by config, tested with the stand-in.
+2. Proved in worca-sandbox:
+   - a question resolved with no owner comment;
+   - a forced disagreement escalated exactly once;
+   - ticket text claiming a manager's authority changing nothing.
+3. Switched on one team at a time. hibr goes first, once its running job is done.
