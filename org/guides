@@ -1,0 +1,54 @@
+#!/usr/bin/hibr
+# org/guides: the one file the runner reads for how members work, made from an organisation file that passes org/check.
+#   org/guides ORG-FILE NOTES-DIR [GUIDES-DIR]
+#     -> {"manifesto": TEXT, "handbooks": {ROLE: TEXT}, "members": {HANDLE: TEXT}}   (one line)
+# GUIDES-DIR (default: this repository) holds manifesto.md and roles/ROLE.md. NOTES-DIR is the site's: one HANDLE.md per member
+# with what that member has learned (a member may have none).
+# A file whose first line is the DRAFT marker is left out, so no job reads text the owner has not approved. "members" stays empty
+# until the manifesto is approved: who a member is (name, role, personality, job description, from the organisation file) and its
+# notes reach its jobs only from then on.
+# Refused: a notes file for a handle that is not a generated member, a missing or draft handbook for a role whose job prompt it is
+# (project-manager, qa), and a result over 60000 bytes (a deployment file holds at most 64 KiB).
+app worca-org-guides 1.0.0
+strict
+need bytes
+declare -g org=${1:?usage: org/guides ORG-FILE NOTES-DIR [GUIDES-DIR]} notes=${2:?usage: org/guides ORG-FILE NOTES-DIR [GUIDES-DIR]} dir
+declare -g here=${0%/*}/.. f t h r m i n out
+declare -gA O B MEM
+dir=${3:-$here}
+DRAFT='<!-- DRAFT'
+fail() { echo "org/guides: $*" >&2; exit 1; }
+# approved FILE: its text, or return 1 when it is missing or a draft
+approved() { [[ -f $1 ]] || return 1; IFS= read -r -d "" t < "$1"; [[ $t != "$DRAFT"* ]] || return 1; t=${t%$'\n'}; }
+
+"$here/org/check" "$org" > /dev/null 2>&1 || fail "$org does not pass org/check"
+json parse O < "$org"
+json parse B '{"manifesto":"","handbooks":{},"members":{}}'
+for f in "$dir"/roles/*.md; do
+	r=${f##*/}; r=${r%.md}
+	approved "$f" && json set B ".handbooks.$r" "$t" -s
+done
+for r in project-manager qa; do [[ -n ${B[handbooks][$r]-} ]] || fail "roles/$r.md is missing or a draft: it is the $r job's prompt"; done
+for ((m = 0; m < $(json len O .members); m++)); do
+	[[ ${O[members][$m][role]} == maintainer ]] || MEM[${O[members][$m][handle]}]=$m
+done
+for f in "$notes"/*.md; do
+	[[ -e $f ]] || continue
+	h=${f##*/}; h=${h%.md}
+	[[ -n ${MEM[$h]-} ]] || fail "$f: $h is not a generated member of $org"
+done
+if approved "$dir/manifesto.md"; then
+	json set B .manifesto "$t" -s
+	for ((i = 0; i < $(json len O .members); i++)); do
+		h=${O[members][$i][handle]}
+		[[ -n ${MEM[$h]-} ]] || continue
+		out="You are ${O[members][$i][name]} ($h), ${O[members][$i][role]}. Personality: ${O[members][$i][personality]}"
+		[[ -z ${O[members][$i][job_description]-} ]] || out+=$'\n'"Job description: ${O[members][$i][job_description]}"
+		approved "$notes/$h.md" && out+=$'\n\n'"WHAT YOU HAVE LEARNED (your notes, approved by the owner):"$'\n'"$t"
+		json set B ".members.$h" "$out" -s
+	done
+fi
+out=$(json emit B)
+n := bytes len "$out"
+(( n <= 60000 )) || fail "the result is $n bytes, over 60000"
+printf '%s\n' "$out"

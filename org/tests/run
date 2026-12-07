@@ -136,5 +136,34 @@ f='"room": "#shell", "deploys": false' r='"room": "#shell", "deploys": false, "l
 printf '%s\n' "${ex/"$f"/"$r"}" > "$T/qa.json"
 TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/qa.json")"
 if [[ ${TP[projects][shell][owner_lands]-} == false ]]; then ok "table: lands qa lets QA's approval land"; else bad "table lands qa" "$(json emit TP)"; fi
+# org/guides: the bundle the runner reads. With this repository's files: today's handbooks, drafts left out, no member text until the
+# manifesto is approved
+declare -gA GU
+mkdir -p "$T/notes" "$T/g/roles"
+out=$(PATH=/nonexistent "$HIBR" "$here/org/guides" "$T/ex.json" "$T/notes" 2>&1); rc=$?
+GU=(); json parse GU "$out" 2> /dev/null
+v=$(< "$here/roles/qa.md")
+if [[ $rc == 0 && ${GU[handbooks][qa]-} == "$v" && -n ${GU[handbooks][project-manager]-} && ${GU[manifesto]-x} == "" && $(json len GU .members) == 0 ]]; then ok "guides: the QA handbook word for word; a draft manifesto adds nothing"; else bad "guides from the repository" "rc=$rc $out"; fi
+d=0; for f in "$here"/roles/*.md; do v=$(< "$f"); [[ $v == "<!-- DRAFT"* ]] || continue; r=${f##*/}; [[ -z ${GU[handbooks][${r%.md}]-} ]] || d=1; done
+if (( d == 0 )); then ok "guides: a draft handbook is left out"; else bad "guides: a draft handbook was included" "$out"; fi
+# an approved manifesto: each generated member gets who it is and its approved notes; maintainers get nothing
+for f in "$here"/roles/*.md; do v=$(< "$f"); v=${v#"<!-- DRAFT"*$'\n'}; printf '%s\n' "$v" > "$T/g/roles/${f##*/}"; done
+printf '%s\n' "Tickets are the work." > "$T/g/manifesto.md"
+printf '%s\n' "Quote plainly." > "$T/notes/ada.md"
+printf '%s\n' "<!-- DRAFT: not yet" "Unapproved lesson." > "$T/notes/greta.md"
+out=$(PATH=/nonexistent "$HIBR" "$here/org/guides" "$T/ex.json" "$T/notes" "$T/g" 2>&1); rc=$?
+GU=(); json parse GU "$out" 2> /dev/null
+if [[ $rc == 0 && ${GU[manifesto]-} == "Tickets are the work." && ${GU[members][ada]-} == "You are Ada Lind (ada), engineer. Personality: "*"Quote plainly." && ${GU[members][greta]-} != *"Unapproved"* && -n ${GU[members][greta]-} ]]; then ok "guides: approved, a member gets who it is and its approved notes, never a draft"; else bad "guides approved" "rc=$rc $out"; fi
+# refused: notes for someone who is not a member, a missing QA handbook, a bundle too big for a deployment file
+mkdir -p "$T/notes2"; printf '%s\n' "x" > "$T/notes2/mallory.md"
+out=$(PATH=/nonexistent "$HIBR" "$here/org/guides" "$T/ex.json" "$T/notes2" "$T/g" 2>&1); rc=$?
+if [[ $rc != 0 && $out == *"mallory is not a generated member"* ]]; then ok "guides: notes for someone who is not a member are refused"; else bad "guides: unknown notes" "rc=$rc $out"; fi
+v=$(< "$T/g/roles/qa.md"); printf '%s\n' "<!-- DRAFT: pulled" "$v" > "$T/g/roles/qa.md"
+out=$(PATH=/nonexistent "$HIBR" "$here/org/guides" "$T/ex.json" "$T/notes" "$T/g" 2>&1); rc=$?
+if [[ $rc != 0 && $out == *"qa.md is missing or a draft"* ]]; then ok "guides: a QA handbook that is a draft is refused (it is the review's prompt)"; else bad "guides: draft QA handbook" "rc=$rc $out"; fi
+printf '%s\n' "$v" > "$T/g/roles/qa.md"
+big=""; for ((i = 0; i < 700; i++)); do big+="$(printf '%099d' 0)"$'\n'; done; printf '%s' "$big" > "$T/g/manifesto.md"
+out=$(PATH=/nonexistent "$HIBR" "$here/org/guides" "$T/ex.json" "$T/notes" "$T/g" 2>&1); rc=$?
+if [[ $rc != 0 && $out == *"over 60000"* ]]; then ok "guides: a bundle too big for a deployment file is refused"; else bad "guides: size" "rc=$rc ${out:0:200}"; fi
 echo "$passes passed, $fails failed (files in $T)"
 (( fails == 0 ))

@@ -25,6 +25,8 @@ for a in "$@"; do
 		*) echo "error: unknown option '$a'" >&2; exit 1 ;;
 	esac
 done
+# every prompt is kept for the tests (TEST_DIR/prompts.log, one after another, each ended by a line ===END===)
+[[ -z ${TEST_DIR-} ]] || printf '%s\n===END===\n' "$prompt" >> "$TEST_DIR/prompts.log"
 # a worker gets its per-job MCP config with its key; a reviewer gets none
 if [[ $prompt == "You are a worker agent"* ]]; then
 	[[ -n $mcpcfg && -r $mcpcfg && $(< "$mcpcfg") == *'"Authorization":"Bearer '* ]] || { echo "stand-in: a worker started without its MCP config" >&2; exit 1; }

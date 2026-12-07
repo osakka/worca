@@ -92,11 +92,19 @@ PIDS+=($!)
 SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members \
 	PATH=$T/bin "$MCPBIN" serve http --tools "$here/site-tools.hibr" --listen 127.0.0.1:$((port + 1)) --tokens "$T/tokens" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/at$$" > "$T/mcp.log" 2>&1 &
 PIDS+=($!)
+# the guides (org/guides) from the example organisation, with an approved manifesto and handbooks, and notes for ada and greta:
+# a job gets its own member's notes and nobody else's
+mkdir -p "$T/guides/roles" "$T/notes"
+for f in "$here"/../roles/*.md; do v=$(< "$f"); v=${v#"<!-- DRAFT"*$'\n'}; printf '%s\n' "$v" > "$T/guides/roles/${f##*/}"; done
+printf '%s\n' "MANIFESTO-MARK: tickets are the work." > "$T/guides/manifesto.md"
+printf '%s\n' "ADA-LESSON: quote test descriptions plainly." > "$T/notes/ada.md"
+printf '%s\n' "GRETA-LESSON: one round, all points." > "$T/notes/greta.md"
+"$HIBR" "$here/../org/guides" "$here/../org/example.json" "$T/notes" "$T/guides" > "$T/guides.json" || { echo "org/guides failed"; exit 1; }
 runner() {
 	# runner work|review
 	local key=runner.r1 w=$T/work-r
 	[[ $1 == review ]] && { key=reviewer.v1; w=$T/work-v; }
-	RUNNER_KEY_FILE=$T/tokens/$key RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$w CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1
+	RUNNER_GUIDES=$T/guides.json RUNNER_KEY_FILE=$T/tokens/$key RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$w CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1
 }
 for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 1))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && break; sleepms 200; done
 (( i < 50 )) || { echo "site-tools did not start: $(< "$T/mcp.log")"; exit 1; }
@@ -110,6 +118,10 @@ check "1 main has the change" '[[ $(git -C "$T/forge/o/r.git" show main:test.txt
 check "1 patch, review and landing comments" '[[ $(comments 1) == *"agent-patch"*"agent-review"*"Landed on main"* ]]'
 check "1 members act as themselves: the engineer posted the patch, QA the review; it was picked up for the engineer" '[[ $(author_of 1 "<!-- agent-patch -->") == ada && $(author_of 1 "<!-- agent-review -->") == greta && $(comments 1) == *"Picked up by the dispatcher for ada"* ]]'
 
+# the prompts of ticket 1: the work job (ada) and the review (greta), each with the manifesto, its own handbook and its own notes only
+IFS= read -r -d "" pl < "$T/prompts.log"; wp=${pl%%$'\n===END==='*}; rv=${pl#*$'\n===END===\n'}; rv=${rv%%$'\n===END==='*}
+check "1 the work prompt: the runner's rules first, then the manifesto, the engineer handbook and ada's notes, not greta's" '[[ $wp == "You are a worker agent"* && $wp == *MANIFESTO-MARK*"# Engineer"*"You are Ada Lind (ada), engineer"*ADA-LESSON*"TICKET #1"* && $wp != *GRETA-LESSON* ]]' "$wp"
+check "1 the review prompt: the QA handbook word for word, then the manifesto and greta's notes, not ada's" '[[ $rv == "# The review bar"* && $rv == *MANIFESTO-MARK*"You are Greta Holm (greta), qa"*GRETA-LESSON*"TICKET #1"* && $rv != *ADA-LESSON* && $rv != *"YOUR HANDBOOK"* ]]' "$rv"
 # ---- 2. ready set by someone untrusted: ignored ----
 issue 2 '[[change]]' agent:ready mallory
 rounds 1

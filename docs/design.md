@@ -10,6 +10,7 @@ owner keeps control; inside it, staff act freely.
 | what a product is: mission, vision, non-goals, what each repo does, how a change is checked | `PRODUCT.md` in the product's first repo | the product's PM (mission and vision with the owner) |
 | how every member works and talks | `manifesto.md` (this repo) | the owner |
 | how a role works | `roles/<role>.md` (this repo) | the owner |
+| what one member has learned | its notes file, `HANDLE.md` in the site's notes folder | the owner (the member drafts) |
 | the work: what, why, status, history | tickets on the forge | the product team |
 | how a product is built | the architecture doc in the product repo | the architect |
 | login and full name | the directory, generated from the organisation file | generated |
@@ -112,7 +113,13 @@ No member keeps private memory. What a role knows is written down: PRODUCT.md, t
 starts fresh from them, so any member, or any model, can pick it up.
 
 Lessons from talks with the owner are written down the same way. Who a member is (its personality and skills) lives in its entry in
-the organisation file; what a role knows lives in its role's handbook and the product's docs. A member drafts the change from the
+the organisation file; what a role knows lives in its role's handbook and the product's docs; what one member has learned (from a
+review, a mistake, a talk) lives in its notes file, in the site's repository.
+
+Jobs read all of it through one file: `org/guides` bundles the manifesto, the handbooks and every member's entry and notes, and the
+runner adds to each job the manifesto, its role's handbook and its own member's text, never another member's. A file that starts
+with the `<!-- DRAFT` line is left out, and member text is added only once the manifesto is approved, so nothing reaches a job before
+the owner has read it. A member drafts the change from the
 talk, or the owner writes it; either way it changes nothing until the owner approves it, and then every later job starts from it.
 Chat text never changes a member by itself: in a shared room others write too, and an approved, written change can be read and undone.
 
