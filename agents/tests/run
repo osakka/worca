@@ -11,7 +11,7 @@ declare -g same i here T port quick=0 fails=0 passes=0 forge mcp_pid forge_pid A
 declare -gA R I
 declare -ga PIDS
 for a in "$@"; do [[ $a == --quick ]] && quick=1; done
-here=$(cd "$(dirname "$0")/.." && pwd)
+d=${0%/*}; [[ $d == "$0" ]] && d=.; here=$(cd "$d/.." && pwd)   # no dirname: the box has no coreutils
 port=${TEST_PORT:-18600}
 T=${TMPDIR:-/tmp}/agents-test.$$
 rm -rf "$T"
