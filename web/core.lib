@@ -49,7 +49,8 @@ wc_title() { local r=${WC_O[members][$1][role]} t=${WC_O[members][$1][title]-}; 
 wc_landing() {
 	local w="the owner"
 	[[ ${WC_O[products][$1][lands]-owner} == qa ]] && w="QA"
-	[[ ${WC_O[products][$1][deploys]} == true ]] && w="nobody: landing deploys"
+	# a product that deploys lands only after the owner approves that exact change (docs/design.md), whatever lands says
+	[[ ${WC_O[products][$1][deploys]} == true ]] && w="the owner"
 	printf '%s' "$w"
 }
 
@@ -178,7 +179,6 @@ wc_queue() {
 		wc_issues "$repo" open 50 || { er+="${er:+,}$(wc_js "$WC_ERR")"; continue; }
 		n=$(json len WC_L .l)
 		for ((i = 0; i < n; i++)); do
-			[[ ${WC_L[l][$i][state]-open} != closed ]] || continue
 			st=$(wc_state "$i")
 			[[ -n $st ]] || continue
 			asg=""; [[ $(json type WC_L ".l[$i].assignee" 2> /dev/null) == object ]] && asg=${WC_L[l][$i][assignee][login]}
@@ -262,7 +262,6 @@ wc_projects() {
 			if wc_issues "$r" open 50; then
 				t=$(json len WC_L .l)
 				for ((m = 0; m < t; m++)); do
-					[[ ${WC_L[l][$m][state]-open} != closed ]] || continue
 					s=$(wc_state "$m")
 					[[ -n $s && -n ${CN[$s]-} ]] || continue
 					CN[$s]=$(( CN[$s] + 1 ))

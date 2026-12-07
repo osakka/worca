@@ -49,7 +49,7 @@ complete small organisation).
   repository is read from the forge twice per page load through `wc_issues`: its open tickets (the same read as `/queue`, so the
   counts match it) and its five most recently updated closed ones (for "last landed"); one the forge cannot read is marked
   unreadable on its card. The backlog ticket is linked when the web config's optional `projects` names the dispatcher's
-  `projects.json` (its `pm` entries); "last landed" is the most recently closed ticket (only landing closes tickets in the flow).
+  `projects.json` (its `pm` entries); "last closed" is the most recently closed ticket; telling a landing from a hand close waits for the recorded status changes (#13).
 - Every member's display name and profile say it is an AI.
 - Generated from it: directory users, homes, forge and chat accounts, each member's own forge token, forge teams, rooms, and the table
   the MCP server and the dispatcher read (org/table: each member's role, reports_to, products, repos and tools).
