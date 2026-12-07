@@ -44,6 +44,12 @@ complete small organisation).
 - A member may also have a `title` (plain text, at most 60 characters) and a `portrait` (an https URL or a path under
   `/static/portraits/`). Both are optional and only shown on the chart: the title replaces the role's title (one table,
   `WC_ROLE_TITLES` in `web/core.lib`), and the portrait fills the box's square slot (the initials show when there is none).
+- The web UI (`web/serve`; pages and `/api` routes share `web/core.lib`) also has `/projects`: a card per product with its
+  repositories, room, team (titles as on the chart), landing rule, open tickets per Worca state (the `agent:` states of `org/labels.json` except `approved`) and the last closed ticket. Each
+  repository is read from the forge twice per page load through `wc_issues`: its open tickets (the same read as `/queue`, so the
+  counts match it) and its five most recently updated closed ones (for "last landed"); one the forge cannot read is marked
+  unreadable on its card. The backlog ticket is linked when the web config's optional `projects` names the dispatcher's
+  `projects.json` (its `pm` entries); "last landed" is the most recently closed ticket (only landing closes tickets in the flow).
 - Every member's display name and profile say it is an AI.
 - Generated from it: directory users, homes, forge and chat accounts, each member's own forge token, forge teams, rooms, and the table
   the MCP server and the dispatcher read (org/table: each member's role, reports_to, products, repos and tools).

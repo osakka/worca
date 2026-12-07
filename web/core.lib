@@ -10,10 +10,16 @@
 #                      "as": "cn=SERVICE,ou=svc-accounts,ou=users,dc=...", "passfile": "/path/0600", "group": "ou=groups,dc=..." },
 #         (a user's DN is found by searching "find" as the read-only service account "as", whose password is in "passfile";
 #          or, when every DN has one shape, "user": "cn=%s,ou=...,dc=..." in place of find/filter/as/passfile)
-#       "viewers": "staff" }   (the directory group whose members may look; empty: any logged-in user)
+#       "viewers": "staff",   (the directory group whose members may look; empty: any logged-in user)
+#       "projects": "/path/projects.json" }   (optional: the dispatcher's file; its "pm" backlog tickets are linked on /projects)
 # A name that comes from a URL is checked against org/check's rule for its kind before it is looked up; ticket text is never trusted.
-declare -gA WC WC_O WC_T WC_R
+declare -gA WC WC_O WC_T WC_R WC_L WC_P
 declare -g WC_ERR=""
+# the Worca states the projects page counts, in the order it shows them: the agent:STATE labels of org/labels.json except "approved" (a
+# moment between the owner's word and the landing, not a place a ticket waits; web/tests/run compares this list with the file);
+# and the roles of a product's team on its card, in the order it shows them (the assistant serves everyone and is not on a team)
+declare -ga WC_STATES=(ready working review changes owner blocked question)
+declare -ga WC_TEAM_ROLES=(project-manager product-manager architect qa engineer)
 # the role titles, in the legend's order: the one table for the chart's boxes (wc_person) and its legend (wc_chart).
 # org/check holds which roles exist; a role missing here shows under its own name.
 declare -ga WC_ROLE_TITLES=("project-manager:Project Manager" "product-manager:Product Manager" "architect:Architect" "engineer:Engineer"
@@ -32,6 +38,19 @@ wc_load() {
 	WC_O=(); WC_T=()
 	json parse WC_O < "${WC[organization]}" 2> /dev/null || { WC_ERR="cannot read the organisation file"; return 1; }
 	json parse WC_T < "${WC[table]}" 2> /dev/null || { WC_ERR="cannot read the table"; return 1; }
+	# the dispatcher's projects.json, when the config names it ("projects"): only its "pm" backlog tickets are read, for the projects page
+	WC_P=()
+	[[ -z ${WC[projects]-} ]] || json parse WC_P < "${WC[projects]}" 2> /dev/null || { WC_ERR="cannot read the projects file"; return 1; }
+}
+
+# wc_title I: the title of member number I as the chart shows it: the member's own, else its role's
+wc_title() { local r=${WC_O[members][$1][role]} t=${WC_O[members][$1][title]-}; printf '%s' "${t:-${WC_TITLE[$r]-$r}}"; }
+# wc_landing I: who lands a change of product number I, as text
+wc_landing() {
+	local w="the owner"
+	[[ ${WC_O[products][$1][lands]-owner} == qa ]] && w="QA"
+	[[ ${WC_O[products][$1][deploys]} == true ]] && w="nobody: landing deploys"
+	printf '%s' "$w"
 }
 
 # wc_overview: {"owner", "products":[{name, repos:[..], repo_list, room, deploys, lands, landing}], "roles":[{name, count}], "members": N,
@@ -42,8 +61,8 @@ wc_overview() {
 	for ((i = 0; i < $(json len WC_O .products); i++)); do
 		rs="" rl=""
 		for ((j = 0; j < $(json len WC_O ".products[$i].repos"); j++)); do rs+="${rs:+,}$(wc_js "${WC_O[products][$i][repos][$j]}")"; rl+="${rl:+, }${WC_O[products][$i][repos][$j]}"; done
-		k=owner w="the owner"; [[ ${WC_O[products][$i][lands]-owner} == qa ]] && { k=qa; w="QA"; }
-		[[ ${WC_O[products][$i][deploys]} == true ]] && w="nobody: landing deploys"
+		k=owner; [[ ${WC_O[products][$i][lands]-owner} == qa ]] && k=qa
+		w=$(wc_landing "$i")
 		p+="${p:+,}{\"name\":$(wc_js "${WC_O[products][$i][name]}"),\"repos\":[$rs],\"repo_list\":$(wc_js "$rl"),\"room\":$(wc_js "${WC_O[products][$i][room]}"),\"deploys\":${WC_O[products][$i][deploys]},\"lands\":\"$k\",\"landing\":$(wc_js "$w")}"
 	done
 	n=$(json len WC_O .members)
@@ -72,7 +91,7 @@ wc_person() {
 	local i=$1 r t pl="" j first="" last="" ini lead=""
 	local -a W
 	r=${WC_O[members][$i][role]}
-	t=${WC_O[members][$i][title]-}; [[ -n $t ]] || t=${WC_TITLE[$r]-$r}
+	t=$(wc_title "$i")
 	for ((j = 0; j < $(json len WC_O ".members[$i].products"); j++)); do pl+="${pl:+, }${WC_O[members][$i][products][$j]}"; done
 	[[ $pl == "*" ]] && pl="all"
 	read -r -a W <<< "${WC_O[members][$i][name]}"
@@ -151,25 +170,122 @@ wc_member() {
 # wc_queue: {"tickets":[{project, repo, number, title, state (the agent label without "agent:"), assignee, url}], "errors":[..]}
 # Every open ticket carrying an agent label, on every project of the table. The title is the forge's, untrusted: the pages escape it.
 wc_queue() {
-	local p repo i j n l st asg tok out="" er="" page
+	local p repo i n st asg out="" er=""
 	local -a PS
-	local -A L
-	tok=$(< "${WC[forge][token_file]}") || { WC_ERR="cannot read the forge token"; return 1; }
 	[[ $(json type WC_T .projects 2> /dev/null) == object ]] && read -r -a PS <<< "$(json keys WC_T .projects)"
 	for p in "${PS[@]}"; do
 		repo=${WC_T[projects][$p][repo]}
-		WC_R=(); WC_R := fetch get "${WC[forge][url]}/api/v1/repos/$repo/issues?state=open&type=issues&limit=50" -t 20 -H "Authorization: token $tok" 2> /dev/null
-		if [[ ${WC_R[status]-0} != 200 ]]; then er+="${er:+,}$(wc_js "$repo: the forge answered ${WC_R[status]-nothing}")"; continue; fi
-		L=(); json parse L "{\"l\":${WC_R[body]}}" 2> /dev/null || { er+="${er:+,}$(wc_js "$repo: not JSON")"; continue; }
-		n=$(json len L .l)
+		wc_issues "$repo" open 50 || { er+="${er:+,}$(wc_js "$WC_ERR")"; continue; }
+		n=$(json len WC_L .l)
 		for ((i = 0; i < n; i++)); do
-			st=""
-			for ((j = 0; j < $(json len L ".l[$i].labels"); j++)); do l=${L[l][$i][labels][$j][name]}; [[ $l == agent:* ]] && st=${l#agent:}; done
+			[[ ${WC_L[l][$i][state]-open} != closed ]] || continue
+			st=$(wc_state "$i")
 			[[ -n $st ]] || continue
-			asg=""; [[ $(json type L ".l[$i].assignee" 2> /dev/null) == object ]] && asg=${L[l][$i][assignee][login]}
-			out+="${out:+,}{\"project\":$(wc_js "$p"),\"repo\":$(wc_js "$repo"),\"number\":${L[l][$i][number]},\"title\":$(wc_js "${L[l][$i][title]}"),\"state\":$(wc_js "$st"),\"assignee\":$(wc_js "$asg"),\"url\":$(wc_js "${WC[forge][url]}/$repo/issues/${L[l][$i][number]}")}"
+			asg=""; [[ $(json type WC_L ".l[$i].assignee" 2> /dev/null) == object ]] && asg=${WC_L[l][$i][assignee][login]}
+			out+="${out:+,}{\"project\":$(wc_js "$p"),\"repo\":$(wc_js "$repo"),\"number\":${WC_L[l][$i][number]},\"title\":$(wc_js "${WC_L[l][$i][title]}"),\"state\":$(wc_js "$st"),\"assignee\":$(wc_js "$asg"),\"url\":$(wc_js "${WC[forge][url]}/$repo/issues/${WC_L[l][$i][number]}")}"
 		done
 	done
-	tok=""
 	printf '{"tickets":[%s],"errors":[%s]}' "$out" "$er"
+}
+
+# wc_issues REPO STATE LIMIT [SORT]: the one forge read of REPO's issues of STATE (open, closed), at most LIMIT, parsed into WC_L as
+# {"l":[..]}; the queue and the projects page both read through it (open, 50: the same read for both). Return 1 with WC_ERR ("REPO: why") when the forge cannot be read; the caller decides what that costs.
+wc_issues() {
+	local tok
+	tok=$(< "${WC[forge][token_file]}") || { WC_ERR="$1: cannot read the forge token"; return 1; }
+	WC_R=(); WC_R := fetch get "${WC[forge][url]}/api/v1/repos/$1/issues?state=$2&type=issues&limit=$3${4:+&sort=$4}" -t 20 -H "Authorization: token $tok" 2> /dev/null
+	tok=""
+	[[ ${WC_R[status]-0} == 200 ]] || { WC_ERR="$1: the forge answered ${WC_R[status]-nothing}"; return 1; }
+	WC_L=(); json parse WC_L "{\"l\":${WC_R[body]}}" 2> /dev/null || { WC_ERR="$1: not JSON"; return 1; }
+}
+# wc_state I: the Worca state (the agent label without "agent:") of issue number I of WC_L, empty when it has none
+wc_state() {
+	local j l st=""
+	for ((j = 0; j < $(json len WC_L ".l[$1].labels"); j++)); do l=${WC_L[l][$1][labels][$j][name]}; [[ $l == agent:* ]] && st=${l#agent:}; done
+	printf '%s' "$st"
+}
+
+# wc_backlog REPO: the number of the backlog ticket of the dispatcher's project that works REPO (the table maps project to repo), or nothing
+wc_backlog() {
+	local p b
+	local -a PS
+	[[ $(json type WC_T .projects 2> /dev/null) == object ]] && read -r -a PS <<< "$(json keys WC_T .projects)"
+	for p in "${PS[@]}"; do
+		[[ ${WC_T[projects][$p][repo]} == "$1" ]] || continue
+		b=${WC_P[pm][$p][backlog]-}
+		[[ $b =~ ^[1-9][0-9]*$ ]] && { printf '%s' "$b"; return 0; }
+	done
+	return 0
+}
+
+# wc_team PRODUCT: the inside of a JSON array: the members of PRODUCT (or of every product, "*") in WC_TEAM_ROLES' order, each
+# {handle, name, role, title}; the title is the chart's (wc_title)
+wc_team() {
+	local r i j n out="" on
+	n=$(json len WC_O .members)
+	for r in "${WC_TEAM_ROLES[@]}"; do
+		for ((i = 0; i < n; i++)); do
+			[[ ${WC_O[members][$i][role]} == "$r" ]] || continue
+			on=""
+			for ((j = 0; j < $(json len WC_O ".members[$i].products"); j++)); do
+				[[ ${WC_O[members][$i][products][$j]} == "$1" || ${WC_O[members][$i][products][$j]} == "*" ]] && on=yes
+			done
+			[[ -n $on ]] || continue
+			out+="${out:+,}{\"handle\":$(wc_js "${WC_O[members][$i][handle]}"),\"name\":$(wc_js "${WC_O[members][$i][name]}"),\"role\":$(wc_js "$r"),\"title\":$(wc_js "$(wc_title "$i")")}"
+		done
+	done
+	printf '%s' "$out"
+}
+
+# wc_projects: {"projects":[{name, room, landing (who lands, as on the overview), deploys_text,
+#   repos:[{repo, url, note}]  (note: "unreadable" when the forge could not be read for it, else ""),
+#   team:[{handle, name, role, title}],
+#   counts:[{state, n}]  (open tickets per WC_STATES, over the product's readable repos),
+#   backlog_url, backlog_number ("" when the product has none), last_title, last_url, last_date ("" when nothing has been closed)}]}
+# One card per product of the organisation file. Each repository is read twice at most (wc_issues): its open tickets (the queue's read, so
+# the counts match /queue) and its few most recently updated closed ones (for "last landed"). One that cannot be read is marked on the
+# card and never fails the page. "Last landed" is the most recently closed ticket: the dispatcher's landing is the only thing that
+# closes a ticket in the flow (agents/dispatch), so a ticket closed any other way shows too. The backlog ticket is the dispatcher's own
+# setting (projects.json "pm": PROJECT: {"backlog": N}; the table maps a project to its repository), read only when the config names it.
+# Titles are the forge's, untrusted: the pages escape them.
+wc_projects() {
+	local i j m n t p r s c b out="" rs cn forge=${WC[forge][url]}
+	local ld lt lu bu bn note
+	local -A CN
+	for ((i = 0; i < $(json len WC_O .products); i++)); do
+		p=${WC_O[products][$i][name]} rs="" cn="" ld="" lt="" lu="" bu="" bn=""
+		CN=(); for s in "${WC_STATES[@]}"; do CN[$s]=0; done
+		for ((j = 0; j < $(json len WC_O ".products[$i].repos"); j++)); do
+			r=${WC_O[products][$i][repos][$j]} note=""
+			b=$(wc_backlog "$r")
+			[[ -n $bu || ! $b =~ ^[1-9][0-9]*$ ]] || { bu="$forge/$r/issues/$b"; bn=$b; }
+			if wc_issues "$r" open 50; then
+				t=$(json len WC_L .l)
+				for ((m = 0; m < t; m++)); do
+					[[ ${WC_L[l][$m][state]-open} != closed ]] || continue
+					s=$(wc_state "$m")
+					[[ -n $s && -n ${CN[$s]-} ]] || continue
+					CN[$s]=$(( CN[$s] + 1 ))
+				done
+				# a closed ticket may be touched after it closed, so a few of the latest updated are read and the newest closed_at wins
+				if wc_issues "$r" closed 5 recentupdate; then
+					t=$(json len WC_L .l)
+					for ((m = 0; m < t; m++)); do
+						c=${WC_L[l][$m][closed_at]-}
+						[[ ${WC_L[l][$m][state]-closed} == closed && $c =~ ^[0-9] && $c > $ld ]] || continue
+						ld=$c lt=${WC_L[l][$m][title]} lu="$forge/$r/issues/${WC_L[l][$m][number]}"
+					done
+				fi
+			else
+				note=unreadable
+			fi
+			rs+="${rs:+,}{\"repo\":$(wc_js "$r"),\"url\":$(wc_js "$forge/$r"),\"note\":$(wc_js "$note")}"
+		done
+		for s in "${WC_STATES[@]}"; do cn+="${cn:+,}{\"state\":$(wc_js "$s"),\"n\":${CN[$s]}}"; done
+		out+="${out:+,}{\"name\":$(wc_js "$p"),\"room\":$(wc_js "${WC_O[products][$i][room]}"),\"landing\":$(wc_js "$(wc_landing "$i")"),"
+		out+="\"deploys_text\":$([[ ${WC_O[products][$i][deploys]} == true ]] && wc_js "deploys on landing" || wc_js "does not deploy"),"
+		out+="\"repos\":[$rs],\"team\":[$(wc_team "$p")],\"counts\":[$cn],\"backlog_url\":$(wc_js "$bu"),\"backlog_number\":$(wc_js "$bn"),"
+		out+="\"last_title\":$(wc_js "$lt"),\"last_url\":$(wc_js "$lu"),\"last_date\":$(wc_js "${ld:0:10}")}"
+	done
+	printf '{"projects":[%s]}' "$out"
 }

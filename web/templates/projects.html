@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worca</title><link rel="stylesheet" href="/static/worca.css"></head><body>
+<header><a class="brand" href="/">Worca</a><nav><a href="/">Organisation</a><a href="/chart">Chart</a><a href="/members">Members</a><a href="/projects">Projects</a><a href="/queue">Queue</a></nav>
+{{#user}}<form method="post" action="/logout" class="who"><span>{{user}}</span><input type="hidden" name="csrf" value="{{csrf}}"><button>Log out</button></form>{{/user}}</header>
+<main>
+<h1>Projects</h1>
+<div class="cards">
+{{#projects}}<section class="card">
+<h2>{{name}}</h2>
+<p class="n">{{room}} · lands: {{landing}} · {{deploys_text}}</p>
+<ul class="plain">{{#repos}}<li><a href="{{url}}"><code>{{repo}}</code></a>{{#note}} <span class="err">{{note}}</span>{{/note}}</li>{{/repos}}</ul>
+<h3>Team</h3>
+<ul class="plain">{{#team}}<li><a href="/members/{{handle}}">{{name}}</a> <span class="n">{{title}}</span></li>{{/team}}</ul>
+<h3>Work now</h3>
+<p class="counts">{{#counts}}<span class="st st-{{state}}">{{state}} {{n}}</span> {{/counts}}</p>
+{{#backlog_url}}<p>Backlog: <a href="{{backlog_url}}">#{{backlog_number}}</a></p>{{/backlog_url}}
+<h3>Last landed</h3>
+{{#last_url}}<p><a href="{{last_url}}">{{last_title}}</a> <span class="n">{{last_date}}</span></p>{{/last_url}}{{^last_url}}<p class="n">Nothing closed yet.</p>{{/last_url}}
+</section>
+{{/projects}}</div>
+</main></body></html>

@@ -24,10 +24,12 @@ echo "web tests in $T"
 printf '%s\n' "$(< "$here/../org/example.json")" > "$T/org.json"
 PATH=/nonexistent "$HIBR" "$here/../org/table" "$T/org.json" > "$T/table.json"
 printf 'read-token\n' > "$T/read.token"
-# a hostile title on an open ticket of acme/shell, an unlabelled ticket that must not show, and a project whose forge fails
-printf '[{"number":4,"title":"<script>alert(1)</script> & \\"quotes\\"","labels":[{"name":"bug"},{"name":"agent:review"}],"assignee":{"login":"ada"}},{"number":5,"title":"not ours","labels":[{"name":"bug"}],"assignee":null}]' > "$T/forge/acme_shell.json"
+# a hostile title on an open ticket of acme/shell, an unlabelled ticket that must not show, a ready one, two closed ones (the newer one with a
+# hostile title; the older one still carries a label and must not show in the queue), and a project whose forge fails
+printf '[{"number":4,"title":"<script>alert(1)</script> & \\"quotes\\"","state":"open","labels":[{"name":"bug"},{"name":"agent:review"}],"assignee":{"login":"ada"}},{"number":5,"title":"not ours","labels":[{"name":"bug"}],"assignee":null},{"number":6,"title":"next up","state":"open","labels":[{"name":"agent:ready"}],"assignee":null},{"number":3,"title":"<b>landed</b> & \\"done\\"","state":"closed","closed_at":"2026-12-01T10:00:00Z","labels":[]},{"number":2,"title":"landed long ago","state":"closed","closed_at":"2026-11-20T09:00:00Z","labels":[{"name":"agent:ready"}]}]' > "$T/forge/acme_shell.json"
 printf 'BROKEN' > "$T/forge/acme_shell-apps.json"
-printf '{"organization":"%s","table":"%s","forge":{"url":"http://127.0.0.1:%s","token_file":"%s"},"listen":"127.0.0.1:%s"}\n' "$T/org.json" "$T/table.json" $((port + 1)) "$T/read.token" "$port" > "$T/conf.json"
+printf '{"pm":{"shell":{"backlog":7}}}\n' > "$T/projects.json"
+printf '{"organization":"%s","table":"%s","forge":{"url":"http://127.0.0.1:%s","token_file":"%s"},"listen":"127.0.0.1:%s","projects":"%s"}\n' "$T/org.json" "$T/table.json" $((port + 1)) "$T/read.token" "$port" "$T/projects.json" > "$T/conf.json"
 FORGE_STATE=$T/forge PATH=/nonexistent "$HIBR" "$here/tests/stand-in-forge" $((port + 1)) >> "$T/forge.log" 2>&1 & PIDS+=($!)
 PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf.json" --test >> "$T/web.log" 2>&1 & PIDS+=($!)
 up "http://127.0.0.1:$port/static/worca.css" || { echo "web/serve did not start: $(< "$T/web.log")"; exit 1; }
@@ -64,6 +66,43 @@ check "3 /api/queue: the labelled ticket with its state and assignee, not the un
 get /queue
 check "3 the queue page escapes the forge's title (no markup from a ticket reaches the page)" '[[ $s == 200 && $b != *"<script>alert"* && $b == *"&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot;"* ]]' "$s"
 check "3 the ticket links to the forge, built from the configured forge and the table's repo, never from ticket text" '[[ $b == *'"'"'href="http://127.0.0.1:'"'"'$((port + 1))'"'"'/acme/shell/issues/4"'"'"'* ]]'
+
+# ---- 3c. the projects: a card per product, its team, room, landing rule, work now (from the forge) and last landing ----
+: > "$T/forge/reads.log"
+get /api/projects
+declare -gA P; P=(); json parse P "$b" 2> /dev/null
+check "14 /api/projects: a card per product of the organisation file, shell then recipes" '[[ $s == 200 && $(json len P .projects) == 2 && ${P[projects][0][name]} == shell && ${P[projects][1][name]} == recipes ]]' "$s $b"
+check "14 the team in card order (project manager, product manager, architect, QA, engineers) with the chart titles; the assistant is not on it" '[[ $(json len P .projects.0.team) == 5 && ${P[projects][0][team][0][handle]} == tomas && ${P[projects][0][team][0][title]} == "Project Manager" && ${P[projects][0][team][1][handle]} == elena && ${P[projects][0][team][2][handle]} == viktor && ${P[projects][0][team][3][handle]} == greta && ${P[projects][0][team][3][title]} == "QA Engineer" && ${P[projects][0][team][4][handle]} == ada && $b != *"\"handle\":\"mira\""* ]]' "$b"
+check "14 the room, who lands and whether it deploys" '[[ ${P[projects][0][room]} == "#shell" && ${P[projects][0][landing]} == "the owner" && ${P[projects][0][deploys_text]} == "does not deploy" && ${P[projects][1][landing]} == "nobody: landing deploys" && ${P[projects][1][deploys_text]} == "deploys on landing" ]]' "$b"
+check "14 work now: open tickets per state from the forge (closed ones and unlabelled ones do not count), all seven states in order" '[[ $(json len P .projects.0.counts) == 7 && ${P[projects][0][counts][0][state]} == ready && ${P[projects][0][counts][0][n]} == 1 && ${P[projects][0][counts][2][state]} == review && ${P[projects][0][counts][2][n]} == 1 && ${P[projects][0][counts][1][n]} == 0 && ${P[projects][0][counts][6][state]} == question && ${P[projects][1][counts][0][n]} == 0 ]]' "$b"
+check "14 a repository the forge cannot read is marked unreadable; the other one is not, and the page is still 200" '[[ ${P[projects][0][repos][0][repo]} == acme/shell && ${P[projects][0][repos][0][note]} == "" && ${P[projects][0][repos][1][repo]} == acme/shell-apps && ${P[projects][0][repos][1][note]} == unreadable ]]' "$b"
+check "14 last landed: the newest closed ticket with its title, link and date" '[[ ${P[projects][0][last_title]} == "<b>landed</b> & \"done\"" && ${P[projects][0][last_date]} == 2026-12-01 && ${P[projects][0][last_url]} == "http://127.0.0.1:$((port + 1))/acme/shell/issues/3" && ${P[projects][1][last_url]} == "" ]]' "$b"
+check "14 the backlog ticket from the dispatcher'"'"'s projects file, none for a product without one" '[[ ${P[projects][0][backlog_number]} == 7 && ${P[projects][0][backlog_url]} == "http://127.0.0.1:$((port + 1))/acme/shell/issues/7" && ${P[projects][1][backlog_url]} == "" ]]' "$b"
+n=0; k=0; while read -r v; do
+	[[ $v == "/api/v1/repos/acme/shell/issues?state=open&type=issues&limit=50" ]] && n=$((n + 1))
+	[[ $v == "/api/v1/repos/acme/shell/issues?state=closed&type=issues&limit=5&sort=recentupdate" ]] && k=$((k + 1))
+done < "$T/forge/reads.log"
+check "14 per page load a repository is read once for its open tickets (the queue's read) and once for its latest closed ones" '(( n == 1 && k == 1 ))' "open reads of acme/shell: $n, closed: $k"
+declare -A LB; json parse LB < "$here/../org/labels.json"
+want=""; for v in $(json keys LB .); do [[ $v == agent:* && $v != agent:approved ]] && want+="${v#agent:} "; done
+got=""; for ((i = 0; i < 7; i++)); do got+="${P[projects][0][counts][$i][state]} "; done
+check "14 the counted states are org/labels.json's agent states without approved" '[[ $(printf "%s\n" $want | sort) == $(printf "%s\n" $got | sort) ]]' "$want | $got"
+get /projects
+check "14 the projects page: one card per product, each with its room, repositories linked to the forge, and the landing rule" '[[ $s == 200 && $b == *"<h2>shell</h2>"* && $b == *"<h2>recipes</h2>"* && $b == *"#shell · lands: the owner · does not deploy"* && $b == *"lands: nobody: landing deploys"* && $b == *'"'"'href="http://127.0.0.1:'"'"'$((port + 1))'"'"'/acme/shell-apps"'"'"'* ]]' "$s $b"
+m='<section class="card">'; v=${b//"$m"/}; n=$(( (${#b} - ${#v}) / ${#m} ))
+check "14 exactly two cards" '(( n == 2 ))' "$n"
+check "14 each card links its team to the member page, with titles; the unreadable repository and the work counts show" '[[ $b == *'"'"'href="/members/tomas"'"'"'* && $b == *"Project Manager"* && $b == *"QA Engineer"* && $b == *"acme/shell-apps"*"unreadable"* && $b == *"review 1"* && $b == *"ready 1"* ]]' "$b"
+check "14 the backlog ticket and the last landing are linked" '[[ $b == *'"'"'/acme/shell/issues/7"'"'"'* && $b == *"2026-12-01"* && $b == *"Nothing closed yet."* ]]' "$b"
+check "14 the page is plain HTML and CSS: no script, no external address" '[[ $b != *"<script"* && $b != *"https://"* ]]' "$b"
+check "14 the navigation has Projects on every page" 'get /; [[ $b == *"href=\"/projects\">Projects"* ]]; get /queue; [[ $b == *"href=\"/projects\">Projects"* ]]' "$b"
+get /queue
+check "14 the queue still shows only the open labelled tickets (the closed one that kept a label does not show)" '[[ $b == *"#4"* && $b != *"landed long ago"* ]]' "$b"
+# a hostile product name reaches the page escaped
+v=$(< "$T/org.json"); hostile='"<script>alert(1)</script> & \"q\"", "repos"'
+printf '%s\n' "${v/\"recipes\", \"repos\"/"$hostile"}" > "$T/org.json"
+get /projects
+check "14 the projects page escapes a hostile product name and a hostile ticket title" '[[ $s == 200 && $b != *"<script>alert"* && $b == *"&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;q&quot;"* && $b == *"&lt;b&gt;landed&lt;/b&gt; &amp; &quot;done&quot;"* ]]' "$s $b"
+printf '%s\n' "$v" > "$T/org.json"
 
 # ---- 3b. the chart: built from reports_to, the owner at the top, a project manager's team under them ----
 get /api/chart

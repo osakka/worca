@@ -1,6 +1,7 @@
 #!/usr/bin/hibr
 # web/tests/stand-in-forge: the forge's issue list for the web tests. GET /api/v1/repos/ORG/REPO/issues answers $FORGE_STATE/ORG_REPO.json
-# (or [] when there is none); a token other than read-token gets 401, a repo whose file is "BROKEN" gets 500.
+# (or [] when there is none); a token other than read-token gets 401, a repo whose file is "BROKEN" gets 500. Every request target (with its query) is
+# appended to $FORGE_STATE/reads.log (the tests count the reads per repository).
 #   stand-in-forge PORT   (serves until killed)
 strict
 need sys
@@ -10,7 +11,8 @@ answer() {
 	local req line auth="" p f b n
 	read -r req
 	while read -r line; do line=${line%$'\r'}; [[ -z $line ]] && break; [[ ${line,,} == authorization:* ]] && auth=${line#*: }; done
-	read -r _ p _ <<< "$req"; p=${p%%\?*}
+	read -r _ p _ <<< "$req"
+	printf '%s\n' "$p" >> "$ST/reads.log"; p=${p%%\?*}
 	if [[ $auth != "token read-token" ]]; then b='{"message":"token"}' n=401
 	elif [[ $p == /api/v1/repos/*/*/issues ]]; then
 		f=${p#/api/v1/repos/}; f=${f%/issues}; f=$ST/${f/\//_}.json
