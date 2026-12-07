@@ -14,9 +14,13 @@
 # A name that comes from a URL is checked against org/check's rule for its kind before it is looked up; ticket text is never trusted.
 declare -gA WC WC_O WC_T WC_R
 declare -g WC_ERR=""
-# the role titles: the one source for the chart's boxes (wc_person) and its legend (wc_chart); WC_ROLES gives the legend's order
-declare -gA WC_TITLE=([project-manager]="Project Manager" [product-manager]="Product Manager" [architect]="Architect" [engineer]="Engineer" [qa]="QA Engineer" [assistant]="Assistant" [maintainer]="Maintainer")
-declare -ga WC_ROLES=(project-manager product-manager architect engineer qa assistant maintainer)
+# the role titles, in the legend's order: the one table for the chart's boxes (wc_person) and its legend (wc_chart).
+# org/check holds which roles exist; a role missing here shows under its own name.
+declare -ga WC_ROLE_TITLES=("project-manager:Project Manager" "product-manager:Product Manager" "architect:Architect" "engineer:Engineer"
+	"qa:QA Engineer" "assistant:Assistant" "maintainer:Maintainer")
+declare -gA WC_TITLE=()
+for _rt in "${WC_ROLE_TITLES[@]}"; do WC_TITLE[${_rt%%:*}]=${_rt#*:}; done
+unset _rt
 
 # wc_name KIND VALUE: VALUE is a valid KIND (handle, product): lower case letters, digits and -, starting with a letter, at most 32
 wc_name() { [[ $2 =~ ^[a-z][a-z0-9-]{0,31}$ ]]; }
@@ -80,32 +84,47 @@ wc_person() {
 		"$(wc_js "${WC_O[members][$i][portrait]-}")" "$(wc_js "${ini^^}")" "$(wc_js "$pl")" "$(wc_js "$lead")"
 }
 
-# wc_chart: {"owner", "direct", "legend", "people"}:
-#   direct: "yes" when someone but a project manager reports to the owner
-#   legend: [{role, title}] for the colour key, from WC_TITLE
+# wc_chart: {"owner", "direct", "legend", "people", "nodes"}:
+#   direct: "yes" when someone reports to the owner and has nobody under them (the owner's own row)
+#   legend: [{role, title}] for the colour key, from WC_ROLE_TITLES
 #   people: [{handle, name, role, title, portrait, initials, product_list, lead, team:[{same, without team}]}]
+#   nodes: the same people as one flat list in drawing order, for the page: each is a person (label "") or the label of the owner's
+#     own row, with open ("yes": a row of reports follows it) and close ("yes": it is the last box of its row)
 # The people are the members who report to the owner, each with the members who report to them (from reports_to; the rule is
-# "Reporting lines" in docs/design.md). Nested lists of objects, which hibr 0.99.580+ templates render. The page draws the people
-# with lead set as the tree and the rest as the owner's own row.
-# templates/chart.html writes the person box three times (lead, team, direct row): webserve's templates have no partial/include, and
-# the boxes sit at different nesting levels of the data, so one box cannot be shared; change all three together.
+# "Reporting lines" in docs/design.md). A project manager, or anyone with reports, heads a row; the others form the owner's own row.
+# The page draws every box from nodes, so templates/chart.html writes the box once (webserve's templates have no partial).
 wc_chart() {
-	local i j n out="" tm h direct="" lg="" r
-	for r in "${WC_ROLES[@]}"; do lg+="${lg:+,}{\"role\":$(wc_js "$r"),\"title\":$(wc_js "${WC_TITLE[$r]}")}"; done
+	local i j n out="" tm h direct="" lg="" r p nd="" own=""
+	local -a TN ON
+	for r in "${WC_ROLE_TITLES[@]}"; do lg+="${lg:+,}{\"role\":$(wc_js "${r%%:*}"),\"title\":$(wc_js "${r#*:}")}"; done
 	n=$(json len WC_O .members)
 	for ((i = 0; i < n; i++)); do
 		[[ ${WC_O[members][$i][reports_to]} == owner ]] || continue
-		[[ ${WC_O[members][$i][role]} == project-manager ]] || direct=yes
-		h=${WC_O[members][$i][handle]} tm=""
+		h=${WC_O[members][$i][handle]} tm="" TN=()
 		for ((j = 0; j < n; j++)); do
 			[[ ${WC_O[members][$j][reports_to]} == "$h" ]] || continue
-			tm+="${tm:+,}{$(wc_person "$j")}"
+			p=$(wc_person "$j"); tm+="${tm:+,}{$p}"; TN+=("$p")
 		done
-		out+="${out:+,}{$(wc_person "$i"),\"team\":[$tm]}"
+		p=$(wc_person "$i")
+		out+="${out:+,}{$p,\"team\":[$tm]}"
+		if [[ ${WC_O[members][$i][role]} == project-manager || -n $tm ]]; then
+			nd+="${nd:+,}{$p,\"label\":\"\",\"open\":\"${tm:+yes}\",\"close\":\"\"}"
+			for ((j = 0; j < ${#TN[@]}; j++)); do
+				nd+=",{${TN[$j]},\"label\":\"\",\"open\":\"\",\"close\":\"$( (( j == ${#TN[@]} - 1 )) && printf yes)\"}"
+			done
+		else
+			ON+=("$p")
+		fi
 	done
-	printf '{"owner":%s,"direct":%s,"legend":[%s],"people":[%s]}' "$(wc_js "${WC_O[owner]}")" "$(wc_js "$direct")" "$lg" "$out"
+	if (( ${#ON[@]} )); then
+		direct=yes
+		nd+="${nd:+,}{\"label\":\"Reports to the owner\",\"open\":\"yes\",\"close\":\"\"}"
+		for ((j = 0; j < ${#ON[@]}; j++)); do
+			nd+=",{${ON[$j]},\"label\":\"\",\"open\":\"\",\"close\":\"$( (( j == ${#ON[@]} - 1 )) && printf yes)\"}"
+		done
+	fi
+	printf '{"owner":%s,"direct":%s,"legend":[%s],"people":[%s],"nodes":[%s]}' "$(wc_js "${WC_O[owner]}")" "$(wc_js "$direct")" "$lg" "$out" "$nd"
 }
-
 # wc_member HANDLE: {handle, name, role, products, skills, personality, engine, model, effort, job_description ("" when left out),
 # repos:[..], may:[..]} or return 1 (WC_ERR) when unknown
 wc_member() {

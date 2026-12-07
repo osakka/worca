@@ -8,12 +8,8 @@
 <p class="legend"><span class="box r-owner">Owner</span> {{#legend}}<span class="box r-{{role}}">{{title}}</span> {{/legend}}</p>
 <div class="orgchart"><ul class="tree"><li><div class="box r-owner"><span class="pic">&#9733;</span><span class="txt"><b>{{owner}}</b><span>Owner</span></span></div>
 <ul>
-{{#people}}{{#lead}}<li><a class="box r-{{role}}" href="/members/{{handle}}"><span class="pic">{{#portrait}}<img src="{{portrait}}" alt="">{{/portrait}}{{^portrait}}{{initials}}{{/portrait}}</span><span class="txt"><b>{{name}}</b><span>{{title}}</span><span>{{product_list}}</span></span></a>
-<ul>{{#team}}<li><a class="box r-{{role}}" href="/members/{{handle}}"><span class="pic">{{#portrait}}<img src="{{portrait}}" alt="">{{/portrait}}{{^portrait}}{{initials}}{{/portrait}}</span><span class="txt"><b>{{name}}</b><span>{{title}}</span><span>{{product_list}}</span></span></a></li>
-{{/team}}</ul></li>
-{{/lead}}{{/people}}
-{{#direct}}<li><span class="rowlabel">Reports to the owner</span>
-<ul>{{#people}}{{^lead}}<li><a class="box r-{{role}}" href="/members/{{handle}}"><span class="pic">{{#portrait}}<img src="{{portrait}}" alt="">{{/portrait}}{{^portrait}}{{initials}}{{/portrait}}</span><span class="txt"><b>{{name}}</b><span>{{title}}</span><span>{{product_list}}</span></span></a></li>
-{{/lead}}{{/people}}</ul></li>{{/direct}}
+{{#nodes}}<li>{{#label}}<span class="rowlabel">{{label}}</span>{{/label}}{{^label}}<a class="box r-{{role}}" href="/members/{{handle}}"><span class="pic">{{#portrait}}<img src="{{portrait}}" alt="">{{/portrait}}{{^portrait}}{{initials}}{{/portrait}}</span><span class="txt"><b>{{name}}</b><span>{{title}}</span><span>{{product_list}}</span></span></a>{{/label}}{{#open}}
+<ul>{{/open}}{{^open}}</li>{{/open}}{{#close}}</ul></li>{{/close}}
+{{/nodes}}
 </ul></li></ul></div>
 </main></body></html>

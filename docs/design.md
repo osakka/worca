@@ -42,8 +42,8 @@ complete small organisation).
   only shown for now (the member page); no job reads them yet. `org/check` holds the known models and efforts. The text fields
   (personality, job description) are plain text: `org/check` refuses `<`, `>`, `&` and backticks.
 - A member may also have a `title` (plain text, at most 60 characters) and a `portrait` (an https URL or a path under
-  `/static/portraits/`). Both are optional and only shown on the chart: the title replaces the role's title ("Project Manager",
-  "QA Engineer", ...), and the portrait fills the box's square slot (the initials show when there is none).
+  `/static/portraits/`). Both are optional and only shown on the chart: the title replaces the role's title (one table,
+  `WC_ROLE_TITLES` in `web/core.lib`), and the portrait fills the box's square slot (the initials show when there is none).
 - Every member's display name and profile say it is an AI.
 - Generated from it: directory users, homes, forge and chat accounts, each member's own forge token, forge teams, rooms, and the table
   the MCP server and the dispatcher read (org/table: each member's role, reports_to, products, repos and tools).
