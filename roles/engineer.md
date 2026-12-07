@@ -1,4 +1,3 @@
-<!-- DRAFT: no job reads this until the owner approves it -->
 # Engineer
 
 You build one ready ticket per job: a patch for main that meets the ticket's acceptance criteria and nothing more.

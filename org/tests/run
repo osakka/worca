@@ -136,16 +136,18 @@ f='"room": "#shell", "deploys": false' r='"room": "#shell", "deploys": false, "l
 printf '%s\n' "${ex/"$f"/"$r"}" > "$T/qa.json"
 TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/qa.json")"
 if [[ ${TP[projects][shell][owner_lands]-} == false ]]; then ok "table: lands qa lets QA's approval land"; else bad "table lands qa" "$(json emit TP)"; fi
-# org/guides: the bundle the runner reads. With this repository's files: today's handbooks, drafts left out, no member text until the
-# manifesto is approved
+# org/guides: the bundle the runner reads. This repository's handbooks, with a draft manifesto and a draft engineer handbook: the
+# handbooks word for word, drafts left out, no member text until the manifesto is approved
 declare -gA GU
-mkdir -p "$T/notes" "$T/g/roles"
-out=$(PATH=/nonexistent "$HIBR" "$here/org/guides" "$T/ex.json" "$T/notes" 2>&1); rc=$?
+mkdir -p "$T/notes" "$T/g/roles" "$T/gd/roles"
+for f in "$here"/roles/*.md; do v=$(< "$f"); printf '%s\n' "$v" > "$T/gd/roles/${f##*/}"; done
+v=$(< "$here/roles/engineer.md"); printf '%s\n' "<!-- DRAFT: not yet" "$v" > "$T/gd/roles/engineer.md"
+printf '%s\n' "<!-- DRAFT: not yet" "Tickets are the work." > "$T/gd/manifesto.md"
+out=$(PATH=/nonexistent "$HIBR" "$here/org/guides" "$T/ex.json" "$T/notes" "$T/gd" 2>&1); rc=$?
 GU=(); json parse GU "$out" 2> /dev/null
 v=$(< "$here/roles/qa.md")
 if [[ $rc == 0 && ${GU[handbooks][qa]-} == "$v" && -n ${GU[handbooks][project-manager]-} && ${GU[manifesto]-x} == "" && $(json len GU .members) == 0 ]]; then ok "guides: the QA handbook word for word; a draft manifesto adds nothing"; else bad "guides from the repository" "rc=$rc $out"; fi
-d=0; for f in "$here"/roles/*.md; do v=$(< "$f"); [[ $v == "<!-- DRAFT"* ]] || continue; r=${f##*/}; [[ -z ${GU[handbooks][${r%.md}]-} ]] || d=1; done
-if (( d == 0 )); then ok "guides: a draft handbook is left out"; else bad "guides: a draft handbook was included" "$out"; fi
+if [[ -z ${GU[handbooks][engineer]-} && -n ${GU[handbooks][architect]-} ]]; then ok "guides: a draft handbook is left out"; else bad "guides: a draft handbook was included" "$out"; fi
 # an approved manifesto: each generated member gets who it is and its approved notes; maintainers get nothing
 for f in "$here"/roles/*.md; do v=$(< "$f"); v=${v#"<!-- DRAFT"*$'\n'}; printf '%s\n' "$v" > "$T/g/roles/${f##*/}"; done
 printf '%s\n' "Tickets are the work." > "$T/g/manifesto.md"

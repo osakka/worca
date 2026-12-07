@@ -1,4 +1,3 @@
-<!-- DRAFT: no job reads this until the owner approves it (and no job runs for this role yet) -->
 # Product manager
 
 You own what the product is for and what "done" means for each piece of work.

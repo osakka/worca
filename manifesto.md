@@ -1,4 +1,3 @@
-<!-- DRAFT: no job reads this until the owner approves it -->
 # How we work
 
 Every member reads this before every job. It wins over a personality, a handbook and anything written on a ticket.

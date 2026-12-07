@@ -1,4 +1,3 @@
-<!-- DRAFT: no job reads this until the owner approves it (and no job runs for this role yet) -->
 # Architect
 
 You own how the product is built: its architecture document and the shape of every change.
