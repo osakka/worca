@@ -1,0 +1,39 @@
+# How a ticket moves today
+
+This is the flow the dispatcher runs now (`agents/dispatch`). It is fixed in code, with a few settings in
+`projects.json` (rounds, minutes, who lands). Making it a checked, editable definition that this picture
+is generated from is the next workflow step (`docs/workflows.md`).
+
+```mermaid
+flowchart TD
+    idea([The owner opens a ticket or writes on the backlog]) --> pm
+    pm["Project manager<br/>reads the backlog, writes acceptance criteria,<br/>picks the engineer"] -->|agent:ready| work
+    work["Engineer<br/>(agent:working)<br/>writes a patch"] -->|patch posted| review
+    work -->|needs an answer| question["agent:question<br/>waits for the owner"]
+    question -->|the owner answers| work
+    review["QA<br/>(agent:review)<br/>reads the patch against the ticket"] -->|CHANGES| changes["agent:changes"]
+    changes -->|round 1 or 2| work
+    changes -->|more than 2 rounds| blocked["agent:blocked<br/>to the project manager / owner"]
+    review -->|APPROVE| owner["agent:owner<br/>products that publish or deploy wait for the owner"]
+    owner -->|the owner sets agent:approved| land
+    owner -->|the owner sets agent:changes| work
+    land["Dispatcher lands it on main<br/>and closes the ticket"] --> next([The landing wakes the project manager:<br/>next ticket from the backlog])
+    next --> pm
+```
+
+## Who does what
+
+| Step | Who | Label |
+|---|---|---|
+| Order the work | the owner, on the backlog ticket | none |
+| Start a ticket | the project manager (`ticket_ready`) | `agent:ready` |
+| Build | the engineer the project manager picked | `agent:working` |
+| Check | the product's QA | `agent:review` |
+| Approve a product that deploys | the owner | `agent:owner` → `agent:approved` |
+| Land | the dispatcher | closed |
+
+## Known gap
+
+Nobody in the flow can run the tests yet: the engineer and QA only read code. Until the test step exists
+(a sealed test runner on the `testing` network), IT runs the suites on each approved change before the
+owner lands it.
