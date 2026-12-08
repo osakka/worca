@@ -151,9 +151,9 @@ the assistant (the only one that may hold anything of the owner's). Each member 
 **Maintainers work through Worca too.** A product may say `"worked_by": "maintainer"` (the site's own repository): its work jobs go to
 a maintainer instead of an engineer, and QA still reviews before it lands. Its coverage is a maintainer and a QA. The maintainer is in
 the table for those products only, and the generator still never touches a maintainer's accounts. A maintainer's jobs run only on a
-maintainer runner: its key is named in projects.json `"maintainer_runners"`, it runs in a container of its own with `RUNNER_TIER=maintainer`,
-and only for those jobs it adds `RUNNER_EXTRA_MCP` (more MCP servers, such as the platform's gateway under the maintainer's own login)
-and `RUNNER_EXTRA_TOOLS`. site-tools never gives a maintainer's job to another runner, nor another job to a maintainer runner, and
+maintainer runner: its key is named in projects.json `"maintainer_runners"` and it runs with `RUNNER_TIER=maintainer`. No job is
+given a credential: what a maintainer may do on the site goes through site-tools (the owner's decision, 2026-12-08: read-only in a work
+job; changes only in an apply step after QA approves and it lands). site-tools never gives a maintainer's job to another runner, nor another job to a maintainer runner, and
 each runner refuses a job of the other tier as well. What a maintainer must still leave to the owner is in `roles/maintainer.md`.
 
 ## Control
