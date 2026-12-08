@@ -196,7 +196,7 @@ ${JOB["body"]-}"
 	hand_back committed "" "$(g format-patch -1 --stdout)"
 }
 while true; do
-	if ! call job_next '{}' 30 || [[ $out == none ]]; then
+	if ! call job_next "{\"tier\":\"${RUNNER_TIER-product}\"}" 30 || [[ $out == none ]]; then
 		[[ $out == none ]] || echo "runner: $out"
 		[[ $once == 1 ]] && break
 		sleepms 20000
@@ -228,13 +228,17 @@ while true; do
 		echo "runner: $id is a ${JOB["role"]-} job, and this runner is for ${RUNNER_TIER-product} jobs: handed back"
 		J=(); hand_back failed "this runner does not take ${JOB["role"]-} jobs"; rm -rf "$dir" "$gd" "$work/$id".*; [[ $once == 1 ]] && break; continue
 	fi
+	# a maintainer's job runs only with its approved handbook: it holds the platform's tools, so it never runs on the engineer's rules
+	if [[ $kind == work && $jt == maintainer && -z ${G[handbooks][maintainer]-} ]]; then
+		echo "runner: $id: the maintainer handbook is not approved: not started"
+		J=(); hand_back failed "the maintainer handbook (roles/maintainer.md) is not approved yet: a maintainer job does not start without it"; rm -rf "$dir" "$gd" "$work/$id".*; [[ $once == 1 ]] && break; continue
+	fi
 	if [[ -n ${JOB["worker_key"]-} ]]; then
-		umask 077
 		if [[ ${JOB["role"]-} == maintainer && -n ${RUNNER_EXTRA_MCP-} ]]; then
 			# the extra servers, as written (a JSON object of servers; site-tools is always this job's own and cannot be replaced)
 			A=(); json parse A < "$RUNNER_EXTRA_MCP" 2> /dev/null && [[ $(json type A .) == object && $(json type A .site-tools 2> /dev/null) != object ]] || { J=(); hand_back failed "RUNNER_EXTRA_MCP is not a JSON object of MCP servers"; rm -rf "$dir" "$gd" "$work/$id".*; [[ $once == 1 ]] && break; continue; }
 			xs=$(json emit A); xs=${xs#\{}; xs=${xs%\}}
-			printf '{"mcpServers":{"site-tools":{"type":"http","url":"%s","headers":{"Authorization":"Bearer %s"}}%s}}\n' "$url" "${JOB["worker_key"]}" "${xs:+,$xs}" > "$work/$id.mcp.json"
+			( umask 077; printf '{"mcpServers":{"site-tools":{"type":"http","url":"%s","headers":{"Authorization":"Bearer %s"}}%s}}\n' "$url" "${JOB["worker_key"]}" "${xs:+,$xs}" > "$work/$id.mcp.json" )
 		else
 			printf '{"mcpServers":{"site-tools":{"type":"http","url":"%s","headers":{"Authorization":"Bearer %s"}}}}\n' "$url" "${JOB["worker_key"]}" > "$work/$id.mcp.json"
 		fi

@@ -680,7 +680,7 @@ printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 v=$(< "$T/projects.keep") f='{"forge":' r='{"maintainer_runners":["ops"],"forge":'
 v=${v/"$f"/"$r"} f='"owner_lands":false}' r='"owner_lands":false,"worker":"maintainer"}'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
-opsrunner() { RUNNER_TIER=maintainer RUNNER_EXTRA_MCP=$T/ops.mcp.json RUNNER_EXTRA_TOOLS="mcp__gw Bash" RUNNER_GUIDES=$T/guides.json RUNNER_KEY_FILE=$T/tokens/runner.ops RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$T/work-o CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1; }
+opsrunner() { RUNNER_TIER=maintainer RUNNER_EXTRA_MCP=$T/ops.mcp.json RUNNER_EXTRA_TOOLS="mcp__gw Bash" RUNNER_GUIDES=${GUIDES_OVERRIDE:-$T/guides.json} RUNNER_KEY_FILE=$T/tokens/runner.ops RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$T/work-o CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1; }
 issue 370 '[[change]]' agent:ready owner
 dispatch
 json parse I < "$(qfile 370)"
@@ -704,6 +704,30 @@ opsrunner
 json parse I < "$(qfile 371)"
 check "37 the maintainer runner does not take an engineer's job" '[[ ${I["member"]} == ada ]]'
 rounds 1
+# a maintainer runner whose key is not named in maintainer_runners takes nothing, and fails nothing
+copy "$T/projects.keep" "$T/projects.json"
+issue 372 '[[change]]' agent:ready owner
+dispatch
+: > "$T/calls.log"
+opsrunner
+json parse I < "$(qfile 372)"
+check "37 a runner asking for maintainer jobs without being named in maintainer_runners takes nothing" '[[ ${I["member"]} == ada && $(wc_lines "$T/calls.log") == 0 && $(< "$T/runner.log") == *"not named in maintainer_runners"* ]]'
+done_with 372
+# a maintainer job never runs on a draft maintainer handbook (it would run on no maintainer rules, with the platform's tools)
+mkdir -p "$T/gdraft/roles"
+for f in "$T"/guides/roles/*.md; do v=$(< "$f"); printf '%s\n' "$v" > "$T/gdraft/roles/${f##*/}"; done
+v=$(< "$T/guides/roles/maintainer.md"); printf '%s\n' "<!-- DRAFT: not yet" "$v" > "$T/gdraft/roles/maintainer.md"
+printf '%s\n' "MANIFESTO-MARK: tickets are the work." > "$T/gdraft/manifesto.md"
+"$HIBR" "$here/../org/guides" "$here/../org/example.json" "$T/notes" "$T/gdraft" > "$T/guides-draft.json"
+v=$(< "$T/projects.keep") f='{"forge":' r='{"maintainer_runners":["ops"],"forge":'
+v=${v/"$f"/"$r"} f='"owner_lands":false}' r='"owner_lands":false,"worker":"maintainer"}'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+issue 373 '[[change]]' agent:ready owner
+dispatch
+: > "$T/calls.log"
+GUIDES_OVERRIDE=$T/guides-draft.json opsrunner
+check "37 a maintainer job does not start while the maintainer handbook is a draft" '[[ $(wc_lines "$T/calls.log") == 0 && $(< "$T/runner.log") == *"the maintainer handbook is not approved"* ]]'
+done_with 373
 check "37 a product runner still does" '[[ $(state 371) == closed && $(author_of 371 "<!-- agent-patch -->") == ada ]]' "$(comments 371)"
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
