@@ -77,6 +77,7 @@ handle() {
 				r="$r$([[ $r == "[" ]] || echo ,)$(< "$f")"
 			done
 			reply 200 "$r]" ;;
+		"GET /milestones?"*) if [[ -e $ST/milestones.json ]]; then reply 200 "$(< "$ST/milestones.json")"; else reply 200 "[]"; fi ;;
 		"GET /issues/"*"/timeline"*) n=${p#/issues/}; n=${n%%/*}; reply 200 "$(< "$ST/timeline-$n.json")" ;;
 		"GET /issues/"*"/comments"*) n=${p#/issues/}; n=${n%%/*}; reply 200 "$(< "$ST/comments-$n.json")" ;;
 		"POST /issues/"*"/comments")

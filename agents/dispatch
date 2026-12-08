@@ -10,6 +10,7 @@
 # The project manager (a project in projects.json "pm"): a plan job on the project's backlog ticket when the owner opens a ticket, writes on the
 # backlog ticket or on a ticket not yet in the flow, or a change lands; one at a time per project, and only on those edges: an idle pass starts
 # nothing, and nothing the project manager does wakes it again (it opens no ticket, and its labels and comments are not the owner's).
+# The owner's talk to the assistant in chat (projects.json chat.talk, off unless true): a chat job per message of the owner's own, answered in the room (talk, send_replies below).
 # per_project jobs per project at a time (default 1); a job taken but not handed back within its job_minutes + 10 is queued again, and blocked after 2 tries. Runners (claude container) take jobs through site-tools' job tools.
 # Each job names the member who does it (the table, SITE_TABLE, read again every pass): an engineer of the ticket's repo for work, its QA for review: the
 # ticket's assignee when it is one, else the first by handle; with none, the ticket is blocked for the owner. A marker comment counts only from a member with the role that writes it (patch and question: engineer; review: qa) on that repo.
@@ -355,6 +356,14 @@ requeue_stale() {
 		lim=$(( ${T["job_minutes"]-45} * 60 + 600 ))
 		(( ${EPOCHREALTIME%.*} - took > lim )) || continue
 		rm -f "${SITE_TOKENS:-/var/lib/site-tools/tokens}/member.${T["member"]-}~$n"
+		# a chat job is not tried again (one job per message): the owner is told in the room that no answer came
+		if [[ ${T["kind"]} == chat ]]; then
+			jb_reply "$n" "${T["room"]-}" "${T["event"]-}" "${T["member"]-}" failed "no answer came back within ${T["job_minutes"]} minutes. Ask again."
+			jb_metric agent_job_outcome "project=${T["project"]}" kind=chat outcome=lost
+			mv "$f" "$SITE_JOBS/done/$n.json"
+			echo "  $n: a chat job lost, dropped"
+			continue
+		fi
 		att=$(( ${T["attempts"]-0} + 1 ))
 		if (( att >= 2 )) && [[ ${T["kind"]} == plan ]]; then
 			jb_metric agent_job_outcome "project=${T["project"]}" kind=plan outcome=lost
@@ -377,6 +386,134 @@ requeue_stale() {
 		json emit T > "$SITE_JOBS/queued/$n.json"
 		rm -f "$f"
 		echo "  requeued a lost job $n (attempt $((att + 1)))"
+	done
+}
+# ---- the owner talks to the assistant in chat (docs/design.md, "Talking with the assistant"). Off unless projects.json has "chat": {"talk": true}; only with --live.
+# The rules (who counts, handle, quotes, one job at a time, chat-since) are written once: see docs/design.md, "Talking with the assistant".
+# The limits (chat_max_turns, chat_minutes and their defaults) are set in queue_chat; the sizes below are in characters,
+# so one message or answer cannot fill a prompt or a room:
+declare -gr CHAT_REQ_MAX=2000 CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=4000   # the owner's request, the facts given to the job, a reply posted
+declare -gA TS CF
+declare -ga ji jr
+# chat_facts: what Worca can see, as text for the assistant: per project the open tickets (number, title, labels, assignee) and the open milestones, then the queue of jobs.
+# Ticket titles were written by others; the assistant is told they are data.
+chat_facts() {
+	local proj repo i n k nl lbl out="" f
+	for proj in "${pa[@]}"; do
+		repo=${PI[$proj]}
+		out+="PROJECT $proj ($repo)"$'\n'
+		jb_api GET "/repos/$repo/issues?state=open&type=issues&limit=50&sort=oldest"
+		if [[ $JB_RS == 200 ]]; then
+			CF=(); json parse CF "$JB_RB"
+			n := json len CF .
+			for ((i = 0; i < n; i++)); do
+				lbl=""
+				nl := json len CF .[$i].labels
+				for ((k = 0; k < nl; k++)); do lbl+="${lbl:+, }${CF[$i]["labels"][$k]["name"]}"; done
+				out+="  open ticket #${CF[$i]["number"]} ${CF[$i]["title"]} [labels: ${lbl:-none}; assigned: ${CF[$i]["assignees"][0]["login"]-nobody}]"$'\n'
+			done
+			(( n )) || out+="  no open tickets"$'\n'
+		else out+="  open tickets: not readable (the forge answered $JB_RS)"$'\n'; fi
+		jb_api GET "/repos/$repo/milestones?state=open&limit=50"
+		if [[ $JB_RS == 200 ]]; then
+			CF=(); json parse CF "$JB_RB"
+			n := json len CF .
+			for ((i = 0; i < n; i++)); do out+="  open milestone ${CF[$i]["title"]}: ${CF[$i]["open_issues"]-0} open, ${CF[$i]["closed_issues"]-0} closed"$'\n'; done
+		else out+="  milestones: not readable (the forge answered $JB_RS)"$'\n'; fi
+	done
+	out+="JOB QUEUE (who works on what)"$'\n'
+	for f in "$SITE_JOBS"/queued/*.json "$SITE_JOBS"/taken/*.json; do
+		[[ -e $f ]] || continue
+		json parse JB_K < "$f"
+		[[ ${JB_K["kind"]-} == chat ]] && continue
+		out+="  $([[ $f == */taken/* ]] && echo running || echo waiting): ${JB_K["kind"]} job on ${JB_K["project"]} #${JB_K["number"]} for ${JB_K["member"]-nobody}"$'\n'
+	done
+	(( ${#out} > CHAT_FACTS_MAX )) && out="${out:0:CHAT_FACTS_MAX} [cut]"
+	printf '%s' "$out"
+}
+# queue_chat MEMBER ROOM EVENT MESSAGE
+queue_chat() {
+	local num=$((10#${EPOCHREALTIME#*.}))
+	json parse JB_O '{}'
+	json set JB_O .kind chat -s
+	json set JB_O .member "$1" -s
+	json set JB_O .project chat -s
+	json set JB_O .repo "" -s
+	json set JB_O .number "$num" -n
+	json set JB_O .title "chat" -s
+	json set JB_O .room "$2" -s
+	json set JB_O .event "$3" -s
+	json set JB_O .message "$4" -s
+	json set JB_O .body "$(chat_facts)" -s
+	json set JB_O .role "$(jb_role "$1")" -s
+	json set JB_O .chat_max_turns "${JB_CFG["chat_max_turns"]-5}" -n
+	json set JB_O .job_minutes "${JB_CFG["chat_minutes"]-5}" -n
+	json set JB_O .attempts 0 -n
+	jb_enqueue "${EPOCHREALTIME%.*}.chat.$num"
+	echo "  chat: the owner's message $3 queued for $1"
+}
+# talk: read the new messages and queue or answer "busy"
+talk() {
+	local rid ev sender body mt rel i k oid h since="" first=0
+	(( chat && live )) && [[ ${JB_CFG["chat"]["talk"]-} == true ]] || return 0
+	h=$(jb_assistant) || { echo "  chat: talk is on, but the table has no assistant"; return 0; }
+	oid=${JB_CFG["chat"]["owner"]}
+	[[ -s $SITE_JOBS/chat-since ]] && read -r since < "$SITE_JOBS/chat-since"
+	[[ -n $since ]] || first=1
+	mx_call get "/_matrix/client/v3/sync?timeout=0${since:+&since=$(mx_pe "$since")}&filter=$(mx_pe '{"room":{"timeline":{"types":["m.room.message"],"limit":50},"state":{"types":[]},"ephemeral":{"types":[]},"account_data":{"types":[]}},"presence":{"types":[]},"account_data":{"types":[]}}')"
+	[[ $MX_RS == 200 ]] || { echo "  chat: not read (HTTP $MX_RS)"; return 0; }
+	TS=(); json parse TS "$MX_BODY"
+	if (( ! first )); then
+		# a room the owner invited this account to: joined, so the owner can talk in a private room (an invite from anyone else is left alone)
+		read -r -a ji <<< "$(json keys TS .rooms.invite 2> /dev/null)"
+		for rid in "${ji[@]}"; do
+			for ((i = 0; ; i++)); do
+				k=${TS["rooms"]["invite"][$rid]["invite_state"]["events"][$i]["type"]-}
+				[[ -n $k ]] || break
+				if [[ $k == m.room.member && ${TS["rooms"]["invite"][$rid]["invite_state"]["events"][$i]["sender"]-} == "$oid" ]]; then
+					mx_call post "/_matrix/client/v3/join/$(mx_pe "$rid")" '{}'
+					echo "  chat: invited by the owner to $rid: join answered HTTP $MX_RS"
+					break
+				fi
+			done
+		done
+		read -r -a jr <<< "$(json keys TS .rooms.join 2> /dev/null)"
+		for rid in "${jr[@]}"; do
+			# room ids hold ! and : , so the events are walked by subscript until there are no more
+			for ((i = 0; ; i++)); do
+				ev=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["event_id"]-}
+				[[ -n $ev ]] || break
+				sender=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["sender"]-}
+				[[ $sender == "$oid" ]] || continue
+				mt=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["content"]["msgtype"]-}
+				rel=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["content"]["m.relates_to"]["rel_type"]-}
+				[[ $mt == m.text && $rel != m.replace ]] || continue
+				body=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["content"]["body"]-}
+				# the owner's own words (quoted lines out), then the handle first: both rules live in chat/matrix.lib
+				mx_own_words "$body"
+				mx_addressed "$h" "$MX_TEXT" || continue
+				[[ -n $MX_REQ ]] || continue
+				(( ${#MX_REQ} > CHAT_REQ_MAX )) && MX_REQ="${MX_REQ:0:CHAT_REQ_MAX} [cut]"
+				if jb_kind_busy chat chat; then
+					mx_post "$rid" "${h^} is busy with an earlier message. Ask again in a moment." "$ev" || echo "  chat: busy note not posted (HTTP $MX_RS)"
+				else queue_chat "$h" "$rid" "$ev" "$MX_REQ"; fi
+			done
+		done
+	fi
+	printf '%s\n' "${TS[next_batch]}" > "$SITE_JOBS/chat-since"
+}
+# send_replies: the answers (or errors) of chat jobs, left in $SITE_JOBS/replies by site-tools, posted in the room in the thread of the owner's message
+send_replies() {
+	local f t
+	# not gated on chat.talk: only chat jobs leave replies, and none exist while talk is off
+	(( chat && live )) || return 0
+	for f in "$SITE_JOBS"/replies/*.json; do
+		[[ -e $f ]] || continue
+		json parse JB_K < "$f"
+		t=${JB_K["text"]-}
+		(( ${#t} > CHAT_REPLY_MAX )) && t="${t:0:CHAT_REPLY_MAX} [cut]"
+		if [[ ${JB_K["outcome"]-} == answered ]]; then t="${JB_K["member"]^}: $t"; else t="${JB_K["member"]^} could not answer: $t"; fi
+		if mx_post "${JB_K["room"]}" "$t" "${JB_K["event"]}"; then rm -f "$f"; else echo "  chat: reply not posted (HTTP $MX_RS), trying next pass"; fi
 	done
 }
 pass() {
@@ -462,7 +599,7 @@ pass() {
 		elif (( top > hw )); then PMS["$proj.num"]=$top; fi
 		pm_comments "$proj" "$repo" "$bl"
 		[[ -n ${PMS["$proj.pend"]-} ]] || continue
-		jb_plan_busy "$proj" && continue
+		jb_kind_busy plan "$proj" && continue
 		if (( live )); then queue_job plan "$proj" "$repo" "$bl" "the backlog" "THE ENGINEERS YOU MAY CHOOSE: $(engineers "$repo")" "${PMS["$proj.pend"]}"; PMS["$proj.pend"]=""
 		else echo "  $proj: project manager (${PMS["$proj.pend"]}) -> WOULD start"; fi
 	done
@@ -482,7 +619,9 @@ pushmetrics() {
 	JB_R := fetch post "$VM_URL/api/v1/import/prometheus" -d "$body" -t 10
 }
 while true; do
+	talk
 	pass
+	send_replies
 	(( live )) && { save_seen; save_pm; }
 	pushmetrics
 	[[ $once == 1 ]] && break

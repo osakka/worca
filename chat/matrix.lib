@@ -4,6 +4,8 @@
 #   mx_room ALIAS OWNER NAME TOPIC            join ALIAS; on the first use create it (private, OWNER invited and given full power; the creator
 #                                             has it already: newer room versions refuse the creator in the power list).
 #                                             The room id lands in MX_ROOM. Returns 1 when the chat server could not be reached or refused.
+#   mx_own_words BODY                         BODY without its quoted lines (">"), in MX_TEXT: only the sender's own words
+#   mx_addressed NAME TEXT                    0 when TEXT starts with NAME: or NAME, (any case); the words after it land in MX_REQ. The one home of this rule
 #   mx_post ROOM TEXT [ROOT]                  a plain-text message, in ROOT's thread when given; its event id lands in MX_EVENT
 # Every call logs in on the first use and again once when the token has expired; MX_RS holds the last HTTP status (0 = unreachable).
 # Needs: need fetch, need sys.
@@ -76,6 +78,25 @@ mx_room() {
 	fi
 	MX_J=(); json parse MX_J "$MX_BODY"
 	MX_ROOM=${MX_J[room_id]}
+}
+# the owner's own words: the lines that start with ">" are quoted text, never the owner's; they are taken out, and the leading blanks with them. Result in MX_TEXT.
+mx_own_words() {
+	local line
+	MX_TEXT=""
+	while IFS= read -r line; do
+		line=${line%$'\r'}
+		[[ $line == ">"* ]] || MX_TEXT+="${MX_TEXT:+$'\n'}$line"
+	done <<< "$1"
+	MX_TEXT=${MX_TEXT#"${MX_TEXT%%[![:space:]]*}"}
+}
+# the one rule for "addressed to NAME": the text starts with NAME and a colon or a comma, in any case. Returns 1 when it does not.
+# On success the words after the handle, without leading blanks, land in MX_REQ.
+mx_addressed() {
+	local n=${1,,} t=$2
+	MX_REQ=""
+	[[ ${t,,} == "$n:"* || ${t,,} == "$n,"* ]] || return 1
+	MX_REQ=${t:${#n}+1}
+	MX_REQ=${MX_REQ#"${MX_REQ%%[![:space:]]*}"}
 }
 mx_post() {
 	local c

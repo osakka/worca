@@ -1,6 +1,6 @@
 # jobs.lib: the agents' job queue and every forge action, sourced by site-tools.hibr (the runner tools) and agents/dispatch (the loop). Both run inside site-tools,
 # beside the forge token; the claude container holds none. A job is one JSON file that moves queued/ -> taken/ -> done/ under $SITE_JOBS (mv is atomic: one runner wins).
-# Job: {id, kind: work|review|plan (plan: the project manager, on the project's backlog ticket), project, repo, number, title, body, feedback, prev_patch, patch, rounds, max_turns, review_max_turns, job_minutes, attempts, member}; once taken also secret, taker, worker_key. Ticket labels stay the source of truth; a job is only the
+# Job: {id, kind: work|review|plan (plan: the project manager, on the project's backlog ticket)|decide|chat, project, repo, number, title, body, feedback, prev_patch, patch, rounds, max_turns, review_max_turns, job_minutes, attempts, member}; once taken also secret, taker, worker_key. Ticket labels stay the source of truth; a job is only the
 # hand-over to a runner. Needs: SITE_FORGE, the forge token in $JB_TOKEN, SITE_JOBS, SITE_PROJECTS (projects.json) parsed into JB_CFG,
 # SITE_TABLE (org/table's output: each member's role, repos and tools) parsed into JB_TB, and SITE_MEMBERS (each member's own forge token, HANDLE.forge.token).
 # A job is done by one member: an engineer of the ticket's product for work, its QA for review. What a member does on the forge is
@@ -163,25 +163,47 @@ jb_enqueue() {
 }
 # job ids are EPOCH.PROJECT.NUMBER (dots: a project name never has one, so one project's jobs never match another's)
 # how many work and review jobs of a project are queued or taken; busy when that reaches per_project (default 1). A plan job (the project
-# manager's) is not counted: it never holds up an engineer, and jb_plan_busy keeps it to one per project
+# manager's) is not counted: it never holds up an engineer, and jb_kind_busy plan keeps it to one per project
 jb_project_busy() {
 	local f n=0
 	for f in "$SITE_JOBS"/queued/*."$1".*.json "$SITE_JOBS"/taken/*."$1".*@*.json; do
 		[[ -e $f ]] || continue
 		json parse JB_K < "$f"
-		[[ ${JB_K["kind"]-} == plan ]] || n=$((n + 1))
+		[[ ${JB_K["kind"]-} == plan || ${JB_K["kind"]-} == chat ]] || n=$((n + 1))
 	done
 	(( n >= ${JB_CFG["per_project"]-1} ))
 }
-# whether PROJECT has a plan job queued or taken
-jb_plan_busy() {
+# jb_kind_busy KIND PROJECT: whether PROJECT has a job of KIND queued or taken (a plan job: one per project; a chat job: project "chat", one for the whole site)
+jb_kind_busy() {
 	local f
-	for f in "$SITE_JOBS"/queued/*."$1".*.json "$SITE_JOBS"/taken/*."$1".*@*.json; do
+	for f in "$SITE_JOBS"/queued/*."$2".*.json "$SITE_JOBS"/taken/*."$2".*@*.json; do
 		[[ -e $f ]] || continue
 		json parse JB_K < "$f"
-		[[ ${JB_K["kind"]-} == plan ]] && return 0
+		[[ ${JB_K["kind"]-} == "$1" ]] && return 0
 	done
 	return 1
+}
+# ---- the owner's talk in chat (docs/design.md, "Talking with the assistant"; projects.json chat.talk): a chat job has project "chat", no repo and no ticket ----
+# jb_assistant: the first member by handle whose role is assistant; return 1 when the table has none
+jb_assistant() {
+	local h
+	local -a H
+	read -r -a H <<< "$(json keys JB_TB .members)"
+	for h in "${H[@]}"; do [[ ${JB_TB[members][$h][role]-} == assistant ]] && { echo "$h"; return 0; }; done
+	return 1
+}
+# jb_reply ID ROOM EVENT MEMBER OUTCOME TEXT: the answer to a chat job (OUTCOME answered or failed), left in $SITE_JOBS/replies for the dispatcher to post
+# in the room, in the thread of the owner's message: it alone holds chat credentials, and site-tools never talks to chat
+jb_reply() {
+	mkdir -p "$SITE_JOBS/replies"
+	json parse JB_O '{}'
+	json set JB_O .room "$2" -s
+	json set JB_O .event "$3" -s
+	json set JB_O .member "$4" -s
+	json set JB_O .outcome "$5" -s
+	json set JB_O .text "$6" -s
+	json emit JB_O > "$SITE_JOBS/replies/$1.json.tmp"
+	mv "$SITE_JOBS/replies/$1.json.tmp" "$SITE_JOBS/replies/$1.json"
 }
 # the tickets that have a job queued or taken, as JB_BUSY[PROJECT.NUMBER]
 declare -gA JB_BUSY

@@ -38,9 +38,8 @@ filter="{\"room\":{\"rooms\":[$(IFS=,; echo "${rids[*]}")],\"timeline\":{\"types
 [[ -s ${CHAT_STATE:?} ]] && read -r since < "$CHAT_STATE"
 # addressed to this session?
 addressed() {
-	local b=${1,,}
 	(( all )) && return 0
-	[[ $b == "$lname:"* || $b == "$lname,"* || $b == *"@$lname:"* ]]
+	mx_addressed "$name" "$1" || [[ ${1,,} == *"@$lname:"* ]]
 }
 while true; do
 	if [[ -z $since ]]; then

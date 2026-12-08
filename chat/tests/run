@@ -53,6 +53,10 @@ n=0; while read -r l; do [[ -n $l ]] && n=$((n + 1)); done <<< "$out"
 check "1 only messages addressed to lab, from others, not from a bot, one line each" '[[ $n == 3 && $out == *"chat #ops:chat.test @owner:chat.test \$m1: lab: please check the DNS / chat #ops"* && $out == *"\$m5: LAB, in capitals"* && $out == *"\$m6: can @lab:chat.test look?"* && $out != *"hello everyone"* && $out != *"bot says"* && $out != *"my own"* ]]'
 out=$(listen)
 check "2 the position is kept: nothing is printed twice" '[[ -z $out ]]'
+said @owner:chat.test '$m8' 'Lab, with a comma'
+said @owner:chat.test '$m9' $'> lab: a quoted line\nno handle here'
+out=$(listen)
+check "2 the handle rule is the same since it moved to matrix.lib: a comma counts, a handle only in a quoted line does not" '[[ $out == *"\$m8: Lab, with a comma"* && $out != *"quoted line"* ]]'
 said @owner:chat.test '$m7' 'anyone there'
 out=$(listen --all)
 check "2 --all prints every message in the rooms" '[[ $out == *"\$m7: anyone there"* ]]'

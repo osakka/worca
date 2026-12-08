@@ -1,11 +1,11 @@
 #!/usr/bin/hibr
 # stand-in-claude: answers like `claude -p ... --output-format json` for the agents' tests, without a model. What it does is chosen by a marker in the prompt
 # (the ticket body): [[change]] writes test.txt, any prompt with FEEDBACK writes test.txt (an answer or a rework), [[nochange]] changes nothing, [[question]] asks, [[sleep]] runs past any limit,
-# [[hook]] tries every way to make git run a program (hooks, the git data beside the folder, the user's git config): the runner must never run it. [[bytes]] writes files a lander may alter. A review prompt with [[review-smuggle]] approves with a patch hidden in its text. [[crash]] exits 3 with only an error message.
+# a chat prompt (docs/design.md, "Talking with the assistant") is answered from the facts in it. [[hook]] tries every way to make git run a program (hooks, the git data beside the folder, the user's git config): the runner must never run it. [[bytes]] writes files a lander may alter. A review prompt with [[review-smuggle]] approves with a patch hidden in its text. [[crash]] exits 3 with only an error message.
 # unless the prompt holds [[review-changes]].
 strict
 need sys
-declare -g prompt="" a res g cfg
+declare -g prompt="" a res g cfg fa ma qa la
 # the options the runner may pass, checked as the real claude checks them: an unknown one is an error (exit 1), each option a separate argument
 declare -g want="" mcpcfg="" tools=0 tl=""
 for a in "$@"; do
@@ -18,7 +18,7 @@ for a in "$@"; do
 	if (( tools )) && [[ $a != -* ]]; then tl+=" $a"; continue; fi
 	case $a in
 		-p) want=p ;;
-		--output-format|--max-turns|--permission-mode) want=skip ;;
+		--output-format|--max-turns|--permission-mode|--tools) want=skip ;;
 		--mcp-config) want=mcp ;;
 		--strict-mcp-config) ;;
 		--allowedTools) tools=1 ;;
@@ -41,7 +41,18 @@ else
 	case $prompt in
 		*"[[sleep]]"*) sleepms 600000 ;;
 		*"[[crash]]"*) echo "stand-in: crashed on purpose" >&2; exit 3 ;;
-		*"FEEDBACK ("*) printf 'answered\n' >> test.txt ;;
+		*"YOU ARE ANSWERING THE OWNER IN CHAT"*)
+				# a chat answer: only from what is between the BEGIN and END lines. The queue lines (waiting or running) answer a question about the queue;
+				# the answer also repeats the owner's message as it reached the job, so a test sees which text got through. No tools and no MCP server: calls.log shows " | ".
+				fa=${prompt#*"BEGIN WHAT WORCA SEES"$'\n'}
+				fa=${fa%%$'\n'"END WHAT WORCA SEES"*}
+				ma=${prompt##*"THE OWNER'S MESSAGE:"$'\n'}
+				qa=""
+				while IFS= read -r la; do
+					[[ $la == "  waiting: "* || $la == "  running: "* ]] && qa+="${qa:+; }${la#  }"
+				done <<< "$fa"
+				res="Message: $ma. In the queue: ${qa:-nothing}." ;;
+			*"FEEDBACK ("*) printf 'answered\n' >> test.txt ;;
 		*"[[question-what]]"*) res=$'I need to know one thing.\nQUESTION: WHAT: Is one file enough?' ;;
 		*"[[question]]"*) res=$'I need to know one thing.\nQUESTION: Should the file be called test.txt?' ;;
 		*"[[nochange]]"*) res="nothing to do" ;;

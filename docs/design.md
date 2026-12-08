@@ -120,6 +120,27 @@ sits in every room; a product's PM, architect and project manager sit in its roo
 The owner also talks with staff directly: a private room with each member, rooms with a few members the owner picks, and one room
 with everyone. What a member should take from such a talk becomes a written change, never something it quietly remembers (see Memory).
 
+## Talking with the assistant
+The owner writes to the assistant (Mira) in any room she is in, or in a private room with her, and she answers there, in the thread of
+the message. It is built into the dispatcher (`talk` and `send_replies` in `agents/dispatch`), and it is off until switched on.
+- **Config** (the site's `projects.json`): `chat.talk` must be `true` (default off; with it off no message is read and no position
+  is kept); `chat.owner` is the owner's full chat id; `chat_max_turns` and `chat_minutes` (both default 5, set in `queue_chat`) bound one answer.
+- **Owner only:** a message starts the assistant only when its sender is exactly `chat.owner`. Messages from anyone else, from bots
+  and from members never do. Edits (`m.replace`) and non-text messages are skipped.
+- **Quoted lines:** lines that start with `>` are never the owner's words. The assistant's handle must be at the start of the
+  owner's own text, and only that text is the request. Both rules live in `chat/matrix.lib` (`mx_own_words`, `mx_addressed`),
+  which `chat/listen` uses too.
+- **Invites:** an invite from the owner to a private room is joined; an invite from anyone else is left alone.
+- **One job per message, one at a time:** each message makes one `chat` job (no repo, no ticket), never tried again. If a chat job is
+  already queued or taken, the room is told the assistant is busy and the message is not queued.
+- **What she knows:** the dispatcher puts what Worca sees into the job as data: open tickets, open milestones and the job queue.
+  Ticket titles were written by others, and the assistant is told so. The job has no worker key, no MCP server and no tools: she
+  answers in words only. Work that follows from a talk is a ticket (#20) or a note on an existing one, made by a member, never by her.
+- **Bounds:** the request, the facts and the reply are cut to a fixed size. If the job fails, runs out of turns or does not come
+  back within its time, the room gets a visible "could not answer" message with the reason.
+- **Position:** `chat-since` in the jobs folder holds the chat sync token. The first pass only records it, so old messages start
+  nothing; later passes read what came after.
+
 ## Memory
 No member keeps private memory. What a role knows is written down: PRODUCT.md, the architecture doc, the backlog, the repo. Every job
 starts fresh from them, so any member, or any model, can pick it up.
