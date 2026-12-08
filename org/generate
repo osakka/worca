@@ -10,6 +10,8 @@
 #   { "organization": "agents/organization.json",
 #     "directory": { "url": "https://box", "basic_file": "/path/directory.basic" },
 #     "forge":     { "url": "https://forge", "token_file": "/path/org-owner.token", "org": "acme" },
+#                  ("org" may be a list, ["acme", "other"]: the organisations the products' repos may be in, spelled as the forge
+#                   spells them; the token's account must own each)
 #     "chat":      { "url": "https://chat", "user": "worca", "password_file": "/path/chat.password", "token_file": "/path/chat.token",
 #                    "server": "example.org", "owner": "@owner:example.org" },
 #     "dispatcher": "its handle, the same on chat and the forge (optional: its own forge team, writing on every project repo, and an
@@ -25,7 +27,7 @@ need sys
 need fetch
 need bytes
 declare -gr TAB=$'\t'
-declare -g cfg=${1:?usage: org/generate CONFIG plan|apply SHA256} mode=${2:?usage: org/generate CONFIG plan|apply SHA256} here org snap plan want got k t a b c line i n f
+declare -g cfg=${1:?usage: org/generate CONFIG plan|apply SHA256} mode=${2:?usage: org/generate CONFIG plan|apply SHA256} here org snap plan want got k t a b c line i n f d
 declare -gA G O
 declare -ga ROOMS ACT PROJREPOS
 here=${0%/*}/..
@@ -40,9 +42,20 @@ org=${G[organization]-}
 [[ $org == /* ]] || org=${cfg%/*}/$org
 [[ -r $org ]] || die "cannot read the organisation file $org"
 json parse O < "$org" 2> /dev/null || die "$org is not JSON"
+# the forge organisations: "org", one name or a list
+declare -g FORGS=""
+if [[ $(json type G .forge.org 2> /dev/null) == array ]]; then
+	for ((k = 0; k < $(json len G .forge.org); k++)); do FORGS+="${FORGS:+ }$(json get G ".forge.org[$k]")"; done
+else
+	FORGS=$(json get G .forge.org 2> /dev/null) || FORGS=""
+fi
+[[ -n $FORGS ]] || die "the config names no forge organisation (forge.org)"
+declare -ga REPOS=()
 for ((i = 0; i < $(json len O .products 2> /dev/null || echo 0); i++)); do
 	for ((k = 0; k < $(json len O ".products[$i].repos"); k++)); do
-		[[ ${O[products][$i][repos][$k]} == "${G[forge][org]}/"* ]] || die "repo ${O[products][$i][repos][$k]} is not in the forge organisation ${G[forge][org]}"
+		a=" $FORGS " b=${O[products][$i][repos][$k]}
+		[[ $a == *" ${b%%/*} "* ]] || die "repo $b is not in a forge organisation of the config ($FORGS)"
+		REPOS+=("$b")
 	done
 	if [[ ${O[products][$i][deploys]} != true ]]; then for ((k = 0; k < $(json len O ".products[$i].repos"); k++)); do PROJREPOS+=("${O[products][$i][repos][$k]}"); done; fi
 	t=${O[products][$i][room]}; f=0; for a in "${ROOMS[@]}"; do [[ $a == "$t" ]] && f=1; done; (( f )) || ROOMS+=("$t")
@@ -55,7 +68,10 @@ elif [[ $mode != plan ]]; then
 fi
 
 dir_init "${G[directory][url]}" "${G[directory][basic_file]}" "${G[secrets]}" || die "$DR_ERR"
-fg_init "${G[forge][url]}" "${G[forge][token_file]}" "${G[forge][org]}" "${G[secrets]}" || die "$FG_ERR"
+fg_init "${G[forge][url]}" "${G[forge][token_file]}" "$FORGS" "${G[secrets]}" || die "$FG_ERR"
+# names exactly as the forge has them: an organisation spelled otherwise, or a repo that moved (the forge redirects it), stops here
+fg_orgs_check || die "forge: $FG_ERR"
+for b in "${REPOS[@]}"; do fg_repo_check "$b" || die "forge: $FG_ERR"; done
 mx_init "${G[chat][url]}" "${G[chat][user]}" "${G[chat][password_file]}" 30 "${G[chat][token_file]}"
 ch_init "${G[chat][server]}" "${G[chat][owner]}" "${G[secrets]}"
 [[ -n ${G[table]-} ]] || die "the config names no table file"
@@ -126,7 +142,7 @@ mapfile -t ACT < "$plan"
 n=${#ACT[@]}
 echo "applying $n actions"
 for line in "${ACT[@]}"; do
-	IFS=$'\t' read -r k a b c <<< "$line"
+	IFS=$'\t' read -r k a b c d <<< "$line"
 	case $k in
 		user-create) dir_create "$a" "$b" || die "$line: $DR_ERR" ;;
 		user-update) dir_update "$a" "$b" || die "$line: $DR_ERR" ;;
@@ -140,17 +156,17 @@ for line in "${ACT[@]}"; do
 			f := bytes sha256 "$t"
 			[[ $f == "$a" ]] || die "$line: the table is not the approved one: nothing written"
 			printf '%s\n' "$t" > "${G[table]}.new" && mv "${G[table]}.new" "${G[table]}" || die "$line: cannot write ${G[table]}" ;;
-		team-create) fg_team_create "$a" || die "$line: $FG_ERR" ;;
-		team-rights) fg_team_rights "$a" || die "$line: $FG_ERR" ;;
-		team-repo) fg_team_repo "$a" "$b" || die "$line: $FG_ERR" ;;
-		team-repo-remove) fg_team_repo_remove "$a" "$b" || die "$line: $FG_ERR" ;;
-		team-add) fg_team_add "$a" "$b" || die "$line: $FG_ERR" ;;
-		team-remove) fg_team_remove "$a" "$b" || die "$line: $FG_ERR" ;;
+		team-create) fg_team_create "$a" "$b" || die "$line: $FG_ERR" ;;
+		team-rights) fg_team_rights "$a" "$b" || die "$line: $FG_ERR" ;;
+		team-repo) fg_team_repo "$a" "$b" "$c" || die "$line: $FG_ERR" ;;
+		team-repo-remove) fg_team_repo_remove "$a" "$b" "$c" || die "$line: $FG_ERR" ;;
+		team-add) fg_team_add "$a" "$b" "$c" || die "$line: $FG_ERR" ;;
+		team-remove) fg_team_remove "$a" "$b" "$c" || die "$line: $FG_ERR" ;;
 		room-create) ch_room_create "$a" || die "$line: $CH_ERR" ;;
 		room-invite) ch_invite "$a" "$b" || die "$line: $CH_ERR" ;;
 		room-dispatcher) ch_invite_only "$a" "$b" || die "$line: $CH_ERR" ;;
-		dispatcher-team-create) fg_dteam_create || die "$line: $FG_ERR" ;;
-		dispatcher-team-rights) fg_dteam_rights || die "$line: $FG_ERR" ;;
+		dispatcher-team-create) fg_dteam_create "$a" || die "$line: $FG_ERR" ;;
+		dispatcher-team-rights) fg_dteam_rights "$a" || die "$line: $FG_ERR" ;;
 		label-set)
 			h := bytes sha256 "$(lc "${LB[$b][color]}")$TAB${LB[$b][description]}"
 			[[ ${h:0:16} == "$c" ]] || die "$line: org/labels.json changed since the plan: nothing more done"

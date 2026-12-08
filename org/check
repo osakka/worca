@@ -7,7 +7,8 @@
 #   products    name (unique), repos (org/name, each in one product only), room (#name), deploys (true when landing there deploys),
 #               lands (optional: "owner", the default, or "qa": who approves a landing), worked_by (optional: "engineer", the default, or
 #               "maintainer": the site's own repository, changed by a maintainer); a repo's name after the org is lower case
-#               letters, digits and -, and no two repos share it
+#               letters, digits and -, and no two repos share it; a product's repos are all in one forge organisation (its team lives there),
+#               and products may be in different organisations
 #   roles       name (unique, one of Worca's roles), may (MCP tools that exist on Worca's server), tier (fixed by the role: assistant ->
 #               assistant, maintainer -> maintainer, every other role -> product; a different tier is refused)
 #   members     handle (unique, a valid user name, not the owner user), name, role (exists), reports_to, products (exist, or ["*"]), skills (at least
@@ -23,7 +24,7 @@ app worca-org-check 1.0.0
 strict
 need sys
 declare -g file=${1:?usage: org/check FILE} here n i j k v t r p h want cov problems=0 line
-declare -gA D TOOL SEEN ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN WORKER
+declare -gA D TOOL SEEN ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN WORKER PORG
 declare -ga ROLES=(assistant product-manager architect project-manager engineer qa maintainer) TIERS=(product maintainer assistant)
 declare -ga PP=() ENGINES=(claude) NEEDED=(product-manager architect project-manager qa engineer)
 declare -ga MODELS=(claude-fable-5-2 claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5) EFFORTS=(low medium high xhigh max)
@@ -74,6 +75,9 @@ for ((i = 0; i < n; i++)); do
 			[[ ${r#*/} =~ ^[a-z0-9-]+$ ]] || bad "product $p: repo $r: the name after the org must be lower case letters, digits and -"
 			[[ -z ${SHORT[${r#*/}]-} || ${SHORT[${r#*/}]} == "$r" ]] || bad "product $p: repo $r has the same name as ${SHORT[${r#*/}]}"
 			SHORT[${r#*/}]=$r
+			# one organisation per product: its forge team is made in that organisation, and a team reaches only its own repos
+			[[ -z ${PORG[$p]-} || ${PORG[$p]} == "${r%%/*}" ]] || bad "product $p: repo $r is in ${r%%/*}, but its other repos are in ${PORG[$p]}: a product's repos must all be in one organisation"
+			PORG[$p]=${r%%/*}
 		done
 	else
 		bad "product $p: repos must be a non-empty list"

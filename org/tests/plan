@@ -58,19 +58,19 @@ expect "53 no server configured: not checked" ""
 # the dispatcher (cvd: converged with a dispatcher, its team in place)
 declare -g cvd
 cvd=$(sub "$(sub "$cv" '"table":' '"dispatcher": "disp", "table":')" '"teams": {' '"teams": {
-    "worca-dispatcher": { "rights_ok": true, "repos": ["acme/shell", "acme/shell-apps"], "members": ["disp"] },')
+    "acme/worca-dispatcher": { "rights_ok": true, "repos": ["acme/shell", "acme/shell-apps"], "members": ["disp"] },')
 plan "$ex" "$(sub "$cvd" '"room": "#shell", "members": ["mira"' '"room": "#shell", "members": ["disp", "mira"')"
 expect "44 dispatcher, its team and its room in place: nothing to do" ""
 plan "$ex" "$(sub "$cv" '"table":' '"dispatcher": "disp", "table":')"
-expect "45 no dispatcher team yet: made, given every project repo (not the one that deploys), the dispatcher its member" "dispatcher-team-create
-team-repo worca-dispatcher acme/shell
-team-repo worca-dispatcher acme/shell-apps
-team-add worca-dispatcher disp
+expect "45 no dispatcher team yet: made, given every project repo (not the one that deploys), the dispatcher its member" "dispatcher-team-create acme
+team-repo acme worca-dispatcher acme/shell
+team-repo acme worca-dispatcher acme/shell-apps
+team-add acme worca-dispatcher disp
 room-dispatcher #shell disp"
 plan "$ex" "$(sub "$(sub "$cvd" '"room": "#shell", "members": ["mira"' '"room": "#shell", "members": ["disp", "mira"')" '"rights_ok": true, "repos": ["acme/shell", "acme/shell-apps"], "members": ["disp"]' '"rights_ok": false, "repos": ["acme/shell", "acme/shell-apps", "acme/recipes"], "members": ["disp", "felix"]')"
-expect "46 the dispatcher team's rights set back, the deploying repo and anyone else taken out" "dispatcher-team-rights
-team-remove worca-dispatcher felix
-team-repo-remove worca-dispatcher acme/recipes"
+expect "46 the dispatcher team's rights set back, the deploying repo and anyone else taken out" "dispatcher-team-rights acme
+team-remove acme worca-dispatcher felix
+team-repo-remove acme worca-dispatcher acme/recipes"
 f='"recipes"' r='"worca-dispatcher"'
 plan "${ex//"$f"/"$r"}" "$cv"
 refuses "47 a product named as the dispatcher's team is refused" "may not be named worca-dispatcher"
@@ -79,10 +79,10 @@ expect "48 a label whose colour was changed is set back (the action binds the co
 plan "$ex" "$(sub "$cv" '"color": "#0e8a16"' '"color": "0E8A16"')"
 expect "49 a colour as the forge writes it (no #, capitals) is the same colour" ""
 plan "$ex" "$(sub "$cv" '"table":' '"dispatcher": "disp", "table":')"
-expect "40 a dispatcher not in a room is invited to it (and, with no team yet, its team made)" "dispatcher-team-create
-team-repo worca-dispatcher acme/shell
-team-repo worca-dispatcher acme/shell-apps
-team-add worca-dispatcher disp
+expect "40 a dispatcher not in a room is invited to it (and, with no team yet, its team made)" "dispatcher-team-create acme
+team-repo acme worca-dispatcher acme/shell
+team-repo acme worca-dispatcher acme/shell-apps
+team-add acme worca-dispatcher disp
 room-dispatcher #shell disp"
 plan "$ex" "$(sub "$cvd" '"room": "#shell", "members": ["mira"' '"room": "#shell", "members": ["disp", "mira"')"
 expect "41 a dispatcher already in the room: nothing (and it is never removed)" ""
@@ -92,12 +92,12 @@ plan "$ex" "$(sub "$cv" '"table":' '"dispatcher": "owner", "table":')"
 refuses "43 the owner named as the dispatcher stops the plan" "the dispatcher owner is a member, the owner"
 
 # own accounts only
-plan "$ex" "$(sub "$cv" '"teams": {' '"teams": { "maintainers": { "rights_ok": false, "repos": [], "members": ["ada"] },')"
-refuses "6c a member in a team that is not a product's (e.g. a writing team) is refused" "ada is in the forge team maintainers"
-plan "$ex" "$(sub "$cv" '"teams": {' '"teams": { "maintainers": { "rights_ok": false, "repos": [], "members": ["felix"] },')"
+plan "$ex" "$(sub "$cv" '"teams": {' '"teams": { "acme/maintainers": { "rights_ok": false, "repos": [], "members": ["ada"] },')"
+refuses "6c a member in a team that is not a product's (e.g. a writing team) is refused" "ada is in the forge team maintainers of acme"
+plan "$ex" "$(sub "$cv" '"teams": {' '"teams": { "acme/maintainers": { "rights_ok": false, "repos": [], "members": ["felix"] },')"
 expect "6d someone not ours in such a team is not this generator's business" ""
-plan "$ex" "$(sub "$cv" '"shell":   { "rights_ok": true' '"shell":   { "rights_ok": false')"
-expect "6b a product team whose rights differ is set back" "team-rights shell"
+plan "$ex" "$(sub "$cv" '"acme/shell":   { "rights_ok": true' '"acme/shell":   { "rights_ok": false')"
+expect "6b a product team whose rights differ is set back" "team-rights acme shell"
 plan "$ex" "$(sub "$cv" '"ada":    { "ours": true' '"ada":    { "ours": false')"
 refuses "3 a member whose handle exists unmarked stops the whole plan" "the directory already has a user 'ada' that this generator did not make"
 plan "$ex" "$(sub "$cv" '"owner":  { "ours": false' '"owner":  { "ours": true')"
@@ -119,12 +119,12 @@ refuses "6 a maintainer marked as ours stops the plan" "the snapshot marks felix
 old=$(sub "$cv" '"owner":  { "ours": false' '"old":    { "ours": true, "disabled": false, "display": "Old (AI)", "groups": ["staff", "worca"] },
     "owner":  { "ours": false')
 old=$(sub "$old" '"members": ["mira", "elena", "viktor", "tomas", "ada", "greta"] },
-    "recipes"' '"members": ["mira", "elena", "viktor", "tomas", "ada", "greta", "old"] },
-    "recipes"')
+    "acme/recipes"' '"members": ["mira", "elena", "viktor", "tomas", "ada", "greta", "old"] },
+    "acme/recipes"')
 old=$(sub "$old" '"members": ["mira", "elena", "viktor", "tomas", "owner"]' '"members": ["mira", "elena", "viktor", "tomas", "owner", "old"]')
 plan "$ex" "$old"
 expect "7 a member no longer in the file is disabled and taken out of rooms and teams, never deleted" "room-remove #shell old
-team-remove shell old
+team-remove acme shell old
 user-disable old"
 plan "$ex" "$(sub "$cv" '"ada":    { "ours": true, "disabled": false' '"ada":    { "ours": true, "disabled": true')"
 expect "8 a disabled member back in the file is enabled" "user-enable ada"
@@ -146,11 +146,11 @@ expect "11d a chat name that is not the member's is set again" "user-accounts ad
 
 # forge and chat: only ours are taken out
 plan "$ex" "$(sub "$cv" '"members": ["mira", "elena", "viktor", "tomas", "ada", "greta"] },
-    "recipes"' '"members": ["mira", "elena", "viktor", "tomas", "ada", "greta", "owner"] },
-    "recipes"')"
+    "acme/recipes"' '"members": ["mira", "elena", "viktor", "tomas", "ada", "greta", "owner"] },
+    "acme/recipes"')"
 expect "12 someone not ours in a team is left alone" ""
 plan "$ex" "$(sub "$cv" '"repos": ["acme/recipes"]' '"repos": ["acme/recipes", "acme/other"]')"
-expect "13 a repo the product no longer has is taken off its team" "team-repo-remove recipes acme/other"
+expect "13 a repo the product no longer has is taken off its team" "team-repo-remove acme recipes acme/other"
 plan "$ex" "$(sub "$cv" '"members": ["mira", "elena", "viktor", "tomas", "owner"]' '"members": ["mira", "elena", "viktor", "tomas", "owner", "ada"]')"
 expect "14 an engineer is not kept in a product room" "room-remove #shell ada"
 plan "$ex" "$(sub "$cv" '"members": ["mira", "elena", "viktor", "tomas", "owner"]' '"members": ["elena", "viktor", "tomas", "owner"]')"
@@ -185,6 +185,30 @@ plan "$(sub "$ex" '"role": "qa"' '"role": "tester"')" "$cv"
 refuses "17 a file that fails org/check" "does not pass org/check"
 plan "$ex" '{"users":{}}'
 refuses "18 a snapshot that is not whole" "the snapshot has no"
+
+# several organisations: a product's team lives in its repos' organisation; the same name in two is two teams
+has() { if [[ $rc == 0 && $'\n'$out$'\n' == *$'\n'"$2"$'\n'* ]]; then ok "$1"; else bad "$1"; fi; }
+hasnt() { if [[ $rc == 0 && $out != *"$2"* ]]; then ok "$1"; else bad "$1"; fi; }
+mv1=${ex//'"acme/shell", "acme/shell-apps"'/'"other/shell", "other/shell-apps"'}
+plan "$mv1" "$cv"
+has "54 a product moved to another organisation: its team made there" "team-create other shell"
+has "54b ... given its repos there" "team-repo other shell other/shell-apps"
+has "54c ... its members added there" "team-add other shell ada"
+has "54d the team left behind loses our members" "team-remove acme shell ada"
+has "54e ... and its repos (the team itself is never deleted)" "team-repo-remove acme shell acme/shell"
+hasnt "54f the product that did not move is untouched" "recipes"
+plan "$ex" "$(sub "$cv" '"teams": {' '"teams": { "other/shell": { "rights_ok": true, "repos": [], "members": ["ada", "owner"] },')"
+has "55 a team of a product's name in another organisation is another team: our member taken out" "team-remove other shell ada"
+hasnt "55b ... someone not ours left alone, and the product's own team untouched" "owner"
+mv2=${ex//'"repos": ["acme/recipes"], "room": "#shell", "deploys": true'/'"repos": ["other/recipes"], "room": "#shell", "deploys": false'}
+[[ $mv2 != "$ex" ]] || { echo "test bug: recipes not found in the example" >&2; exit 2; }
+plan "$mv2" "$cvd"
+has "56 project repos in two organisations: the dispatcher's team made in the second" "dispatcher-team-create other"
+has "56b ... given that organisation's project repo" "team-repo other worca-dispatcher other/recipes"
+has "56c ... the dispatcher its member" "team-add other worca-dispatcher disp"
+hasnt "56d the first organisation's dispatcher team is untouched" "acme worca-dispatcher"
+plan "$ex" "$(sub "$cv" '"acme/shell":   {' '"shell":   {')"
+refuses "57 a snapshot team not named ORG/TEAM is refused" "is not ORG/TEAM"
 
 # the site's own file never yields a group other than staff,worca, and never touches the owner or a maintainer
 if [[ -r ${SITE_ORG-} ]]; then

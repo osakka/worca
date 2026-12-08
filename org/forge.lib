@@ -1,17 +1,22 @@
 # forge.lib: the generator's forge driver (a Gitea-style API). Sourced by org/generate.
-#   fg_init URL TOKEN_FILE ORG SECRETS_DIR   the forge, the organisation owner's token (a file), the organisation, the members' secrets
-#   fg_snapshot                              prints the snapshot's "teams" object: every team in ORG with its repos and members
+#   fg_init URL TOKEN_FILE ORGS SECRETS_DIR  the forge, the token (a file) of an owner of every organisation, the organisations (space
+#                                            separated, spelled as the forge spells them), the members' secrets
+#   fg_orgs_check / fg_repo_check REPO       each organisation exists, spelled as the forge spells it / REPO is where the file says (not moved)
+#   fg_snapshot                              prints the snapshot's "teams" object: every team in every organisation, keyed ORG/TEAM, with
+#                                            its repos and members (a team name may be in two organisations: they are two teams)
 #   fg_name HANDLE                           its forge account's full name in FG_NAME (empty: no account yet)
 #   fg_account HANDLE DISPLAY                logs in once as the member (its directory app password from SECRETS_DIR/HANDLE.password),
 #   fg_token HANDLE                          its own forge token (issues, read repos), made as itself, to SECRETS/HANDLE.forge.token
 #                                            which makes its forge account, and sets its full name and profile to say it is an AI
-#   fg_team_create PRODUCT                   a team that reads its repos' code and writes issues; nothing else (landing is the dispatcher's)
-#   fg_team_rights PRODUCT                   set the team back to a product team's rights (FG_UNITS)
-#   fg_team_repo PRODUCT REPO / fg_team_repo_remove PRODUCT REPO
-#   fg_team_add PRODUCT HANDLE / fg_team_remove PRODUCT HANDLE
+#   fg_team_create ORG PRODUCT               a team that reads its repos' code and writes issues; nothing else (landing is the dispatcher's)
+#   fg_team_rights ORG PRODUCT               set the team back to a product team's rights (FG_UNITS)
+#   fg_team_repo ORG TEAM REPO / fg_team_repo_remove ORG TEAM REPO
+#   fg_team_add ORG TEAM HANDLE / fg_team_remove ORG TEAM HANDLE
+#   fg_dteam_create ORG / fg_dteam_rights ORG   the dispatcher's team in ORG
 # Every call fails (return 1, FG_ERR) on any HTTP error. Lists are read page by page until an empty page.
 # Needs: need fetch, need sys, need bytes; matrix.lib (mx_js).
-declare -g FG_URL FG_TOKEN FG_ORG FG_SECRETS FG_RS=0 FG_BODY="" FG_ERR="" FG_LIST=""
+declare -g FG_URL FG_TOKEN FG_SECRETS FG_NOFOLLOW=0 FG_RS=0 FG_BODY="" FG_ERR="" FG_LIST=""
+declare -ga FG_ORGS
 declare -gA FG_J FG_TEAM FG_OK
 # a product team's rights, the one place they are written: read the code, write issues, read the rest; no other unit, never all
 # repositories, never making repositories. A team whose rights differ in any way is set back (team-rights).
@@ -22,7 +27,9 @@ declare -gr FG_DTEAM=worca-dispatcher
 declare -gr FG_PROFILE="An AI member of this organisation, made by Worca. It acts only through its role's tools."
 
 fg_init() {
-	FG_URL=$1 FG_TOKEN=$2 FG_ORG=$3 FG_SECRETS=$4
+	FG_URL=$1 FG_TOKEN=$2 FG_SECRETS=$4
+	read -r -a FG_ORGS <<< "$3"
+	(( ${#FG_ORGS[@]} )) || { FG_ERR="no forge organisation"; return 1; }
 	[[ -r $FG_TOKEN ]] || { FG_ERR="cannot read the forge token $FG_TOKEN"; return 1; }
 	FG_TEAM=()
 }
@@ -42,6 +49,7 @@ fg_call() {
 	fi
 	cred=""
 	[[ -n $b ]] && a+=(-d "$b")
+	(( FG_NOFOLLOW )) && a+=(-n)
 	R := fetch "$m" "$FG_URL/api/v1$p" "${a[@]}"
 	FG_RS=${R[status]:-0} FG_BODY=${R[body]-}
 	(( FG_RS >= 200 && FG_RS < 300 )) || { FG_ERR="$m $p: HTTP $FG_RS ${FG_BODY:0:200}"; return 1; }
@@ -67,19 +75,44 @@ fg_list() {
 	FG_LIST="[$FG_LIST]"
 }
 
-# team name -> id
+# ORG/TEAM -> id, for every organisation
 fg_teams() {
-	local i n
-	fg_list "/orgs/$FG_ORG/teams" || return 1
-	FG_J=(); json parse FG_J "{\"l\":$FG_LIST}"
-	n=$(json len FG_J .l)
+	local i n o k
 	FG_TEAM=()
 	FG_OK=()
-	for ((i = 0; i < n; i++)); do
-		FG_TEAM[${FG_J[l][$i][name]}]=${FG_J[l][$i][id]}
-		if [[ ${FG_J[l][$i][name]} == "$FG_DTEAM" ]]; then FG_OK[${FG_J[l][$i][name]}]=$(fg_rights_ok "$i" FG_DUNITS)
-		else FG_OK[${FG_J[l][$i][name]}]=$(fg_rights_ok "$i" FG_UNITS); fi
+	for o in "${FG_ORGS[@]}"; do
+		fg_list "/orgs/$o/teams" || return 1
+		FG_J=(); json parse FG_J "{\"l\":$FG_LIST}"
+		n=$(json len FG_J .l)
+		for ((i = 0; i < n; i++)); do
+			k="$o/${FG_J[l][$i][name]}"
+			FG_TEAM[$k]=${FG_J[l][$i][id]}
+			if [[ ${FG_J[l][$i][name]} == "$FG_DTEAM" ]]; then FG_OK[$k]=$(fg_rights_ok "$i" FG_DUNITS)
+			else FG_OK[$k]=$(fg_rights_ok "$i" FG_UNITS); fi
+		done
 	done
+}
+# each organisation exists and is spelled as the forge spells it (the plan compares names exactly, so another spelling never converges)
+fg_orgs_check() {
+	local o
+	local -A J
+	for o in "${FG_ORGS[@]}"; do
+		local r=0; FG_NOFOLLOW=1; fg_call get "/orgs/$o" || r=1; FG_NOFOLLOW=0
+		(( r == 0 )) || { FG_ERR="organisation $o: ${FG_ERR}"; return 1; }
+		J=(); json parse J "$FG_BODY"
+		[[ ${J[username]-} == "$o" ]] || { FG_ERR="the forge spells organisation $o as ${J[username]-?}: use its spelling"; return 1; }
+	done
+}
+# REPO is where the file says: not moved or renamed (the forge redirects a moved repo, and a write that follows a redirect is not safe)
+fg_repo_check() {
+	local -A J
+	local r=0; FG_NOFOLLOW=1; fg_call get "/repos/$1" || r=1; FG_NOFOLLOW=0
+	if (( r != 0 )); then
+		[[ $FG_RS == 30[1278] ]] && FG_ERR="repo $1 has moved (the forge redirects it): put its new name in the organisation file"
+		return 1
+	fi
+	J=(); json parse J "$FG_BODY"
+	[[ ${J[full_name]-} == "$1" ]] || { FG_ERR="the forge names repo $1 ${J[full_name]-?}: use its name"; return 1; }
 }
 # whether team I of the list in FG_J has exactly the rights in UNITS (FG_UNITS: a product team's; FG_DUNITS: the dispatcher's): true or false.
 # (The forge shows the team-wide permission as none when units are set, so the units decide; a team over all repos or that makes repos never passes.)
@@ -110,8 +143,8 @@ fg_dteam_body() {
 	for k in "${!FG_DUNITS[@]}"; do u+="${u:+,}$(mx_js "$k"):$(mx_js "${FG_DUNITS[$k]}")"; done
 	printf '{"name":%s,"description":%s,"permission":"write","includes_all_repositories":false,"can_create_org_repo":false,"units_map":{%s}}' "$(mx_js "$FG_DTEAM")" "$(mx_js "The dispatcher: lands and labels on every project repo (made by Worca)")" "$u"
 }
-fg_dteam_create() { fg_call post "/orgs/$FG_ORG/teams" "$(fg_dteam_body)" && fg_teams; }
-fg_dteam_rights() { fg_id "$FG_DTEAM" && fg_call patch "/teams/${FG_TEAM[$FG_DTEAM]}" "$(fg_dteam_body)"; }
+fg_dteam_create() { fg_call post "/orgs/$1/teams" "$(fg_dteam_body)" && fg_teams; }
+fg_dteam_rights() { fg_id "$1/$FG_DTEAM" && fg_call patch "/teams/${FG_TEAM[$1/$FG_DTEAM]}" "$(fg_dteam_body)"; }
 
 # each REPO's labels, as the snapshot's "labels": {"org/repo":{"name":{"color":..,"description":..}}}
 fg_labels() {
@@ -137,7 +170,7 @@ fg_label_set() {
 }
 fg_id() {
 	[[ -n ${FG_TEAM[$1]-} ]] || fg_teams || return 1
-	[[ -n ${FG_TEAM[$1]-} ]] || { FG_ERR="no team $1 in $FG_ORG"; return 1; }
+	[[ -n ${FG_TEAM[$1]-} ]] || { FG_ERR="no team ${1#*/} in ${1%%/*}"; return 1; }
 }
 
 fg_snapshot() {
@@ -187,11 +220,11 @@ fg_account() {
 }
 
 fg_team_create() {
-	fg_call post "/orgs/$FG_ORG/teams" "$(fg_team_body "$1")" || return 1
-	FG_J=(); json parse FG_J "$FG_BODY"; FG_TEAM[$1]=${FG_J[id]}
+	fg_call post "/orgs/$1/teams" "$(fg_team_body "$2")" || return 1
+	FG_J=(); json parse FG_J "$FG_BODY"; FG_TEAM[$1/$2]=${FG_J[id]}
 }
-fg_team_rights() { fg_id "$1" && fg_call patch "/teams/${FG_TEAM[$1]}" "$(fg_team_body "$1")"; }
-fg_team_repo() { fg_id "$1" && fg_call put "/teams/${FG_TEAM[$1]}/repos/$2"; }
-fg_team_repo_remove() { fg_id "$1" && fg_call delete "/teams/${FG_TEAM[$1]}/repos/$2"; }
-fg_team_add() { fg_id "$1" && fg_call put "/teams/${FG_TEAM[$1]}/members/$2"; }
-fg_team_remove() { fg_id "$1" && fg_call delete "/teams/${FG_TEAM[$1]}/members/$2"; }
+fg_team_rights() { fg_id "$1/$2" && fg_call patch "/teams/${FG_TEAM[$1/$2]}" "$(fg_team_body "$2")"; }
+fg_team_repo() { fg_id "$1/$2" && fg_call put "/teams/${FG_TEAM[$1/$2]}/repos/$3"; }
+fg_team_repo_remove() { fg_id "$1/$2" && fg_call delete "/teams/${FG_TEAM[$1/$2]}/repos/$3"; }
+fg_team_add() { fg_id "$1/$2" && fg_call put "/teams/${FG_TEAM[$1/$2]}/members/$3"; }
+fg_team_remove() { fg_id "$1/$2" && fg_call delete "/teams/${FG_TEAM[$1/$2]}/members/$3"; }

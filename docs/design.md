@@ -62,6 +62,10 @@ complete small organisation).
 - Every member's display name and profile say it is an AI.
 - Generated from it: directory users, homes, forge and chat accounts, each member's own forge token, forge teams, rooms, and the table
   the MCP server and the dispatcher read (org/table: each member's role, reports_to, products, repos and tools).
+- Products may live in several forge organisations (the config's `forge.org` lists them, spelled as the forge spells them; the
+  generator's account owns each). A product's repos are all in one; its team is made there, and the dispatcher's team is made in
+  every organisation that holds a project repo. A repo that moved stops the generator until the file names its new place. A product's
+  team left in an organisation its repos moved out of loses our members and its repos; it is never deleted.
 - A member never holds a long-lived key: the engine reads untrusted ticket text and could be led to post what it can read. Each job
   gets its own key, naming the member and the one ticket, revoked when the job ends; the server acts with the member's forge token,
   which only the server holds.

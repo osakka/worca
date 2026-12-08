@@ -8,10 +8,11 @@
 #   fixed groups        a member's directory groups are fixed: staff (so chat and the forge let it in) and worca (the mark: "this
 #                       generator made it"); nothing in the file can name another group
 #   AI in the name      every display name ends in " (AI)"
-#   forge               one team per product: read the product's repos, write issues (landing is the dispatcher's alone); the
-#                       dispatcher's own team, worca-dispatcher, writes code and issues on every project repo (a repo of a product
-#                       whose landing does not deploy) and holds the dispatcher alone; every project repo carries Worca's labels
-#                       (org/labels.json), as written there
+#   forge               one team per product, in the organisation that holds its repos: read the product's repos, write issues
+#                       (landing is the dispatcher's alone); the dispatcher's own team, worca-dispatcher, in every organisation that
+#                       holds a project repo (a repo of a product whose landing does not deploy), writes code and issues on those repos
+#                       and holds the dispatcher alone; every project repo carries Worca's labels (org/labels.json), as written there;
+#                       a product's team left in an organisation its repos moved out of loses our members and its repos, never deleted
 #   chat                a product's room holds its product manager, architect and project manager, and the assistant is in every room;
 #                       the dispatcher (named in the snapshot; not a member, never ours) is invited to every room, so it can post there, and is
 #                       never removed by this generator
@@ -20,7 +21,7 @@
 #                            "secret": true, "forge": "Ada Lind (AI)", "chat": "Ada Lind (AI)", "token": true } },
 #   (for our users only: whether its stored app password exists, the names its forge and chat accounts show, null when there is no
 #   account yet, and whether its own forge token is stored; so a member half made by a failed run is finished by the next)
-#     "teams": { "PRODUCT": { "rights_ok": true, "repos": ["org/name"], "members": ["handle"] } },
+#     "teams": { "ORG/TEAM": { "rights_ok": true, "repos": ["org/name"], "members": ["handle"] } },  (every team in every organisation)
 #     "rooms": [ { "room": "#alias", "members": ["handle"] } ],
 #     "table": "the MCP server's table now in place (org/table's output), or null",
 #     "dispatcher": "its handle (chat and forge), or null (none)",
@@ -35,21 +36,21 @@
 #   its forge and chat accounts)
 #   user-token HANDLE (its own forge token, made by it, kept for the MCP server)   table-write SHA256 (org/table's output, put in place; the
 #   sha256 of exactly that table, so an approval of the plan covers the table's content)
-#   team-create PRODUCT                 team-repo PRODUCT REPO     team-repo-remove PRODUCT REPO
-#   team-rights PRODUCT (its rights differ from a product team's: set back; the snapshot says "rights_ok")
-#   team-add PRODUCT HANDLE             team-remove PRODUCT HANDLE          room-invite ROOM HANDLE    room-remove ROOM HANDLE
+#   team-create ORG PRODUCT             team-repo ORG PRODUCT REPO     team-repo-remove ORG PRODUCT REPO
+#   team-rights ORG PRODUCT (its rights differ from a product team's: set back; the snapshot says "rights_ok")
+#   team-add ORG PRODUCT HANDLE         team-remove ORG PRODUCT HANDLE      room-invite ROOM HANDLE    room-remove ROOM HANDLE
 #   room-create ROOM                    (a room the snapshot does not list; the driver makes it private, the owner invited with full power)
 #   room-dispatcher ROOM NAME           (invite the dispatcher; it joins itself when it first posts)
-#   dispatcher-team-create              dispatcher-team-rights (its rights differ: set back)   label-set REPO NAME HASH (make it, or set its
+#   dispatcher-team-create ORG          dispatcher-team-rights ORG (its rights differ: set back)   label-set REPO NAME HASH (make it, or set its
 #   colour and description back to org/labels.json's; HASH: the first 16 hex of sha256 of "colour<TAB>description"); team-repo, team-repo-remove, team-add and team-remove also name worca-dispatcher
 # usage: org/plan ORG-FILE SNAPSHOT-FILE    exit 0 with the plan; 1 when it refuses (the reason on stderr; no actions printed)
 app worca-org-plan 1.0.0
 strict
 need sys
 need bytes
-declare -g org=${1:?usage: org/plan ORG-FILE SNAPSHOT-FILE} snap=${2:?usage: org/plan ORG-FILE SNAPSHOT-FILE} here i j k n h r p t v g f owner out isroom
+declare -g org=${1:?usage: org/plan ORG-FILE SNAPSHOT-FILE} snap=${2:?usage: org/plan ORG-FILE SNAPSHOT-FILE} here i j k n h r p t v g f o owner out isroom
 declare -ga keys
-declare -gA O S ROLE OF_ROLE WANT_USER WANT_TEAM WANT_REPO WANT_ROOM HAVE
+declare -gA O S ROLE OF_ROLE WANT_USER WANT_TEAM WANT_REPO WANT_ROOM HAVE PORG
 declare -ga OUT PRODUCTS ROOMS PROJREPOS
 declare -gr GROUPS=staff,worca TAB=$'\t'
 here=${0%/*}/..
@@ -75,6 +76,8 @@ n=$(json len O .products)
 for ((i = 0; i < n; i++)); do
 	p=${O[products][$i][name]}
 	PRODUCTS+=("$p")
+	# its organisation (org/check: all its repos are in one)
+	PORG[$p]=${O[products][$i][repos][0]%%/*}
 	for ((j = 0; j < $(json len O ".products[$i].repos"); j++)); do
 		WANT_REPO["$p${TAB}${O[products][$i][repos][$j]}"]=1
 		# a project repo: the dispatcher works there (a product whose landing deploys has none until a release gate exists)
@@ -145,67 +148,92 @@ if [[ $(json type S .server 2> /dev/null) == object ]]; then
 	[[ $(json get S .server.table 2> /dev/null) == "$t" ]] || act server-table "$t"
 fi
 
-# forge teams
-# a member in any team that is not a product's (an admin or a writing team) is refused: this generator never puts one there, and a
-# plan that stayed empty would hide it
+# forge teams. A team is ORG/NAME (the same name in two organisations is two teams). A product's team lives in its repos'
+# organisation (org/check: one per product); the dispatcher's team is in every organisation that holds a project repo.
+declare -gr DTEAM=worca-dispatcher
+for v in "${PRODUCTS[@]}"; do [[ $v == "$DTEAM" ]] && refuse "a product may not be named $DTEAM (the dispatcher's team)"; done
+declare -gA DORG=()
+declare -ga DORGS=()
+for v in "${PROJREPOS[@]}"; do [[ -n ${DORG[${v%%/*}]-} ]] || { DORG[${v%%/*}]=1; DORGS+=("${v%%/*}"); }; done
+# A product's or the dispatcher's team left in another organisation (the product's repos moved): it is no longer wanted, so our
+# members and the dispatcher are taken out and its repos taken off; the team itself is left, never deleted. A member in any other
+# team that is not a product's (an admin or a writing team) is refused: this generator never puts one there, and a plan that stayed
+# empty would hide it.
 read -r -a keys <<< "$(json keys S .teams)"
-for p in "${keys[@]}"; do
+for k in "${keys[@]}"; do
+	[[ $k == */* ]] || refuse "the snapshot's team $k is not ORG/TEAM"
+	o=${k%%/*} p=${k#*/}
 	f=0; for v in "${PRODUCTS[@]}"; do [[ $v == "$p" ]] && f=1; done
-	(( f )) && continue
-	[[ $(json type S ".teams.$p.members") == array ]] || continue
-	for ((j = 0; j < $(json len S ".teams.$p.members"); j++)); do
-		v=$(json get S ".teams.$p.members[$j]")
-		[[ $(json get S ".users.$v.ours" 2> /dev/null) == true ]] && refuse "member $v is in the forge team $p, which is not a product's: take it out (this generator never puts a member there)"
+	(( f )) && [[ ${PORG[$p]} == "$o" ]] && continue
+	[[ $p == "$DTEAM" && -n $disp && -n ${DORG[$o]-} ]] && continue
+	if (( f )) || [[ $p == "$DTEAM" ]]; then
+		if [[ $(json type S ".teams.$k.members") == array ]]; then
+			for ((j = 0; j < $(json len S ".teams.$k.members"); j++)); do
+				v=$(json get S ".teams.$k.members[$j]")
+				[[ $(json get S ".users.$v.ours" 2> /dev/null) == true || ( -n $disp && $v == "$disp" ) ]] && act team-remove "$o" "$p" "$v"
+			done
+		fi
+		if [[ $(json type S ".teams.$k.repos") == array ]]; then
+			for ((j = 0; j < $(json len S ".teams.$k.repos"); j++)); do act team-repo-remove "$o" "$p" "$(json get S ".teams.$k.repos[$j]")"; done
+		fi
+		continue
+	fi
+	[[ $(json type S ".teams.$k.members") == array ]] || continue
+	for ((j = 0; j < $(json len S ".teams.$k.members"); j++)); do
+		v=$(json get S ".teams.$k.members[$j]")
+		[[ $(json get S ".users.$v.ours" 2> /dev/null) == true ]] && refuse "member $v is in the forge team $p of $o, which is not a product's: take it out (this generator never puts a member there)"
 	done
 done
 for p in "${PRODUCTS[@]}"; do
-	if [[ $(json type S ".teams.$p") == object ]]; then
+	o=${PORG[$p]} k=${PORG[$p]}/$p
+	if [[ $(json type S ".teams.$k") == object ]]; then
 		# a team with any other rights (a unit raised, all repositories, making repositories) is set back
-		[[ $(json get S ".teams.$p.rights_ok" 2> /dev/null) == true ]] || act team-rights "$p"
+		[[ $(json get S ".teams.$k.rights_ok" 2> /dev/null) == true ]] || act team-rights "$o" "$p"
 	else
-		act team-create "$p"
+		act team-create "$o" "$p"
 	fi
 	HAVE=()
-	if [[ $(json type S ".teams.$p.repos") == array ]]; then
-		for ((j = 0; j < $(json len S ".teams.$p.repos"); j++)); do HAVE[$(json get S ".teams.$p.repos[$j]")]=1; done
+	if [[ $(json type S ".teams.$k.repos") == array ]]; then
+		for ((j = 0; j < $(json len S ".teams.$k.repos"); j++)); do HAVE[$(json get S ".teams.$k.repos[$j]")]=1; done
 	fi
-	for v in "${!WANT_REPO[@]}"; do [[ ${v%%$TAB*} == "$p" && -z ${HAVE[${v#*$TAB}]-} ]] && act team-repo "$p" "${v#*$TAB}"; done
-	for v in "${!HAVE[@]}"; do [[ -n ${WANT_REPO["$p$TAB$v"]-} ]] || act team-repo-remove "$p" "$v"; done
+	for v in "${!WANT_REPO[@]}"; do [[ ${v%%$TAB*} == "$p" && -z ${HAVE[${v#*$TAB}]-} ]] && act team-repo "$o" "$p" "${v#*$TAB}"; done
+	for v in "${!HAVE[@]}"; do [[ -n ${WANT_REPO["$p$TAB$v"]-} ]] || act team-repo-remove "$o" "$p" "$v"; done
 	HAVE=()
-	if [[ $(json type S ".teams.$p.members") == array ]]; then
-		for ((j = 0; j < $(json len S ".teams.$p.members"); j++)); do HAVE[$(json get S ".teams.$p.members[$j]")]=1; done
+	if [[ $(json type S ".teams.$k.members") == array ]]; then
+		for ((j = 0; j < $(json len S ".teams.$k.members"); j++)); do HAVE[$(json get S ".teams.$k.members[$j]")]=1; done
 	fi
-	for v in "${!WANT_TEAM[@]}"; do [[ ${v%%$TAB*} == "$p" && -z ${HAVE[${v#*$TAB}]-} ]] && act team-add "$p" "${v#*$TAB}"; done
+	for v in "${!WANT_TEAM[@]}"; do [[ ${v%%$TAB*} == "$p" && -z ${HAVE[${v#*$TAB}]-} ]] && act team-add "$o" "$p" "${v#*$TAB}"; done
 	for v in "${!HAVE[@]}"; do
 		[[ -n ${WANT_TEAM["$p$TAB$v"]-} ]] && continue
 		# only our own members are taken out of a team; anyone else in it is not this generator's to touch
-		[[ $(json get S ".users.$v.ours" 2> /dev/null) == true ]] && act team-remove "$p" "$v"
+		[[ $(json get S ".users.$v.ours" 2> /dev/null) == true ]] && act team-remove "$o" "$p" "$v"
 	done
 done
 
-# the dispatcher's team: code and issue write on every project repo, the dispatcher its only member
-declare -gr DTEAM=worca-dispatcher
-for v in "${PRODUCTS[@]}"; do [[ $v == "$DTEAM" ]] && refuse "a product may not be named $DTEAM (the dispatcher's team)"; done
+# the dispatcher's team, in each organisation with a project repo: code and issue write on its project repos, the dispatcher its only member
 if [[ -n $disp ]]; then
-	if [[ $(json type S ".teams.$DTEAM") == object ]]; then
-		[[ $(json get S ".teams.$DTEAM.rights_ok" 2> /dev/null) == true ]] || act dispatcher-team-rights
-	else
-		act dispatcher-team-create
-	fi
-	HAVE=()
-	if [[ $(json type S ".teams.$DTEAM.repos") == array ]]; then
-		for ((j = 0; j < $(json len S ".teams.$DTEAM.repos"); j++)); do HAVE[$(json get S ".teams.$DTEAM.repos[$j]")]=1; done
-	fi
-	declare -gA WANTP=()
-	for v in "${PROJREPOS[@]}"; do WANTP[$v]=1; [[ -n ${HAVE[$v]-} ]] || act team-repo "$DTEAM" "$v"; done
-	for v in "${!HAVE[@]}"; do [[ -n ${WANTP[$v]-} ]] || act team-repo-remove "$DTEAM" "$v"; done
-	HAVE=()
-	if [[ $(json type S ".teams.$DTEAM.members") == array ]]; then
-		for ((j = 0; j < $(json len S ".teams.$DTEAM.members"); j++)); do HAVE[$(json get S ".teams.$DTEAM.members[$j]")]=1; done
-	fi
-	[[ -n ${HAVE[$disp]-} ]] || act team-add "$DTEAM" "$disp"
-	# it writes code: anyone else in it is taken out, whoever made it
-	for v in "${!HAVE[@]}"; do [[ $v == "$disp" ]] || act team-remove "$DTEAM" "$v"; done
+	for o in "${DORGS[@]}"; do
+		k=$o/$DTEAM
+		if [[ $(json type S ".teams.$k") == object ]]; then
+			[[ $(json get S ".teams.$k.rights_ok" 2> /dev/null) == true ]] || act dispatcher-team-rights "$o"
+		else
+			act dispatcher-team-create "$o"
+		fi
+		HAVE=()
+		if [[ $(json type S ".teams.$k.repos") == array ]]; then
+			for ((j = 0; j < $(json len S ".teams.$k.repos"); j++)); do HAVE[$(json get S ".teams.$k.repos[$j]")]=1; done
+		fi
+		declare -gA WANTP=()
+		for v in "${PROJREPOS[@]}"; do [[ ${v%%/*} == "$o" ]] || continue; WANTP[$v]=1; [[ -n ${HAVE[$v]-} ]] || act team-repo "$o" "$DTEAM" "$v"; done
+		for v in "${!HAVE[@]}"; do [[ -n ${WANTP[$v]-} ]] || act team-repo-remove "$o" "$DTEAM" "$v"; done
+		HAVE=()
+		if [[ $(json type S ".teams.$k.members") == array ]]; then
+			for ((j = 0; j < $(json len S ".teams.$k.members"); j++)); do HAVE[$(json get S ".teams.$k.members[$j]")]=1; done
+		fi
+		[[ -n ${HAVE[$disp]-} ]] || act team-add "$o" "$DTEAM" "$disp"
+		# it writes code: anyone else in it is taken out, whoever made it
+		for v in "${!HAVE[@]}"; do [[ $v == "$disp" ]] || act team-remove "$o" "$DTEAM" "$v"; done
+	done
 fi
 
 # Worca's labels on every project repo, as org/labels.json writes them (colour compared without # and in lower case)
