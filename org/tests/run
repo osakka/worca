@@ -136,6 +136,31 @@ f='"room": "#shell", "deploys": false' r='"room": "#shell", "deploys": false, "l
 printf '%s\n' "${ex/"$f"/"$r"}" > "$T/qa.json"
 TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/qa.json")"
 if [[ ${TP[projects][shell][owner_lands]-} == false ]]; then ok "table: lands qa lets QA's approval land"; else bad "table lands qa" "$(json emit TP)"; fi
+# a product worked by a maintainer (the site's own repository): needs a maintainer and a QA only; the maintainer is in the table for
+# those products only, and the project names its worker; a file without worked_by gives the table it gave before
+mx=${ex/'"room": "#shell", "deploys": true'/'"room": "#shell", "deploys": true}, {"name": "site", "repos": ["acme/site"], "room": "#it", "deploys": false, "lands": "qa", "worked_by": "maintainer"'}
+mx=${mx/'{ "name": "assistant",'/'{"name": "maintainer", "may": ["ticket_read", "ticket_comment"], "tier": "maintainer"}, { "name": "assistant",'}
+mx=${mx/'"members": ['/'"members": [{"handle": "max", "name": "Max Ops", "role": "maintainer", "reports_to": "owner", "products": ["*"], "skills": ["operations"], "personality": "Careful.", "engine": "claude"}, {"handle": "quinn", "name": "Quinn Check", "role": "qa", "reports_to": "owner", "products": ["site"], "skills": ["review"], "personality": "Exact.", "engine": "claude"}, '}
+run "$mx"
+if [[ $rc == 0 ]]; then ok "a product worked by a maintainer needs only a maintainer and a QA"; else bad "maintainer-worked product passes" "$out"; fi
+a='"name": "Quinn Check", "role": "qa"' b='"name": "Quinn Check", "role": "maintainer"'
+run "${mx/"$a"/"$b"}"
+if [[ $rc != 0 && $out == *"product site: no member is its qa"* ]]; then ok "a product worked by a maintainer still needs a QA"; else bad "maintainer product without QA" "rc=$rc $out"; fi
+a='"worked_by": "maintainer"' b='"worked_by": "anyone"'
+run "${mx/"$a"/"$b"}"
+if [[ $rc != 0 && $out == *"worked_by must be engineer or maintainer"* ]]; then ok "worked_by is engineer or maintainer"; else bad "worked_by values" "rc=$rc $out"; fi
+a=', "worked_by": "maintainer"'
+run "${mx/"$a"/}"
+if [[ $rc != 0 && $out == *"product site: no member is its engineer"* ]]; then ok "without worked_by a product needs the whole team"; else bad "product without worked_by" "rc=$rc $out"; fi
+printf '%s\n' "$mx" > "$T/mx.json"
+TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/mx.json")"
+if [[ ${TP[projects][site][worker]-} == maintainer && $(json type TP .projects.shell.worker 2> /dev/null) != string && ${TP[members][max][role]-} == maintainer && ${TP[members][max][repos][0]-} == acme/site && $(json len TP .members.max.repos) == 1 ]]; then ok "table: the maintainer works on the maintainer's products only, and the project names its worker"; else bad "table with a maintainer" "$(json emit TP)"; fi
+a='{ "name": "assistant",' b='{"name": "maintainer", "may": ["ticket_read"], "tier": "maintainer"}, { "name": "assistant",'
+v=${ex/"$a"/"$b"}
+a='"members": [' b='"members": [{"handle": "max", "name": "Max Ops", "role": "maintainer", "reports_to": "owner", "products": ["*"], "skills": ["operations"], "personality": "Careful.", "engine": "claude"}, '
+printf '%s\n' "${v/"$a"/"$b"}" > "$T/m0.json"
+TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/m0.json")"
+if [[ $(json type TP .members.max 2> /dev/null) != object && $(json type TP .members.ada) == object ]]; then ok "table: a maintainer with no product worked by a maintainer is not in it"; else bad "maintainer without maintainer product" "$(json emit TP)"; fi
 # org/guides: the bundle the runner reads. This repository's handbooks, with a draft manifesto and a draft engineer handbook: the
 # handbooks word for word, drafts left out, no member text until the manifesto is approved
 declare -gA GU

@@ -1,16 +1,17 @@
 #!/usr/bin/hibr
 # org/table: the table the MCP server and the dispatcher read, made from an organisation file that passes org/check. It is the one place
 # that says, for each generated member: its role, who it reports to, the products and repos it works on, and the tools it may call (its role's "may").
-# Maintainers are not in it (they are not generated and take no jobs). The output is the same for the same file, so the generator can
+# A maintainer is in it only for the products worked by a maintainer (it is never generated: org/plan leaves its accounts alone). The output is the same for the same file, so the generator can
 # compare it with the copy in place and write it only when it differs.
 #   org/table ORG-FILE   -> {"members":{"HANDLE":{"role":R,"reports_to":M,"products":[..],"repos":[..],"may":[..]}, ..},
-#                           "projects":{"NAME":{"repo":"org/NAME","product":P,"room":"#room","owner_lands":B}, ..}}  (one line)
+#                           "projects":{"NAME":{"repo":"org/NAME","product":P,"room":"#room","owner_lands":B[,"worker":ROLE]}, ..}}  (one line)
 # projects: one per repo of every product whose landing does not deploy (deploys: those are not the dispatcher's until a release gate
-# exists); owner_lands is true unless the product says "lands": "qa".
+# exists); owner_lands is true unless the product says "lands": "qa"; worker is the role that does its work jobs (the product's worked_by),
+# written only when it is not engineer, so a file without worked_by gives the same table as before.
 # A member whose products are "*" works on every product.
 app worca-org-table 1.0.0
 strict
-declare -g org=${1:?usage: org/table ORG-FILE} here out="" m i j k r p h prods repos may
+declare -g org=${1:?usage: org/table ORG-FILE} here out="" m i j k r p h w prods repos may
 declare -gA O MAY
 here=${0%/*}/..
 "$here/org/check" "$org" > /dev/null 2>&1 || { echo "org/table: $org does not pass org/check" >&2; exit 1; }
@@ -22,10 +23,11 @@ for ((i = 0; i < $(json len O .roles); i++)); do
 done
 for ((m = 0; m < $(json len O .members); m++)); do
 	r=${O[members][$m][role]}
-	[[ $r == maintainer ]] && continue
 	h=${O[members][$m][handle]} prods="" repos=""
 	for ((i = 0; i < $(json len O .products); i++)); do
 		p=${O[products][$i][name]}
+		# a maintainer works only on the products worked by a maintainer
+		[[ $r != maintainer || ${O[products][$i][worked_by]-engineer} == maintainer ]] || continue
 		k=0
 		for ((j = 0; j < $(json len O ".members[$m].products"); j++)); do
 			[[ ${O[members][$m][products][$j]} == "*" || ${O[members][$m][products][$j]} == "$p" ]] && k=1
@@ -34,17 +36,19 @@ for ((m = 0; m < $(json len O .members); m++)); do
 		prods+="${prods:+,}\"$p\""
 		for ((j = 0; j < $(json len O ".products[$i].repos"); j++)); do repos+="${repos:+,}\"${O[products][$i][repos][$j]}\""; done
 	done
+	[[ $r == maintainer && -z $prods ]] && continue
 	out+="${out:+,}\"$h\":{\"role\":\"$r\",\"reports_to\":\"${O[members][$m][reports_to]}\",\"products\":[$prods],\"repos\":[$repos],\"may\":[${MAY[$r]}]}"
 done
 # the dispatcher's projects
 declare -g pr=""
 for ((i = 0; i < $(json len O .products); i++)); do
 	[[ ${O[products][$i][deploys]} == true ]] && continue
-	p=${O[products][$i][name]} k=true
+	p=${O[products][$i][name]} k=true w=""
+	[[ ${O[products][$i][worked_by]-engineer} == engineer ]] || w=",\"worker\":\"${O[products][$i][worked_by]}\""
 	[[ ${O[products][$i][lands]-owner} == qa ]] && k=false
 	for ((j = 0; j < $(json len O ".products[$i].repos"); j++)); do
 		r=${O[products][$i][repos][$j]}
-		pr+="${pr:+,}\"${r#*/}\":{\"repo\":\"$r\",\"product\":\"$p\",\"room\":\"${O[products][$i][room]}\",\"owner_lands\":$k}"
+		pr+="${pr:+,}\"${r#*/}\":{\"repo\":\"$r\",\"product\":\"$p\",\"room\":\"${O[products][$i][room]}\",\"owner_lands\":$k$w}"
 	done
 done
 printf '{"members":{%s},"projects":{%s}}\n' "$out" "$pr"

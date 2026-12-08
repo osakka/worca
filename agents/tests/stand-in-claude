@@ -7,7 +7,7 @@ strict
 need sys
 declare -g prompt="" a res g cfg
 # the options the runner may pass, checked as the real claude checks them: an unknown one is an error (exit 1), each option a separate argument
-declare -g want="" mcpcfg="" tools=0
+declare -g want="" mcpcfg="" tools=0 tl=""
 for a in "$@"; do
 	if [[ -n $want ]]; then
 		[[ $want == p ]] && prompt=$a
@@ -15,7 +15,7 @@ for a in "$@"; do
 		want=""
 		continue
 	fi
-	if (( tools )) && [[ $a != -* ]]; then continue; fi
+	if (( tools )) && [[ $a != -* ]]; then tl+=" $a"; continue; fi
 	case $a in
 		-p) want=p ;;
 		--output-format|--max-turns|--permission-mode) want=skip ;;
@@ -27,6 +27,8 @@ for a in "$@"; do
 done
 # every prompt is kept for the tests (TEST_DIR/prompts.log, one after another, each ended by a line ===END===)
 [[ -z ${TEST_DIR-} ]] || printf '%s\n===END===\n' "$prompt" >> "$TEST_DIR/prompts.log"
+# and the MCP servers and tools it was given (TEST_DIR/calls.log, one line each: TOOLS | MCP-CONFIG)
+[[ -z ${TEST_DIR-} ]] || { g=""; [[ -n $mcpcfg && -r $mcpcfg ]] && g=$(< "$mcpcfg"); printf '%s | %s\n' "$tl" "$g" >> "$TEST_DIR/calls.log"; }
 # a worker gets its per-job MCP config with its key; a reviewer gets none
 if [[ $prompt == "You are a worker agent"* ]]; then
 	[[ -n $mcpcfg && -r $mcpcfg && $(< "$mcpcfg") == *'"Authorization":"Bearer '* ]] || { echo "stand-in: a worker started without its MCP config" >&2; exit 1; }

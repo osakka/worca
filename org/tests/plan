@@ -108,6 +108,10 @@ org=$(sub "$org" '{ "name": "qa",' '{ "name": "maintainer", "may": ["ticket_read
     { "name": "qa",')
 plan "$org" "$cv"
 expect "5 a maintainer in the file gets no action of any kind" ""
+# a maintainer who works a product (worked_by maintainer) is in the table, and still gets no action: no user, no team, no room
+mo=$(sub "$org" '"room": "#shell", "deploys": false' '"room": "#shell", "deploys": false, "worked_by": "maintainer"')
+plan "$mo" "$cv"
+if [[ $rc == 0 && $out != *felix* ]]; then ok "5b a maintainer working a product is still never touched"; else bad "5b a maintainer working a product is still never touched"; echo "       got: rc=$rc ${out:0:400}"; fi
 plan "$org" "$(sub "$cv" '"felix":  { "ours": false' '"felix":  { "ours": true')"
 refuses "6 a maintainer marked as ours stops the plan" "the snapshot marks felix as ours"
 

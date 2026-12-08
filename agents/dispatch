@@ -101,7 +101,7 @@ engineers() {
 	local h out=""
 	local -a H
 	read -r -a H <<< "$(json keys JB_TB .members)"
-	for h in "${H[@]}"; do jb_works_on "$h" "$1" engineer && out+="${out:+, }$h"; done
+	for h in "${H[@]}"; do jb_works_on "$h" "$1" "$(jb_worker "$1")" && out+="${out:+, }$h"; done
 	echo "${out:-none}"
 }
 pm_wake() { [[ -n ${PMS["$1.pend"]-} ]] || PMS["$1.pend"]=$2; echo "  $1: wake the project manager: $2"; }
@@ -189,8 +189,8 @@ $cb
 		if [[ $login == "$worker" && ( $cb == "The approved change no longer applies"* || $cb == *"the earlier patch no longer applies to main"* ) ]]; then CPATCH=""; continue; fi
 		# a marker counts only at the very start of a comment and only from a member whose role writes it, on this repo (site-tools writes it there, as that
 		# member; its note tool and job_done refuse text carrying one): anywhere else, or from anyone else, it is plain text
-		if [[ $cb == "<!-- agent-patch -->"* ]] && jb_works_on "$login" "$repo" engineer; then CPATCH=$(jb_patch_of "$cb"); CFEED=""; CANSWERED=0; continue; fi
-		if [[ $cb == "<!-- agent-question -->"* ]] && jb_works_on "$login" "$repo" engineer; then
+		if [[ $cb == "<!-- agent-patch -->"* ]] && jb_works_on "$login" "$repo" "$(jb_worker "$repo")"; then CPATCH=$(jb_patch_of "$cb"); CFEED=""; CANSWERED=0; continue; fi
+		if [[ $cb == "<!-- agent-question -->"* ]] && jb_works_on "$login" "$repo" "$(jb_worker "$repo")"; then
 			# a new question: nobody has been asked or has passed it up yet; its kind (<!-- about:what --> on the next line) says who decides first
 			CANSWERED=0 CQABOUT=other CQTEXT=${cb#<!-- agent-question -->} CESC="" CESCTEXT="" CASKED=" " CQN=$((CQN + 1))
 			[[ $CQTEXT == $'\n<!-- about:what -->'* ]] && CQABOUT=what
@@ -224,7 +224,8 @@ spec() {
 }
 queue_job() {
 	# queue_job KIND PROJ REPO NUM TITLE BODY [FEEDBACK PREV_PATCH PATCH ROUNDS]
-	local kind=$1 proj=$2 repo=$3 num=$4 title=$5 body=$6 feedback prev patch rounds member role=engineer lbl=agent:working
+	local kind=$1 proj=$2 repo=$3 num=$4 title=$5 body=$6 feedback prev patch rounds member role lbl=agent:working
+	role=$(jb_worker "$repo")
 	shift 6
 	feedback=${1-} prev=${2-} patch=${3-} rounds=${4:-0}
 	[[ $kind == review ]] && { role=qa; lbl=agent:review; }
@@ -438,8 +439,8 @@ pass() {
 				# working but no job queued or taken (a restart lost it): rebuild the work job from the ticket
 				agent:working) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; echo "  $proj #$num: working without a job, recovered"; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				*) jb_project_busy "$proj" && continue
-				   if ! who=$(jb_pick engineer "$repo" "$ASSIGNEE"); then
-					   jb_comment "$repo" "$num" "No engineer works on $repo in the organisation (the table). Marking this blocked for the owner."
+				   if ! who=$(jb_pick "$(jb_worker "$repo")" "$repo" "$ASSIGNEE"); then
+					   jb_comment "$repo" "$num" "No $(jb_worker "$repo") works on $repo in the organisation (the table). Marking this blocked for the owner."
 					   jb_setlabel "$repo" "$num" "$act" agent:blocked; continue
 				   fi
 				   # ready again after a block: the work goes on from the last patch, with what was said since it (the review, the owner's words)

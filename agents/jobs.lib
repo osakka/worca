@@ -80,6 +80,20 @@ jb_pick_may() {
 # ---- delegation (docs/delegation.md; projects.json "delegation": true, off unless set): a question goes to a manager first, and one level up when they cannot ----
 # jb_role HANDLE: the member's role in the table, or "member"
 jb_role() { echo "${JB_TB[members][$1][role]-member}"; }
+# jb_worker REPO: the role that does REPO's work jobs and writes its patch and question markers: its project's "worker" (org/table
+# writes it for a product worked by a maintainer), else engineer
+jb_worker() {
+	local -a P
+	local p
+	read -r -a P <<< "$(json keys JB_CFG .projects 2> /dev/null)"
+	for p in "${P[@]}"; do [[ ${JB_CFG["projects"][$p]["repo"]-} == "$1" ]] && { echo "${JB_CFG["projects"][$p]["worker"]-engineer}"; return 0; }; done
+	echo engineer
+}
+# jb_a ROLE: the role with its article ("an engineer", "a maintainer")
+jb_a() { case $1 in [aeiou]*) echo "an $1" ;; *) echo "a $1" ;; esac; }
+# jb_ops_runner: whether the calling runner (MCP_TOKEN_NAME) is one of projects.json "maintainer_runners": the runners that take the
+# maintainer's jobs and only those (they hold the platform's credentials; every other runner never gets a maintainer's job)
+jb_ops_runner() { [[ " ${JB_CFG["maintainer_runners"][*]-} " == *" ${MCP_TOKEN_NAME-} "* ]]; }
 # jb_delegates PROJECT: whether delegation is on for PROJECT (projects.json "delegation": true for all, or a list of projects, to switch it on one team at a time)
 jb_delegates() { [[ ${JB_CFG["delegation"]-} == true || " ${JB_CFG["delegation"][*]-} " == *" $1 "* ]]; }
 # jb_up HANDLE: whom HANDLE reports to (the table's reports_to): a member's handle, or "owner" (also for anyone not in the table)

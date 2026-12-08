@@ -671,6 +671,42 @@ check "36 IT's findings reach the engineer with the answer" '[[ ${I["feedback"]}
 done_with 364
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
+# ---- 37. a product worked by a maintainer (the site's own repository): the maintainer builds, QA reviews; its jobs run only on a
+# maintainer runner (projects.json "maintainer_runners"), which gets the extra MCP servers and tools, and takes nothing else ----
+copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
+v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"max":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+(umask 077; printf 'member-token-max\n' > "$T/members/max.forge.token"; bytes rand 16 > "$T/tokens/runner.ops"; printf '{"gw":{"type":"http","url":"https://gw.test/mcp","headers":{"Authorization":"Bearer GW-SECRET"}}}\n' > "$T/ops.mcp.json")
+v=$(< "$T/projects.keep") f='{"forge":' r='{"maintainer_runners":["ops"],"forge":'
+v=${v/"$f"/"$r"} f='"owner_lands":false}' r='"owner_lands":false,"worker":"maintainer"}'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+opsrunner() { RUNNER_TIER=maintainer RUNNER_EXTRA_MCP=$T/ops.mcp.json RUNNER_EXTRA_TOOLS="mcp__gw Bash" RUNNER_GUIDES=$T/guides.json RUNNER_KEY_FILE=$T/tokens/runner.ops RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$T/work-o CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1; }
+issue 370 '[[change]]' agent:ready owner
+dispatch
+json parse I < "$(qfile 370)"
+check "37 the work job of a maintainer's product is for the maintainer" '[[ ${I["kind"]} == work && ${I["member"]} == max && ${I["role"]} == maintainer ]]' "$(comments 370)"
+runner work
+check "37 a product runner does not take the maintainer's job" '[[ -n $(qfile 370) ]]'
+: > "$T/calls.log"; : > "$T/prompts.log"
+opsrunner
+check "37 the maintainer runner takes it: the platform's MCP server and the extra tools beside site-tools, the maintainer handbook" '[[ -z $(qfile 370) && $(< "$T/calls.log") == *"mcp__gw Bash"*"\"site-tools\""*"\"gw\""*"GW-SECRET"* && $(< "$T/prompts.log") == *"# Maintainer"* ]]' "$(< "$T/calls.log")"
+dispatch; runner review; dispatch
+check "37 the maintainer posts the patch as itself, QA reviews it, and it lands" '[[ $(author_of 370 "<!-- agent-patch -->") == max && $(author_of 370 "<!-- agent-review -->") == greta && $(state 370) == closed ]]' "$(comments 370)"
+check "37 the extra MCP config is not left behind" '! nonempty "$T/work-o" || [[ -z $(for f in "$T"/work-o/*.mcp.json; do [[ -e $f ]] && echo "$f"; done) ]]'
+# an engineer's job never goes to the maintainer runner
+v=$(< "$T/projects.keep") f='{"forge":' r='{"maintainer_runners":["ops"],"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"max":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+issue 371 '[[change]]' agent:ready owner
+dispatch
+opsrunner
+json parse I < "$(qfile 371)"
+check "37 the maintainer runner does not take an engineer's job" '[[ ${I["member"]} == ada ]]'
+rounds 1
+check "37 a product runner still does" '[[ $(state 371) == closed && $(author_of 371 "<!-- agent-patch -->") == ada ]]' "$(comments 371)"
+copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
+
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
 

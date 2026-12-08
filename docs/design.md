@@ -84,7 +84,7 @@ complete small organisation).
 | project manager | product | leads the team (see Reporting lines); orders the backlog, marks tickets ready and assigns the engineer, splits what is too big, chases blockers |
 | engineer | skill | builds a ready ticket in any product that needs its skill |
 | QA | product | checks a change against the ticket's criteria; never QA of a change it wrote or specified |
-| maintainer | site / platform | operates the running systems. Product teams change code. |
+| maintainer | site / platform | operates the running systems, and changes the site's own repository (a product with `"worked_by": "maintainer"`). Product teams change code. |
 
 ## The forge does the work tracking
 | need | forge feature |
@@ -147,6 +147,14 @@ No member holds a token, a password, or a raw API.
 ## Where members run
 By how much a role could break, not one container per member: product staff (their products only, no site credentials); maintainers;
 the assistant (the only one that may hold anything of the owner's). Each member is its own user with a private home.
+
+**Maintainers work through Worca too.** A product may say `"worked_by": "maintainer"` (the site's own repository): its work jobs go to
+a maintainer instead of an engineer, and QA still reviews before it lands. Its coverage is a maintainer and a QA. The maintainer is in
+the table for those products only, and the generator still never touches a maintainer's accounts. A maintainer's jobs run only on a
+maintainer runner: its key is named in projects.json `"maintainer_runners"`, it runs in a container of its own with `RUNNER_TIER=maintainer`,
+and only for those jobs it adds `RUNNER_EXTRA_MCP` (more MCP servers, such as the platform's gateway under the maintainer's own login)
+and `RUNNER_EXTRA_TOOLS`. site-tools never gives a maintainer's job to another runner, nor another job to a maintainer runner, and
+each runner refuses a job of the other tier as well. What a maintainer must still leave to the owner is in `roles/maintainer.md`.
 
 ## Control
 - Inside its role, a member acts without asking. Outside, it asks the owner in chat; the owner approves by replying.
