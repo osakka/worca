@@ -10,11 +10,11 @@
 # The project manager (a project in projects.json "pm"): a plan job on the project's backlog ticket when the owner opens a ticket, writes on the
 # backlog ticket or on a ticket not yet in the flow, or a change lands; one at a time per project, and only on those edges: an idle pass starts
 # nothing, and nothing the project manager does wakes it again (it opens no ticket, and its labels and comments are not the owner's).
-# The owner's talk to the assistant in chat (projects.json chat.talk, off unless true): a chat job per message of the owner's own, answered in the room (talk, send_replies below).
+# The owner's talk to a member in chat (projects.json chat.talk, off unless true): a chat job per message of the owner's own that starts with a member's name, answered in the room by that member (talk, send_replies below).
 # per_project jobs per project at a time (default 1); a job taken but not handed back within its job_minutes + 10 is queued again, and blocked after 2 tries. Runners (claude container) take jobs through site-tools' job tools.
 # Each job names the member who does it (the table, SITE_TABLE, read again every pass): an engineer of the ticket's repo for work, its QA for review: the
 # ticket's assignee when it is one, else the first by handle; with none, the ticket is blocked for the owner. A marker comment counts only from a member with the role that writes it (patch and question: engineer; review: qa) on that repo.
-# usage: dispatch [--live] [--once]   env: SITE_CHAT_PASSWORD_FILE and SITE_MATRIX_LIB (chat, optional), SITE_FORGE, SITE_FORGE_GIT (git remote base, default SITE_FORGE), SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_JOBS, SITE_TABLE, SITE_MEMBERS, HIBR_TLS_CAFILE, VM_URL (metrics), AGENT_POLL (s, default 30)
+# usage: dispatch [--live] [--once]   env: SITE_CHAT_PASSWORD_FILE and SITE_MATRIX_LIB (chat, optional), SITE_FORGE, SITE_FORGE_GIT (git remote base, default SITE_FORGE), SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_JOBS, SITE_TABLE, SITE_MEMBERS (each member's forge token HANDLE.forge.token and chat password HANDLE.password), HIBR_TLS_CAFILE, VM_URL (metrics), AGENT_POLL (s, default 30)
 strict
 need fetch
 need sys
@@ -51,7 +51,7 @@ declare -gA SEEN RID
 declare -g chat=0 seeded=0 seen_dirty=0
 if [[ -n ${SITE_CHAT_PASSWORD_FILE-} && -r ${SITE_CHAT_PASSWORD_FILE-} && -n ${JB_CFG["chat"]["url"]-} ]]; then
 	. "${SITE_MATRIX_LIB:-${0%/*}/matrix.lib}"
-	mx_init "${JB_CFG["chat"]["url"]}" "${JB_CFG["chat"]["user"]}" "$SITE_CHAT_PASSWORD_FILE" 5
+	mx_init "${JB_CFG["chat"]["url"]}" "${JB_CFG["chat"]["user"]}" "$SITE_CHAT_PASSWORD_FILE" 5 "$SITE_JOBS/chat-token"
 	chat=1
 fi
 if [[ -e $SITE_JOBS/chat-seen ]]; then
@@ -388,15 +388,15 @@ requeue_stale() {
 		echo "  requeued a lost job $n (attempt $((att + 1)))"
 	done
 }
-# ---- the owner talks to the assistant in chat (docs/design.md, "Talking with the assistant"). Off unless projects.json has "chat": {"talk": true}; only with --live.
-# The rules (who counts, handle, quotes, one job at a time, chat-since) are written once: see docs/design.md, "Talking with the assistant".
+# ---- the owner talks to a member in chat (docs/design.md, "Talking with a member in chat"). Off unless projects.json has "chat": {"talk": true}; only with --live.
+# The rules (who counts, handle, quotes, one job at a time, chat-since) are written once: see docs/design.md, "Talking with a member in chat".
 # The limits (chat_max_turns, chat_minutes and their defaults) are set in queue_chat; the sizes below are in characters,
 # so one message or answer cannot fill a prompt or a room:
 declare -gr CHAT_REQ_MAX=2000 CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=4000   # the owner's request, the facts given to the job, a reply posted
 declare -gA TS CF
 declare -ga ji jr
-# chat_facts: what Worca can see, as text for the assistant: per project the open tickets (number, title, labels, assignee) and the open milestones, then the queue of jobs.
-# Ticket titles were written by others; the assistant is told they are data.
+# chat_facts: what Worca can see, as text for the member: per project the open tickets (number, title, labels, assignee) and the open milestones, then the queue of jobs.
+# Ticket titles were written by others; the member is told they are data.
 chat_facts() {
 	local proj repo i n k nl lbl out="" f
 	for proj in "${pa[@]}"; do
@@ -456,7 +456,6 @@ queue_chat() {
 talk() {
 	local rid ev sender body mt rel i k oid h since="" first=0
 	(( chat && live )) && [[ ${JB_CFG["chat"]["talk"]-} == true ]] || return 0
-	h=$(jb_assistant) || { echo "  chat: talk is on, but the table has no assistant"; return 0; }
 	oid=${JB_CFG["chat"]["owner"]}
 	[[ -s $SITE_JOBS/chat-since ]] && read -r since < "$SITE_JOBS/chat-since"
 	[[ -n $since ]] || first=1
@@ -489,20 +488,36 @@ talk() {
 				rel=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["content"]["m.relates_to"]["rel_type"]-}
 				[[ $mt == m.text && $rel != m.replace ]] || continue
 				body=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["content"]["body"]-}
-				# the owner's own words (quoted lines out), then the handle first: both rules live in chat/matrix.lib
+				# the owner's own words (quoted lines out), then a name first: a word and a colon or comma. That rule lives in chat/matrix.lib (mx_first_name); the name is then looked up in the table
 				mx_own_words "$body"
-				mx_addressed "$h" "$MX_TEXT" || continue
+				mx_first_name "$MX_TEXT" || continue
+				h=$MX_NAME
+				if [[ $(json type JB_TB ".members.$h" 2> /dev/null) != object ]]; then
+					echo "  chat: the owner's message $ev starts with '$h', who is not a member: nothing started"
+					continue
+				fi
 				[[ -n $MX_REQ ]] || continue
 				(( ${#MX_REQ} > CHAT_REQ_MAX )) && MX_REQ="${MX_REQ:0:CHAT_REQ_MAX} [cut]"
 				if jb_kind_busy chat chat; then
-					mx_post "$rid" "${h^} is busy with an earlier message. Ask again in a moment." "$ev" || echo "  chat: busy note not posted (HTTP $MX_RS)"
+					post_as "$h" "$rid" "${h^} is busy with an earlier message. Ask again in a moment." "$ev" || echo "  chat: busy note not posted (HTTP $MX_RS)"
 				else queue_chat "$h" "$rid" "$ev" "$MX_REQ"; fi
 			done
 		done
 	fi
 	printf '%s\n' "${TS[next_batch]}" > "$SITE_JOBS/chat-since"
 }
-# send_replies: the answers (or errors) of chat jobs, left in $SITE_JOBS/replies by site-tools, posted in the room in the thread of the owner's message
+# post_as MEMBER ROOM TEXT EVENT: mx_post from the member's own chat account (its directory app password, SITE_MEMBERS/MEMBER.password; the
+# chat user is the handle), then back to the dispatcher's account. MX_RS holds the status of the post.
+# Each account keeps its login in a token file in the jobs folder (mx_init reads it), so a reply does not add a device each time.
+post_as() {
+	local d=("$MX_URL" "$MX_USER" "$MX_PWFILE" "$MX_TIMEOUT" "$MX_TOKFILE") rc=0
+	[[ -r ${SITE_MEMBERS:?}/$1.password ]] || { MX_RS=0; echo "  chat: no chat password for $1"; return 1; }
+	mx_init "$MX_URL" "$1" "$SITE_MEMBERS/$1.password" "$MX_TIMEOUT" "$SITE_JOBS/chat-token.$1"
+	mx_post "$2" "$3" "$4" || rc=1
+	mx_init "${d[@]}"
+	return $rc
+}
+# send_replies: the answers (or errors) of chat jobs, left in $SITE_JOBS/replies by site-tools, posted in the room in the thread of the owner's message, from the member's own account
 send_replies() {
 	local f t
 	# not gated on chat.talk: only chat jobs leave replies, and none exist while talk is off
@@ -513,7 +528,7 @@ send_replies() {
 		t=${JB_K["text"]-}
 		(( ${#t} > CHAT_REPLY_MAX )) && t="${t:0:CHAT_REPLY_MAX} [cut]"
 		if [[ ${JB_K["outcome"]-} == answered ]]; then t="${JB_K["member"]^}: $t"; else t="${JB_K["member"]^} could not answer: $t"; fi
-		if mx_post "${JB_K["room"]}" "$t" "${JB_K["event"]}"; then rm -f "$f"; else echo "  chat: reply not posted (HTTP $MX_RS), trying next pass"; fi
+		if post_as "${JB_K["member"]}" "${JB_K["room"]}" "$t" "${JB_K["event"]}"; then rm -f "$f"; else echo "  chat: reply not posted (HTTP $MX_RS), trying next pass"; fi
 	done
 }
 pass() {

@@ -286,7 +286,7 @@ fn st_taken(str id) { local f; for f in "$SITE_JOBS"/taken/"$id"@*.json; do [[ -
 # whether the job's member may do it: plan, a member whose role may mark tickets ready, on the repo; work, an engineer of it; review, its QA
 st_fits() {
 	if [[ ${ST_JOB["kind"]} == plan ]]; then jb_may "${ST_JOB["member"]-}" ticket_ready && jb_works_on "${ST_JOB["member"]-}" "${ST_JOB["repo"]}"
-	elif [[ ${ST_JOB["kind"]} == chat ]]; then [[ $(jb_role "${ST_JOB["member"]-}") == assistant ]]
+	elif [[ ${ST_JOB["kind"]} == chat ]]; then [[ $(json type JB_TB ".members.${ST_JOB["member"]-}" 2> /dev/null) == object ]]
 	elif [[ ${ST_JOB["kind"]} == decide ]]; then jb_may "${ST_JOB["member"]-}" question_answer && jb_works_on "${ST_JOB["member"]-}" "${ST_JOB["repo"]}"
 	else jb_works_on "${ST_JOB["member"]-}" "${ST_JOB["repo"]}" "$([[ ${ST_JOB["kind"]} == review ]] && echo qa || jb_worker "${ST_JOB["repo"]}")"; fi
 }
@@ -312,7 +312,7 @@ fn st_job_next() {
 		json parse ST_JOB < "$f"
 		[[ ${ST_JOB["kind"]} == "$want" || ( $want == work && ( ${ST_JOB["kind"]} == plan || ${ST_JOB["kind"]} == decide || ${ST_JOB["kind"]} == chat ) ) ]] || continue
 		# a maintainer's job goes only to a maintainer runner, and a maintainer runner takes nothing else (by the member's role now, not as queued)
-		if [[ $want == work ]]; then
+		if [[ $want == work && ${ST_JOB["kind"]} != chat ]]; then
 			if [[ $(jb_role "${ST_JOB["member"]-}") == maintainer ]]; then jb_ops_runner || continue
 			else ! jb_ops_runner || continue; fi
 		fi
@@ -323,9 +323,9 @@ fn st_job_next() {
 		if ! st_fits; then
 			# a plan or decide job for someone no longer in that role is dropped: the next pass asks whoever decides now
 			if [[ ${ST_JOB["kind"]} == plan || ${ST_JOB["kind"]} == decide ]]; then mv "$SITE_JOBS/taken/$id@$t.json" "$SITE_JOBS/done/$id.json"; continue; fi
-			# a chat job for someone no longer an assistant is dropped, and the owner told in the room
+			# a chat job for someone no longer in the table is dropped, and the owner told in the room
 			if [[ ${ST_JOB["kind"]} == chat ]]; then
-				jb_reply "$id" "${ST_JOB["room"]-}" "${ST_JOB["event"]-}" "${ST_JOB["member"]-}" failed "${ST_JOB["member"]-} is not an assistant in the organisation (the table)."
+				jb_reply "$id" "${ST_JOB["room"]-}" "${ST_JOB["event"]-}" "${ST_JOB["member"]-}" failed "${ST_JOB["member"]-} is not in the organisation (the table)."
 				mv "$SITE_JOBS/taken/$id@$t.json" "$SITE_JOBS/done/$id.json"; continue
 			fi
 			jb_comment "${ST_JOB["repo"]}" "${ST_JOB["number"]}" "This $want job names '${ST_JOB["member"]-}', who is not $([[ $want == review ]] && echo "a qa" || jb_a "$(jb_worker "${ST_JOB["repo"]}")") on ${ST_JOB["repo"]} in the organisation (the table). Marking this blocked for the owner."

@@ -116,27 +116,39 @@ Chat likewise: the first login makes the account, which then sets its own displa
 6. Every state change is posted to the product's room.
 
 Members talk to each other on tickets, never in chat. Chat is for the owner: a room per product family and a general room; the assistant
-sits in every room; a product's PM, architect and project manager sit in its room. Support rooms come when a product has outside users.
+sits in every room (the owner can also start any member there by name, see "Talking with a member in chat"); a product's PM, architect and project manager sit in its room. Support rooms come when a product has outside users.
 
 The owner also talks with staff directly: a private room with each member, rooms with a few members the owner picks, and one room
 with everyone. What a member should take from such a talk becomes a written change, never something it quietly remembers (see Memory).
 
-## Talking with the assistant
-The owner writes to the assistant (Mira) in any room she is in, or in a private room with her, and she answers there, in the thread of
-the message. It is built into the dispatcher (`talk` and `send_replies` in `agents/dispatch`), and it is off until switched on.
+## Talking with a member in chat
+The owner writes to any member (Mira, Leif, ...) in any room the dispatcher's chat account is in, or in a private room it was invited to,
+by starting the message with the member's handle. The member answers there, in the thread of the message, from its own chat account.
+It is one path for every member (#32; it began as the assistant's, #19). It is built into the dispatcher (`talk` and `send_replies` in
+`agents/dispatch`), and it is off until switched on.
+- **Who:** the first word of the owner's text, before a colon or comma (any case), is looked up as a handle in the table. A known
+  handle starts a chat job for that member, on its role's handbook. An unknown name starts nothing and is logged in the dispatcher's
+  output. Text that does not start with a word and a colon or comma is ordinary talk and is ignored.
+- **From its own account:** the dispatcher posts the answer logged in as the member (user = handle, password =
+  `SITE_MEMBERS/HANDLE.password`, the directory app password `org/generate` writes with the member's forge token). So the dispatcher
+  holds every member's chat password; it uses one only to post that member's own reply or busy note. The job itself holds no credential. If the member
+  has no password or cannot post, the reply stays and is tried again at the next pass, and the log says so. The member's account must be in the room.
+  The "busy" note is posted the same way, from the member's account. Each account keeps its login in a token file in the jobs folder
+  (`chat-token` for the dispatcher, `chat-token.HANDLE` for a member), so a reply does not add a device.
 - **Config** (the site's `projects.json`): `chat.talk` must be `true` (default off; with it off no message is read and no position
   is kept); `chat.owner` is the owner's full chat id; `chat_max_turns` and `chat_minutes` (both default 5, set in `queue_chat`) bound one answer.
-- **Owner only:** a message starts the assistant only when its sender is exactly `chat.owner`. Messages from anyone else, from bots
+- **Owner only:** a message starts a member only when its sender is exactly `chat.owner`. Messages from anyone else, from bots
   and from members never do. Edits (`m.replace`) and non-text messages are skipped.
-- **Quoted lines:** lines that start with `>` are never the owner's words. The assistant's handle must be at the start of the
-  owner's own text, and only that text is the request. Both rules live in `chat/matrix.lib` (`mx_own_words`, `mx_addressed`),
-  which `chat/listen` uses too.
+- **Quoted lines:** lines that start with `>` are never the owner's words. The member's handle must be at the start of the
+  owner's own text, and only that text is the request. Both rules live in `chat/matrix.lib` (`mx_own_words`, `mx_first_name`;
+  `mx_addressed` is built on it), which `chat/listen` uses too.
 - **Invites:** an invite from the owner to a private room is joined; an invite from anyone else is left alone.
 - **One job per message, one at a time:** each message makes one `chat` job (no repo, no ticket), never tried again. If a chat job is
-  already queued or taken, the room is told the assistant is busy and the message is not queued.
-- **What she knows:** the dispatcher puts what Worca sees into the job as data: open tickets, open milestones and the job queue.
-  Ticket titles were written by others, and the assistant is told so. The job has no worker key, no MCP server and no tools: she
-  answers in words only. Work that follows from a talk is a ticket (#20) or a note on an existing one, made by a member, never by her.
+  already queued or taken (for any member: one chat job for the whole site), the room is told that member is busy and the message is not queued.
+- **What it knows:** the dispatcher puts what Worca sees into the job as data: open tickets, open milestones and the job queue.
+  Ticket titles were written by others, and the member is told so. The job has no worker key, no MCP server and no tools: it
+  answers in words only. Work that follows from a talk is a ticket (#20) or a note on an existing one, made by a member, never from chat alone.
+  Not in this part (#33 to #36): room context, several names in one message, direct rooms, ticket discussion.
 - **Bounds:** the request, the facts and the reply are cut to a fixed size. If the job fails, runs out of turns or does not come
   back within its time, the room gets a visible "could not answer" message with the reason.
 - **Position:** `chat-since` in the jobs folder holds the chat sync token. The first pass only records it, so old messages start
