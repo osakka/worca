@@ -10,6 +10,16 @@ mcp_server testbox "$TB_VERSION" --instructions "Runs one command in a sealed co
 need bytes sys
 declare -gr TB_DIR=${TESTBOX_DIR:-/tmp/testbox} TB_MAX=${TESTBOX_MAX_SECONDS:-900} OUT_MAX=60000
 
+# tb_sweep: nothing of one run is left for the next: every process of nobody's is killed (one that left its group too), and everything
+# in /tmp but the box's own folders (TESTBOX_KEEP) is removed. Not in the suite (TESTBOX_TEST=1), which runs as its user in a shared /tmp.
+tb_sweep() {
+	[[ ${TESTBOX_TEST-} == 1 ]] && return 0
+	local p l k f keep=" ${TESTBOX_KEEP:-$TB_DIR /tmp/testbox-state} "
+	for p in /proc/[0-9]*; do
+		while read -r k l _; do [[ $k == Uid: ]] && { [[ $l == 65534 ]] && kill -KILL "${p#/proc/}" 2> /dev/null; break; }; done < "$p/status" 2> /dev/null
+	done
+	for f in /tmp/* /tmp/.[!.]*; do [[ -e $f && $keep != *" $f "* ]] && rm -rf "$f"; done
+}
 mcp_tool run tb_run --description "Run COMMAND (hibr -c) in a fresh copy of the repository: the bundle checked out, the patch applied. Returns the exit code and the output." --role site-tools
 mcp_arg run bundle string --required --description "The repository: a git bundle, base64, whose branch 'bundle' is the base"
 mcp_arg run patch string --default "" --description "The change on top of the base: git diff --binary output (empty: the base as it is)"
@@ -63,6 +73,7 @@ fn tb_run() {
 	rc=$?
 	# anything the command left running in its group goes too
 	kill -KILL -"$pid" 2> /dev/null
+	tb_sweep
 	out=$(< "$d/out")
 	(( ${#out} <= OUT_MAX )) || out="[the first $(( ${#out} - OUT_MAX )) characters are cut]"$'\n'"${out: -OUT_MAX}"
 	rm -rf "$d" "$w" "$TB_DIR/lock"
