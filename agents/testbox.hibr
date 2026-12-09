@@ -30,22 +30,25 @@ fn tb_run() {
 	rm -rf "$d"; mkdir -p "$d"
 	bytes unb64 "$b" > "$d/repo.bundle" || { rm -rf "$d" "$TB_DIR/lock"; mcp_error "the bundle is not base64"; return 0; }
 	[[ -z $p ]] || printf '%s\n' "${p%$'\n'}" > "$d/change.patch"
-	[[ ${TESTBOX_TEST-} == 1 ]] || fmode -s 777 "$d" 2> /dev/null
-	# the run: in a child that gives up root for good, in its own process group, with an environment of its own
+	# the run: in a child that gives up root for good, in its own process group, with an environment of its own. Root keeps $d (the
+	# bundle and patch, readable by all) and opens the output file before the drop; nobody works in a folder of its own under /tmp (the only
+	# place nobody may write, proved 2026-12-07), which root removes after
+	local w=/tmp/tbw.$(mcp_mypid)
+	rm -rf "$w"
 	(
 		setpgrp
-		[[ ${TESTBOX_TEST-} == 1 ]] || drop nobody || drop 65534:65534 || { echo "testbox: cannot drop to nobody" > "$d/out"; exit 125; }
-		export HOME=$d/home PATH=/usr/bin:/bin TMPDIR=$d/tmp LANG=C.UTF-8
-		mkdir -p "$HOME" "$TMPDIR"
+		[[ ${TESTBOX_TEST-} == 1 ]] || drop nobody || drop 65534:65534 || { echo "testbox: cannot drop to nobody"; exit 125; }
+		export HOME=$w/home PATH=/usr/bin:/bin TMPDIR=$w/tmp LANG=C.UTF-8
+		mkdir -p "$HOME" "$TMPDIR" || { echo "testbox: cannot make the work folder $w"; exit 126; }
 		{
 			# the base: the bundle's branch "bundle" (a job snapshot), or its main
-			git -c init.defaultBranch=main init -q "$d/src" && cd "$d/src" || exit 126
+			git -c init.defaultBranch=main init -q "$w/src" && cd "$w/src" || { echo "testbox: cannot make the copy"; exit 126; }
 			git fetch -q "$d/repo.bundle" "+refs/heads/*:refs/remotes/b/*" || { echo "testbox: the bundle cannot be read"; exit 126; }
 			git checkout -q -B main b/bundle 2> /dev/null || git checkout -q -B main b/main || { echo "testbox: the bundle has no branch bundle or main"; exit 126; }
 			if [[ -s $d/change.patch ]]; then git apply --whitespace=nowarn "$d/change.patch" || { echo "testbox: the patch does not apply to the base"; exit 126; }; fi
 			exec /usr/bin/hibr -c "$c"
-		} > "$d/out" 2>&1 < /dev/null
-	) &
+		} < /dev/null
+	) > "$d/out" 2>&1 &
 	pid=$!
 	deadline=$(( ${EPOCHREALTIME%.*} + t ))
 	while kill -0 "$pid" 2> /dev/null; do
@@ -58,7 +61,7 @@ fn tb_run() {
 	kill -KILL -"$pid" 2> /dev/null
 	out=$(< "$d/out")
 	(( ${#out} <= OUT_MAX )) || out="[the first $(( ${#out} - OUT_MAX )) characters are cut]"$'\n'"${out: -OUT_MAX}"
-	rm -rf "$d" "$TB_DIR/lock"
+	rm -rf "$d" "$w" "$TB_DIR/lock"
 	(( killed )) && { mcp_text "exit: killed at the time limit of $t seconds"$'\n'"$out"; return 0; }
 	mcp_text "exit: $rc"$'\n'"$out"
 }
