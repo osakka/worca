@@ -70,13 +70,16 @@ ${JB_J["body"]-}"
 ${JB_J[$i]["body"]}"; done
 	mcp_text "$out"
 }
+# st_defang TEXT: the text with every agent marker opener made harmless (<!-- becomes &lt;!--), so it can never be read as a marker.
+# The one place that does it; the dispatcher reads markers only at the start of a comment by the right account.
+st_defang() { local t=$1; printf '%s' "${t//"<!-- agent-"/"&lt;!-- agent-"}"; }
 mcp_tool ticket_comment st_ticket_comment --description "Add a note to the ticket you are working on (progress or a finding). To ask the owner something, end your run with QUESTION: instead." --role member
 mcp_arg ticket_comment text string --required --description "The note, Markdown"
 fn st_ticket_comment() {
 	local text=${MCP_ARGS["text"]}
 	st_own ticket_comment || { mcp_error "$ST_ERR"; return 0; }
-	# the dispatcher's markers are written only by site-tools itself: a note carrying one is refused
-	[[ $text == *"<!-- agent-"* ]] && { mcp_error "a note may not carry an agent marker"; return 0; }
+	# the dispatcher's markers are written only by site-tools itself: a marker in a note is neutralised
+	text=$(st_defang "$text")
 	# as the member: the forge shows it as the author
 	jb_as "$ST_WHO" || { jb_as_none; mcp_error "no forge token for $ST_WHO"; return 0; }
 	jb_comment "$ST_REPO" "$ST_NUM" "$text"
@@ -123,8 +126,8 @@ fn st_ticket_ready() {
 	local num=${MCP_ARGS["number"]} eng=${MCP_ARGS["engineer"]} note=${MCP_ARGS["note"]} n i k nl lb found=0 id
 	st_pm ticket_ready || { mcp_error "$ST_ERR"; return 0; }
 	[[ $num != "$ST_BL" ]] || { mcp_error "the backlog ticket is never marked ready"; return 0; }
-	[[ $note == *"<!-- agent-"* ]] && { mcp_error "a note may not carry an agent marker"; return 0; }
 	[[ -n ${note//[[:space:]]/} ]] || { mcp_error "the note is empty: write the acceptance criteria"; return 0; }
+	note=$(st_defang "$note")
 	jb_works_on "$eng" "$ST_REPO" "$(jb_worker "$ST_REPO")" || { mcp_error "$eng is not $(jb_a "$(jb_worker "$ST_REPO")") of $ST_REPO"; return 0; }
 	# the project's open tickets (the dispatcher reads the same 50): the one asked for has no agent label, and no other is in the flow
 	jb_api GET "/repos/$ST_REPO/issues?state=open&type=issues&limit=50&sort=oldest"
@@ -166,7 +169,6 @@ $note"
 fn st_decide(str tool, str text) {
 	local lb nl k
 	st_own "$tool" || return 1
-	[[ $text != *"<!-- agent-"* ]] || { ST_ERR="the text may not carry an agent marker"; return 1; }
 	[[ -n ${text//[[:space:]]/} ]] || { ST_ERR="the text is empty"; return 1; }
 	[[ ! -e $SITE_JOBS/decided/$MCP_TOKEN_NAME ]] || { ST_ERR="this job has decided already: one answer or one escalation per job"; return 1; }
 	jb_api GET "/repos/$ST_REPO/issues/$ST_NUM"
@@ -180,6 +182,7 @@ fn st_decide(str tool, str text) {
 # st_post MARKER HEADING TEXT: the decision on the key's ticket, as the caller, and the job marked as decided
 fn st_post(str marker, str heading, str text) {
 	jb_as "$ST_WHO" || { jb_as_none; mcp_error "no forge token for $ST_WHO"; return 1; }
+	text=$(st_defang "$text")
 	jb_comment "$ST_REPO" "$ST_NUM" "<!-- agent-$marker -->
 **$heading**
 
@@ -307,16 +310,10 @@ fn st_job_done() {
 	st_mine "$f" || { mcp_error "job $id is not yours (wrong key or secret, or it was handed out again)"; return 0; }
 	repo=${ST_JOB["repo"]} num=${ST_JOB["number"]} kind=${ST_JOB["kind"]} proj=${ST_JOB["project"]}
 	maxr=${JB_CFG["max_review_rounds"]-2} rounds=${ST_JOB["rounds"]-0}
-	# the dispatcher acts on markers: a result whose text carries one is refused, and the ticket blocked for the owner
-	if [[ $kind != chat && $text == *"<!-- agent-"* ]]; then
-		jb_comment "$repo" "$num" "The $kind result for this ticket was refused: its text carried an agent marker. Marking this blocked for the owner."
-		[[ $kind == plan ]] || jb_setlabel "$repo" "$num" "$([[ $kind == review ]] && echo agent:review || echo agent:working)" agent:blocked
-		jb_metric agent_job_outcome "project=$proj" "kind=$kind" outcome=refused
-		rm -f "$SITE_TOKENS/member.${ST_JOB["member"]-}~$id"
-		mv "$f" "$SITE_JOBS/done/$id.json"
-		mcp_error "refused: the text carries an agent marker; the ticket is blocked"
-		return 0
-	fi
+	# the dispatcher acts on markers: the text is neutralised, so quoting one is ordinary work and the result still lands
+	# (the patch is not touched: it sits in a code block after the marker line, and it must read back exactly)
+	# (not for chat: a chat answer acts on nothing, and it is shown to the owner as written)
+	[[ $kind == chat ]] || text=$(st_defang "$text")
 	case "$kind:$out" in
 		work:committed)
 			[[ -n $patch ]] || { mcp_error "committed needs the patch"; return 0; }

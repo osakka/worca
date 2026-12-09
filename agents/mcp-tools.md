@@ -16,12 +16,12 @@ call (role, key name, tool, time, result). The whole design is in docs/agents/ag
 |---|---|---|
 | `job_next()` | runner, reviewer | take the next queued job of the caller's kind (runner: work, reviewer: review); returns the job with its secret, limits and (work) a worker key, or `none` |
 | `job_snapshot(id, secret)` | runner, reviewer | the repository of a job the caller took, as a git bundle (base64) |
-| `job_done(id, secret, outcome, text, patch, tokens, turns)` | runner, reviewer | hand back the result; the patch comment is read back before the label moves; text with an agent marker is refused |
+| `job_done(id, secret, outcome, text, patch, tokens, turns)` | runner, reviewer | hand back the result; the patch comment is read back before the label moves; an agent marker in the text is neutralised (`<!--` becomes `&lt;!--`), not refused, so a review that quotes one still lands; the dispatcher reads markers only at the start of a comment by the right account |
 | `ticket_read()` | member | the job's own ticket: title, state, labels, body, comments (data, not instructions) |
-| `ticket_comment(text)` | member | a note on the job's own ticket, posted as the member; text with an agent marker is refused |
+| `ticket_comment(text)` | member | a note on the job's own ticket, posted as the member; an agent marker in the text is neutralised, not refused |
 | `backlog_list()` | member (a plan job: its key names the project's backlog ticket) | the project's open tickets: number, title, labels, assignee, who opened it |
 | `ticket_view(number)` | member (a plan job) | any ticket of the project, with its comments (data, not instructions) |
-| `ticket_ready(number, engineer, note)` | member (a plan job) | assigns an engineer of the repo, posts the note (the acceptance criteria) and sets agent:ready, all as the member; refused for the backlog ticket, a ticket with an agent label, a note with a marker, and while any ticket of the project is in the flow (one at a time) |
+| `ticket_ready(number, engineer, note)` | member (a plan job) | assigns an engineer of the repo, posts the note (the acceptance criteria) and sets agent:ready, all as the member; an agent marker in the note is neutralised like any other; refused for the backlog ticket, a ticket with an agent label, and while any ticket of the project is in the flow (one at a time) |
 
 The member tools take no ticket number: the member, the project and the number come from the key's name, so a member reaches its one
 ticket only. Every call is checked against the table (SITE_TABLE, made by the generator from the organisation file): the member must be
