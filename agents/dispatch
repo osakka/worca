@@ -403,7 +403,8 @@ declare -gr CHAT_RECENT_MAX=10 CHAT_RECENT_LEN=300   # the room's recent message
 declare -gr CHAT_NAME_MAX=100 CHAT_TOPIC_MAX=300 CHAT_PEOPLE_MAX=20   # the room's name and topic (characters) and people listed, so the room cannot push the tickets out
 declare -gA TS CF CR
 declare -ga ji jr
-declare -g CR_TEXT="" CR_PROJ=""
+declare -g CR_TEXT=""
+declare -ga CR_PROJS
 declare -g RS_NAME="" RS_TOPIC="" RS_ALIAS=""
 declare -ga RS_USERS
 # room_state ROOMID: read the room's state once. Returns 1 when it cannot be read. Otherwise RS_NAME, RS_TOPIC, RS_ALIAS hold its name, topic
@@ -425,12 +426,12 @@ room_state() {
 	done
 }
 # chat_room ROOMID EVENT: the room as text for the member, in CR_TEXT: its name and topic, private or group, who is in it (name, role, owner),
-# and the last CHAT_RECENT_MAX messages before EVENT, each cut to CHAT_RECENT_LEN. CR_PROJ holds the project whose room it is (its canonical
-# alias is the project's room), empty when it is no project's room. The dispatcher's own account is left out: it is only the plumbing.
+# and the last CHAT_RECENT_MAX messages before EVENT, each cut to CHAT_RECENT_LEN. CR_PROJS holds every project whose room it is (its canonical
+# alias is the project's room; a shared room has several), empty when it is no project's room. The dispatcher's own account is left out: it is only the plumbing.
 # Names, topics and messages were written by others; the member is told they are data.
 chat_room() {
 	local rid=$1 i n u h p nm tp al cnt=0 shown=0 who="" msgs="" b s kind
-	CR_TEXT="ROOM"$'\n' CR_PROJ=""
+	CR_TEXT="ROOM"$'\n' CR_PROJS=()
 	if room_state "$rid"; then
 		nm=$RS_NAME tp=$RS_TOPIC al=$RS_ALIAS
 		for u in "${RS_USERS[@]}"; do
@@ -443,7 +444,7 @@ chat_room() {
 			else who+="  $h: not a member"$'\n'; fi
 		done
 		for p in "${pa[@]}"; do
-			[[ -n $al && $al == "$(project_room "$p")" ]] && CR_PROJ=$p
+			[[ -n $al && $al == "$(project_room "$p")" ]] && CR_PROJS+=("$p")
 		done
 		(( cnt > CHAT_PEOPLE_MAX )) && who+="  and $((cnt - CHAT_PEOPLE_MAX)) more"$'\n'
 		nm=${nm//$'\n'/ / }; tp=${tp//$'\n'/ / }
@@ -451,7 +452,7 @@ chat_room() {
 		(( ${#tp} > CHAT_TOPIC_MAX )) && tp="${tp:0:CHAT_TOPIC_MAX} [cut]"
 		kind=group
 		(( cnt <= 2 )) && kind="private (two people)"
-		CR_TEXT+="  name: ${nm:-none}"$'\n'"  topic: ${tp:-none}"$'\n'"  kind: $kind"$'\n'"  product: ${CR_PROJ:-none}"$'\n'"  people:"$'\n'"${who:-  nobody}"$'\n'
+		CR_TEXT+="  name: ${nm:-none}"$'\n'"  topic: ${tp:-none}"$'\n'"  kind: $kind"$'\n'"  products of the room: ${CR_PROJS[*]:-none}"$'\n'"  people:"$'\n'"${who:-  nobody}"$'\n'
 	else CR_TEXT+="  not readable (the chat server answered $MX_RS)"$'\n'; fi
 	mx_call get "/_matrix/client/v3/rooms/$(mx_pe "$rid")/messages?dir=b&limit=$((CHAT_RECENT_MAX + 1))"
 	CR_TEXT+="RECENT MESSAGES (oldest first)"$'\n'
@@ -472,17 +473,23 @@ chat_room() {
 		CR_TEXT+="${msgs:-  none}"$'\n'
 	else CR_TEXT+="  not readable (the chat server answered $MX_RS)"$'\n'; fi
 }
-# chat_facts ROOMID EVENT: what Worca can see, as text for the member: the room (chat_room), the open tickets (number, title, labels, assignee)
-# and open milestones of the room's product only (none for a room that is no product's), then the queue of jobs.
+# chat_facts MEMBER ROOMID EVENT: what Worca can see, as text for the member: the room (chat_room), then the open tickets (number, title,
+# labels, assignee) and open milestones of the member's own products first (where the member is spoken to does not matter), then of every
+# other product of the room; then the queue of jobs, the member's own products first. Every ticket is given with its product (worca#40).
 # Ticket titles were written by others; the member is told they are data.
 chat_facts() {
-	local proj repo i n k nl lbl out="" f
-	chat_room "$1" "$2"
+	local proj repo i n k nl lbl out="" f tag pass is_mine
+	local -a order=() mine=()
+	chat_room "$2" "$3"
 	out=$CR_TEXT
-	for proj in "${pa[@]}"; do
-		[[ $proj == "$CR_PROJ" ]] || continue
+	for proj in "${pa[@]}"; do jb_works_on "$1" "${PI[$proj]}" && mine+=("$proj"); done
+	order=("${mine[@]}")
+	for proj in "${CR_PROJS[@]}"; do [[ " ${mine[*]} " == *" $proj "* ]] || order+=("$proj"); done
+	for proj in "${order[@]}"; do
 		repo=${PI[$proj]}
-		out+="PROJECT $proj ($repo)"$'\n'
+		tag="in this room"
+		[[ " ${mine[*]} " == *" $proj "* ]] && tag="own product of the member"
+		out+="PRODUCT $proj ($repo; $tag)"$'\n'
 		jb_api GET "/repos/$repo/issues?state=open&type=issues&limit=50&sort=oldest"
 		if [[ $JB_RS == 200 ]]; then
 			CF=(); json parse CF "$JB_RB"
@@ -491,7 +498,7 @@ chat_facts() {
 				lbl=""
 				nl := json len CF .[$i].labels
 				for ((k = 0; k < nl; k++)); do lbl+="${lbl:+, }${CF[$i]["labels"][$k]["name"]}"; done
-				out+="  open ticket #${CF[$i]["number"]} ${CF[$i]["title"]} [labels: ${lbl:-none}; assigned: ${CF[$i]["assignees"][0]["login"]-nobody}]"$'\n'
+				out+="  open ticket $proj#${CF[$i]["number"]} ${CF[$i]["title"]} [labels: ${lbl:-none}; assigned: ${CF[$i]["assignees"][0]["login"]-nobody}]"$'\n'
 			done
 			(( n )) || out+="  no open tickets"$'\n'
 		else out+="  open tickets: not readable (the forge answered $JB_RS)"$'\n'; fi
@@ -503,11 +510,15 @@ chat_facts() {
 		else out+="  milestones: not readable (the forge answered $JB_RS)"$'\n'; fi
 	done
 	out+="JOB QUEUE (who works on what)"$'\n'
-	for f in "$SITE_JOBS"/queued/*.json "$SITE_JOBS"/taken/*.json; do
-		[[ -e $f ]] || continue
-		json parse JB_K < "$f"
-		[[ ${JB_K["kind"]-} == chat ]] && continue
-		out+="  $([[ $f == */taken/* ]] && echo running || echo waiting): ${JB_K["kind"]} job on ${JB_K["project"]} #${JB_K["number"]} for ${JB_K["member"]-nobody}"$'\n'
+	for pass in yes no; do
+		for f in "$SITE_JOBS"/queued/*.json "$SITE_JOBS"/taken/*.json; do
+			[[ -e $f ]] || continue
+			json parse JB_K < "$f"
+			[[ ${JB_K["kind"]-} == chat ]] && continue
+			[[ " ${mine[*]} " == *" ${JB_K["project"]} "* ]] && is_mine=yes || is_mine=no
+			[[ $is_mine == "$pass" ]] || continue
+			out+="  $([[ $f == */taken/* ]] && echo running || echo waiting): ${JB_K["kind"]} job on ${JB_K["project"]}#${JB_K["number"]} for ${JB_K["member"]-nobody}$([[ $is_mine == yes ]] && echo " (own product of the member)")"$'\n'
+		done
 	done
 	(( ${#out} > CHAT_FACTS_MAX )) && out="${out:0:CHAT_FACTS_MAX} [cut]"
 	printf '%s' "$out"
@@ -525,7 +536,7 @@ queue_chat() {
 	json set JB_O .room "$2" -s
 	json set JB_O .event "$3" -s
 	json set JB_O .message "$4" -s
-	json set JB_O .body "$(chat_facts "$2" "$3")" -s
+	json set JB_O .body "$(chat_facts "$1" "$2" "$3")" -s
 	json set JB_O .role "$(jb_role "$1")" -s
 	json set JB_O .chat_max_turns "${JB_CFG["chat_max_turns"]-5}" -n
 	json set JB_O .job_minutes "${JB_CFG["chat_minutes"]-5}" -n

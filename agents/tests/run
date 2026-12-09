@@ -826,9 +826,9 @@ chat_says "$R7" @owner:chat.test '$m1' "mira: what is in the queue?"
 dispatch
 json parse I < "$(cfile)"
 check "38 the owner's message makes one chat job for mira: the room, the event, the words, no ticket, the limits" '[[ $(cjobs) == 1 && ${I["kind"]} == chat && ${I["member"]} == mira && ${I["room"]} == "$R7" && ${I["event"]} == "\$m1" && ${I["message"]} == "what is in the queue?" && -z ${I["repo"]-} && ${I["chat_max_turns"]} == 5 && ${I["job_minutes"]} == 5 ]]' "$(< "$T/dispatch.log")"
-check "38 the job carries what Worca sees: the open ticket, the milestone, the queue" '[[ ${I["body"]} == *"open ticket #380 case 380"* && ${I["body"]} == *"open milestone First release: 2 open, 1 closed"* && ${I["body"]} == *"waiting: work job on sandbox #380 for ada"* ]]'
-check "38 the job carries the room: name, topic, group, product, who is in it (name, role, owner), the earlier message" '[[ ${I["body"]} == *"name: Agents"* && ${I["body"]} == *"topic: ${lt:0:300} [cut]${nl}"* && ${I["body"]} != *"${lt:0:301}"* && ${I["body"]} == *"kind: group"* && ${I["body"]} == *"product: sandbox"* && ${I["body"]} == *"  owner: the owner"* && ${I["body"]} == *"  mira: role assistant"* && ${I["body"]} == *"  leif: role project-manager"* && ${I["body"]} == *"  zoe: not a member"* && ${I["body"]} != *"claude-worker"* && ${I["body"]} == *"RECENT MESSAGES"*"  owner: mira: a request from before the talk was switched on"* && ${I["body"]} != *"owner: mira: what is in the queue?"* ]]' "${I["body"]}"
-check "38 a long topic and many people are cut: 20 people listed, the rest counted, and the tickets and the queue still arrive" '[[ ${I["body"]} == *"  and 4 more${nl}"* && ${I["body"]} != *"extra20"* && ${I["body"]} == *"open ticket #380"* && ${I["body"]} == *"JOB QUEUE"* ]]' "${I["body"]}"
+check "38 the job carries what Worca sees: the open ticket, the milestone, the queue" '[[ ${I["body"]} == *"open ticket sandbox#380 case 380"* && ${I["body"]} == *"open milestone First release: 2 open, 1 closed"* && ${I["body"]} == *"waiting: work job on sandbox#380 for ada"* ]]'
+check "38 the job carries the room: name, topic, group, product, who is in it (name, role, owner), the earlier message" '[[ ${I["body"]} == *"name: Agents"* && ${I["body"]} == *"topic: ${lt:0:300} [cut]${nl}"* && ${I["body"]} != *"${lt:0:301}"* && ${I["body"]} == *"kind: group"* && ${I["body"]} == *"products of the room: sandbox"* && ${I["body"]} == *"  owner: the owner"* && ${I["body"]} == *"  mira: role assistant"* && ${I["body"]} == *"  leif: role project-manager"* && ${I["body"]} == *"  zoe: not a member"* && ${I["body"]} != *"claude-worker"* && ${I["body"]} == *"RECENT MESSAGES"*"  owner: mira: a request from before the talk was switched on"* && ${I["body"]} != *"owner: mira: what is in the queue?"* ]]' "${I["body"]}"
+check "38 a long topic and many people are cut: 20 people listed, the rest counted, and the tickets and the queue still arrive" '[[ ${I["body"]} == *"  and 4 more${nl}"* && ${I["body"]} != *"extra20"* && ${I["body"]} == *"open ticket sandbox#380"* && ${I["body"]} == *"JOB QUEUE"* ]]' "${I["body"]}"
 # the work job waits aside, so the runner takes the chat job
 mv "$(qfile 380)" "$T/aside-380.json"
 done_with 380
@@ -836,7 +836,7 @@ done_with 380
 runner work
 check "38 the chat job runs with no tool and no MCP server, on the owner's words and the facts" '[[ $(< "$T/calls.log") == " | " && $(< "$T/prompts.log") == *"what is in the queue?"* && $(< "$T/prompts.log") == *"BEGIN WHAT WORCA SEES"* ]]' "$(< "$T/calls.log")"
 dispatch
-check "38 the answer is in the room, in the thread of the owner's message, and it is right" 'contains "$T/mx/by-room" "Mira: Message: what is in the queue?. In the queue: " && contains "$T/mx/by-room" "waiting: work job on sandbox #380 for ada" && contains "$T/mx/by-room" "\"event_id\":\"\$m1\"" && [[ $(cjobs) == 0 ]] && ! nonempty "$T/jobs/replies"' "$(< "$T/mx/by-room")"
+check "38 the answer is in the room, in the thread of the owner's message, and it is right" 'contains "$T/mx/by-room" "Mira: Message: what is in the queue?. In the queue: " && contains "$T/mx/by-room" "waiting: work job on sandbox#380 for ada" && contains "$T/mx/by-room" "\"event_id\":\"\$m1\"" && [[ $(cjobs) == 0 ]] && ! nonempty "$T/jobs/replies"' "$(< "$T/mx/by-room")"
 check "38 mira answered from her own chat account, not the dispatcher's" '[[ $(posts_by "@mira:chat.test" "Mira: Message: what is in the queue?") == 1 && $(posts_by "@claude-worker:chat.test" "Mira") == 0 ]]'
 # any member: the owner's message that starts with another member's name makes one chat job for that member, who answers from its own account
 chat_says "$R7" @owner:chat.test '$f1' "Leif: what is in the queue?"
@@ -925,7 +925,7 @@ chat_says "$R8" @eve:chat.test '$nlong' "$lx"
 chat_says "$R8" @owner:chat.test '$p1' "mira: [[crash]] please"
 dispatch
 json parse I < "$(cfile)"
-check "38 a private room with no product: it says private, has no product, and gets no tickets or milestones" '[[ ${I["body"]} == *"name: Mira and the owner"* && ${I["body"]} == *"kind: private"* && ${I["body"]} == *"product: none"* && ${I["body"]} != *"PROJECT"* && ${I["body"]} != *"open ticket"* && ${I["body"]} != *"open milestone"* && ${I["body"]} == *"JOB QUEUE"* ]]' "${I["body"]}"
+check "38 a private room with no product: it says private, has no products, and gets no tickets or milestones" '[[ ${I["body"]} == *"name: Mira and the owner"* && ${I["body"]} == *"kind: private"* && ${I["body"]} == *"products of the room: none"* && ${I["body"]} != *"PRODUCT "* && ${I["body"]} != *"open ticket"* && ${I["body"]} != *"open milestone"* && ${I["body"]} == *"JOB QUEUE"* ]]' "${I["body"]}"
 check "38 the recent messages are the last 10 before the question, oldest first, each cut to 300 characters" '[[ ${I["body"]} == *"  eve: note 6${nl}"* && ${I["body"]} != *"  eve: note 5${nl}"* && ${I["body"]} == *"  eve: note 14${nl}  eve: ${lx:0:300} [cut]${nl}"* && ${I["body"]} != *"${lx:0:301}"* && ${I["body"]} != *"mira: [[crash]] please"* ]]' "${I["body"]}"
 chat_says "$R8" @owner:chat.test '$p2' "mira: a second question while the first is not answered"
 dispatch
@@ -949,6 +949,36 @@ copy "$T/table.keep" "$T/table.json"
 runner work
 dispatch
 check "38 a chat job for a member who is no longer in the table is dropped, and the room is told" 'contains "$T/mx/by-room" "Mira could not answer: mira is not in the organisation" && [[ $(cjobs) == 0 ]]' "$(< "$T/runner.log")"
+# (#41) a member's own products come first wherever the member is spoken to, then every product of the room, each named, every ticket with its product.
+# R11 is the room of four products of another team (orbit, comet, nova, moon; the stand-in forge has no repository for them); leif works on sandbox and on moon,
+# so moon is both his own and in the room.
+R11='!r11:chat.test'
+v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"leif":{"role":"project-manager","reports_to":"owner","products":["sandbox","moon"],"repos":["o/r","o/moon"],"may":["ticket_read","ticket_comment"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+v=$(< "$T/projects.json") f='"projects":{' r='"projects":{"orbit":{"repo":"o/orbit","room":"#teamx:chat.test","owner_lands":false},"comet":{"repo":"o/comet","room":"#teamx:chat.test","owner_lands":false},"nova":{"repo":"o/nova","room":"#teamx:chat.test","owner_lands":false},"moon":{"repo":"o/moon","room":"#teamx:chat.test","owner_lands":false},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+printf '[{"type":"m.room.name","state_key":"","content":{"name":"Team X"}},{"type":"m.room.canonical_alias","state_key":"","content":{"alias":"#teamx:chat.test"}},%s,%s,%s]' "$(rmember owner)" "$(rmember claude-worker)" "$(rmember leif)" > "$T/mx/state-r11"
+issue 381 '[[x]]' triage owner
+# two jobs in the queue: one on orbit (in the room, not leif's), one on sandbox (leif's); they are removed again before the runner starts
+printf '{"kind":"work","project":"orbit","repo":"o/orbit","number":901,"member":"zed"}' > "$T/jobs/queued/1700000001.orbit.901.json"
+printf '{"kind":"work","project":"sandbox","repo":"o/r","number":902,"member":"ada"}' > "$T/jobs/queued/1700000002.sandbox.902.json"
+chat_says "$R11" @owner:chat.test '$w1' "Leif: what is on your backlog?"
+dispatch
+json parse I < "$(cfile)"
+rm -f "$T/jobs/queued/1700000001.orbit.901.json" "$T/jobs/queued/1700000002.sandbox.902.json"
+body=${I["body"]} moons=${I["body"]//"PRODUCT moon"/}
+moons=$(( (${#body} - ${#moons}) / 12 ))
+queue=${body#*"JOB QUEUE"}
+check "38 the job queue lists the own product of the member first, marked, and every job as product#N" '[[ $queue == *"job on sandbox#902 for ada (own product of the member)"*"job on orbit#901 for zed" && $queue != *"orbit#901 for zed (own"* ]]' "$queue"
+check "38 a product both of the member and of the room is listed once, as own" '[[ $moons == 1 && $body == *"PRODUCT moon (o/moon; own product of the member)"* ]]' "$body"
+check "38 a room of three products lists all three by name" '[[ $(cjobs) == 1 && ${I["member"]} == leif && ${I["body"]} == *"products of the room: "* && ${I["body"]} == *"PRODUCT orbit (o/orbit; in this room)"* && ${I["body"]} == *"PRODUCT comet (o/comet; in this room)"* && ${I["body"]} == *"PRODUCT nova (o/nova; in this room)"* ]]' "${I["body"]}"
+check "38 leif in a room of another teams products sees his own tickets, with labels, before the room products" '[[ ${I["body"]} == *"PRODUCT sandbox (o/r; own product of the member)"*"open ticket sandbox#381 case 381 [labels: triage;"*"PRODUCT "[ocn]* ]]' "${I["body"]}"
+check "38 a ticket number is given with its product, never alone" '[[ ${I["body"]} != *"ticket #"* && ${I["body"]} != *" #381"* ]]' "${I["body"]}"
+: > "$T/prompts.log"
+runner work
+dispatch
+check "38 the prompt asks for the product with every ticket number" '[[ $(< "$T/prompts.log") == *"always write a ticket number with its product, like worca#40, never a bare #40"* && $(cjobs) == 0 ]]' "$(< "$T/prompts.log")"
+done_with 381
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
 # ---- 39. the test box (#27): with test_box on, a work job and its review each run a command on a sealed copy of the change; off, no run tool ----

@@ -152,10 +152,12 @@ It is one path for every member (#32; it began as the assistant's, #19). It is b
 - **One job per message, one at a time:** each message makes one `chat` job (no repo, no ticket), never tried again. If a chat job is
   already queued or taken (for any member: one chat job for the whole site), the room is told that member is busy and the message is not queued.
 - **What it knows:** the dispatcher puts what Worca sees into the job as data (`chat_room` and `chat_facts` in `agents/dispatch`):
-  the room (its name and topic, private or group, its product, who is in it with name and role or "the owner", and the last 10 messages
-  before the owner's, oldest first), the open tickets and open milestones of the room's product, and the job queue. The room is read
-  from the chat server (`/state`, `/messages`); its product is the project whose room alias (`projects.json`) is the room's canonical
-  alias. A room that is no product's gets no tickets and no milestones. "Private" is a room of two people besides the dispatcher's
+  the room (its name and topic, private or group, its products, who is in it with name and role or "the owner", and the last 10 messages
+  before the owner's, oldest first), then the open tickets (with labels) and open milestones of the member's own products first
+  (the projects on repos the member works on, wherever the member is spoken to), then of every other product of the room, each product
+  named, and the job queue, the member's own products first. A ticket number is always given with its product (`worca#40`), in the
+  facts and in the answers the prompt asks for. The room is read from the chat server (`/state`, `/messages`); its products are all
+  projects whose room alias (`projects.json`) is the room's canonical alias (a shared room has several). A room that is no product's adds no products; the member's own still show. "Private" is a room of two people besides the dispatcher's
   own account (which is left out); any other room is a group.
   Room names, topics, messages and ticket titles were written by others, and the member is told so. The job has no worker key, no MCP server and no tools: it
   answers in words only. Work that follows from a talk is a ticket (#20) or a note on an existing one, made by a member, never from chat alone.
