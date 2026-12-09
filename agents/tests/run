@@ -57,7 +57,7 @@ owner_says() {
 	json set R .body "$2" -s
 	R := fetch post "$A/issues/$1/comments" -H "Authorization: token owner-token" -H "Content-Type: application/json" -d "$(json emit R)" -t 10
 }
-dispatch() { SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_CHAT_PASSWORD_FILE=$T/chat.password SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_FORGE=$forge SITE_FORGE_GIT=$T/forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens PATH=$T/bin "$HIBR" "$here/dispatch" --live --once >> "$T/dispatch.log" 2>&1; }
+dispatch() { SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_CHAT_PASSWORD_FILE=$T/chat.password SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_FORGE=$forge SITE_FORGE_GIT=$T/forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens VM_URL=$forge PATH=$T/bin "$HIBR" "$here/dispatch" --live --once >> "$T/dispatch.log" 2>&1; }
 # one round: dispatch, the work runner, dispatch, the review runner, dispatch (lands an approval)
 round() { dispatch; runner work; dispatch; runner review; dispatch; }
 rounds() { local i; for ((i = 0; i < $1; i++)); do round; done; }
@@ -1087,6 +1087,37 @@ check "40 all boxes busy and the wait over: it says all 2 boxes of hibr are busy
 wait "$r1" "$r2"
 mcpc_close "$h"
 copy "$T/projects.keep" "$T/projects.json"
+
+# ---- 52. the board in numbers: agent_tickets by state, moves, owner-waiting (the stand-in forge keeps the last body pushed to the metrics store) ----
+# tickets set by mallory are never acted on, so the dispatcher only counts them
+vmval() { local l; while IFS= read -r l; do [[ $l == "$1 "* ]] && { echo "${l##* }"; return; }; done < "$T/forge/vm.body"; echo none; }
+tk() { vmval "agent_tickets{project=\"sandbox\",state=\"$1\"}"; }
+moves() { local v; v=$(vmval "agent_ticket_moves_total{project=\"sandbox\",from=\"$1\",to=\"$2\"}"); [[ $v == none ]] && v=0; echo "$v"; }
+dispatch
+b0=$(tk backlog); o0=$(tk owner); w0=$(tk working); v0=$(tk review)
+m1=$(moves backlog ready); m2=$(moves ready working); m3=$(moves working review); m4=$(moves review closed)
+issue 520 plain bug mallory
+dispatch
+b1=$(tk backlog)
+check "52 a ticket with no agent label counts as backlog" '[[ $b0 != none && $b1 == $((b0 + 1)) ]]' "$b0 $b1"
+issue 520 plain agent:ready mallory
+dispatch
+check "52 it left backlog and counts as ready" '[[ $(tk backlog) == "$b0" && $(tk ready) != none ]]'
+issue 520 plain agent:working mallory
+dispatch
+issue 520 plain agent:review mallory
+dispatch
+check "52 ready, working, review: 3 moves counted" '[[ $(moves backlog ready) == $((m1 + 1)) && $(moves ready working) == $((m2 + 1)) && $(moves working review) == $((m3 + 1)) ]]'
+check "52 a state that emptied is pushed as 0" '[[ $(tk ready) == 0 && $(tk working) == $w0 && $(tk review) == $((v0 + 1)) ]]'
+done_with 520
+dispatch
+check "52 landed: the close is counted, and review is back" '[[ $(moves review closed) == $((m4 + 1)) && $(tk review) == "$v0" ]]'
+issue 521 plain agent:owner mallory
+dispatch
+check "52 owner-waiting follows agent:owner" '[[ $(tk owner) == $((o0 + 1)) && $(vmval "agent_owner_waiting{project=\"sandbox\"}") == $((o0 + 1)) && $(vmval "agent_owner_waiting_oldest_seconds{project=\"sandbox\"}") != none ]]'
+done_with 521
+dispatch
+check "52 when the owner has nothing waiting the gauges say so" '[[ $(tk owner) == "$o0" && $(vmval "agent_owner_waiting{project=\"sandbox\"}") == "$o0" ]]'
 
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'

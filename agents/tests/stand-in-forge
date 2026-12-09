@@ -79,6 +79,7 @@ handle() {
 			reply 200 "$r]" ;;
 		"GET /milestones?"*) if [[ -e $ST/milestones-broken ]]; then reply 500 "{}"
 			elif [[ -e $ST/milestones.json ]]; then reply 200 "$(< "$ST/milestones.json")"; else reply 200 "[]"; fi ;;
+		"POST /api/v1/import/prometheus") printf '%s' "$body" > "$ST/vm.body"; reply 204 "" ;;
 		"POST /milestones") printf '%s' "$body" > "$ST/milestone-posted.json"; reply 201 '{"id":10}' ;;
 		"GET /issues/"*"/timeline"*) n=${p#/issues/}; n=${n%%/*}; reply 200 "$(< "$ST/timeline-$n.json")" ;;
 		"GET /issues/"*"/comments"*) n=${p#/issues/}; n=${n%%/*}; reply 200 "$(< "$ST/comments-$n.json")" ;;

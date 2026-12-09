@@ -20,7 +20,7 @@ need fetch
 need sys
 declare -g live=0 once=0 interval JB_TOKEN SITE_FORGE owner worker pk now
 declare -ga pa
-declare -gA C T CM PI SC
+declare -gA C T CM PI SC BS BO OWS
 # the ticket being handled: its first assignee (jb_pick prefers it)
 declare -g ASSIGNEE=""
 for a in "$@"; do case $a in --live) live=1 ;; --once) once=1 ;; esac; done
@@ -110,6 +110,61 @@ engineers() {
 	read -r -a H <<< "$(json keys JB_TB .members)"
 	for h in "${H[@]}"; do jb_works_on "$h" "$1" "$(jb_worker "$1")" && out+="${out:+, }$h"; done
 	echo "${out:-none}"
+}
+# ---- the board in numbers (docs/design.md, "The board in numbers"). Every open ticket is in one state (board_state). BS["PROJ#NUM"] = "STATE SINCE"
+# (SINCE: the epoch second the dispatcher first saw it in that state), kept in $SITE_JOBS/board-seen so a restart counts no move twice.
+# A change of state is a move (agent_ticket_moves), from "new" when the ticket was not there before, to "closed" when it is no longer open.
+# The first run with no board-seen file only records. BO: the tickets open in this pass. SC["PROJ|STATE"]: this pass's count. OWS[PROJ]: the oldest owner-waiting SINCE.
+declare -g BST="" ACT="" board_seeded=0
+declare -ga BOARD_STATES=(backlog ready working review changes approved owner other)
+[[ -e $SITE_JOBS/board-seen ]] && board_seeded=1
+if (( board_seeded )); then while read -r k v s; do [[ -n $k && -n $v ]] && BS[$k]="$v $s"; done < "$SITE_JOBS/board-seen"; fi
+# board_state LABELS (each with a space on both sides): sets BST (the state) and ACT (the label the flow acts on; empty when none).
+# The one ordered list of "first label that fits": pass() reads ACT from here. agent:question is a flow label but counts as owner (when also agent:owner) or other.
+board_state() {
+	ACT=""
+	case $1 in
+		*" agent:approved "*) BST=approved ACT=agent:approved ;;
+		*" agent:review "*) BST=review ACT=agent:review ;;
+		*" agent:changes "*) BST=changes ACT=agent:changes ;;
+		*" agent:question "*) ACT=agent:question; [[ $1 == *" agent:owner "* ]] && BST=owner || BST=other ;;
+		*" agent:working "*) BST=working ACT=agent:working ;;
+		*" ${JB_CFG["ready_label"]} "*) BST=ready ACT=${JB_CFG["ready_label"]} ;;
+		*" agent:owner "*) BST=owner ;;
+		*" agent:"*) BST=other ;;
+		*) BST=backlog ;;
+	esac
+}
+# board_note PROJ NUM LABELS: count the ticket in its state, and record a move when the state changed
+board_note() {
+	local key="$1#$2" old=${BS["$1#$2"]:-new} t=${EPOCHREALTIME%.*}
+	board_state "$3"
+	SC["$1|$BST"]=$((${SC["$1|$BST"]-0} + 1))
+	(( live )) || return 0
+	BO[$key]=1
+	if [[ ${old%% *} != "$BST" ]]; then
+		(( board_seeded )) && jb_metric agent_ticket_moves "project=$1" "from=${old%% *}" "to=$BST"
+		BS[$key]="$BST $t"
+	fi
+	[[ $BST == owner ]] || return 0
+	t=${BS[$key]#* }
+	if [[ -z ${OWS[$1]-} ]] || (( t < ${OWS[$1]} )); then OWS[$1]=$t; fi
+}
+# board_closed PROJ: the tickets of the project that were open and are not now are closed: a move to "closed"
+board_closed() {
+	local key
+	(( live )) || return 0
+	for key in "${!BS[@]}"; do
+		[[ $key == "$1#"* && -n ${BS[$key]} && -z ${BO[$key]-} ]] || continue
+		(( board_seeded )) && jb_metric agent_ticket_moves "project=$1" "from=${BS[$key]%% *}" "to=closed"
+		BS[$key]=""
+	done
+}
+save_board() {
+	local k out=""
+	for k in "${!BS[@]}"; do [[ -n ${BS[$k]} ]] && out+="$k ${BS[$k]}"$'\n'; done
+	printf '%s' "$out" > "$SITE_JOBS/board-seen.new" && mv "$SITE_JOBS/board-seen.new" "$SITE_JOBS/board-seen"
+	board_seeded=1
 }
 pm_wake() { [[ -n ${PMS["$1.pend"]-} ]] || PMS["$1.pend"]=$2; echo "  $1: wake the project manager: $2"; }
 save_pm() {
@@ -674,7 +729,7 @@ send_replies() {
 }
 pass() {
 	local proj repo n i num title body lbls nl k act who bl top hw
-	SC=()
+	SC=() BO=() OWS=()
 	jb_table
 	projects
 	# which tickets have a job, taken BEFORE the tickets are listed: a job that finishes during the pass leaves a stale label, and must not get a second job
@@ -688,30 +743,24 @@ pass() {
 		n := json len C .
 		bl=$(jb_pm "$proj") || bl=""
 		top=0 PL=() hw=${PMS["$proj.num"]-}
+		for k in "${BOARD_STATES[@]}"; do SC["$proj|$k"]=0; done
 		for ((i = 0; i < n; i++)); do
 			num=${C[$i]["number"]} title=${C[$i]["title"]} body=${C[$i]["body"]-} ASSIGNEE=${C[$i]["assignees"][0]["login"]-}
 			lbls=" "
 			nl := json len C .[$i].labels
 			for ((k = 0; k < nl; k++)); do
 				lbls="$lbls${C[$i]["labels"][$k]["name"]} "
-				[[ ${C[$i]["labels"][$k]["name"]} == agent:* ]] && SC["$proj|${C[$i]["labels"][$k]["name"]}"]=$((${SC["$proj|${C[$i]["labels"][$k]["name"]}"]-0} + 1))
 			done
 			PL[$num]=$lbls
+			board_note "$proj" "$num" "$lbls"
 			# the backlog ticket is the project manager's, never in the flow
 			[[ $num == "$bl" ]] && continue
 			# a ticket the owner opened since the last pass, not yet in the flow
 			[[ -n $bl && -n $hw && $lbls != *" agent:"* && ${C[$i]["user"]["login"]-} == "$owner" ]] && (( num > hw )) && pm_wake "$proj" "the owner opened #$num"
 			(( num > top )) && top=$num
 			seen "$proj" "$repo" "$num" "$lbls"
-			case $lbls in
-				*" agent:approved "*) act=agent:approved ;;
-				*" agent:review "*) act=agent:review ;;
-				*" agent:changes "*) act=agent:changes ;;
-				*" agent:question "*) act=agent:question ;;
-				*" agent:working "*) act=agent:working ;;
-				*" ${JB_CFG["ready_label"]} "*) act=${JB_CFG["ready_label"]} ;;
-				*) continue ;;
-			esac
+			act=$ACT   # set by board_note (board_state), the one list of labels
+			[[ -n $act ]] || continue
 			who=$(setter "$repo" "$num" "$act")
 			if [[ $act == "${JB_CFG["ready_label"]}" ]]; then
 				# agent:ready counts from the owner, or from the project's project manager (a member whose role may call ticket_ready, on this repo)
@@ -749,6 +798,8 @@ pass() {
 				   fi ;;
 			esac
 		done
+		# 50 is the most one read lists: with that many, a ticket not in the list may only be past it, not closed
+		(( n < 50 )) && board_closed "$proj"
 		[[ -n $bl ]] || continue
 		# the project manager: the first pass only records where things stand; later passes start it on what changed since
 		if [[ -z ${PMS["$proj.num"]-} ]]; then PMS["$proj.num"]=$top; echo "  $proj: project manager on, backlog #$bl"
@@ -767,7 +818,14 @@ pushmetrics() {
 		while read -r line; do series=${line% *}; val=${line##* }; SUM[$series]=$((${SUM[$series]-0} + val)); done < "$SITE_JOBS/metrics.log"
 		for key in "${!SUM[@]}"; do n=${key%%\{*}; case $n in *_sum|*_count) ;; *) n=${n}_total ;; esac; body="$body$n{${key#*\{} ${SUM[$key]}"$'\n'; done
 	fi
-	for key in "${!SC[@]}"; do body="${body}agent_tickets{project=\"${key%%|*}\",state=\"${key#*|agent:}\"} ${SC[$key]}"$'\n'; done
+	for key in "${!SC[@]}"; do body="${body}agent_tickets{project=\"${key%%|*}\",state=\"${key#*|}\"} ${SC[$key]}"$'\n'; done
+	# owner-waiting follows the state owner; the oldest is counted from when the dispatcher first saw the ticket there
+	for key in "${pa[@]}"; do
+		[[ -n ${SC["$key|owner"]-} ]] || continue
+		n=0
+		[[ -n ${OWS[$key]-} ]] && n=$((${EPOCHREALTIME%.*} - ${OWS[$key]}))
+		body="${body}agent_owner_waiting{project=\"$key\"} ${SC["$key|owner"]}"$'\n'"agent_owner_waiting_oldest_seconds{project=\"$key\"} $n"$'\n'
+	done
 	for f in "$SITE_JOBS"/queued/*.json; do [[ -e $f ]] && q=$((q + 1)); done
 	for f in "$SITE_JOBS"/taken/*.json; do [[ -e $f ]] && t=$((t + 1)); done
 	body="${body}agent_queue_depth $q"$'\n'"agent_running $t"$'\n'"agent_capacity ${JB_CFG["max_concurrent"]-5}"$'\n'"agent_dispatcher_last_pass_seconds ${EPOCHREALTIME%.*}"$'\n'
@@ -778,7 +836,7 @@ while true; do
 	talk
 	pass
 	send_replies
-	(( live )) && { save_seen; save_pm; }
+	(( live )) && { save_seen; save_pm; save_board; }
 	pushmetrics
 	[[ $once == 1 ]] && break
 	sleepms $((interval * 1000))

@@ -207,6 +207,21 @@ offered the run tool only when its project has `test_box` on and its pool has at
 metrics log): `agent_test_runs{pool,project,kind}` for each run that reached a box, `agent_test_wait_seconds{pool}` for the seconds a run
 spent finding a box (not the time its command then ran), and `agent_test_busy_total{pool}` once for each run that found every box busy (to alert on waiting and to resize a pool).
 
+**The board in numbers (#52).** The dispatcher pushes these in its `pushmetrics`, every pass, per project, from the open tickets it lists.
+Each open ticket is in exactly one state, the first that fits: `approved`, `review`, `changes`, `working`, `ready`, `owner` (`agent:owner`),
+`other` (any other agent label, such as `agent:question` or `agent:blocked`), else `backlog` (no agent label).
+The dispatcher keeps this order in one place, `board_state` in `agents/dispatch`, and its flow (`pass()`) reads the label to act on from there too.
+(`agent:question` is acted on before `working` and `ready`, and counts as `owner` when the ticket also has `agent:owner`, else `other`.)
+The web UI still has its own copy of the label order (`wc_state`, `WC_BOARD_COLUMNS` in `web/core.lib`); #53 removes it.
+- `agent_tickets{project,state}`: how many open tickets are in each state. All eight states are pushed every pass, zero included.
+  The numbers cover only the first 50 open tickets a read lists (oldest first); with 50 or more open tickets they undercount, as does the owner-waiting pair below.
+- `agent_ticket_moves_total{project,from,to}`: a counter, +1 when a ticket's state differs from its last pass. `from="new"` when the ticket was not
+  there before, `to="closed"` when it is no longer open (not counted when the list is full at 50 tickets, as a ticket may only be past the end).
+  The last state of each ticket is kept in `$SITE_JOBS/board-seen`; the first run with no such file only records, and counts no moves.
+- `agent_owner_waiting{project}`: the tickets in state `owner`. `agent_owner_waiting_oldest_seconds{project}`: the age of the oldest, counted from the pass
+  where the dispatcher first saw it in that state (0 when none).
+Moves and the board file are kept only with `--live`.
+
 ## Every system through MCP
 A member touches the outside world only through MCP tools; the only direct work is in its own job's scratch clone (edit, build, test).
 No member holds a token, a password, or a raw API.
