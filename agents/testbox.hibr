@@ -25,15 +25,19 @@ fn tb_run() {
 		if [[ -n $lp ]] && kill -0 "$lp" 2> /dev/null; then mcp_error "busy: another run is in progress, try again shortly"; return 0; fi
 		rm -rf "$TB_DIR/lock" "$TB_DIR"/run.*; mkdir "$TB_DIR/lock" 2> /dev/null || { mcp_error "busy: another run is in progress, try again shortly"; return 0; }
 	fi
-	mcp_mypid > "$TB_DIR/lock/pid"
-	d=$TB_DIR/run.$(mcp_mypid)
+	# mcp_mypid returns its value (:=); mcp serves with umask 077, so every folder and file nobody must read is opened up by hand
+	local me
+	me := mcp_mypid
+	printf '%s\n' "$me" > "$TB_DIR/lock/pid"
+	d=$TB_DIR/run.$me
 	rm -rf "$d"; mkdir -p "$d"
 	bytes unb64 "$b" > "$d/repo.bundle" || { rm -rf "$d" "$TB_DIR/lock"; mcp_error "the bundle is not base64"; return 0; }
 	[[ -z $p ]] || printf '%s\n' "${p%$'\n'}" > "$d/change.patch"
 	# the run: in a child that gives up root for good, in its own process group, with an environment of its own. Root keeps $d (the
 	# bundle and patch, readable by all) and opens the output file before the drop; nobody works in a folder of its own under /tmp (the only
 	# place nobody may write, proved 2026-12-07), which root removes after
-	local w=/tmp/tbw.$(mcp_mypid)
+	local w=/tmp/tbw.$me
+	fmode -s 755 "$TB_DIR" "$d"; fmode -s 644 "$d/repo.bundle"; [[ ! -e $d/change.patch ]] || fmode -s 644 "$d/change.patch"
 	rm -rf "$w"
 	(
 		setpgrp
