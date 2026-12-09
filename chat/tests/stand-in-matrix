@@ -6,7 +6,7 @@
 # expired, once). Every message lands as one JSON line in $MX_STATE/messages, and as "ROOM BODY-JSON" in $MX_STATE/by-room.
 # events.tsv lines: ROOM SENDER EVENT CONTENT-JSON [TYPE (default m.room.message)] [UNSIGNED-JSON]. For the approvals room:
 # $MX_STATE/state-rN is what GET /rooms/!rN/state returns; /context/EVENT and /messages?dir=f&from=LINE page through events.tsv, at
-# most $MX_STATE/page events a page (default 100). Tokens are line numbers in events.tsv.
+# most $MX_STATE/page events a page (default 100); /messages?dir=b&limit=N gives the last N events of the room, newest first. Tokens are line numbers in events.tsv.
 # usage: stand-in-matrix PORT
 strict
 need sys
@@ -114,6 +114,20 @@ handle() {
 			local room want="" from=-1 q kv k=0 r s e b t u got=0 page=100 out="" ev="" last
 			a=${p#/rooms/%21}; a=${a%%%3A*}; room="!$a:chat.test"
 			[[ -s $ST/page ]] && read -r page < "$ST/page"
+			if [[ $p == *"dir=b"* ]]; then
+				# backwards: the last `limit` events of the room, newest first (the end of the room's history)
+				local lim=10 j
+				local -a all=()
+				q=${p#*\?}; while [[ -n $q ]]; do kv=${q%%&*}; [[ $kv == limit=* ]] && lim=${kv#limit=}; [[ $q == *"&"* ]] && q=${q#*&} || q=""; done
+				if [[ -e $ST/events.tsv ]]; then
+					while IFS=$'\t' read -r r s e b t u; do
+						[[ $r == "$room" ]] && all+=("$(evjson "$s" "$e" "$b" "$t" "$u")")
+					done < "$ST/events.tsv"
+				fi
+				for ((j = ${#all[@]} - 1; j >= 0 && got < lim; j--)); do out+="${out:+,}${all[$j]}"; got=$((got + 1)); done
+				reply "200 OK" "{\"chunk\":[$out]}"
+				return
+			fi
 			if [[ $p == */context/* ]]; then want=${p#*/context/}; want=${want%%\?*}; want=${want//%24/\$}
 			else q=${p#*\?}; while [[ -n $q ]]; do kv=${q%%&*}; [[ $kv == from=* ]] && from=${kv#from=}; [[ $q == *"&"* ]] && q=${q#*&} || q=""; done; fi
 			last=$from

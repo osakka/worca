@@ -804,6 +804,14 @@ printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 # each member answers from its own chat account: its app password (SITE_MEMBERS/HANDLE.password) logs in to the stand-in chat server as that user
 for m in mira leif; do printf '%s-pw\n' "$m" > "$T/members/$m.password"; printf '%s-pw\n' "$m" > "$T/mx/password-$m"; done
 printf '[{"title":"First release","open_issues":2,"closed_issues":1}]' > "$T/forge/milestones.json"
+# the rooms as the chat server shows them (GET /state): R7 is the sandbox product room (its alias is the project room), a group with a stranger in it;
+# R8 is a private room of the owner and mira, in no product. The dispatcher's own account is in both, and is left out of the job.
+nl=$'\n'
+rmember() { printf '{"type":"m.room.member","state_key":"@%s:chat.test","sender":"@%s:chat.test","content":{"membership":"join"}}' "$1" "$1"; }
+lt=""; for ((i = 0; i < 13000; i++)); do lt+=t; done   # a topic longer than all the facts: it must be cut, so the tickets still arrive
+xm=""; for ((i = 1; i <= 20; i++)); do xm+=",$(rmember "extra$i")"; done   # 20 more people: the list is capped
+printf '[{"type":"m.room.name","state_key":"","content":{"name":"Agents"}},{"type":"m.room.topic","state_key":"","content":{"topic":"%s"}},{"type":"m.room.canonical_alias","state_key":"","content":{"alias":"#agents:chat.test"}},%s,%s,%s,%s,%s%s]' "$lt" "$(rmember owner)" "$(rmember claude-worker)" "$(rmember mira)" "$(rmember leif)" "$(rmember zoe)" "$xm" > "$T/mx/state-r7"
+printf '[{"type":"m.room.name","state_key":"","content":{"name":"Mira and the owner"}},%s,%s,%s]' "$(rmember owner)" "$(rmember claude-worker)" "$(rmember mira)" > "$T/mx/state-r8"
 # off by default: with no chat.talk the owner's message is not even read
 chat_says "$R7" @owner:chat.test '$old1' "mira: a request from before the talk was switched on"
 dispatch
@@ -819,6 +827,8 @@ dispatch
 json parse I < "$(cfile)"
 check "38 the owner's message makes one chat job for mira: the room, the event, the words, no ticket, the limits" '[[ $(cjobs) == 1 && ${I["kind"]} == chat && ${I["member"]} == mira && ${I["room"]} == "$R7" && ${I["event"]} == "\$m1" && ${I["message"]} == "what is in the queue?" && -z ${I["repo"]-} && ${I["chat_max_turns"]} == 5 && ${I["job_minutes"]} == 5 ]]' "$(< "$T/dispatch.log")"
 check "38 the job carries what Worca sees: the open ticket, the milestone, the queue" '[[ ${I["body"]} == *"open ticket #380 case 380"* && ${I["body"]} == *"open milestone First release: 2 open, 1 closed"* && ${I["body"]} == *"waiting: work job on sandbox #380 for ada"* ]]'
+check "38 the job carries the room: name, topic, group, product, who is in it (name, role, owner), the earlier message" '[[ ${I["body"]} == *"name: Agents"* && ${I["body"]} == *"topic: ${lt:0:300} [cut]${nl}"* && ${I["body"]} != *"${lt:0:301}"* && ${I["body"]} == *"kind: group"* && ${I["body"]} == *"product: sandbox"* && ${I["body"]} == *"  owner: the owner"* && ${I["body"]} == *"  mira: role assistant"* && ${I["body"]} == *"  leif: role project-manager"* && ${I["body"]} == *"  zoe: not a member"* && ${I["body"]} != *"claude-worker"* && ${I["body"]} == *"RECENT MESSAGES"*"  owner: mira: a request from before the talk was switched on"* && ${I["body"]} != *"owner: mira: what is in the queue?"* ]]' "${I["body"]}"
+check "38 a long topic and many people are cut: 20 people listed, the rest counted, and the tickets and the queue still arrive" '[[ ${I["body"]} == *"  and 4 more${nl}"* && ${I["body"]} != *"extra20"* && ${I["body"]} == *"open ticket #380"* && ${I["body"]} == *"JOB QUEUE"* ]]' "${I["body"]}"
 # the work job waits aside, so the runner takes the chat job
 mv "$(qfile 380)" "$T/aside-380.json"
 done_with 380
@@ -877,8 +887,14 @@ dispatch
 check "38 an invite from the owner is joined, and only that one" 'contains "$T/mx/joined" "$R8" && ! contains "$T/mx/joined" "r9:"'
 : > "$T/mx/invites"
 # a private room, a second message while the first is not answered: the busy note, one job
+lx=""; for ((i = 0; i < 600; i++)); do lx+=x; done
+for ((i = 1; i <= 14; i++)); do chat_says "$R8" @owner:chat.test "\$n$i" "note $i"; done
+chat_says "$R8" @owner:chat.test '$nlong' "$lx"
 chat_says "$R8" @owner:chat.test '$p1' "mira: [[crash]] please"
 dispatch
+json parse I < "$(cfile)"
+check "38 a private room with no product: it says private, has no product, and gets no tickets or milestones" '[[ ${I["body"]} == *"name: Mira and the owner"* && ${I["body"]} == *"kind: private"* && ${I["body"]} == *"product: none"* && ${I["body"]} != *"PROJECT"* && ${I["body"]} != *"open ticket"* && ${I["body"]} != *"open milestone"* && ${I["body"]} == *"JOB QUEUE"* ]]' "${I["body"]}"
+check "38 the recent messages are the last 10 before the question, oldest first, each cut to 300 characters" '[[ ${I["body"]} == *"  owner: note 6${nl}"* && ${I["body"]} != *"  owner: note 5${nl}"* && ${I["body"]} == *"  owner: note 14${nl}  owner: ${lx:0:300} [cut]${nl}"* && ${I["body"]} != *"${lx:0:301}"* && ${I["body"]} != *"mira: [[crash]] please"* ]]' "${I["body"]}"
 chat_says "$R8" @owner:chat.test '$p2' "mira: a second question while the first is not answered"
 dispatch
 check "38 a second message while one is waiting gets the busy note in its thread, and no second job" '[[ $(cjobs) == 1 ]] && contains "$T/mx/by-room" "Mira is busy with an earlier message. Ask again in a moment." && contains "$T/mx/by-room" "\"event_id\":\"\$p2\"" && [[ $(posts_by "@mira:chat.test" "Mira is busy") == 1 && $(posts_by "@claude-worker:chat.test" "Mira is busy") == 0 ]]' "$(< "$T/dispatch.log")"

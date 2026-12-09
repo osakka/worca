@@ -145,11 +145,16 @@ It is one path for every member (#32; it began as the assistant's, #19). It is b
 - **Invites:** an invite from the owner to a private room is joined; an invite from anyone else is left alone.
 - **One job per message, one at a time:** each message makes one `chat` job (no repo, no ticket), never tried again. If a chat job is
   already queued or taken (for any member: one chat job for the whole site), the room is told that member is busy and the message is not queued.
-- **What it knows:** the dispatcher puts what Worca sees into the job as data: open tickets, open milestones and the job queue.
-  Ticket titles were written by others, and the member is told so. The job has no worker key, no MCP server and no tools: it
+- **What it knows:** the dispatcher puts what Worca sees into the job as data (`chat_room` and `chat_facts` in `agents/dispatch`):
+  the room (its name and topic, private or group, its product, who is in it with name and role or "the owner", and the last 10 messages
+  before the owner's, oldest first), the open tickets and open milestones of the room's product, and the job queue. The room is read
+  from the chat server (`/state`, `/messages`); its product is the project whose room alias (`projects.json`) is the room's canonical
+  alias. A room that is no product's gets no tickets and no milestones. "Private" is a room of two people besides the dispatcher's
+  own account (which is left out); any other room is a group.
+  Room names, topics, messages and ticket titles were written by others, and the member is told so. The job has no worker key, no MCP server and no tools: it
   answers in words only. Work that follows from a talk is a ticket (#20) or a note on an existing one, made by a member, never from chat alone.
-  Not in this part (#33 to #36): room context, several names in one message, direct rooms, ticket discussion.
-- **Bounds:** the request, the facts and the reply are cut to a fixed size. If the job fails, runs out of turns or does not come
+  Not in this part (#34 to #36): several names in one message, direct rooms, ticket discussion.
+- **Bounds:** the request, the facts and the reply are cut to a fixed size; of the room, the name to 100 characters, the topic to 300, 20 people, and 10 messages of 300 characters each, so the room cannot push the tickets out of the facts. If the job fails, runs out of turns or does not come
   back within its time, the room gets a visible "could not answer" message with the reason.
 - **Position:** `chat-since` in the jobs folder holds the chat sync token. The first pass only records it, so old messages start
   nothing; later passes read what came after.

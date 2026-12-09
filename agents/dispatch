@@ -58,11 +58,17 @@ if [[ -e $SITE_JOBS/chat-seen ]]; then
 	seeded=1
 	while read -r k v; do [[ -n $k ]] && SEEN[$k]=$v; done < "$SITE_JOBS/chat-seen"
 fi
+# project_room PROJECT: the project's room as a full alias (#name:server), empty when it has none. A room from the table is the alias
+# alone (#name): on the chat server named in projects.json (chat.server)
+project_room() {
+	local room=${JB_CFG["projects"][$1]["room"]-}
+	[[ -z $room || $room == *:* || -z ${JB_CFG["chat"]["server"]-} ]] || room+=":${JB_CFG["chat"]["server"]}"
+	printf '%s' "$room"
+}
 # note PROJECT TEXT: one line into the project's room
 note() {
-	local proj=$1 room=${JB_CFG["projects"][$1]["room"]-}
-	# a room from the table is the alias alone (#name): on the chat server named in projects.json (chat.server)
-	[[ -z $room || $room == *:* || -z ${JB_CFG["chat"]["server"]-} ]] || room+=":${JB_CFG["chat"]["server"]}"
+	local proj=$1 room
+	room=$(project_room "$1")
 	(( chat && live )) && [[ -n $room ]] || return 0
 	if [[ -z ${RID[$proj]-} ]]; then
 		mx_room "$room" "${JB_CFG["chat"]["owner"]}" "${room%%:*}" "Agent work: ticket state changes and landings, posted by the dispatcher. Work starts only from a ticket label." || { echo "  chat: no room $room (HTTP $MX_RS)"; return 0; }
@@ -393,13 +399,80 @@ requeue_stale() {
 # The limits (chat_max_turns, chat_minutes and their defaults) are set in queue_chat; the sizes below are in characters,
 # so one message or answer cannot fill a prompt or a room:
 declare -gr CHAT_REQ_MAX=2000 CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=4000   # the owner's request, the facts given to the job, a reply posted
-declare -gA TS CF
+declare -gr CHAT_RECENT_MAX=10 CHAT_RECENT_LEN=300   # the room's recent messages given to the job: how many, and characters of each
+declare -gr CHAT_NAME_MAX=100 CHAT_TOPIC_MAX=300 CHAT_PEOPLE_MAX=20   # the room's name and topic (characters) and people listed, so the room cannot push the tickets out
+declare -gA TS CF CR
 declare -ga ji jr
-# chat_facts: what Worca can see, as text for the member: per project the open tickets (number, title, labels, assignee) and the open milestones, then the queue of jobs.
+declare -g CR_TEXT="" CR_PROJ=""
+# chat_room ROOMID EVENT: the room as text for the member, in CR_TEXT: its name and topic, private or group, who is in it (name, role, owner),
+# and the last CHAT_RECENT_MAX messages before EVENT, each cut to CHAT_RECENT_LEN. CR_PROJ holds the project whose room it is (its canonical
+# alias is the project's room), empty when it is no project's room. The dispatcher's own account is left out: it is only the plumbing.
+# Names, topics and messages were written by others; the member is told they are data.
+chat_room() {
+	local rid=$1 i n u h p st nm="" tp="" al="" cnt=0 shown=0 who="" msgs="" b s kind
+	local -a us
+	CR_TEXT="ROOM"$'\n' CR_PROJ=""
+	mx_call get "/_matrix/client/v3/rooms/$(mx_pe "$rid")/state"
+	if [[ $MX_RS == 200 ]]; then
+		CR=(); json parse CR "$MX_BODY"
+		n := json len CR .
+		for ((i = 0; i < n; i++)); do
+			st=${CR[$i]["type"]-}
+			if [[ $st == m.room.name ]]; then nm=${CR[$i]["content"]["name"]-}
+			elif [[ $st == m.room.topic ]]; then tp=${CR[$i]["content"]["topic"]-}
+			elif [[ $st == m.room.canonical_alias ]]; then al=${CR[$i]["content"]["alias"]-}
+			elif [[ $st == m.room.member && ${CR[$i]["content"]["membership"]-} == join ]]; then
+				u=${CR[$i]["state_key"]-}; h=${u#@}; h=${h%%:*}
+				[[ $h == "$MX_USER" ]] || us+=("$u")
+			fi
+		done
+		for u in "${us[@]}"; do
+			cnt=$((cnt + 1))
+			(( cnt > CHAT_PEOPLE_MAX )) && continue
+			h=${u#@}; h=${h%%:*}
+			if [[ $u == "${JB_CFG["chat"]["owner"]}" ]]; then who+="  $h: the owner"$'\n'
+			elif [[ $(json type JB_TB ".members.$h" 2> /dev/null) == object ]]; then who+="  $h: role $(jb_role "$h")"$'\n'
+			else who+="  $h: not a member"$'\n'; fi
+		done
+		for p in "${pa[@]}"; do
+			[[ -n $al && $al == "$(project_room "$p")" ]] && CR_PROJ=$p
+		done
+		(( cnt > CHAT_PEOPLE_MAX )) && who+="  and $((cnt - CHAT_PEOPLE_MAX)) more"$'\n'
+		nm=${nm//$'\n'/ / }; tp=${tp//$'\n'/ / }
+		(( ${#nm} > CHAT_NAME_MAX )) && nm="${nm:0:CHAT_NAME_MAX} [cut]"
+		(( ${#tp} > CHAT_TOPIC_MAX )) && tp="${tp:0:CHAT_TOPIC_MAX} [cut]"
+		kind=group
+		(( cnt <= 2 )) && kind="private (two people)"
+		CR_TEXT+="  name: ${nm:-none}"$'\n'"  topic: ${tp:-none}"$'\n'"  kind: $kind"$'\n'"  product: ${CR_PROJ:-none}"$'\n'"  people:"$'\n'"${who:-  nobody}"$'\n'
+	else CR_TEXT+="  not readable (the chat server answered $MX_RS)"$'\n'; fi
+	mx_call get "/_matrix/client/v3/rooms/$(mx_pe "$rid")/messages?dir=b&limit=$((CHAT_RECENT_MAX + 1))"
+	CR_TEXT+="RECENT MESSAGES (oldest first)"$'\n'
+	if [[ $MX_RS == 200 ]]; then
+		CR=(); json parse CR "$MX_BODY"
+		n := json len CR .chunk
+		for ((i = 0; i < n; i++)); do
+			[[ ${CR["chunk"][$i]["type"]-} == m.room.message && ${CR["chunk"][$i]["event_id"]-} != "$2" ]] || continue
+			b=${CR["chunk"][$i]["content"]["body"]-}
+			[[ -n $b ]] || continue
+			b=${b//$'\r'/}; b=${b//$'\n'/ / }
+			(( ${#b} > CHAT_RECENT_LEN )) && b="${b:0:CHAT_RECENT_LEN} [cut]"
+			s=${CR["chunk"][$i]["sender"]-}; s=${s#@}; s=${s%%:*}
+			# the newest comes first from the server: each one goes in front
+			msgs="  $s: $b"$'\n'"$msgs"
+			(( ++shown >= CHAT_RECENT_MAX )) && break
+		done
+		CR_TEXT+="${msgs:-  none}"$'\n'
+	else CR_TEXT+="  not readable (the chat server answered $MX_RS)"$'\n'; fi
+}
+# chat_facts ROOMID EVENT: what Worca can see, as text for the member: the room (chat_room), the open tickets (number, title, labels, assignee)
+# and open milestones of the room's product only (none for a room that is no product's), then the queue of jobs.
 # Ticket titles were written by others; the member is told they are data.
 chat_facts() {
 	local proj repo i n k nl lbl out="" f
+	chat_room "$1" "$2"
+	out=$CR_TEXT
 	for proj in "${pa[@]}"; do
+		[[ $proj == "$CR_PROJ" ]] || continue
 		repo=${PI[$proj]}
 		out+="PROJECT $proj ($repo)"$'\n'
 		jb_api GET "/repos/$repo/issues?state=open&type=issues&limit=50&sort=oldest"
@@ -444,7 +517,7 @@ queue_chat() {
 	json set JB_O .room "$2" -s
 	json set JB_O .event "$3" -s
 	json set JB_O .message "$4" -s
-	json set JB_O .body "$(chat_facts)" -s
+	json set JB_O .body "$(chat_facts "$2" "$3")" -s
 	json set JB_O .role "$(jb_role "$1")" -s
 	json set JB_O .chat_max_turns "${JB_CFG["chat_max_turns"]-5}" -n
 	json set JB_O .job_minutes "${JB_CFG["chat_minutes"]-5}" -n
