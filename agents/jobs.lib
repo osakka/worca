@@ -11,7 +11,7 @@ declare -gA JB_R JB_L JB_O JB_J JB_K JB_CFG
 declare -g JB_RS JB_RB FETCH_STATUS JB_AS=""
 declare -gA JB_TB
 # the table is read again at every dispatcher pass (mcp loads the tool file, and so this, for every call), so a new organisation takes effect without a restart
-# The table's projects (made by the generator from the organisation file: repo, product, room, owner_lands) replace projects.json's, so
+# The table's projects (made by the generator from the organisation file; the fields are listed in org/table) replace projects.json's, so
 # a site writes its projects in one place; a table without them leaves projects.json's (a site not yet on the generator's projects).
 # This is the ONE place JB_CFG is read: nothing else may parse projects.json, or it would put projects.json's projects back over the table's.
 jb_table() {
@@ -99,6 +99,17 @@ jb_delegates() { [[ ${JB_CFG["delegation"]-} == true || " ${JB_CFG["delegation"]
 # jb_testbox PROJECT: whether PROJECT's work and review jobs may run commands in the sealed test box (projects.json "test_box": true for all,
 # or a list of projects, to switch it on one team at a time; off unless set)
 jb_testbox() { [[ ${JB_CFG["test_box"]-} == true || " ${JB_CFG["test_box"][*]-} " == *" $1 "* ]]; }
+# ---- the test pools (docs/design.md, "Running tests"): one pool per test image, its boxes declared by the site (projects.json "test_pools":
+# {POOL: {"boxes": ["HOST:PORT", ...]}}); Worca never assumes a count, and never makes a box ----
+# jb_pool PROJECT: the pool PROJECT's runs go to: its product's "test_pool" (the table), default hibr
+jb_pool() { echo "${JB_CFG["projects"][$1]["test_pool"]-hibr}"; }
+# jb_pool_boxes POOL: the boxes the site declares for POOL, on one line; empty for a pool it does not declare
+jb_pool_boxes() {
+	local i n b=""
+	n=$(json len JB_CFG ".test_pools.$1.boxes" 2> /dev/null) || return 0
+	for ((i = 0; i < n; i++)); do b="$b${b:+ }${JB_CFG["test_pools"][$1]["boxes"][$i]}"; done
+	echo "$b"
+}
 # jb_up HANDLE: whom HANDLE reports to (the table's reports_to): a member's handle, or "owner" (also for anyone not in the table)
 jb_up() {
 	local u=${JB_TB[members][$1][reports_to]-}

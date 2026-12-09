@@ -13,6 +13,9 @@ HIBR=$(command -v hibr)
 ex=$(< "$here/org/example.json")
 ok() { passes=$((passes + 1)); echo "  ok   $1"; }
 bad() { fails=$((fails + 1)); echo "  FAIL $1"; [[ -n ${2-} ]] && echo "       got: $2"; }
+# the site's projects.json declares two test pools (org/check reads them through SITE_PROJECTS)
+printf '{"test_pools":{"hibr":{"boxes":["10.0.0.2:8080","10.0.0.4:8080"]},"c-python":{"boxes":["10.0.0.6:8080"]}}}\n' > "$T/projects.json"
+export SITE_PROJECTS=$T/projects.json
 run() { [[ -n $1 ]] || { rc=99 out="test bug: the text a case replaces is not in the example"; return; }; printf '%s\n' "$1" > "$T/org.json"; out=$(PATH=/nonexistent "$HIBR" "$here/org/check" "$T/org.json" 2>&1); rc=$?; }
 # refuses NAME TEXT EXPECTED-MESSAGE-PART
 refuses() { run "$2"; if [[ $rc != 0 && $out == *"$3"* ]]; then ok "$1"; else bad "$1" "rc=$rc $out"; fi; }
@@ -43,6 +46,12 @@ refuses "a product without repos" "$(with '"repos": ["acme/recipes"]' '"repos": 
 refuses "a room without #" "$(with '"room": "#shell", "deploys": false' '"room": "shell", "deploys": false')" "room must be a room alias"
 refuses "deploys missing" "$(with ', "deploys": true' '')" "product recipes: deploys must be true or false"
 refuses "an unknown product key" "$(with '"deploys": true' '"deploys": true, "owner": "x"')" "product recipes: unknown key owner"
+refuses "a test pool the site does not declare" "$(with '"deploys": true' '"deploys": true, "test_pool": "nowhere"')" "product recipes: test_pool nowhere is not declared by the site"
+refuses "a test pool that is not a pool name" "$(with '"deploys": true' '"deploys": true, "test_pool": "Bad Pool"')" "product recipes: test_pool must be a pool name"
+run "$(with '"deploys": true' '"deploys": true, "test_pool": "c-python"')"
+if [[ $rc == 0 ]]; then ok "a test pool the site declares passes"; else bad "a declared test pool passes" "rc=$rc $out"; fi
+out=$(PATH=/nonexistent SITE_PROJECTS=$T/none.json "$HIBR" "$here/org/check" "$T/org.json" 2>&1); rc=$?
+if [[ $rc != 0 && $out == *"test_pool c-python is not declared by the site"* ]]; then ok "without the site's projects.json no test pool is declared"; else bad "no projects.json, no pool" "rc=$rc $out"; fi
 
 # roles
 refuses "a role without a name" "$(with '{ "name": "qa", ' '{ ')" "role 6: no name"
@@ -141,6 +150,13 @@ f='"room": "#shell", "deploys": false' r='"room": "#shell", "deploys": false, "l
 printf '%s\n' "${ex/"$f"/"$r"}" > "$T/qa.json"
 TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/qa.json")"
 if [[ ${TP[projects][shell][owner_lands]-} == false ]]; then ok "table: lands qa lets QA's approval land"; else bad "table lands qa" "$(json emit TP)"; fi
+# a product's test pool goes into the table's project (the default, hibr, is left out: it is jobs.lib's)
+f='"room": "#shell", "deploys": false' r='"room": "#shell", "deploys": false, "test_pool": "c-python"'
+printf '%s\n' "${ex/"$f"/"$r"}" > "$T/pool.json"
+TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/pool.json")"
+if [[ ${TP[projects][shell][test_pool]-} == c-python && ${TP[projects][shell-apps][test_pool]-} == c-python && $(json type TP .projects.shell.test_pool) == string ]]; then ok "table: a project names its product's test pool"; else bad "table test pool" "$(json emit TP)"; fi
+TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"
+if [[ $(json type TP .projects.shell.test_pool 2> /dev/null) != string ]]; then ok "table: a product without a test pool has none in its project"; else bad "table default pool" "$(json emit TP)"; fi
 # a product worked by a maintainer (the site's own repository): needs a maintainer and a QA only; the maintainer is in the table for
 # those products only, and the project names its worker; a file without worked_by gives the table it gave before
 mx=${ex/'"room": "#shell", "deploys": true'/'"room": "#shell", "deploys": true}, {"name": "site", "repos": ["acme/site"], "room": "#it", "deploys": false, "lands": "qa", "worked_by": "maintainer"'}

@@ -92,8 +92,13 @@ PIDS+=($!)
 mkdir -p "$T/tbtok"; umask 077; bytes rand 16 > "$T/tbtok/site-tools.st"; umask 022
 TESTBOX_TEST=1 TESTBOX_DIR=$T/box PATH=$T/bin "$MCPBIN" serve http --tools "$here/testbox.hibr" --listen 127.0.0.1:$((port + 9)) --tokens "$T/tbtok" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/tb$$" > "$T/box.log" 2>&1 &
 PIDS+=($!)
+# two more boxes with folders of their own: box2 is the second box of the pool hibr, box3 the only box of the pool other (case 40)
+for i in 2 3; do
+	TESTBOX_TEST=1 TESTBOX_DIR=$T/box$i PATH=$T/bin "$MCPBIN" serve http --tools "$here/testbox.hibr" --listen 127.0.0.1:$((port + 8 + i)) --tokens "$T/tbtok" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/tb$$-$i" > "$T/box$i.log" 2>&1 &
+	PIDS+=($!)
+done
 # site-tools served by mcp on port+1
-SITE_TESTBOX_URL=http://127.0.0.1:$((port + 9))/mcp SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members \
+SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members \
 	PATH=$T/bin "$MCPBIN" serve http --tools "$here/site-tools.hibr" --listen 127.0.0.1:$((port + 1)) --tokens "$T/tokens" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/at$$" > "$T/mcp.log" 2>&1 &
 PIDS+=($!)
 # the guides (org/guides) from the example organisation, with an approved manifesto and handbooks, and notes for ada and greta:
@@ -871,14 +876,91 @@ issue 39 '[[box]]' agent:ready owner
 rounds 1
 check "39 off: a job of a project without test_box gets no run tool and no box server" '! contains "$T/calls.log" "mcp__box__run" && ! contains "$T/runner.log" "test box:"'
 copy "$T/projects.json" "$T/projects.keep"
-v=$(< "$T/projects.keep") f='{"forge":' r='{"test_box":["sandbox"],"forge":'
+v=$(< "$T/projects.keep") f='{"forge":' r='{"test_box":["sandbox"],"test_pools":{"hibr":{"boxes":["127.0.0.1:'$((port + 9))'"]}},"forge":'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 issue 391 '[[box]]' agent:ready owner
 rounds 2
 check "39 a work job ran a command in the box on its own change: the box read the file the job had just written" '[[ $(git -C "$T/forge/o/r.git" show main:test.txt) == *"box: exit: 0"*"boxed-391"* ]]' "$(tail -5 "$T/runner.log")"
 check "39 the work and review jobs had the run tool and the box server; the runner logged each command" 'contains "$T/calls.log" "mcp__box__run" && contains "$T/calls.log" "run-tool.hibr" && contains "$T/runner.log" "test box: echo"'
 check "39 the review quotes what the box returned" '[[ $(comments 391) == *"Ran in the box: exit: 0"* ]]'
-check "39 the box holds nothing after a run, and site-tools counted the runs" '[[ -z $(ls -A "$T/box" 2> /dev/null) ]] && contains "$T/jobs/metrics.log" "agent_test_runs{project=\"sandbox\",kind=\"work\"}"'
+check "39 the box holds nothing after a run, and site-tools counted the runs" '[[ -z $(ls -A "$T/box" 2> /dev/null) ]] && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\"}"'
+copy "$T/projects.keep" "$T/projects.json"
+
+# ---- 40. test pools (#30): a run goes to a free box of its project's own pool, never another pool's; all busy: it waits, up to a limit ----
+# the pool hibr has two boxes (box and box2), the pool other one (box3). A run's command tells which box it is in: the box's folder holds a
+# "lock" while a run is in it. Three runs of one job's project in the pool hibr at once: two run, the third waits and then runs.
+pools='"test_pools":{"hibr":{"boxes":["127.0.0.1:'$((port + 9))'","127.0.0.1:'$((port + 10))'"]},"other":{"boxes":["127.0.0.1:'$((port + 11))'"]}}'
+v=$(< "$T/projects.keep") f='{"forge":' r='{"test_box":["sandbox"],'$pools',"test_wait_seconds":30,"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+issue 40 '[[change]]' agent:ready owner
+dispatch
+take
+mcpc_close "$h"
+check "40 a job of a project with test_box on and a pool with boxes is marked for the box" '[[ ${JOB["test_box"]} == true ]]'
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" job_snapshot "{\"id\":\"${JOB["id"]}\",\"secret\":\"${JOB["secret"]}\"}"
+declare -g snap=$t a1 a2 a3 a4 a5 a8 a9 r1 r2 r3 pools lastwait
+# runin SECONDS FILE: test_run with a command that says which box it is in and holds it SECONDS; the answer goes in FILE, whether it was an error in FILE.err
+runin() {
+	local a p k c
+	p=$T/box k=$T/box2 c=$T/box3
+	json parse TA '{}'
+	json set TA .id "${JOB["id"]}" -s
+	json set TA .secret "${JOB["secret"]}" -s
+	json set TA .bundle "$snap" -s
+	json set TA .command "[[ -d $p/lock ]] && echo on-box1; [[ -d $k/lock ]] && echo on-box2; [[ -d $c/lock ]] && echo on-box3; sleepms $(( $1 * 1000 ))" -s
+	json set TA .timeout 60 -n
+	a := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test -w 120
+	t := mcpc_text "$a" test_run "$(json emit TA)"
+	printf '%s' "$t" > "$2"
+	printf '%s' "$MCPC_ISERR" > "$2.err"
+	mcpc_close "$a"
+}
+declare -gA TA
+runin 3 "$T/p1" &
+r1=$!
+runin 3 "$T/p2" &
+r2=$!
+sleepms 1500
+runin 1 "$T/p3" &
+r3=$!
+wait "$r1" "$r2" "$r3"
+a1=$(< "$T/p1") a2=$(< "$T/p2") a3=$(< "$T/p3")
+check "40 two runs at once in a pool of two boxes both run, one in each box" '[[ $a1 == *"exit: 0"* && $a2 == *"exit: 0"* && ( ( $a1 == *on-box1* && $a2 == *on-box2* ) || ( $a1 == *on-box2* && $a2 == *on-box1* ) ) ]]' "$a1 / $a2"
+check "40 a third run waits for a free box, then runs in one of the pool" '[[ $a3 == *"exit: 0"* && ( $a3 == *on-box1* || $a3 == *on-box2* ) ]]' "$a3"
+check "40 no run of the pool hibr went to the pool other" '[[ $a1$a2$a3 != *on-box3* ]]'
+check "40 the metrics: the wait was counted, and each run by pool, project and kind" 'contains "$T/jobs/metrics.log" "agent_test_busy_total{pool=\"hibr\"} 1" && contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\"} 1"'
+# the wait counts the time to find a box, not the time the command ran: a run of 3 seconds on a free box waited 0 or 1 seconds
+runin 3 "$T/p9"
+a9=$(< "$T/p9")
+lastwait=""
+while IFS= read -r l; do [[ $l == "agent_test_wait_seconds{pool=\"hibr\"} "* ]] && lastwait=${l##* }; done < "$T/jobs/metrics.log"
+check "40 a run of 3 seconds on a free box recorded a wait of 0 or 1 seconds, not its run time" '[[ $a9 == *"exit: 0"* && ( $lastwait == 0 || $lastwait == 1 ) ]]' "wait=$lastwait $a9"
+# a product of the pool other runs in its box only, never in the pool hibr
+v=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":false,"test_pool":"other"'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+runin 1 "$T/p4"
+a4=$(< "$T/p4")
+check "40 a product of the pool other runs in the box of that pool and in no box of hibr" '[[ $a4 == *"exit: 0"* && $a4 == *on-box3* && $a4 != *on-box1* && $a4 != *on-box2* ]]' "$a4"
+# a pool the site does not declare: no run, anywhere
+v=$(< "$T/projects.json") f='"test_pool":"other"' r='"test_pool":"nowhere"'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+runin 1 "$T/p5"
+a5=$(< "$T/p5")
+check "40 a pool the site does not declare is refused, and nothing runs" '[[ $(< "$T/p5.err") == true && $a5 == *"declares no boxes for test pool nowhere"* && $a5 != *"exit:"* ]]' "$a5"
+# every box busy and no more waiting than a second: the answer says so
+v=$(< "$T/projects.keep") f='{"forge":' r='{"test_box":["sandbox"],'$pools',"test_wait_seconds":1,"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+runin 4 "$T/p6" &
+r1=$!
+runin 4 "$T/p7" &
+r2=$!
+sleepms 1500
+runin 1 "$T/p8"
+a8=$(< "$T/p8")
+check "40 all boxes busy and the wait over: it says all 2 boxes of hibr are busy" '[[ $(< "$T/p8.err") == true && $a8 == "all 2 boxes of hibr are busy" ]]' "$a8"
+wait "$r1" "$r2"
+mcpc_close "$h"
 copy "$T/projects.keep" "$T/projects.json"
 
 # ---- metrics ----

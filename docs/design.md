@@ -27,6 +27,7 @@ complete small organisation).
 ```
 - `owner` is the directory user whose word starts work and approves; never a member.
 - `deploys` marks a product whose landing reaches running systems: it lands only after the owner approves that exact change.
+- A product may say `"test_pool"`: its test box pool (see "Running tests").
 - A role is one of Worca's roles; its `may` lists tools Worca's MCP server offers. A member's `products` may be `["*"]` (all).
 - Every product must have a product manager, an architect, a project manager, a QA and an engineer, or work could not flow in it.
 - **Reporting lines.** The project manager is each team's single-threaded lead and people manager. Every member has `reports_to`:
@@ -163,7 +164,22 @@ address, runs as nobody and is wiped by a restart. Where projects.json `test_box
 more tool, `run(command)` (agents/run-tool.hibr). It holds nothing: it leaves the request for the runner, which builds the job's change
 from its folder (git data made outside the folder and removed after) and sends the base bundle and the change to site-tools `test_run`.
 site-tools, the only thing on `testing` besides the box, forwards it to `agents/testbox.hibr`, which applies the change to a fresh copy,
-runs the command with a time limit and returns the exit code and output. One run at a time; nothing persists between runs.
+runs the command with a time limit and returns the exit code and output. One run at a time per box; nothing persists between runs.
+
+**Pools (#30).** Boxes are declared in pools, one pool per test image (the toolchain a product's tests need), each with the number of
+boxes the owner sets. The site writes them in projects.json: `"test_pools": {"hibr": {"boxes": ["192.168.246.2:8080", "192.168.246.4:8080"]},
+"c-python": {"boxes": ["..."]}}`. Worca never assumes a count and never makes a box: starting boxes is IT's, and no automated service
+holds the right to create containers (the owner's decision, 2026-12-09). A product names its pool in the organisation file
+(`"test_pool": "c-python"`; default `hibr`); org/check refuses a pool the site does not declare (it reads projects.json through
+`SITE_PROJECTS`), and org/table carries the name to the project. `test_run` tries the boxes of the job's own pool in order and goes on
+to the next when one answers busy, so a run never goes to another pool. When every box is busy it waits and tries again, up to
+projects.json `test_wait_seconds` (default 120, at most 170: the runner waits 180 seconds beyond the command's own limit), then answers
+"all N boxes of POOL are busy" (with the error of any box that could not be reached). Each round sends the full bundle to every box, so the cost
+while waiting is bundle size × boxes × once a second, for up to the limit. A box that cannot be reached is skipped like a busy one; if none can be reached the answer says so. `test_pools` replaces the old
+`SITE_TESTBOX_URL`: a site with `test_box` on and no `test_pools` (or none for the product's pool, `hibr` by default) has no test box. A job is
+offered the run tool only when its project has `test_box` on and its pool has at least one box. Metrics (counters, in the dispatcher's
+metrics log): `agent_test_runs{pool,project,kind}` for each run that reached a box, `agent_test_wait_seconds{pool}` for the seconds a run
+spent finding a box (not the time its command then ran), and `agent_test_busy_total{pool}` once for each run that found every box busy (to alert on waiting and to resize a pool).
 
 ## Every system through MCP
 A member touches the outside world only through MCP tools; the only direct work is in its own job's scratch clone (edit, build, test).

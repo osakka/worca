@@ -4,10 +4,11 @@
 # A maintainer is in it only for the products worked by a maintainer (it is never generated: org/plan leaves its accounts alone). The output is the same for the same file, so the generator can
 # compare it with the copy in place and write it only when it differs.
 #   org/table ORG-FILE   -> {"members":{"HANDLE":{"role":R,"reports_to":M,"products":[..],"repos":[..],"may":[..]}, ..},
-#                           "projects":{"NAME":{"repo":"org/NAME","product":P,"room":"#room","owner_lands":B[,"worker":ROLE]}, ..}}  (one line)
+#                           "projects":{"NAME":{"repo":"org/NAME","product":P,"room":"#room","owner_lands":B[,"worker":ROLE][,"test_pool":POOL]}, ..}}  (one line)
 # projects: one per repo of every product whose landing does not deploy (deploys: those are not the dispatcher's until a release gate
 # exists); owner_lands is true unless the product says "lands": "qa"; worker is the role that does its work jobs (the product's worked_by),
-# written only when it is not engineer, so a file without worked_by gives the same table as before.
+# written only when it is not engineer, so a file without worked_by gives the same table as before; test_pool is the product's test pool,
+# written only when the product names one (the default, hibr, is jobs.lib's).
 # A member whose products are "*" works on every product.
 app worca-org-table 1.0.0
 strict
@@ -45,6 +46,7 @@ for ((i = 0; i < $(json len O .products); i++)); do
 	[[ ${O[products][$i][deploys]} == true ]] && continue
 	p=${O[products][$i][name]} k=true w=""
 	[[ ${O[products][$i][worked_by]-engineer} == engineer ]] || w=",\"worker\":\"${O[products][$i][worked_by]}\""
+	[[ -z ${O[products][$i][test_pool]-} ]] || w+=",\"test_pool\":\"${O[products][$i][test_pool]}\""
 	[[ ${O[products][$i][lands]-owner} == qa ]] && k=false
 	for ((j = 0; j < $(json len O ".products[$i].repos"); j++)); do
 		r=${O[products][$i][repos][$j]}
