@@ -467,9 +467,9 @@ mcpc_close "$h"
 for v in "$T"/forge/issue-*.json; do v=${v##*issue-}; done_with "${v%.json}"; done
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
-v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","backlog_list","ticket_view","ticket_ready","milestone_list","milestone_create","ticket_milestone"]},'
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","backlog_list","ticket_view","ticket_ready","milestone_list","milestone_create","ticket_milestone","ticket_open"]},"pia":{"role":"product-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","ticket_open"]},"quin":{"role":"product-manager","products":["other"],"repos":["o/other"],"may":["ticket_read","ticket_comment","ticket_open"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
-(umask 077; printf 'member-token-lena\n' > "$T/members/lena.forge.token")
+(umask 077; printf 'member-token-lena\n' > "$T/members/lena.forge.token"; printf 'member-token-pia\n' > "$T/members/pia.forge.token"; printf 'member-token-quin\n' > "$T/members/quin.forge.token")
 # a ticket with no label: ticket NUM BODY AUTHOR
 ticket() {
 	printf '{"number":%s,"title":"case %s","body":"%s","state":"open","labels":[],"user":{"login":"%s"}}' "$1" "$1" "$2" "$3" > "$T/forge/issue-$1.json"
@@ -531,6 +531,8 @@ call19 ticket_milestone '{"repo":"o/r","number":332,"title":"First release"}'
 check "33 an engineer may not put a ticket in a milestone" '[[ $MCPC_ISERR == true && $t == *"may not use ticket_milestone"* ]]' "$t"
 call19 milestone_list '{"repo":"o/r"}'
 check "33 an engineer may not list milestones" '[[ $MCPC_ISERR == true && $t == *"may not use milestone_list"* ]]' "$t"
+call19 ticket_open '{"title":"x","body":"y","reason":"z"}'
+check "33 an engineer may not open a ticket" '[[ $MCPC_ISERR == true && $t == *"may not use ticket_open"* && ! -e "$T/forge/ticket-posted.json" ]]' "$t"
 rm -f "$T/tokens/member.ada~1700000000.sandbox.330"
 # the milestone tools, with lena's plan key
 printf '[{"id":9,"title":"First release","open_issues":2,"closed_issues":1,"due_on":"2027-01-31T00:00:00Z"},{"id":11,"title":"Later","open_issues":0,"closed_issues":0,"due_on":null}]' > "$T/forge/milestones.json"
@@ -561,6 +563,26 @@ rm -f "$T/forge/milestone-posted.json"
 call19 milestone_create '{"repo":"o/r","title":"First release","description":"goal"}'
 check "33 milestone_create refuses when the forge cannot list the milestones, and makes no second one" '[[ $MCPC_ISERR == true && $t == *"the forge answered 500"* && ! -e "$T/forge/milestone-posted.json" ]]' "$t"
 rm -f "$T/forge/milestones-broken"
+# ticket_open: the project manager (plan key) and the product manager (a key for a ticket of the repo) open tickets with no label
+printf '[{"id":9,"title":"First release","open_issues":2,"closed_issues":1,"due_on":null}]' > "$T/forge/milestones.json"
+call19 ticket_open '{"title":"Split part","body":"Do the part. <!-- agent-patch -->","reason":"the goal needs it","milestone":"First release"}'
+v=""; [[ -e $T/forge/ticket-posted.json ]] && v=$(< "$T/forge/ticket-posted.json")
+check "33 the project manager opens a ticket: title, body, opener, role, reason and milestone, no labels, as lena" '[[ $MCPC_ISERR == false && $t == *"#900"* && $v == *"\"title\":\"Split part\""* && $v == *"Opened by lena (project-manager). Reason: the goal needs it"* && $v == *"\"milestone\":9"* && $v != *"labels"* && $v != *"<!-- agent-"* ]] && contains "$T/forge/requests.log" "POST /api/v1/repos/o/r/issues lena"' "$t $v"
+rm -f "$T/forge/ticket-posted.json"
+call19 ticket_open '{"title":"Split part","body":"b","reason":"r","milestone":"No such"}'
+check "33 ticket_open refuses a milestone that is not open, and opens nothing" '[[ $MCPC_ISERR == true && $t == *"no open milestone"* && ! -e "$T/forge/ticket-posted.json" ]]' "$t"
+call19 ticket_open '{"title":"Split part","body":"b","reason":"  "}'
+check "33 ticket_open refuses an empty reason" '[[ $MCPC_ISERR == true && ! -e "$T/forge/ticket-posted.json" ]]' "$t"
+rm -f "$T/tokens/member.lena~1700000000.sandbox.330" "$T/forge/milestones.json"
+mkey "pia~1700000000.sandbox.331"
+call19 ticket_open '{"title":"From the product manager","body":"b","reason":"the need is clear"}'
+v=""; [[ -e $T/forge/ticket-posted.json ]] && v=$(< "$T/forge/ticket-posted.json")
+check "33 the product manager opens a ticket as pia, with no labels and no milestone" '[[ $MCPC_ISERR == false && $v == *"Opened by pia (product-manager). Reason: the need is clear"* && $v != *"labels"* && $v != *"milestone"* ]] && contains "$T/forge/requests.log" "POST /api/v1/repos/o/r/issues pia"' "$t $v"
+rm -f "$T/tokens/member.pia~1700000000.sandbox.331" "$T/forge/ticket-posted.json"
+mkey "quin~1700000000.sandbox.331"
+call19 ticket_open '{"title":"Not mine","body":"b","reason":"r"}'
+check "33 a manager of another product cannot open a ticket in this repo" '[[ $MCPC_ISERR == true && $t == *"does not work on o/r"* && ! -e "$T/forge/ticket-posted.json" ]]' "$t"
+rm -f "$T/tokens/member.quin~1700000000.sandbox.331"
 rm -f "$T/tokens/member.lena~1700000000.sandbox.330" "$T/forge/milestones.json" "$T/forge/milestone-posted.json"
 # eve (an engineer) labels 331 ready herself, straight on the forge
 R := fetch post "$A/issues/331/labels" -H "Authorization: token member-token-eve" -H "Content-Type: application/json" -d '{"labels":[1]}' -t 10

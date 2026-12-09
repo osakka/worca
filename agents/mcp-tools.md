@@ -1,4 +1,4 @@
-# site-tools: the agents' MCP tools (site-tools.hibr 1.9.0, served by hibr's `mcp`)
+# site-tools: the agents' MCP tools (site-tools.hibr 1.10.0, served by hibr's `mcp`)
 
 One hibr tool file in the `site-tools` container, served over Streamable HTTP with TLS on the private network `agent-tools`. It holds the forge tokens (the dispatcher's, and each member's own, made by the
 generator; the only copies); **the agents hold none**. Every call carries a key (bearer token, one 0600 file per key named ROLE.NAME); a role sees only its own tools, and `mcp` logs one audit line per
@@ -26,6 +26,7 @@ call (role, key name, tool, time, result). The whole design is in docs/agents/ag
 | `milestone_list(repo)` | member (a plan job) | the project's open milestones: title, open and closed ticket counts, due date |
 | `milestone_create(repo, title, description, due)` | member (a plan job) | makes a milestone in the repo as the member; the description says the goal and how to tell it is reached; due is YYYY-MM-DD, optional; refused for an empty text or a title an open milestone has |
 | `ticket_milestone(repo, number, title)` | member (a plan job) | puts a ticket of the project in the open milestone called title, as the member |
+| `ticket_open(title, body, reason, milestone)` | member (a product or project manager: the role's `may` holds it) | opens a ticket in the key's own repo, as the member; no agent label (work starts only at ticket_ready); the opener, the role and the reason are written at the end of the body; milestone is optional and must be open; there is no repo argument, so another team's product cannot be named |
 
 The milestone tools take the repository (`repo`, OWNER/NAME) and refuse any other than the key's, so a key cannot reach another repo. Only the first 50 open
 milestones are read.
