@@ -5,14 +5,16 @@
 #                                             has it already: newer room versions refuse the creator in the power list).
 #                                             The room id lands in MX_ROOM. Returns 1 when the chat server could not be reached or refused.
 #   mx_own_words BODY                         BODY without its quoted lines (">"), in MX_TEXT: only the sender's own words
-#   mx_first_name TEXT                        0 when TEXT starts with a name and a colon or comma (any case): the name lands in MX_NAME (lower case),
-#                                             the words after it in MX_REQ. The one home of this rule
-#   mx_addressed NAME TEXT                    0 when TEXT starts with NAME: or NAME, (any case), by mx_first_name; the words after it land in MX_REQ
+#   mx_mention ID [SERVER]                    0 when ID is @handle:server (on SERVER when given); the handle lands in MX_NAME (lower case)
+#   mx_first_name TEXT SERVER [HANDLE...]     0 when TEXT starts with a name: the name lands in MX_NAME (lower case), the words after it in MX_REQ.
+#                                             The one home of this rule; docs/design.md ("Talking with a member in chat") says which forms count
+#   mx_addressed NAME TEXT                    0 when TEXT starts with NAME: or NAME, (any case) and not a mention; the words after it land in MX_REQ
 #   mx_post ROOM TEXT [ROOT]                  a plain-text message, in ROOT's thread when given; its event id lands in MX_EVENT
 # Every call logs in on the first use and again once when the token has expired; MX_RS holds the last HTTP status (0 = unreachable).
 # Needs: need fetch, need sys.
 declare -g MX_URL="" MX_USER="" MX_PWFILE="" MX_TIMEOUT=30 MX_TOKEN="" MX_TOKFILE="" MX_ROOM="" MX_EVENT="" MX_RS=0 MX_BODY="" MX_TXN=0
 declare -gA MX_R MX_J MX_X
+MX_HANDLE_RE='[A-Za-z0-9_-]+'
 
 mx_init() {
 	MX_URL=$1 MX_USER=$2 MX_PWFILE=$3 MX_TIMEOUT=${4:-30} MX_TOKEN="" MX_TOKFILE=${5-}
@@ -94,17 +96,44 @@ mx_own_words() {
 # the one rule for "addressed to NAME": the text starts with NAME and a colon or a comma, in any case. Returns 1 when it does not.
 # On success the words after the handle, without leading blanks, land in MX_REQ.
 mx_addressed() {
-	mx_first_name "$2" && [[ $MX_NAME == "${1,,}" ]]
+	[[ $2 == @* ]] && return 1   # a mention (@name:server) is not "NAME:": the dispatcher takes it
+	mx_first_name "$2" "" && [[ $MX_NAME == "${1,,}" ]]
 }
-# the name a text starts with: the word before the first colon or comma, in lower case (letters, digits, _ and - only). Returns 1 when
-# the text does not start so. MX_NAME holds the name; the words after the colon or comma, without leading blanks, land in MX_REQ.
+# ID is a user id @handle:server (on SERVER when one is given). The handle lands in MX_NAME, in lower case.
+mx_mention() {
+	local re="^@($MX_HANDLE_RE):([A-Za-z0-9.-]+(:[0-9]+)?)\$"
+	[[ $1 =~ $re ]] || return 1
+	[[ -z ${2-} || ${BASH_REMATCH[2]} == "$2" ]] || return 1
+	MX_NAME=${BASH_REMATCH[1]}; MX_NAME=${MX_NAME,,}
+}
+# the name a text starts with, in MX_NAME; the words after it, without leading blanks, in MX_REQ. Returns 1 when the text does not start so.
+# SERVER is the only server a mention may name (empty: any). The HANDLEs are the names a display name may start with.
 mx_first_name() {
-	local t=$1
+	local t=$1 srv=$2 l w h tok
+	local -a x
+	shift 2
 	MX_NAME="" MX_REQ=""
-	[[ $t == *[:,]* ]] || return 1
-	MX_NAME=${t%%[:,]*}; MX_NAME=${MX_NAME,,}
-	[[ $MX_NAME =~ ^[a-z0-9_-]+$ ]] || { MX_NAME=""; return 1; }
-	MX_REQ=${t:${#MX_NAME}+1}
+	if [[ $t == @* ]]; then
+		tok=${t%%[[:space:]]*}
+		mx_mention "${tok%[:,]}" "$srv" || return 1
+		MX_REQ=${t:${#tok}}
+	else
+		[[ $t == *[:,]* ]] || return 1
+		l=${t%%[:,]*}
+		if [[ $l == *[[:space:]]* ]]; then
+			# a display name, as a chat client writes a mention: "Ines Kovač: hello"; its first word must be a given handle
+			read -r -a x <<< "$l"
+			w=${x[0],,}
+			for h in "$@"; do
+				[[ $h == "$w" ]] && { MX_NAME=$w; break; }
+			done
+			[[ -n $MX_NAME ]] || return 1
+		else
+			MX_NAME=${l,,}
+			[[ $MX_NAME =~ ^$MX_HANDLE_RE$ ]] || { MX_NAME=""; return 1; }
+		fi
+		MX_REQ=${t:${#l}+1}
+	fi
 	MX_REQ=${MX_REQ#"${MX_REQ%%[![:space:]]*}"}
 }
 mx_post() {

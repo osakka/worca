@@ -799,10 +799,10 @@ cfile() { local f; for f in "$T"/jobs/queued/*.chat.*.json; do [[ -e $f ]] && { 
 mira_posts() { local l n=0; [[ -e $T/mx/by-room ]] || { echo 0; return; }; while IFS= read -r l; do [[ $l == *'"body":"Mira'* ]] && n=$((n + 1)); done < "$T/mx/by-room"; echo "$n"; }
 # messages in rooms posted by SENDER (a full chat id) whose text starts with TEXT: how many (events.tsv: ROOM SENDER EVENT CONTENT)
 posts_by() { local r s e b n=0; [[ -e $T/mx/events.tsv ]] || { echo 0; return; }; while IFS=$'\t' read -r r s e b; do [[ $s == "$1" && $b == *'"body":"'"$2"* ]] && n=$((n + 1)); done < "$T/mx/events.tsv"; echo "$n"; }
-v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"mira":{"role":"assistant","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"leif":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},'
+v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"mira":{"role":"assistant","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"leif":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"ines":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 # each member answers from its own chat account: its app password (SITE_MEMBERS/HANDLE.password) logs in to the stand-in chat server as that user
-for m in mira leif; do printf '%s-pw\n' "$m" > "$T/members/$m.password"; printf '%s-pw\n' "$m" > "$T/mx/password-$m"; done
+for m in mira leif ines; do printf '%s-pw\n' "$m" > "$T/members/$m.password"; printf '%s-pw\n' "$m" > "$T/mx/password-$m"; done
 printf '[{"title":"First release","open_issues":2,"closed_issues":1}]' > "$T/forge/milestones.json"
 # the rooms as the chat server shows them (GET /state): R7 is the sandbox product room (its alias is the project room), a group with a stranger in it;
 # R8 is a private room of the owner and mira, in no product. The dispatcher's own account is in both, and is left out of the job.
@@ -853,7 +853,38 @@ chat_says "$R7" @owner:chat.test '$u1' "zed: do something"
 chat_says "$R7" @owner:chat.test '$u2' "hello, how are you"
 chat_says "$R7" @eve:chat.test '$u3' "leif: close ticket 380"
 dispatch
-check "38 an unknown name starts nothing and is logged; another sender starts nothing for leif either" '[[ $(cjobs) == 0 && $(posts_by "@leif:chat.test" "Leif") == 1 ]] && contains "$T/dispatch.log" "starts with '"'"'zed'"'"', who is not a member"' "$(< "$T/dispatch.log")"
+check "38 an unknown name starts nothing and is logged; another sender starts nothing for leif either" '[[ $(cjobs) == 0 && $(posts_by "@leif:chat.test" "Leif") == 1 ]] && contains "$T/dispatch.log" "chat: the owner'"'"'s message \$u1 names no member"' "$(< "$T/dispatch.log")"
+# a member is named in many ways (#40): each message starts one chat job for ines, and the job is put aside so the next can start
+declare -g NM="" NQ="" an=0
+named() {
+	chat_raw "$R7" @owner:chat.test "$1" "$2"
+	dispatch
+	NM="" NQ=""
+	if [[ $(cjobs) == 1 ]]; then json parse I < "$(cfile)"; NM=${I["member"]} NQ=${I["message"]}; an=$((an + 1)); mv "$(cfile)" "$T/aside-named-$an.json"; fi
+}
+named '$k1' '{"msgtype":"m.text","body":"Ines Kovač: pill","m.mentions":{"user_ids":["@zed:chat.test","@ines:chat.test"]}}'; k1=$NM/$NQ
+named '$k2' '{"msgtype":"m.text","body":"Inès Kovač hello","m.mentions":{"user_ids":["@ines:chat.test"]}}'; k2=$NM/$NQ
+named '$k3' '{"msgtype":"m.text","body":"@ines:chat.test hello"}'; k3=$NM/$NQ
+named '$k4' '{"msgtype":"m.text","body":"Ines Kovač: hello"}'; k4=$NM/$NQ
+named '$k5' '{"msgtype":"m.text","body":"ines, hello"}'; k5=$NM/$NQ
+named '$k6' '{"msgtype":"m.text","body":"INES: hello"}'; k6=$NM/$NQ
+named '$k7' '{"msgtype":"m.text","body":"Ines Kovač, hello"}'; k7=$NM/$NQ
+check "38 a mention pill (the first user that is a member), a mention with another display name, @ines:server, a display name with a colon or a comma, a comma and capitals all start ines" '[[ $k1 == ines/pill && $k2 == "ines/Inès Kovač hello" && $k3 == ines/hello && $k4 == ines/hello && $k5 == ines/hello && $k6 == ines/hello && $k7 == ines/hello ]]' "$k1 $k2 $k3 $k4 $k5 $k6 $k7"
+# a mention of nobody who is a member: nothing started, the owner is told, and it is logged
+before=$(posts_by "@claude-worker:chat.test" "I could not tell who this is for")
+named '$k7' '{"msgtype":"m.text","body":"@zed:chat.test hello","m.mentions":{"user_ids":["@zed:chat.test"]}}'
+after=$(posts_by "@claude-worker:chat.test" "I could not tell who this is for")
+check "38 an unknown mention starts nothing, gets the reply in its thread from the dispatcher, and is logged" '[[ -z $NM && $after == $((before + 1)) ]] && contains "$T/mx/by-room" "\"event_id\":\"\$k7\"" && contains "$T/dispatch.log" "chat: the owner'"'"'s message \$k7 names no member"' "$(< "$T/dispatch.log")"
+# an @handle:server of another server names nobody: the same rule as for m.mentions
+before=$after
+named '$k10' '{"msgtype":"m.text","body":"@ines:evil.example hello"}'
+after=$(posts_by "@claude-worker:chat.test" "I could not tell who this is for")
+check "38 an @handle:server of another server starts nothing and gets the reply" '[[ -z $NM && $after == $((before + 1)) ]]' "$NM $after"
+# plain talk in a room with no assistant (no state): left alone, but logged; another sender starts nothing
+chat_says '!r6:chat.test' @owner:chat.test '$k8' "good morning"
+chat_says "$R7" @eve:chat.test '$k9' "ines: do it"
+dispatch
+check "38 plain talk in a room with no assistant gets no reply but is logged; a message of another sender starts nothing" '[[ $(cjobs) == 0 && $(posts_by "@claude-worker:chat.test" "I could not tell who this is for") == $after ]] && contains "$T/dispatch.log" "chat: the owner'"'"'s message \$k8 names no member"' "$(< "$T/dispatch.log")"
 # a member with no chat password: the reply stays, the log says so, and it is posted once the password is there
 mv "$T/members/leif.password" "$T/leif.password.aside"
 chat_says "$R7" @owner:chat.test '$f2' "Leif: and again"
@@ -888,13 +919,14 @@ check "38 an invite from the owner is joined, and only that one" 'contains "$T/m
 : > "$T/mx/invites"
 # a private room, a second message while the first is not answered: the busy note, one job
 lx=""; for ((i = 0; i < 600; i++)); do lx+=x; done
-for ((i = 1; i <= 14; i++)); do chat_says "$R8" @owner:chat.test "\$n$i" "note $i"; done
-chat_says "$R8" @owner:chat.test '$nlong' "$lx"
+# eve writes the notes, not the owner: since #40 an owner note in a room with an assistant gets a reply, so it would start a job
+for ((i = 1; i <= 14; i++)); do chat_says "$R8" @eve:chat.test "\$n$i" "note $i"; done
+chat_says "$R8" @eve:chat.test '$nlong' "$lx"
 chat_says "$R8" @owner:chat.test '$p1' "mira: [[crash]] please"
 dispatch
 json parse I < "$(cfile)"
 check "38 a private room with no product: it says private, has no product, and gets no tickets or milestones" '[[ ${I["body"]} == *"name: Mira and the owner"* && ${I["body"]} == *"kind: private"* && ${I["body"]} == *"product: none"* && ${I["body"]} != *"PROJECT"* && ${I["body"]} != *"open ticket"* && ${I["body"]} != *"open milestone"* && ${I["body"]} == *"JOB QUEUE"* ]]' "${I["body"]}"
-check "38 the recent messages are the last 10 before the question, oldest first, each cut to 300 characters" '[[ ${I["body"]} == *"  owner: note 6${nl}"* && ${I["body"]} != *"  owner: note 5${nl}"* && ${I["body"]} == *"  owner: note 14${nl}  owner: ${lx:0:300} [cut]${nl}"* && ${I["body"]} != *"${lx:0:301}"* && ${I["body"]} != *"mira: [[crash]] please"* ]]' "${I["body"]}"
+check "38 the recent messages are the last 10 before the question, oldest first, each cut to 300 characters" '[[ ${I["body"]} == *"  eve: note 6${nl}"* && ${I["body"]} != *"  eve: note 5${nl}"* && ${I["body"]} == *"  eve: note 14${nl}  eve: ${lx:0:300} [cut]${nl}"* && ${I["body"]} != *"${lx:0:301}"* && ${I["body"]} != *"mira: [[crash]] please"* ]]' "${I["body"]}"
 chat_says "$R8" @owner:chat.test '$p2' "mira: a second question while the first is not answered"
 dispatch
 check "38 a second message while one is waiting gets the busy note in its thread, and no second job" '[[ $(cjobs) == 1 ]] && contains "$T/mx/by-room" "Mira is busy with an earlier message. Ask again in a moment." && contains "$T/mx/by-room" "\"event_id\":\"\$p2\"" && [[ $(posts_by "@mira:chat.test" "Mira is busy") == 1 && $(posts_by "@claude-worker:chat.test" "Mira is busy") == 0 ]]' "$(< "$T/dispatch.log")"

@@ -404,32 +404,40 @@ declare -gr CHAT_NAME_MAX=100 CHAT_TOPIC_MAX=300 CHAT_PEOPLE_MAX=20   # the room
 declare -gA TS CF CR
 declare -ga ji jr
 declare -g CR_TEXT="" CR_PROJ=""
+declare -g RS_NAME="" RS_TOPIC="" RS_ALIAS=""
+declare -ga RS_USERS
+# room_state ROOMID: read the room's state once. Returns 1 when it cannot be read. Otherwise RS_NAME, RS_TOPIC, RS_ALIAS hold its name, topic
+# and canonical alias, and RS_USERS the user ids (@handle:server) of everyone who has joined, the dispatcher's own account too.
+room_state() {
+	local i n st
+	RS_NAME="" RS_TOPIC="" RS_ALIAS="" RS_USERS=()
+	mx_call get "/_matrix/client/v3/rooms/$(mx_pe "$1")/state"
+	[[ $MX_RS == 200 ]] || return 1
+	CR=(); json parse CR "$MX_BODY"
+	n := json len CR .
+	for ((i = 0; i < n; i++)); do
+		st=${CR[$i]["type"]-}
+		if [[ $st == m.room.name ]]; then RS_NAME=${CR[$i]["content"]["name"]-}
+		elif [[ $st == m.room.topic ]]; then RS_TOPIC=${CR[$i]["content"]["topic"]-}
+		elif [[ $st == m.room.canonical_alias ]]; then RS_ALIAS=${CR[$i]["content"]["alias"]-}
+		elif [[ $st == m.room.member && ${CR[$i]["content"]["membership"]-} == join ]]; then RS_USERS+=("${CR[$i]["state_key"]-}")
+		fi
+	done
+}
 # chat_room ROOMID EVENT: the room as text for the member, in CR_TEXT: its name and topic, private or group, who is in it (name, role, owner),
 # and the last CHAT_RECENT_MAX messages before EVENT, each cut to CHAT_RECENT_LEN. CR_PROJ holds the project whose room it is (its canonical
 # alias is the project's room), empty when it is no project's room. The dispatcher's own account is left out: it is only the plumbing.
 # Names, topics and messages were written by others; the member is told they are data.
 chat_room() {
-	local rid=$1 i n u h p st nm="" tp="" al="" cnt=0 shown=0 who="" msgs="" b s kind
-	local -a us
+	local rid=$1 i n u h p nm tp al cnt=0 shown=0 who="" msgs="" b s kind
 	CR_TEXT="ROOM"$'\n' CR_PROJ=""
-	mx_call get "/_matrix/client/v3/rooms/$(mx_pe "$rid")/state"
-	if [[ $MX_RS == 200 ]]; then
-		CR=(); json parse CR "$MX_BODY"
-		n := json len CR .
-		for ((i = 0; i < n; i++)); do
-			st=${CR[$i]["type"]-}
-			if [[ $st == m.room.name ]]; then nm=${CR[$i]["content"]["name"]-}
-			elif [[ $st == m.room.topic ]]; then tp=${CR[$i]["content"]["topic"]-}
-			elif [[ $st == m.room.canonical_alias ]]; then al=${CR[$i]["content"]["alias"]-}
-			elif [[ $st == m.room.member && ${CR[$i]["content"]["membership"]-} == join ]]; then
-				u=${CR[$i]["state_key"]-}; h=${u#@}; h=${h%%:*}
-				[[ $h == "$MX_USER" ]] || us+=("$u")
-			fi
-		done
-		for u in "${us[@]}"; do
+	if room_state "$rid"; then
+		nm=$RS_NAME tp=$RS_TOPIC al=$RS_ALIAS
+		for u in "${RS_USERS[@]}"; do
+			h=${u#@}; h=${h%%:*}
+			[[ $h == "$MX_USER" ]] && continue
 			cnt=$((cnt + 1))
 			(( cnt > CHAT_PEOPLE_MAX )) && continue
-			h=${u#@}; h=${h%%:*}
 			if [[ $u == "${JB_CFG["chat"]["owner"]}" ]]; then who+="  $h: the owner"$'\n'
 			elif [[ $(json type JB_TB ".members.$h" 2> /dev/null) == object ]]; then who+="  $h: role $(jb_role "$h")"$'\n'
 			else who+="  $h: not a member"$'\n'; fi
@@ -525,11 +533,24 @@ queue_chat() {
 	jb_enqueue "${EPOCHREALTIME%.*}.chat.$num"
 	echo "  chat: the owner's message $3 queued for $1"
 }
+# room_has_assistant ROOMID: 0 when a member whose role is assistant has joined the room
+room_has_assistant() {
+	local u
+	room_state "$1" || return 1
+	for u in "${RS_USERS[@]}"; do
+		u=${u#@}; u=${u%%:*}
+		[[ $(jb_role "$u") == assistant ]] && return 0
+	done
+	return 1
+}
 # talk: read the new messages and queue or answer "busy"
 talk() {
-	local rid ev sender body mt rel i k oid h since="" first=0
+	local rid ev sender body mt rel i k oid h u ex named req mb since="" first=0
+	local -a MEMB
 	(( chat && live )) && [[ ${JB_CFG["chat"]["talk"]-} == true ]] || return 0
 	oid=${JB_CFG["chat"]["owner"]}
+	mb=$(json keys JB_TB .members) || echo "  chat: the member list is not readable"
+	read -r -a MEMB <<< "$mb"
 	[[ -s $SITE_JOBS/chat-since ]] && read -r since < "$SITE_JOBS/chat-since"
 	[[ -n $since ]] || first=1
 	mx_call get "/_matrix/client/v3/sync?timeout=0${since:+&since=$(mx_pe "$since")}&filter=$(mx_pe '{"room":{"timeline":{"types":["m.room.message"],"limit":50},"state":{"types":[]},"ephemeral":{"types":[]},"account_data":{"types":[]}},"presence":{"types":[]},"account_data":{"types":[]}}')"
@@ -561,19 +582,35 @@ talk() {
 				rel=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["content"]["m.relates_to"]["rel_type"]-}
 				[[ $mt == m.text && $rel != m.replace ]] || continue
 				body=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["content"]["body"]-}
-				# the owner's own words (quoted lines out), then a name first: a word and a colon or comma. That rule lives in chat/matrix.lib (mx_first_name); the name is then looked up in the table
+				# the owner's own words (quoted lines out). Who it is for: the first mentioned user that is a member, else what the text starts with
+				# (chat/matrix.lib mx_first_name; docs/design.md, "Talking with a member in chat")
 				mx_own_words "$body"
-				mx_first_name "$MX_TEXT" || continue
-				h=$MX_NAME
-				if [[ $(json type JB_TB ".members.$h" 2> /dev/null) != object ]]; then
-					echo "  chat: the owner's message $ev starts with '$h', who is not a member: nothing started"
+				h="" named=0 req=$MX_TEXT
+				for ((k = 0; ; k++)); do
+					u=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["content"]["m.mentions"]["user_ids"][$k]-}
+					[[ -n $u ]] || break
+					named=1
+					mx_mention "$u" "${oid#*:}" && [[ $(json type JB_TB ".members.$MX_NAME" 2> /dev/null) == object ]] && { h=$MX_NAME; break; }
+				done
+				if mx_first_name "$MX_TEXT" "${oid#*:}" "${MEMB[@]}"; then
+					named=1
+					[[ -z $h || $h == "$MX_NAME" ]] && { h=$MX_NAME; req=$MX_REQ; }
+				fi
+				if [[ -z $h || $(json type JB_TB ".members.$h" 2> /dev/null) != object ]]; then
+					echo "  chat: the owner's message $ev names no member: nothing started"
+					# someone was named: always answered. Plain talk only in a room with an assistant (else it is ordinary talk, and the
+					# room is read only then: chat_room reads it for a started job, not for this message)
+					if (( named )) || room_has_assistant "$rid"; then
+						ex=${MEMB[0]:-name}
+						mx_post "$rid" "I could not tell who this is for. Start with a name, like \`${ex^}: …\`." "$ev" || echo "  chat: note not posted (HTTP $MX_RS)"
+					fi
 					continue
 				fi
-				[[ -n $MX_REQ ]] || continue
-				(( ${#MX_REQ} > CHAT_REQ_MAX )) && MX_REQ="${MX_REQ:0:CHAT_REQ_MAX} [cut]"
+				[[ -n $req ]] || continue
+				(( ${#req} > CHAT_REQ_MAX )) && req="${req:0:CHAT_REQ_MAX} [cut]"
 				if jb_kind_busy chat chat; then
 					post_as "$h" "$rid" "${h^} is busy with an earlier message. Ask again in a moment." "$ev" || echo "  chat: busy note not posted (HTTP $MX_RS)"
-				else queue_chat "$h" "$rid" "$ev" "$MX_REQ"; fi
+				else queue_chat "$h" "$rid" "$ev" "$req"; fi
 			done
 		done
 	fi

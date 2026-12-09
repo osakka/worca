@@ -70,16 +70,35 @@ check "4 the session's own replies do not wake it" '[[ -z $out ]]'
 
 # ---- 5. mx_first_name: the one rule for a name first (#32) ----
 . "$here/matrix.lib"
-mx_first_name "Leif: do this"; rc1=$? n1=$MX_NAME q1=$MX_REQ
-mx_first_name "mira,   and that"; rc2=$? n2=$MX_NAME q2=$MX_REQ
-mx_first_name "no name here"; rc3=$?
-mx_first_name "two words: x"; rc4=$?
-mx_first_name "ab.c: x"; rc5=$?
+mx_first_name "Leif: do this" ""; rc1=$? n1=$MX_NAME q1=$MX_REQ
+mx_first_name "mira,   and that" ""; rc2=$? n2=$MX_NAME q2=$MX_REQ
+mx_first_name "no name here" ""; rc3=$?
+mx_first_name "two words: x" ""; rc4=$?
+mx_first_name "ab.c: x" ""; rc5=$?
 mx_addressed leif "LEIF, hi"; rc6=$? q6=$MX_REQ
 mx_addressed mira "leif: hi"; rc7=$?
 check "5 mx_first_name takes the name in lower case and the words after it" '[[ $rc1 == 0 && $n1 == leif && $q1 == "do this" && $rc2 == 0 && $n2 == mira && $q2 == "and that" ]]'
 check "5 mx_first_name refuses a text with no name first" '[[ $rc3 == 1 && $rc4 == 1 && $rc5 == 1 ]]'
 check "5 mx_addressed is built on it: the right name matches, another does not" '[[ $rc6 == 0 && $q6 == hi && $rc7 == 1 ]]'
+mx_first_name "@Ines:chat.test hello there" ""; rc8=$? n8=$MX_NAME q8=$MX_REQ
+mx_first_name "@ines:chat.test: hi" ""; rc9=$? q9=$MX_REQ
+mx_first_name "Ines Kovač: hello" "" leif ines; rc10=$? n10=$MX_NAME q10=$MX_REQ
+mx_first_name "Ines Kovač: hello" "" leif; rc11=$?
+mx_first_name "Ines Kovač: hello" ""; rc12=$?
+mx_first_name "Ines Kovač, hello" "" ines; rc13=$? n13=$MX_NAME q13=$MX_REQ
+mx_first_name "@ines:chat.test:8448 hello" chat.test:8448; rc21=$? n21=$MX_NAME
+mx_first_name "@ines hello" ""; rc14=$?
+check "5 mx_first_name takes a mention @handle:server, with or without a colon after it" '[[ $rc8 == 0 && $n8 == ines && $q8 == "hello there" && $rc9 == 0 && $q9 == hi && $rc14 == 1 ]]'
+mx_first_name "@ines:chat.test hello" chat.test; rc15=$?
+mx_first_name "@ines:evil.example hello" chat.test; rc16=$?
+mx_addressed ines "@ines:chat.test hello"; rc17=$?
+mx_mention "@Ines:chat.test" chat.test; rc18=$? n18=$MX_NAME
+mx_mention "@ines:evil.example" chat.test; rc19=$?
+mx_mention "ines:chat.test"; rc20=$?
+check "5 mx_first_name and mx_mention take only the given server" '[[ $rc15 == 0 && $rc16 == 1 && $rc18 == 0 && $n18 == ines && $rc19 == 1 && $rc20 == 1 ]]'
+check "5 mx_addressed does not take a mention" '[[ $rc17 == 1 ]]'
+check "5 mx_first_name takes a display name with a colon or a comma, only with a given handle first" '[[ $rc10 == 0 && $n10 == ines && $q10 == hello && $rc11 == 1 && $rc12 == 1 && $rc13 == 0 && $n13 == ines && $q13 == hello ]]'
+check "5 mx_first_name takes a server with a port" '[[ $rc21 == 0 && $n21 == ines ]]'
 
 echo "$passes passed, $fails failed (logs in $T)"
 (( fails == 0 ))

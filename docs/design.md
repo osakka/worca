@@ -126,9 +126,15 @@ The owner writes to any member (Mira, Leif, ...) in any room the dispatcher's ch
 by starting the message with the member's handle. The member answers there, in the thread of the message, from its own chat account.
 It is one path for every member (#32; it began as the assistant's, #19). It is built into the dispatcher (`talk` and `send_replies` in
 `agents/dispatch`), and it is off until switched on.
-- **Who:** the first word of the owner's text, before a colon or comma (any case), is looked up as a handle in the table. A known
-  handle starts a chat job for that member, on its role's handbook. An unknown name starts nothing and is logged in the dispatcher's
-  output. Text that does not start with a word and a colon or comma is ordinary talk and is ignored.
+- **Who:** a member is found in this order (#40): the first user in `m.mentions` that is a member (on the owner's server); then a
+  leading `@handle:server` in the text (on the owner's server too); then a leading display name whose first word is a member's handle,
+  followed by a colon or a comma (`Ines Kovač: …`); then one plain word and a colon or comma (any case). The word is looked up
+  as a handle in the table. The rule lives once, in `mx_mention` and `mx_first_name` (`chat/matrix.lib`). A member starts a
+  chat job on its role's handbook. When nobody is found the owner is never left in silence: the log says
+  `chat: the owner's message EV names no member`, and the dispatcher replies in the thread ("I could not tell who this is
+  for. Start with a name, like `Ines: …`.") when the message named someone (a mention, or a leading name), or when the room
+  has an assistant. Plain talk in a room with no assistant is only logged (the room is read only for that check: no job
+  starts, so `chat_room` has not read it).
 - **From its own account:** the dispatcher posts the answer logged in as the member (user = handle, password =
   `SITE_MEMBERS/HANDLE.password`, the directory app password `org/generate` writes with the member's forge token). So the dispatcher
   holds every member's chat password; it uses one only to post that member's own reply or busy note. The job itself holds no credential. If the member
@@ -141,7 +147,7 @@ It is one path for every member (#32; it began as the assistant's, #19). It is b
   and from members never do. Edits (`m.replace`) and non-text messages are skipped.
 - **Quoted lines:** lines that start with `>` are never the owner's words. The member's handle must be at the start of the
   owner's own text, and only that text is the request. Both rules live in `chat/matrix.lib` (`mx_own_words`, `mx_first_name`;
-  `mx_addressed` is built on it), which `chat/listen` uses too.
+  `mx_addressed` is built on it and does not take a mention, so `chat listen` is unchanged), which `chat/listen` uses too.
 - **Invites:** an invite from the owner to a private room is joined; an invite from anyone else is left alone.
 - **One job per message, one at a time:** each message makes one `chat` job (no repo, no ticket), never tried again. If a chat job is
   already queued or taken (for any member: one chat job for the whole site), the room is told that member is busy and the message is not queued.
