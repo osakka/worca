@@ -10,12 +10,14 @@ RUN_DIR=${RUN_DIR:?RUN_DIR is not set}
 mcp_tool run rt_run --description "Run a command on a sealed copy of the repository as your files are now (your edits included), and get its exit code and output. Use it to build and run the tests. Runs with hibr -c in the repository's top folder; no network, no credentials, a fresh copy every time, nothing persists between runs."
 mcp_arg run command string --required --description "The command, for example: hibr tests/run"
 mcp_arg run timeout integer --default 600 --min 1 --max 1000 --description "Seconds before it is killed"
+mcp_arg run base integer --default 0 --min 0 --max 1 --description "1: run on the base, without the change in your files (an empty patch), to see whether a failure was already on main"
 fn rt_run() {
 	local n t0 w
 	n=$RUN_DIR/$(bytes rand 8)
 	json parse RQ '{}'
 	json set RQ .command "${MCP_ARGS["command"]}" -s
 	json set RQ .timeout "${MCP_ARGS["timeout"]}" -n
+	json set RQ .base "${MCP_ARGS["base"]}" -n
 	json emit RQ > "$n.tmp" && mv "$n.tmp" "$n.req" || { mcp_error "could not leave the request"; return 0; }
 	# the runner looks every two seconds; the run itself takes up to the timeout
 	w=$(( ${MCP_ARGS["timeout"]} + 240 ))

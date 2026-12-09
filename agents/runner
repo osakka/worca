@@ -105,7 +105,9 @@ box_serve() {
 		n=${q%.req}
 		json parse BQ < "$q" 2> /dev/null || { printf '%s' "error: unreadable request" > "$n.tmp"; mv "$n.tmp" "$n.res"; rm -f "$q"; continue; }
 		rm -f "$q"
-		if ! box_patch; then printf '%s' "error: the change could not be built from the working folder" > "$n.tmp"; mv "$n.tmp" "$n.res"; continue; fi
+		# base 1: the base as it is, an empty patch
+		if [[ ${BQ["base"]-0} == 1 ]]; then : > "$work/$id.tpatch"
+		elif ! box_patch; then printf '%s' "error: the change could not be built from the working folder" > "$n.tmp"; mv "$n.tmp" "$n.res"; continue; fi
 		json parse BA '{}'
 		json set BA .id "$id" -s
 		json set BA .secret "$secret" -s

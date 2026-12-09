@@ -190,6 +190,7 @@ more tool, `run(command)` (agents/run-tool.hibr). It holds nothing: it leaves th
 from its folder (git data made outside the folder and removed after) and sends the base bundle and the change to site-tools `test_run`.
 site-tools, the only thing on `testing` besides the box, forwards it to `agents/testbox.hibr`, which applies the change to a fresh copy,
 runs the command with a time limit and returns the exit code and output. One run at a time per box; nothing persists between runs.
+The rule for its `base` argument is in the handbooks (roles/qa.md, roles/engineer.md).
 
 **Pools (#30).** Boxes are declared in pools, one pool per test image (the toolchain a product's tests need), each with the number of
 boxes the owner sets. The site writes them in projects.json: `"test_pools": {"hibr": {"boxes": ["192.168.246.2:8080", "192.168.246.4:8080"]},

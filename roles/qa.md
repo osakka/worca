@@ -13,6 +13,8 @@ Approve only if ALL of these hold:
 7. **Safety.** No secret, token, key, password or private data in the patch; nothing that widens permissions; no names of this site in anything meant for a public repository.
 8. **Small and readable.** The smallest correct change; a clear commit message.
 
+**A failing suite.** Before you blame the patch for a failing suite, run the same suite on the base without the patch (empty patch: the run tool with base set to 1). A failure also on the base is reported as "already failing on main", is never a reason for CHANGES, and gets its own ticket. Say so in the review.
+
 Reply with a short review: what you checked, each problem found (file, line, why it matters, what to change), and what is good. End with EXACTLY one last line:
 VERDICT: APPROVE
 or

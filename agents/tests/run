@@ -1004,6 +1004,11 @@ check "39 a work job ran a command in the box on its own change: the box read th
 check "39 the work and review jobs had the run tool and the box server; the runner logged each command" 'contains "$T/calls.log" "mcp__box__run" && contains "$T/calls.log" "run-tool.hibr" && contains "$T/runner.log" "test box: echo"'
 check "39 the review quotes what the box returned" '[[ $(comments 391) == *"Ran in the box: exit: 0"* ]]'
 check "39 the box holds nothing after a run, and site-tools counted the runs" '[[ -z $(ls -A "$T/box" 2> /dev/null) ]] && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\"}"'
+# a suite that fails on the base too (#50): the review ran it with the change and on the base (an empty patch), said "already failing on main" and gave no CHANGES
+issue 392 '[[box-base]] [[change]]' agent:ready owner
+rounds 2
+check "39 a suite failing on the base too: the review ran it on the base, noted it, and gave no CHANGES" '[[ $(comments 392) == *"already failing on main"* && $(comments 392) != *"VERDICT: CHANGES"* && $(git -C "$T/forge/o/r.git" show main:test.txt) == *"made by the stand-in"* ]]'
+check "39 the prompts and the reviewer handbook tell it to run the base first" '[[ $(< "$T/prompts.log") == *"run the same suite on the base without the patch"* && $(< "$T/prompts.log") == *"already failing on main\", is never a reason for CHANGES"* && $(< "$T/prompts.log") == *"base set to 1"* ]]'
 copy "$T/projects.keep" "$T/projects.json"
 
 # ---- 40. test pools (#30): a run goes to a free box of its project's own pool, never another pool's; all busy: it waits, up to a limit ----
