@@ -1,0 +1,64 @@
+# testbox: the sealed test runner's one tool (served by hibr's `mcp`: mcp serve http --tools testbox.hibr --listen TESTING-ADDR:PORT --tokens DIR).
+# It runs in the `test-runner` container on the `testing` network, where nothing else lives but site-tools: no route out, no credential, an
+# empty environment (proved 2026-12-07). site-tools is its only caller (role site-tools); jobs reach it only through site-tools' test_run.
+# run(bundle, patch, command, timeout): the repository at the job's base (a git bundle, base64) and the job's change (a binary git diff) are
+# put in a fresh folder under /tmp; the command runs there with hibr -c, as nobody (uid 65534), in its own process group, killed at the
+# time limit; the exit code and the output's last OUT_MAX bytes come back; the folder is removed. One run at a time.
+# Settings: TESTBOX_DIR (default /tmp/testbox), TESTBOX_MAX_SECONDS (default 900). TESTBOX_TEST=1 skips the drop to nobody, for the suite only.
+declare -gr TB_VERSION=1.0.0
+mcp_server testbox "$TB_VERSION" --instructions "Runs one command in a sealed copy of a repository and returns its output."
+need bytes sys
+declare -gr TB_DIR=${TESTBOX_DIR:-/tmp/testbox} TB_MAX=${TESTBOX_MAX_SECONDS:-900} OUT_MAX=60000
+
+mcp_tool run tb_run --description "Run COMMAND (hibr -c) in a fresh copy of the repository: the bundle checked out, the patch applied. Returns the exit code and the output." --role site-tools
+mcp_arg run bundle string --required --description "The repository: a git bundle, base64, whose branch 'bundle' is the base"
+mcp_arg run patch string --default "" --description "The change on top of the base: git diff --binary output (empty: the base as it is)"
+mcp_arg run command string --required --description "The command, run with hibr -c in the repository's top folder"
+mcp_arg run timeout integer --default 600 --min 1 --max 3600 --description "Seconds before the command and everything it started are killed"
+fn tb_run() {
+	local b=${MCP_ARGS["bundle"]} p=${MCP_ARGS["patch"]-} c=${MCP_ARGS["command"]} t=${MCP_ARGS["timeout"]} d pid deadline rc out killed=0
+	(( t <= TB_MAX )) || t=$TB_MAX
+	mkdir -p "$TB_DIR"
+	# one run at a time: mkdir is atomic; a lock whose run is gone (a call cut off at the server's time limit) is taken over
+	if ! mkdir "$TB_DIR/lock" 2> /dev/null; then
+		local lp; lp=$(< "$TB_DIR/lock/pid") 2> /dev/null
+		if [[ -n $lp ]] && kill -0 "$lp" 2> /dev/null; then mcp_error "busy: another run is in progress, try again shortly"; return 0; fi
+		rm -rf "$TB_DIR/lock" "$TB_DIR"/run.*; mkdir "$TB_DIR/lock" 2> /dev/null || { mcp_error "busy: another run is in progress, try again shortly"; return 0; }
+	fi
+	mcp_mypid > "$TB_DIR/lock/pid"
+	d=$TB_DIR/run.$(mcp_mypid)
+	rm -rf "$d"; mkdir -p "$d"
+	bytes unb64 "$b" > "$d/repo.bundle" || { rm -rf "$d" "$TB_DIR/lock"; mcp_error "the bundle is not base64"; return 0; }
+	[[ -z $p ]] || printf '%s\n' "${p%$'\n'}" > "$d/change.patch"
+	[[ ${TESTBOX_TEST-} == 1 ]] || fmode -s 777 "$d" 2> /dev/null
+	# the run: in a child that gives up root for good, in its own process group, with an environment of its own
+	(
+		setpgrp
+		[[ ${TESTBOX_TEST-} == 1 ]] || drop nobody || drop 65534:65534 || { echo "testbox: cannot drop to nobody" > "$d/out"; exit 125; }
+		export HOME=$d/home PATH=/usr/bin:/bin TMPDIR=$d/tmp LANG=C.UTF-8
+		mkdir -p "$HOME" "$TMPDIR"
+		{
+			# the base: the bundle's branch "bundle" (a job snapshot), or its main
+			git -c init.defaultBranch=main init -q "$d/src" && cd "$d/src" || exit 126
+			git fetch -q "$d/repo.bundle" "+refs/heads/*:refs/remotes/b/*" || { echo "testbox: the bundle cannot be read"; exit 126; }
+			git checkout -q -B main b/bundle 2> /dev/null || git checkout -q -B main b/main || { echo "testbox: the bundle has no branch bundle or main"; exit 126; }
+			if [[ -s $d/change.patch ]]; then git apply --whitespace=nowarn "$d/change.patch" || { echo "testbox: the patch does not apply to the base"; exit 126; }; fi
+			exec /usr/bin/hibr -c "$c"
+		} > "$d/out" 2>&1 < /dev/null
+	) &
+	pid=$!
+	deadline=$(( ${EPOCHREALTIME%.*} + t ))
+	while kill -0 "$pid" 2> /dev/null; do
+		if (( ${EPOCHREALTIME%.*} > deadline )); then kill -TERM -"$pid" 2> /dev/null; sleepms 2000; kill -KILL -"$pid" 2> /dev/null; killed=1; break; fi
+		sleepms 200
+	done
+	wait "$pid" 2> /dev/null
+	rc=$?
+	# anything the command left running in its group goes too
+	kill -KILL -"$pid" 2> /dev/null
+	out=$(< "$d/out")
+	(( ${#out} <= OUT_MAX )) || out="[the first $(( ${#out} - OUT_MAX )) characters are cut]"$'\n'"${out: -OUT_MAX}"
+	rm -rf "$d" "$TB_DIR/lock"
+	(( killed )) && { mcp_text "exit: killed at the time limit of $t seconds"$'\n'"$out"; return 0; }
+	mcp_text "exit: $rc"$'\n'"$out"
+}

@@ -156,6 +156,15 @@ the owner has read it. A member drafts the change from the
 talk, or the owner writes it; either way it changes nothing until the owner approves it, and then every later job starts from it.
 Chat text never changes a member by itself: in a shared room others write too, and an approved, written change can be read and undone.
 
+## Running tests: the test box
+A job has no shell: the runner's container holds the runner keys and the model login, and a shell there would hand both to whatever a
+ticket says. Commands run in the test box instead (#27): a container on the `testing` network that holds no credential, reaches no
+address, runs as nobody and is wiped by a restart. Where projects.json `test_box` includes the project, a work or review job gets one
+more tool, `run(command)` (agents/run-tool.hibr). It holds nothing: it leaves the request for the runner, which builds the job's change
+from its folder (git data made outside the folder and removed after) and sends the base bundle and the change to site-tools `test_run`.
+site-tools, the only thing on `testing` besides the box, forwards it to `agents/testbox.hibr`, which applies the change to a fresh copy,
+runs the command with a time limit and returns the exit code and output. One run at a time; nothing persists between runs.
+
 ## Every system through MCP
 A member touches the outside world only through MCP tools; the only direct work is in its own job's scratch clone (edit, build, test).
 No member holds a token, a password, or a raw API.

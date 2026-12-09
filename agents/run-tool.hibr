@@ -1,0 +1,32 @@
+# run-tool: the one tool a work or review job uses to run a command (served to the job's Claude over stdio by hibr's `mcp`; the runner
+# starts it only when site-tools marks the job test_box). It holds no key and runs nothing itself: it leaves the request in RUN_DIR, the
+# runner (agents/runner, box_serve) builds the job's change and sends it to the sealed test box through site-tools, and the answer comes
+# back beside the request. The command never runs in the runner's container, where the keys and the model login are.
+declare -gr RT_VERSION=1.0.0
+mcp_server run-tool "$RT_VERSION" --instructions "Run commands (build, tests) on a sealed copy of the repository with your current changes."
+need bytes
+RUN_DIR=${RUN_DIR:?RUN_DIR is not set}
+
+mcp_tool run rt_run --description "Run a command on a sealed copy of the repository as your files are now (your edits included), and get its exit code and output. Use it to build and run the tests. Runs with hibr -c in the repository's top folder; no network, no credentials, a fresh copy every time, nothing persists between runs."
+mcp_arg run command string --required --description "The command, for example: hibr tests/run"
+mcp_arg run timeout integer --default 600 --min 1 --max 1000 --description "Seconds before it is killed"
+fn rt_run() {
+	local n t0 w
+	n=$RUN_DIR/$(bytes rand 8)
+	json parse RQ '{}'
+	json set RQ .command "${MCP_ARGS["command"]}" -s
+	json set RQ .timeout "${MCP_ARGS["timeout"]}" -n
+	json emit RQ > "$n.tmp" && mv "$n.tmp" "$n.req" || { mcp_error "could not leave the request"; return 0; }
+	# the runner looks every two seconds; the run itself takes up to the timeout
+	w=$(( ${MCP_ARGS["timeout"]} + 240 ))
+	t0=${EPOCHREALTIME%.*}
+	while [[ ! -e $n.res ]]; do
+		(( ${EPOCHREALTIME%.*} - t0 < w )) || { rm -f "$n.req"; mcp_error "no answer from the test box within $w seconds"; return 0; }
+		sleepms 500
+	done
+	local r
+	r=$(< "$n.res")
+	rm -f "$n.res"
+	[[ $r == "error: "* ]] && { mcp_error "${r#error: }"; return 0; }
+	mcp_text "$r"
+}

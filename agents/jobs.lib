@@ -96,6 +96,9 @@ jb_a() { case $1 in [aeiou]*) echo "an $1" ;; *) echo "a $1" ;; esac; }
 jb_ops_runner() { [[ " ${JB_CFG["maintainer_runners"][*]-} " == *" ${MCP_TOKEN_NAME-} "* ]]; }
 # jb_delegates PROJECT: whether delegation is on for PROJECT (projects.json "delegation": true for all, or a list of projects, to switch it on one team at a time)
 jb_delegates() { [[ ${JB_CFG["delegation"]-} == true || " ${JB_CFG["delegation"][*]-} " == *" $1 "* ]]; }
+# jb_testbox PROJECT: whether PROJECT's work and review jobs may run commands in the sealed test box (projects.json "test_box": true for all,
+# or a list of projects, to switch it on one team at a time; off unless set)
+jb_testbox() { [[ ${JB_CFG["test_box"]-} == true || " ${JB_CFG["test_box"][*]-} " == *" $1 "* ]]; }
 # jb_up HANDLE: whom HANDLE reports to (the table's reports_to): a member's handle, or "owner" (also for anyone not in the table)
 jb_up() {
 	local u=${JB_TB[members][$1][reports_to]-}

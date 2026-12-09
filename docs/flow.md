@@ -34,6 +34,6 @@ flowchart TD
 
 ## Known gap
 
-Nobody in the flow can run the tests yet: the engineer and QA only read code. Until the test step exists
-(a sealed test runner on the `testing` network), changes reach main untested where QA lands them, and IT
-runs the suites after each landing and before anything is deployed.
+Engineers and QA run tests only where projects.json `test_box` is on for the project (the test box, docs/design.md). Where it is
+off they only read code, changes reach main untested where QA lands them, and IT runs the suites after each landing and before
+anything is deployed.

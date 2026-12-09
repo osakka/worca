@@ -343,11 +343,45 @@ fn st_job_next() {
 			fmode -s 600 "$SITE_TOKENS/member.${ST_JOB["member"]}~$id"
 			json set ST_JOB .worker_key "$wkey" -s
 		fi
+		# the test box (agents/testbox.hibr): the runner offers the job a run tool only when this says so
+		if [[ (${ST_JOB["kind"]} == work || ${ST_JOB["kind"]} == review) && -n ${SITE_TESTBOX_URL-} ]] && jb_testbox "${ST_JOB["project"]}"; then json set ST_JOB .test_box true -s; fi
 		json emit ST_JOB > "$SITE_JOBS/taken/$id@$t.json"
 		mcp_text "$(json emit ST_JOB)"
 		return 0
 	done
 	mcp_text none
+}
+# ---- the test box: a job's command runs in the sealed test runner (agents/testbox.hibr, on the testing network that only this server reaches).
+# The runner sends the job's base bundle and its change; the job itself holds no key and no shell. SITE_TESTBOX_URL and SITE_TESTBOX_KEY_FILE.
+# the MCP client, for the test box only (optional: without it test_run says so)
+for d in ~/.config/hibr/lib "${HIBR_SYSDIR-}/lib" "${XDG_DATA_HOME:-$HOME/.local/share}/hibr/lib" /usr/share/hibr/lib; do [[ -r $d/mcpc.hibr ]] && { . "$d/mcpc.hibr"; break; }; done
+mcp_tool test_run st_test_run --description "Run a command for a job you took in the sealed test box: the base bundle with the job's change applied. Returns the exit code and the output." --role runner --role reviewer
+mcp_arg test_run id string --required --pattern '^[0-9]+[.][a-z0-9-]+[.][0-9]+$' --description "The job id"
+mcp_arg test_run secret string --required --pattern '^[0-9a-f]{32}$' --description "The job's secret, from job_next"
+mcp_arg test_run bundle string --required --description "The job's base: the snapshot bundle, base64"
+mcp_arg test_run patch string --default "" --description "The job's change on the base: git diff --binary"
+mcp_arg test_run command string --required --description "The command (hibr -c), run in the repository's top folder"
+mcp_arg test_run timeout integer --default 600 --min 1 --max 1000 --description "Seconds before it is killed"
+fn st_test_run() {
+	local id=${MCP_ARGS["id"]} f h t ms=$(( ${EPOCHREALTIME%.*} ))
+	f=$(st_taken "$id")
+	st_mine "$f" || { mcp_error "job $id is not yours (wrong key or secret, or it was handed out again)"; return 0; }
+	[[ ${ST_JOB["test_box"]-} == true ]] || { mcp_error "the test box is not on for this job"; return 0; }
+	declare -F mcpc_open > /dev/null || { mcp_error "this server has no MCP client library (hibr-mcpc)"; return 0; }
+	json parse TBA '{}'
+	json set TBA .bundle "${MCP_ARGS["bundle"]}" -s
+	json set TBA .patch "${MCP_ARGS["patch"]-}" -s
+	json set TBA .command "${MCP_ARGS["command"]}" -s
+	json set TBA .timeout "${MCP_ARGS["timeout"]}" -n
+	h := mcpc_open "$SITE_TESTBOX_URL" -t "${SITE_TESTBOX_KEY_FILE:?}" -n site-tools -w $(( ${MCP_ARGS["timeout"]} + 120 )) || { mcp_error "the test box cannot be reached: $MCPC_ERR"; return 0; }
+	t := mcpc_text "$h" run "$(json emit TBA)"
+	local rc=$?
+	mcpc_close "$h"
+	echo "site-tools: test_run $id (${ST_JOB["kind"]}): $(( ${EPOCHREALTIME%.*} - ms ))s, ${t%%$'\n'*}" >&2
+	jb_metric agent_test_runs "project=${ST_JOB["project"]}" "kind=${ST_JOB["kind"]}"
+	(( rc == 0 )) || { mcp_error "the test box did not answer: $MCPC_ERR"; return 0; }
+	[[ $MCPC_ISERR == false ]] || { mcp_error "$t"; return 0; }
+	mcp_text "$t"
 }
 mcp_tool job_snapshot st_job_snapshot --description "The repository of a job you took, as a git bundle (base64) of its main branch (the bundle names it 'bundle')." --read-only --role runner --role reviewer
 mcp_arg job_snapshot id string --required --pattern '^[0-9]+[.][a-z0-9-]+[.][0-9]+$' --description "The job id"

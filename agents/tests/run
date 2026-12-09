@@ -88,8 +88,12 @@ FORGE_STATE=$T/forge hibr "$here/tests/stand-in-forge" "$port" > "$T/forge.log" 
 PIDS+=($!)
 MX_STATE=$T/mx hibr "$here/../chat/tests/stand-in-matrix" $((port + 7)) > "$T/mx.log" 2>&1 &
 PIDS+=($!)
+# the test box (agents/testbox.hibr) on port+9, its key for site-tools; TESTBOX_TEST=1: no drop to nobody (the suite is not root)
+mkdir -p "$T/tbtok"; umask 077; bytes rand 16 > "$T/tbtok/site-tools.st"; umask 022
+TESTBOX_TEST=1 TESTBOX_DIR=$T/box PATH=$T/bin "$MCPBIN" serve http --tools "$here/testbox.hibr" --listen 127.0.0.1:$((port + 9)) --tokens "$T/tbtok" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/tb$$" > "$T/box.log" 2>&1 &
+PIDS+=($!)
 # site-tools served by mcp on port+1
-SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members \
+SITE_TESTBOX_URL=http://127.0.0.1:$((port + 9))/mcp SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members \
 	PATH=$T/bin "$MCPBIN" serve http --tools "$here/site-tools.hibr" --listen 127.0.0.1:$((port + 1)) --tokens "$T/tokens" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/at$$" > "$T/mcp.log" 2>&1 &
 PIDS+=($!)
 # the guides (org/guides) from the example organisation, with an approved manifesto and handbooks, and notes for ada and greta:
@@ -104,7 +108,7 @@ runner() {
 	# runner work|review
 	local key=runner.r1 w=$T/work-r
 	[[ $1 == review ]] && { key=reviewer.v1; w=$T/work-v; }
-	RUNNER_GUIDES=$T/guides.json RUNNER_KEY_FILE=$T/tokens/$key RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$w CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1
+	RUNNER_MCP_BIN=$MCPBIN RUNNER_GUIDES=$T/guides.json RUNNER_KEY_FILE=$T/tokens/$key RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$w CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1
 }
 for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 1))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && break; sleepms 200; done
 (( i < 50 )) || { echo "site-tools did not start: $(< "$T/mcp.log")"; exit 1; }
@@ -861,6 +865,21 @@ runner work
 dispatch
 check "38 a chat job for a member who is no longer an assistant is dropped, and the room is told" 'contains "$T/mx/by-room" "Mira could not answer: mira is not an assistant in the organisation" && [[ $(cjobs) == 0 ]]' "$(< "$T/runner.log")"
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
+
+# ---- 39. the test box (#27): with test_box on, a work job and its review each run a command on a sealed copy of the change; off, no run tool ----
+issue 39 '[[box]]' agent:ready owner
+rounds 1
+check "39 off: a job of a project without test_box gets no run tool and no box server" '! contains "$T/calls.log" "mcp__box__run" && ! contains "$T/runner.log" "test box:"'
+copy "$T/projects.json" "$T/projects.keep"
+v=$(< "$T/projects.keep") f='{"forge":' r='{"test_box":["sandbox"],"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+issue 391 '[[box]]' agent:ready owner
+rounds 2
+check "39 a work job ran a command in the box on its own change: the box read the file the job had just written" '[[ $(git -C "$T/forge/o/r.git" show main:test.txt) == *"box: exit: 0"*"boxed-391"* ]]' "$(tail -5 "$T/runner.log")"
+check "39 the work and review jobs had the run tool and the box server; the runner logged each command" 'contains "$T/calls.log" "mcp__box__run" && contains "$T/calls.log" "run-tool.hibr" && contains "$T/runner.log" "test box: echo"'
+check "39 the review quotes what the box returned" '[[ $(comments 391) == *"Ran in the box: exit: 0"* ]]'
+check "39 the box holds nothing after a run, and site-tools counted the runs" '[[ -z $(ls -A "$T/box" 2> /dev/null) ]] && contains "$T/jobs/metrics.log" "agent_test_runs{project=\"sandbox\",kind=\"work\"}"'
+copy "$T/projects.keep" "$T/projects.json"
 
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'

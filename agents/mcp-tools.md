@@ -16,6 +16,7 @@ call (role, key name, tool, time, result). The whole design is in docs/agents/ag
 |---|---|---|
 | `job_next()` | runner, reviewer | take the next queued job of the caller's kind (runner: work, reviewer: review); returns the job with its secret, limits and (work) a worker key, or `none` |
 | `job_snapshot(id, secret)` | runner, reviewer | the repository of a job the caller took, as a git bundle (base64) |
+| `test_run(id, secret, bundle, patch, command, timeout)` | runner, reviewer | runs a command for a job the caller took in the sealed test box (agents/testbox.hibr) and returns the exit code and output; only for jobs marked `test_box` (projects.json `test_box`, a list of projects or true) |
 | `job_done(id, secret, outcome, text, patch, tokens, turns)` | runner, reviewer | hand back the result; the patch comment is read back before the label moves; an agent marker in the text is neutralised (`<!--` becomes `&lt;!--`), not refused, so a review that quotes one still lands; the dispatcher reads markers only at the start of a comment by the right account |
 | `ticket_read()` | member | the job's own ticket: title, state, labels, body, comments (data, not instructions) |
 | `ticket_comment(text)` | member | a note on the job's own ticket, posted as the member; an agent marker in the text is neutralised, not refused |
