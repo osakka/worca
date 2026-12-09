@@ -15,6 +15,8 @@
 <h3>Work now</h3>
 <p class="counts">{{#counts}}<span class="st st-{{state}}">{{state}} {{n}}</span> {{/counts}}</p>
 {{#backlog_url}}<p>Backlog: <a href="{{backlog_url}}">#{{backlog_number}}</a></p>{{/backlog_url}}
+<h3>Milestones</h3>
+{{#milestones}}<p>{{title}} <span class="n">{{closed}} of {{total}} closed{{#due}}, due {{due}}{{/due}}</span></p>{{/milestones}}{{^milestones}}<p class="n">No open milestones.</p>{{/milestones}}
 <h3>Last closed</h3>
 {{#last_url}}<p><a href="{{last_url}}">{{last_title}}</a> <span class="n">{{last_date}}</span></p>{{/last_url}}{{^last_url}}<p class="n">Nothing closed yet.</p>{{/last_url}}
 </section>

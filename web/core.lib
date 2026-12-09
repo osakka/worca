@@ -191,10 +191,12 @@ wc_queue() {
 
 # wc_issues REPO STATE LIMIT [SORT]: the one forge read of REPO's issues of STATE (open, closed, all), at most LIMIT, parsed into WC_L as
 # {"l":[..]}; the queue, the projects page and the board all read through it (open, 50: the same read for the first two). Return 1 with WC_ERR ("REPO: why") when the forge cannot be read; the caller decides what that costs.
-wc_issues() {
+wc_issues() { wc_read "$1" "issues?state=$2&type=issues&limit=$3${4:+&sort=$4}"; }
+# wc_read REPO QUERY: the one forge read of REPO's QUERY (a path under the repository), parsed into WC_L as {"l":[..]}; return 1 with WC_ERR as wc_issues does
+wc_read() {
 	local tok
 	tok=$(< "${WC[forge][token_file]}") || { WC_ERR="$1: cannot read the forge token"; return 1; }
-	WC_R=(); WC_R := fetch get "${WC[forge][url]}/api/v1/repos/$1/issues?state=$2&type=issues&limit=$3${4:+&sort=$4}" -t 20 -H "Authorization: token $tok" 2> /dev/null
+	WC_R=(); WC_R := fetch get "${WC[forge][url]}/api/v1/repos/$1/$2" -t 20 -H "Authorization: token $tok" 2> /dev/null
 	tok=""
 	[[ ${WC_R[status]-0} == 200 ]] || { WC_ERR="$1: the forge answered ${WC_R[status]-nothing}"; return 1; }
 	WC_L=(); json parse WC_L "{\"l\":${WC_R[body]}}" 2> /dev/null || { WC_ERR="$1: not JSON"; return 1; }
@@ -382,8 +384,9 @@ wc_team() {
 #   repos:[{repo, url, note}]  (note: "unreadable" when the forge could not be read for it, else ""),
 #   team:[{handle, name, role, title}],
 #   counts:[{state, n}]  (open tickets per WC_STATES, over the product's readable repos),
+#   milestones:[{title, closed, total, due}]  (the open milestones, one per title across the product's repos, in the forge's order, at most 50 read per repository: closed tickets out of all, due as YYYY-MM-DD or ""),
 #   backlog_url, backlog_number ("" when the product has none), last_title, last_url, last_date ("" when nothing has been closed)}]}
-# One card per product of the organisation file. Each repository is read twice at most (wc_issues): its open tickets (the queue's read, so
+# One card per product of the organisation file. Each repository is read three times at most: through wc_issues its open tickets (the queue's read, so
 # the counts match /queue) and its few most recently updated closed ones (for "last landed"). One that cannot be read is marked on the
 # card and never fails the page. "Last landed" is the most recently closed ticket: the dispatcher's landing is the only thing that
 # closes a ticket in the flow (agents/dispatch), so a ticket closed any other way shows too. The backlog ticket is the dispatcher's own
@@ -391,11 +394,12 @@ wc_team() {
 # Titles are the forge's, untrusted: the pages escape them.
 wc_projects() {
 	local i j m n t p r s c b out="" rs cn forge=${WC[forge][url]}
-	local ld lt lu bu bn note
-	local -A CN
+	local ld lt lu bu bn note k dd ms
+	local -a MT
+	local -A CN MCL MTO MDU
 	for ((i = 0; i < $(json len WC_O .products); i++)); do
-		p=${WC_O[products][$i][name]} rs="" cn="" ld="" lt="" lu="" bu="" bn=""
-		CN=(); for s in "${WC_STATES[@]}"; do CN[$s]=0; done
+		p=${WC_O[products][$i][name]} rs="" cn="" ld="" lt="" lu="" bu="" bn="" ms=""
+		CN=(); MT=(); MCL=(); MTO=(); MDU=(); for s in "${WC_STATES[@]}"; do CN[$s]=0; done
 		for ((j = 0; j < $(json len WC_O ".products[$i].repos"); j++)); do
 			r=${WC_O[products][$i][repos][$j]} note=""
 			b=$(wc_backlog "$r")
@@ -416,15 +420,31 @@ wc_projects() {
 						ld=$c lt=${WC_L[l][$m][title]} lu="$forge/$r/issues/${WC_L[l][$m][number]}"
 					done
 				fi
+				# the open milestones (epics) of the repository; one title across the product's repositories is one milestone, as on the board
+				if wc_read "$r" "milestones?state=open&limit=50"; then
+					t=$(json len WC_L .l)
+					for ((m = 0; m < t; m++)); do
+						c=${WC_L[l][$m][title]-}
+						k="t:$c"
+						[[ -n ${MCL[$k]+x} ]] || { MT+=("$c"); MCL[$k]=0; MTO[$k]=0; MDU[$k]=""; }
+						MCL[$k]=$(( ${MCL[$k]} + ${WC_L[l][$m][closed_issues]-0} ))
+						MTO[$k]=$(( ${MTO[$k]} + ${WC_L[l][$m][closed_issues]-0} + ${WC_L[l][$m][open_issues]-0} ))
+						dd=${WC_L[l][$m][due_on]-}
+						[[ $dd =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2} ]] && [[ -z ${MDU[$k]} || ${dd:0:10} < ${MDU[$k]} ]] && MDU[$k]=${dd:0:10}
+					done
+				else
+					note="milestones unreadable"
+				fi
 			else
 				note=unreadable
 			fi
 			rs+="${rs:+,}{\"repo\":$(wc_js "$r"),\"url\":$(wc_js "$forge/$r"),\"note\":$(wc_js "$note")}"
 		done
+		for c in "${MT[@]}"; do ms+="${ms:+,}{\"title\":$(wc_js "$c"),\"closed\":${MCL["t:$c"]},\"total\":${MTO["t:$c"]},\"due\":$(wc_js "${MDU["t:$c"]}")}"; done
 		for s in "${WC_STATES[@]}"; do cn+="${cn:+,}{\"state\":$(wc_js "$s"),\"n\":${CN[$s]}}"; done
 		out+="${out:+,}{\"name\":$(wc_js "$p"),\"room\":$(wc_js "${WC_O[products][$i][room]}"),\"landing\":$(wc_js "$(wc_landing "$i")"),"
 		out+="\"deploys_text\":$([[ ${WC_O[products][$i][deploys]} == true ]] && wc_js "deploys on landing" || wc_js "does not deploy"),"
-		out+="\"repos\":[$rs],\"team\":[$(wc_team "$p")],\"counts\":[$cn],\"backlog_url\":$(wc_js "$bu"),\"backlog_number\":$(wc_js "$bn"),"
+		out+="\"repos\":[$rs],\"team\":[$(wc_team "$p")],\"counts\":[$cn],\"milestones\":[$ms],\"backlog_url\":$(wc_js "$bu"),\"backlog_number\":$(wc_js "$bn"),"
 		out+="\"last_title\":$(wc_js "$lt"),\"last_url\":$(wc_js "$lu"),\"last_date\":$(wc_js "${ld:0:10}")}"
 	done
 	printf '{"projects":[%s]}' "$out"

@@ -22,6 +22,12 @@ call (role, key name, tool, time, result). The whole design is in docs/agents/ag
 | `backlog_list()` | member (a plan job: its key names the project's backlog ticket) | the project's open tickets: number, title, labels, assignee, who opened it |
 | `ticket_view(number)` | member (a plan job) | any ticket of the project, with its comments (data, not instructions) |
 | `ticket_ready(number, engineer, note)` | member (a plan job) | assigns an engineer of the repo, posts the note (the acceptance criteria) and sets agent:ready, all as the member; an agent marker in the note is neutralised like any other; refused for the backlog ticket, a ticket with an agent label, and while any ticket of the project is in the flow (one at a time) |
+| `milestone_list(repo)` | member (a plan job) | the project's open milestones: title, open and closed ticket counts, due date |
+| `milestone_create(repo, title, description, due)` | member (a plan job) | makes a milestone in the repo as the member; the description says the goal and how to tell it is reached; due is YYYY-MM-DD, optional; refused for an empty text or a title an open milestone has |
+| `ticket_milestone(repo, number, title)` | member (a plan job) | puts a ticket of the project in the open milestone called title, as the member |
+
+The milestone tools take the repository (`repo`, OWNER/NAME) and refuse any other than the key's, so a key cannot reach another repo. Only the first 50 open
+milestones are read.
 
 The member tools take no ticket number: the member, the project and the number come from the key's name, so a member reaches its one
 ticket only. Every call is checked against the table (SITE_TABLE, made by the generator from the organisation file): the member must be

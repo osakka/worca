@@ -458,7 +458,7 @@ mcpc_close "$h"
 for v in "$T"/forge/issue-*.json; do v=${v##*issue-}; done_with "${v%.json}"; done
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
-v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","backlog_list","ticket_view","ticket_ready"]},'
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","backlog_list","ticket_view","ticket_ready","milestone_list","milestone_create","ticket_milestone"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 (umask 077; printf 'member-token-lena\n' > "$T/members/lena.forge.token")
 # a ticket with no label: ticket NUM BODY AUTHOR
@@ -516,7 +516,43 @@ rm -f "$T/tokens/member.lena~1700000000.sandbox.331"
 mkey "ada~1700000000.sandbox.330"
 call19 ticket_ready '{"number":331,"engineer":"ada","note":"x"}'
 check "33 an engineer's role may not mark tickets ready, even with a backlog key" '[[ $MCPC_ISERR == true && $t == *"may not use ticket_ready"* ]]' "$t"
+call19 milestone_create '{"repo":"o/r","title":"x","description":"y"}'
+check "33 an engineer may not make a milestone" '[[ $MCPC_ISERR == true && $t == *"may not use milestone_create"* && ! -e "$T/forge/milestone-posted.json" ]]' "$t"
+call19 ticket_milestone '{"repo":"o/r","number":332,"title":"First release"}'
+check "33 an engineer may not put a ticket in a milestone" '[[ $MCPC_ISERR == true && $t == *"may not use ticket_milestone"* ]]' "$t"
+call19 milestone_list '{"repo":"o/r"}'
+check "33 an engineer may not list milestones" '[[ $MCPC_ISERR == true && $t == *"may not use milestone_list"* ]]' "$t"
 rm -f "$T/tokens/member.ada~1700000000.sandbox.330"
+# the milestone tools, with lena's plan key
+printf '[{"id":9,"title":"First release","open_issues":2,"closed_issues":1,"due_on":"2027-01-31T00:00:00Z"},{"id":11,"title":"Later","open_issues":0,"closed_issues":0,"due_on":null}]' > "$T/forge/milestones.json"
+mkey "lena~1700000000.sandbox.330"
+call19 milestone_list '{"repo":"o/r"}'
+check "33 milestone_list: each open milestone with its open and closed counts and due date" '[[ $MCPC_ISERR == false && $t == *"First release: 2 open, 1 closed; due: 2027-01-31"* && $t == *"Later: 0 open, 0 closed; due: "* ]]' "$t"
+call19 milestone_list '{"repo":"o/other"}'
+check "33 milestone_list refuses a repo that is not the key's" '[[ $MCPC_ISERR == true && $t == *"not o/other"* ]]' "$t"
+call19 milestone_create '{"repo":"o/other","title":"Second","description":"goal"}'
+check "33 milestone_create refuses a repo that is not the key's" '[[ $MCPC_ISERR == true && $t == *"not o/other"* && ! -e "$T/forge/milestone-posted.json" ]]' "$t"
+call19 ticket_milestone '{"repo":"o/other","number":332,"title":"First release"}'
+check "33 ticket_milestone refuses a repo that is not the key's" '[[ $MCPC_ISERR == true && $t == *"not o/other"* ]]' "$t"
+call19 milestone_create '{"repo":"o/r","title":"First release","description":"goal"}'
+check "33 milestone_create refuses a title an open milestone has" '[[ $MCPC_ISERR == true && $t == *"exists already"* && ! -e "$T/forge/milestone-posted.json" ]]' "$t"
+call19 milestone_create '{"repo":"o/r","title":"Second","description":"  "}'
+check "33 milestone_create refuses an empty description" '[[ $MCPC_ISERR == true && ! -e "$T/forge/milestone-posted.json" ]]' "$t"
+call19 milestone_create '{"repo":"o/r","title":"Second","description":"Done when x is true.","due":"2027-03-01"}'
+v=""; [[ -e $T/forge/milestone-posted.json ]] && v=$(< "$T/forge/milestone-posted.json")
+check "33 milestone_create posts the title, the description and the due date as lena" '[[ $MCPC_ISERR == false && $v == *"\"title\":\"Second\""* && $v == *"\"description\":\"Done when x is true.\""* && $v == *"\"due_on\":\"2027-03-01T00:00:00Z\""* ]] && contains "$T/forge/requests.log" "POST /api/v1/repos/o/r/milestones lena"' "$t $v"
+call19 milestone_create '{"repo":"o/r","title":"Bad date","description":"g","due":"soon"}'
+check "33 milestone_create refuses a due date that is not YYYY-MM-DD" '[[ $MCPC_ISERR == true ]]' "$t"
+call19 ticket_milestone '{"repo":"o/r","number":332,"title":"First release"}'
+check "33 ticket_milestone: the ticket gets the milestone, as lena" '[[ $MCPC_ISERR == false && $(< "$T/forge/issue-332.json") == *"\"milestone\":{\"id\":9}"* ]] && contains "$T/forge/requests.log" "PATCH /api/v1/repos/o/r/issues/332 lena"' "$t"
+call19 ticket_milestone '{"repo":"o/r","number":332,"title":"No such"}'
+check "33 ticket_milestone refuses a milestone that is not open" '[[ $MCPC_ISERR == true && $t == *"no open milestone"* ]]' "$t"
+rm -f "$T/forge/milestone-posted.json"
+: > "$T/forge/milestones-broken"
+call19 milestone_create '{"repo":"o/r","title":"First release","description":"goal"}'
+check "33 milestone_create refuses when the forge cannot list the milestones, and makes no second one" '[[ $MCPC_ISERR == true && $t == *"the forge answered 500"* && ! -e "$T/forge/milestone-posted.json" ]]' "$t"
+rm -f "$T/forge/milestones-broken"
+rm -f "$T/tokens/member.lena~1700000000.sandbox.330" "$T/forge/milestones.json" "$T/forge/milestone-posted.json"
 # eve (an engineer) labels 331 ready herself, straight on the forge
 R := fetch post "$A/issues/331/labels" -H "Authorization: token member-token-eve" -H "Content-Type: application/json" -d '{"labels":[1]}' -t 10
 dispatch

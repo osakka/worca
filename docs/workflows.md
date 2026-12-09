@@ -138,9 +138,8 @@ manager's comment also moves the request to `refine`, but never into a step the 
 
 ## How the team works: Kanban, with epics (decided 2026-12-06)
 No sprints and no time boxes: engineers take the next ticket when they are free, the product manager keeps refining, the project
-manager keeps the order. An idea from the owner is an **epic**: one parent ticket. The project manager splits it (`split`) into
-child tickets, the product manager refines each, the team works through them, and the epic closes when its last child lands. That is
-the owner's "sprint that ends when the work is done". Teams work in parallel; within one repository one ticket is in progress at a
+manager keeps the order. An idea from the owner is an **epic**: a forge milestone. The project manager `split`s it into child tickets, the product manager
+refines each one (`refine`); when an epic closes is in docs/delegation.md. That is the owner's "sprint that ends when the work is done". Teams work in parallel; within one repository one ticket is in progress at a
 time until a stale patch rebuilds by itself (then `per_project` may rise).
 - **Acceptance criteria** belong to each ticket (the product manager writes them in `refine`).
 - **The definition of done** belongs to each product, written once in its PRODUCT.md ("how a change is checked", design.md); every
@@ -156,7 +155,7 @@ order and priorities are written there. When none of the product's requests is b
 that are in no workflow and that the owner opened or names on the backlog ticket; it moves one request in `backlog` to `start`, or
 one such open ticket to `triage`, or opens a ticket for work the owner asked for on the backlog ticket (it starts in `triage`). Until
 chat exists, the backlog ticket is where the owner asks the project manager for new work. This is the plan job already built (4bef0f2): its site setting (projects.json `pm`) becomes the
-product's `backlog` field, and its tools (backlog_list, ticket_view, ticket_ready) stay. It starts on the same edges as now: a
+product's `backlog` field, and its tools are in agents/mcp-tools.md. It starts on the same edges as now: a
 landing, the owner's words on the backlog ticket, a request reaching `backlog`; never on an idle pass.
 
 ## Job kinds (fixed in the engine; a workflow chooses among them)

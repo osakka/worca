@@ -1,7 +1,7 @@
 #!/usr/bin/hibr
 # web/tests/stand-in-forge: the forge's issue list for the web tests. GET /api/v1/repos/ORG/REPO/issues answers $FORGE_STATE/ORG_REPO.json
 # (or [] when there is none); a token other than read-token gets 401, a repo whose file is "BROKEN" gets 500. Every request target (with its query) is
-# appended to $FORGE_STATE/reads.log (the tests count the reads per repository).
+# appended to $FORGE_STATE/reads.log (the tests count the reads per repository). GET .../milestones answers $FORGE_STATE/ORG_REPO.milestones.json (or []; BROKEN there gets 500).
 #   stand-in-forge PORT   (serves until killed)
 strict
 need sys
@@ -20,6 +20,11 @@ answer() {
 		f=${p#/api/v1/repos/}; f=${f%/issues}; f=$ST/${f/\//_}
 		# ORG_REPO.STATE.json answers a read for that state, as the forge filters by state; otherwise ORG_REPO.json
 		b='[]' n=200; if [[ -n $st && -e $f.$st.json ]]; then b=$(< "$f.$st.json"); elif [[ -e $f.json ]]; then b=$(< "$f.json"); fi
+		[[ $b == BROKEN ]] && { b='{}' n=500; }
+	elif [[ $p == /api/v1/repos/*/*/milestones ]]; then
+		# ORG_REPO.milestones.json answers the milestone list, [] when there is none
+		f=${p#/api/v1/repos/}; f=${f%/milestones}; f=$ST/${f/\//_}.milestones.json
+		b='[]' n=200; [[ -e $f ]] && b=$(< "$f")
 		[[ $b == BROKEN ]] && { b='{}' n=500; }
 	else b='{}' n=404; fi
 	local len; len := bytes len "$b"

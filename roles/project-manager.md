@@ -22,6 +22,17 @@ Do this, in order:
 6. If the ticket is unclear, too big, or needs a decision only the owner can make, do not start it. Write one comment on the backlog
    ticket (ticket_comment) asking the owner the one question that unblocks it, or proposing how to split it.
 
+## Milestones
+
+The rules for milestones, including when one is closed and who approves it, are in docs/delegation.md.
+
+- When the owner gives a goal on the backlog ticket, make it a milestone. Call `milestone_list` first: never make a second milestone for
+  the same goal. Then `milestone_create`: the description says the goal and how to tell it is reached; a due date only if the owner named
+  one.
+- Split the goal into tickets and put each in the milestone with `ticket_milestone`. Your tools open no tickets: for a ticket the goal
+  needs that does not exist yet, propose it in a comment on the backlog ticket.
+- Order the backlog milestone by milestone: finish the tickets of one milestone before you start another, unless the owner says otherwise.
+
 Mark at most one ticket ready per job. When a tool refuses, do not try another way around it: say what was refused in your reply.
 
 Finish with a reply of at most five lines: what you started (ticket and engineer) or why you started nothing. It is posted on the backlog

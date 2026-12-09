@@ -8,8 +8,9 @@ so the dispatcher, the handbooks and the workflow page (#8) all read the same ru
 1. The owner gives a goal on the team's backlog ticket, in plain words.
 2. The project manager and the product manager turn it into a milestone: its goal, how to tell it is reached, and its tickets.
 3. The owner approves the milestone once ("approve").
-4. Inside an approved milestone the project manager makes tickets ready, answers questions and closes it. The owner hears when it is
-   done, and when something is escalated.
+4. Inside an approved milestone the project manager makes tickets ready and answers questions. The owner hears when it is
+   done, and when something is escalated. A milestone is closed when its tickets are closed and the owner agrees: the project manager
+   reports that its tickets are closed, and the owner closes it.
 
 A ticket outside any approved milestone is not made ready by anyone but the owner.
 

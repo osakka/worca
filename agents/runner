@@ -134,7 +134,7 @@ THE BACKLOG TICKET: #$num
 WHY YOU WERE STARTED: ${JOB["feedback"]-}
 ${JOB["body"]-}"
 	J=()
-	run_claude "$prompt" "${JOB["plan_max_turns"]-20}" mcp__site-tools__ticket_read mcp__site-tools__ticket_comment mcp__site-tools__backlog_list mcp__site-tools__ticket_view mcp__site-tools__ticket_ready || { hand_back failed "stopped at the time limit of $mins minutes"; return; }
+	run_claude "$prompt" "${JOB["plan_max_turns"]-20}" mcp__site-tools__ticket_read mcp__site-tools__ticket_comment mcp__site-tools__backlog_list mcp__site-tools__ticket_view mcp__site-tools__ticket_ready mcp__site-tools__milestone_list mcp__site-tools__milestone_create mcp__site-tools__ticket_milestone || { hand_back failed "stopped at the time limit of $mins minutes"; return; }
 	json parse J "$raw" 2> /dev/null || { why; J=(); hand_back failed "Claude gave no readable answer (exit $crc)"; return; }
 	hand_back planned "${J["result"]-}"
 }

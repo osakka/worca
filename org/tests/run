@@ -55,6 +55,8 @@ if [[ $rc == 0 ]]; then ok "products in different organisations pass"; else bad 
 refuses "a bad tier" "$(with '"tier": "assistant"' '"tier": "boss"')" "role assistant: tier must be one of"
 refuses "a tool the server does not offer" "$(with '{ "name": "qa", "may": ["ticket_read"' '{ "name": "qa", "may": ["land_anything"')" "role qa: may names 'land_anything'"
 refuses "may that is not a list" "$(with '{ "name": "qa", "may": ["ticket_read", "ticket_comment"]' '{ "name": "qa", "may": "ticket_read"')" "role qa: may must be a list"
+run "$(with '{ "name": "project-manager", "may": ["ticket_read", "ticket_comment"]' '{ "name": "project-manager", "may": ["ticket_read", "ticket_comment", "milestone_list", "milestone_create", "ticket_milestone"]')"
+if [[ $rc == 0 ]]; then ok "16 the milestone tools are accepted in a role may"; else bad "16 the milestone tools are accepted in a role may" "rc=$rc $out"; fi
 refuses "an unknown role key" "$(with '"tier": "assistant"' '"tier": "assistant", "x": 1')" "role assistant: unknown key x"
 
 # members

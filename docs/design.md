@@ -47,9 +47,9 @@ complete small organisation).
   `WC_ROLE_TITLES` in `web/core.lib`), and the portrait fills the box's square slot (the initials show when there is none).
 - The web UI (`web/serve`; pages and `/api` routes share `web/core.lib`) also has `/projects`: a card per product with its
   repositories, room, team (titles as on the chart), landing rule, open tickets per Worca state (the `agent:` states of `org/labels.json` except `approved`) and the last closed ticket. Each
-  repository is read from the forge twice per page load through `wc_issues`: its open tickets (the same read as `/queue`, so the
-  counts match it) and its five most recently updated closed ones (for "last landed"); one the forge cannot read is marked
-  unreadable on its card. The backlog ticket is linked when the web config's optional `projects` names the dispatcher's
+  repository is read from the forge for its open tickets, its latest closed ones and its open milestones (what is read, and how many
+  times, is in the comment on `wc_projects` in `web/core.lib`); one the forge cannot read is marked
+  unreadable on its card. The card shows each open milestone with its progress (closed tickets out of all). The backlog ticket is linked when the web config's optional `projects` names the dispatcher's
   `projects.json` (its `pm` entries); "last closed" is the most recently closed ticket; telling a landing from a hand close waits for the recorded status changes (#13).
 - `/board` (and `/api/board`) lists the teams; `/board/<project-manager>` (and `/api/board/<project-manager>`) is that team's Kanban
   board, read-only, plain HTML and CSS. The team is every product the project manager covers; its repositories are read through
@@ -94,7 +94,7 @@ complete small organisation).
 | need | forge feature |
 |---|---|
 | who may change which repo | one team per product, generated: read its repos, write issues; no member writes code (the dispatcher alone lands; it is an account of its own, never a member: the generator gives it its own team, worca-dispatcher, writing code and issues on every project repo and holding it alone, and invites it to every product room so it can post there). Every project repo carries Worca's labels (org/labels.json), set back by the generator when they drift. The generator also reads the running MCP server back (its server_status tool, with an observer key: the version and the sha256 of the table it reads), so a plan is never empty while the server runs another table; deploying the server is the site's, and apply stops at that check until it is done. Every run reads each team's rights back, and a team with any other rights (a unit raised, all repositories, making repositories) is set back |
-| what next, in order | the ready label and milestones (a milestone = a release) |
+| what next, in order | the ready label and milestones (a milestone = an epic, a goal with its tickets) |
 | who does it | the issue assignee, set by the project manager with "ready" |
 | state | labels (ready, in progress, QA, blocked, done); the timeline records who set each |
 | blockers | issue dependencies |

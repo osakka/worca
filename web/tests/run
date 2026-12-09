@@ -69,6 +69,7 @@ check "3 the queue page escapes the forge's title (no markup from a ticket reach
 check "3 the ticket links to the forge, built from the configured forge and the table's repo, never from ticket text" '[[ $b == *'"'"'href="http://127.0.0.1:'"'"'$((port + 1))'"'"'/acme/shell/issues/4"'"'"'* ]]'
 
 # ---- 3c. the projects: a card per product, its team, room, landing rule, work now (from the forge) and last landing ----
+printf '[{"title":"v1","open_issues":3,"closed_issues":1,"due_on":"2027-02-01T00:00:00Z"},{"title":"<i>hostile</i> & \\"q\\"","open_issues":0,"closed_issues":2,"due_on":null}]' > "$T/forge/acme_shell.milestones.json"
 : > "$T/forge/reads.log"
 get /api/projects
 declare -gA P; P=(); json parse P "$b" 2> /dev/null
@@ -79,11 +80,21 @@ check "14 work now: open tickets per state from the forge (closed ones and unlab
 check "14 a repository the forge cannot read is marked unreadable; the other one is not, and the page is still 200" '[[ ${P[projects][0][repos][0][repo]} == acme/shell && ${P[projects][0][repos][0][note]} == "" && ${P[projects][0][repos][1][repo]} == acme/shell-apps && ${P[projects][0][repos][1][note]} == unreadable ]]' "$b"
 check "14 last landed: the newest closed ticket with its title, link and date" '[[ ${P[projects][0][last_title]} == "<b>landed</b> & \"done\"" && ${P[projects][0][last_date]} == 2026-12-01 && ${P[projects][0][last_url]} == "http://127.0.0.1:$((port + 1))/acme/shell/issues/3" && ${P[projects][1][last_url]} == "" ]]' "$b"
 check "14 the backlog ticket from the dispatcher projects file, none for a product without one" '[[ ${P[projects][0][backlog_number]} == 7 && ${P[projects][0][backlog_url]} == "http://127.0.0.1:$((port + 1))/acme/shell/issues/7" && ${P[projects][1][backlog_url]} == "" ]]' "$b"
-n=0; k=0; while read -r v; do
+check "16 milestones: each open milestone with closed tickets out of all and the due date; none for a product without" '[[ $(json len P .projects.0.milestones) == 2 && ${P[projects][0][milestones][0][title]} == v1 && ${P[projects][0][milestones][0][closed]} == 1 && ${P[projects][0][milestones][0][total]} == 4 && ${P[projects][0][milestones][0][due]} == 2027-02-01 && ${P[projects][0][milestones][1][closed]} == 2 && ${P[projects][0][milestones][1][total]} == 2 && ${P[projects][0][milestones][1][due]} == "" && $(json len P .projects.1.milestones) == 0 ]]' "$b"
+n=0; k=0; z=0; while read -r v; do
 	[[ $v == "/api/v1/repos/acme/shell/issues?state=open&type=issues&limit=50" ]] && n=$((n + 1))
 	[[ $v == "/api/v1/repos/acme/shell/issues?state=closed&type=issues&limit=5&sort=recentupdate" ]] && k=$((k + 1))
+	[[ $v == "/api/v1/repos/acme/shell/milestones?state=open&limit=50" ]] && z=$((z + 1))
 done < "$T/forge/reads.log"
-check "14 per page load a repository is read once for its open tickets (the queue's read) and once for its latest closed ones" '(( n == 1 && k == 1 ))' "open reads of acme/shell: $n, closed: $k"
+check "14 per page load a repository is read once for its open tickets (the queue's read), once for its latest closed ones and once for its milestones" '(( n == 1 && k == 1 && z == 1 ))' "reads of acme/shell: open $n, closed: $k, milestones: $z"
+# the milestone read fails while the ticket reads work: the card says so, the rest of the card stays
+printf 'BROKEN' > "$T/forge/acme_recipes.milestones.json"
+get /api/projects
+declare -gA P2; P2=(); json parse P2 "$b" 2> /dev/null
+check "16 a milestone read the forge cannot answer is noted on that repository; the ticket counts stay and the other repository has no note" '[[ ${P2[projects][1][repos][0][note]} == "milestones unreadable" && ${P2[projects][1][counts][0][n]} == 0 && ${P2[projects][0][repos][0][note]} == "" ]]' "$b"
+get /projects
+check "16 the page card shows the milestones note when the forge cannot answer" '[[ $s == 200 && $b == *"milestones unreadable"* ]]' "$s $b"
+printf '[]' > "$T/forge/acme_recipes.milestones.json"
 declare -A LB; json parse LB < "$here/../org/labels.json"
 want=""; read -r -a LK <<< "$(json keys LB .)"; for v in "${LK[@]}"; do [[ $v == agent:* && $v != agent:approved ]] && want+="${v#agent:} "; done
 got=""; for ((i = 0; i < 7; i++)); do got+="${P[projects][0][counts][$i][state]} "; done
@@ -96,6 +107,7 @@ m='<section class="card">'; v=${b//"$m"/}; n=$(( (${#b} - ${#v}) / ${#m} ))
 check "14 exactly two cards" '(( n == 2 ))' "$n"
 check "14 each card links its team to the member page, with titles; the unreadable repository and the work counts show" '[[ $b == *'"'"'href="/members/tomas"'"'"'* && $b == *"Project Manager"* && $b == *"QA Engineer"* && $b == *"acme/shell-apps"*"unreadable"* && $b == *"review 1"* && $b == *"ready 1"* ]]' "$b"
 check "14 the backlog ticket and the last landing are linked" '[[ $b == *'"'"'/acme/shell/issues/7"'"'"'* && $b == *"2026-12-01"* && $b == *"Nothing closed yet."* ]]' "$b"
+check "16 the card shows each open milestone with its progress and due date, and a product without says so, escaped" '[[ $b == *"<h3>Milestones</h3>"*"v1 <span class=\"n\">1 of 4 closed, due 2027-02-01</span>"* && $b == *"&lt;i&gt;hostile&lt;/i&gt; &amp; &quot;q&quot; <span class=\"n\">2 of 2 closed</span>"* && $b == *"No open milestones."* && $b != *"<i>hostile"* ]]' "$b"
 check "14 the page is plain HTML and CSS: no script, no external address" '[[ $b != *"<script"* && $b != *"https://"* ]]' "$b"
 check "14 the navigation has Projects on every page" 'get /; [[ $b == *"href=\"/projects\">Projects"* ]]; get /queue; [[ $b == *"href=\"/projects\">Projects"* ]]' "$b"
 get /queue
