@@ -20,7 +20,7 @@ A ticket outside any approved milestone is not made ready by anyone but the owne
 |---|---|---|
 | An engineer's question about **what** or **why** (the need, acceptance criteria) | the product manager | one level up |
 | An engineer's question about anything else (order, scope, how, other teams) | the project manager | one level up |
-| Review stuck: the review rounds are used up | the project manager: accept, rewrite the ticket, or split it | one level up |
+| Review stuck: the review rounds are used up | the project manager: accept, rewrite the ticket, or split it (see Review rounds have a hard cap) | one level up |
 | No member can do the job | the project manager: assign someone | one level up (it needs an org change) |
 | Make a ticket ready | the project manager, inside an approved milestone | the owner, outside one |
 | A milestone has nothing ready left | the project manager: ready the next ticket, or report it done | one level up |
@@ -41,6 +41,11 @@ organisation, the manifesto or a member's notes, and approving a milestone.
 - **The engineer names the kind of question** (a question starting `WHAT:` is about what is needed; anything else is `other`), so who answers is never a guess.
 - **Every loop is bounded.** At most 3 questions per pickup, as review rounds are. An answer wakes only the engineer. An escalation
   reaches each level once per question. Nothing a manager does wakes another manager's job.
+- **Review rounds have a hard cap.** The rounds of one pickup are bounded as above, but a manager's decision starts a new pickup. So the
+  total of CHANGES reviews over every pickup is also capped: `max_rounds_total` in projects.json, default 8. At the cap the ticket goes
+  to the owner (`agent:owner`) with the count, the tokens of all patches and reviews and the last review's blocking points, and
+  `agent_rounds_capped_total{project}` is counted. A manager cannot extend or reset it; it can propose a split. Marking the ticket
+  ready again does not reset it either: the owner raises `max_rounds_total` to give the ticket more rounds.
 - **It is measured.** `worca_owner_touch_total{reason}` counts every time the owner is needed and why, so the dashboard shows
   whether the owner is still the bottleneck.
 

@@ -14,6 +14,7 @@ flowchart TD
     review["QA<br/>(agent:review)<br/>reads the patch against the ticket"] -->|CHANGES| changes["agent:changes"]
     changes -->|round 1 or 2| work
     changes -->|more than 2 rounds| blocked["agent:blocked<br/>to the project manager / owner"]
+    changes -->|max_rounds_total reached, over all pickups| capped["agent:owner"]
     review -->|APPROVE| owner["agent:owner<br/>products that publish or deploy wait for the owner"]
     owner -->|the owner sets agent:approved| land
     owner -->|the owner sets agent:changes| work

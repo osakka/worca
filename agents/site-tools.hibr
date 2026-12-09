@@ -447,7 +447,7 @@ st_say() { jb_as "${ST_JOB["member"]-}" || { jb_as_none; JB_RS=0; JB_RB=""; retu
 # the member's result could not be posted as the member: say so as the dispatcher and block (LABEL is the ticket's label now)
 st_unsaid() { jb_comment "$repo" "$num" "${ST_JOB["member"]-}'s $kind result could not be posted on the ticket as ${ST_JOB["member"]-} (the forge answered $JB_RS). Marking this blocked for the owner."; jb_setlabel "$repo" "$num" "$1" agent:blocked; }
 fn st_job_done() {
-	local c id=${MCP_ARGS["id"]} f repo num kind out=${MCP_ARGS["outcome"]} text=${MCP_ARGS["text"]-} patch=${MCP_ARGS["patch"]-} proj rounds maxr took
+	local c id=${MCP_ARGS["id"]} f repo num kind out=${MCP_ARGS["outcome"]} text=${MCP_ARGS["text"]-} patch=${MCP_ARGS["patch"]-} proj rounds maxr took total
 	f=$(st_taken "$id")
 	st_mine "$f" || { mcp_error "job $id is not yours (wrong key or secret, or it was handed out again)"; return 0; }
 	repo=${ST_JOB["repo"]} num=${ST_JOB["number"]} kind=${ST_JOB["kind"]} proj=${ST_JOB["project"]}
@@ -493,6 +493,7 @@ The worker has a question and cannot go on without an answer. Reply here and it 
 			jb_setlabel "$repo" "$num" agent:working agent:blocked ;;
 		review:approve)
 			st_say "$repo" "$num" "<!-- agent-review -->
+Tokens: ${MCP_ARGS["input_tokens"]} in, ${MCP_ARGS["output_tokens"]} out.
 $text"
 			if [[ $JB_RS != 201 ]]; then st_unsaid agent:review; out=not-posted
 			elif jb_owner_lands "$proj"; then
@@ -501,8 +502,19 @@ $text"
 			else jb_setlabel "$repo" "$num" agent:review agent:approved; fi ;;
 		review:changes)
 			st_say "$repo" "$num" "<!-- agent-review -->
+Tokens: ${MCP_ARGS["input_tokens"]} in, ${MCP_ARGS["output_tokens"]} out.
 $text"
 			if [[ $JB_RS != 201 ]]; then st_unsaid agent:review; out=not-posted
+			elif (( ${ST_JOB["rounds_total"]-0} + 1 >= ${JB_CFG["max_rounds_total"]-8} )); then
+				# the hard cap over every pickup (a manager's answer does not reset it): the owner decides, with the count, the tokens and the blocking points
+				total=$((${ST_JOB["rounds_total"]-0} + 1))
+				jb_comment "$repo" "$num" "Stopped: the reviewer asked for changes $total times in all, the most a ticket gets (projects.json max_rounds_total). Tokens over all patches and reviews: $((${ST_JOB["tokens_in"]-0} + ${MCP_ARGS["input_tokens"]})) in, $((${ST_JOB["tokens_out"]-0} + ${MCP_ARGS["output_tokens"]})) out. The project manager cannot extend this, only propose a split. Marking this for the owner.
+
+The last review:
+
+$text"
+				jb_setlabel "$repo" "$num" agent:review agent:owner
+				jb_metric agent_rounds_capped_total "project=$proj"
 			elif (( rounds + 1 >= maxr )) && jb_delegates "$proj"; then
 				# out of rounds: the project manager decides how it goes on (docs/delegation.md), as a question
 				jb_comment "$repo" "$num" "<!-- agent-stuck -->

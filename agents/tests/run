@@ -714,6 +714,16 @@ rm -f "$T"/jobs/queued/*.sandbox.363.json
 dispatch
 json parse I < "$(qfile 363)"
 check "36 the decision starts a rework with the reviews and the decision, and fresh review rounds" '[[ ${I["kind"]} == work && ${I["feedback"]} == *"The change needs a test."*"lena (project-manager) decided:"* && ${I["rounds"]} == 0 && -n ${I["prev_patch"]-} ]]' "${I["feedback"]-}"
+check "36 the rework job carries the total count, which the decision did not reset" '[[ ${I["rounds_total"]-x} == 2 ]]' "${I["rounds_total"]-}"
+# the hard cap (max_rounds_total) over every pickup: after the manager's one more round, the third CHANGES stops the ticket for the owner
+v=$(< "$T/projects.json") f='{"delegation":' r='{"max_rounds_total":3,"delegation":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+PROJECTS_BEFORE_CAP=$v
+rounds 1
+check "36 at the total cap the ticket goes to the owner, not back to the project manager" 'has_label 363 agent:owner && ! has_label 363 agent:question && ! has_label 363 agent:changes' "$(labels 363)"
+check "36 the cap note lists the count, the tokens and the last blocking points" '[[ $(comments 363) == *"asked for changes 3 times in all"*"Tokens over all patches and reviews: 6 in, 12 out"*"The change needs a test."* ]]' "$(comments 363)"
+check "36 the capped round is counted" 'contains "$T/jobs/metrics.log" "agent_rounds_capped_total{project=\"sandbox\"}"'
+printf '%s\n' "$PROJECTS_BEFORE_CAP" > "$T/projects.json"
 done_with 363
 
 # what IT found reaches the engineer as feedback (projects.json feedback_from)
