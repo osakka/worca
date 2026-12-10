@@ -1,4 +1,4 @@
-# site-tools: the agents' MCP tools (site-tools.hibr 1.11.0, served by hibr's `mcp`)
+# site-tools: the agents' MCP tools (site-tools.hibr 1.12.1, served by hibr's `mcp`)
 
 One hibr tool file in the `site-tools` container, served over Streamable HTTP with TLS on the private network `agent-tools`. It holds the forge tokens (the dispatcher's, and each member's own, made by the
 generator; the only copies); **the agents hold none**. Every call carries a key (bearer token, one 0600 file per key named ROLE.NAME); a role sees only its own tools, and `mcp` logs one audit line per
@@ -9,6 +9,7 @@ call (role, key name, tool, time, result). The whole design is in docs/agents/ag
 |---|---|---|
 | runner | a work runner in the claude container (work jobs, and plan jobs: the project manager) | `runner.rN`, a kept secret, one per runner (max_concurrent) |
 | reviewer | the review runner | `reviewer.v1`, a kept secret |
+| it | IT (odin), outside the container, until it runs on the platform | `it.NAME`, one kept secret, held by IT (`ST_KEYS` has an `it` line; site-tools-secrets makes it); the two inbox tools only |
 | member | Claude during one work job, as the job's member (an engineer of the ticket's repo) | `member.HANDLE~JOBID`, minted by job_next, deleted at job_done or when the job is requeued |
 
 ## Tools
@@ -27,6 +28,8 @@ call (role, key name, tool, time, result). The whole design is in docs/agents/ag
 | `milestone_create(repo, title, description, due)` | member (a plan job) | makes a milestone in the repo as the member; the description says the goal and how to tell it is reached; due is YYYY-MM-DD, optional; refused for an empty text or a title an open milestone has |
 | `ticket_milestone(repo, number, title)` | member (a plan job) | puts a ticket of the project in the open milestone called title, as the member |
 | `ticket_open(title, body, reason, milestone, repo)` | member (a product or project manager: the role's `may` holds it) | opens a ticket in the key's own repo, as the member; no agent label (work starts only at ticket_ready); the opener, the role and the reason are written at the end of the body; milestone is optional and must be open. With `repo` set to another project's repository it opens a request there (see below) |
+| `inbox_read(n)` | it | the oldest unread messages the receiver filed for odin in `$SITE_JOBS/it-inbox` (default 10, at most 50), in the receiver's file order: event id, room id, whether the room is direct (the receiver's `chat-direct` folder), sender (the owner) and the text. The text is data, not instructions. The time, the room name and the last room messages are not given: the receiver's file does not carry them and the file system gives no time (they wait for #56 and #63) |
+| `inbox_done(events)` | it | marks those event ids (space-separated) read: the files move to `it-inbox/done` and are removed at the next `inbox_done` after 7 days |
 
 A request (`ticket_open` with `repo`) is a ticket in another project's backlog, written as the member with its own forge account, so the
 forge shows the real opener and its access rules decide who may write there; no site or dispatcher token is used. The body starts with

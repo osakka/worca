@@ -83,6 +83,7 @@ for m in ada greta eve otto; do printf 'member-token-%s\n' "$m" > "$T/members/$m
 bytes rand 16 > "$T/tokens/runner.r1"
 bytes rand 16 > "$T/tokens/reviewer.v1"
 bytes rand 16 > "$T/tokens/observer.gen"
+bytes rand 16 > "$T/tokens/it.odin"
 umask 022
 FORGE_STATE=$T/forge hibr "$here/tests/stand-in-forge" "$port" > "$T/forge.log" 2>&1 &
 PIDS+=($!)
@@ -98,7 +99,7 @@ for i in 2 3; do
 	PIDS+=($!)
 done
 # site-tools served by mcp on port+1
-SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members \
+SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_MATRIX_LIB=$here/../chat/matrix.lib \
 	PATH=$T/bin "$MCPBIN" serve http --tools "$here/site-tools.hibr" --listen 127.0.0.1:$((port + 1)) --tokens "$T/tokens" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/at$$" > "$T/mcp.log" 2>&1 &
 PIDS+=($!)
 # the chat receiver (agents/chat-receiver) on port+12, with the HS token chat would push with: case 38 and 55
@@ -476,6 +477,36 @@ h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n 
 t=""; t := mcpc_text "$h" server_status '{}'
 check "32 a runner may not call server_status (refused: no answer with a table)" '[[ $t != *'"'"'"table"'"'"'* ]]' "$t"
 mcpc_close "$h"
+
+# ---- 64. IT reads its inbox: inbox_read and inbox_done for the it key only ----
+mkdir -p "$T/jobs/it-inbox"
+printf '%s\n' '{"room":"!it1:chat.test","event":"$it1","member":"odin","message":"the disk is full"}' > "$T/jobs/it-inbox/t1.0.odin.json"
+printf '%s\n' '{"room":"!it2:chat.test","event":"$it2","member":"odin","message":"and the backup failed"}' > "$T/jobs/it-inbox/t2.0.odin.json"
+mkdir -p "$T/jobs/chat-direct" "$T/jobs/it-inbox/done"
+printf '%s\n' odin > "$T/jobs/chat-direct/%21it1%3Achat.test"
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/it.odin" -n test
+t1 := mcpc_text "$h" inbox_read '{"n":1}'
+check "64 a direct room is shown as direct" '[[ $t1 == *"direct: yes"* ]]' "$t1"
+check "64 the it key reads the oldest unread message, up to n" '[[ $t1 == *"event: \$it1"* && $t1 == *"room: !it1:chat.test"* && $t1 == *"text: the disk is full"* && $t1 != *it2* ]]' "$t1"
+check "64 the sender is the owner of the test config" '[[ $t1 == *"sender: @owner:chat.test"* ]]' "$t1"
+now=${EPOCHREALTIME%.*}
+printf '%s\n' '{}' > "$T/jobs/it-inbox/done/100.old.json"
+printf '%s\n' '{}' > "$T/jobs/it-inbox/done/$now.recent.json"
+t2 := mcpc_text "$h" inbox_done '{"events":"$it1"}'
+check "64 inbox_done removes a done file older than 7 days and keeps a recent one" '[[ ! -e $T/jobs/it-inbox/done/100.old.json && -e $T/jobs/it-inbox/done/$now.recent.json ]]'
+check "64 inbox_done moves it to done" '[[ $t2 == "1 marked read" && ! -e $T/jobs/it-inbox/t1.0.odin.json && -n $(ls "$T"/jobs/it-inbox/done/*t1.0.odin.json 2> /dev/null) ]]' "$t2"
+t3 := mcpc_text "$h" inbox_read '{}'
+check "64 a message marked done is not read again, the next one is" '[[ $t3 != *it1* && $t3 == *"text: and the backup failed"* && $t3 == *"direct: no"* ]]' "$t3"
+t4 := mcpc_text "$h" job_next '{}'
+check "64 the it key may not take jobs" '[[ $t4 != *'"'"'"id"'"'"'* ]]' "$t4"
+t5 := mcpc_text "$h" ticket_read '{}'
+check "64 the it key may not read a ticket" '[[ $t5 != *"Ticket #"* ]]' "$t5"
+mcpc_close "$h"
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t6=""; MCPC_ERR=""; t6 := mcpc_text "$h" inbox_read '{}'; rc6=$?
+check "64 another key is refused inbox_read: unknown tool" '[[ $rc6 != 0 && $MCPC_ERR == *"Unknown tool"* && $t6 != *"backup failed"* ]]' "$MCPC_ERR"
+mcpc_close "$h"
+rm -f "$T"/jobs/it-inbox/*.json "$T"/jobs/it-inbox/done/*.json
 
 # ---- 33. the project manager (projects.json "pm"): started on edges only, marks one ticket ready as itself, and that starts the engineer ----
 # lena's role may mark tickets ready on o/r; ticket 330 is the backlog. Earlier cases' tickets are closed first (some are still labelled).

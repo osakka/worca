@@ -143,6 +143,7 @@ jobs and posts the answers, and it is off until switched on.
   table (`mx_mention`, `mx_first_name`). A message naming nobody starts nothing and is not answered: it is only logged and counted. The receiver writes one
   file per member addressed to `$SITE_JOBS/chat-in`; each starts a chat job on its role's handbook. The exception is `odin` (IT): a message for
   IT is written by the receiver to `$SITE_JOBS/it-inbox` instead, one file in the same form, which IT reads. It never starts a job and the dispatcher does not read it.
+  The folder is inside site-tools and IT runs outside it, so IT reads it through the `it` key (#64); the tools and what they give are in `agents/mcp-tools.md`.
 - **From its own account, through the application service (#56):** the dispatcher posts the answer as the member (`@HANDLE` on the owner's
   server) with the application service token (`Authorization: Bearer`, `?user_id=@HANDLE:server`; `SITE_CHAT_AS_TOKEN_FILE`, the same
   secret as chat's `CHAT_AS_TOKEN`; `member_say` in `agents/dispatch`, `mx_say_as` in `chat/matrix.lib`). No member has a chat password and none
