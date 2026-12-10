@@ -1,0 +1,32 @@
+# file-tool: the one tool a work job uses to delete a file (served to the job's Claude over stdio by hibr's `mcp`; the runner starts it for
+# every work job, with FILES_DIR set to the job's own checkout). It deletes one plain file inside FILES_DIR and nothing else: no directory,
+# no link (also none on the way to the file), nothing in .git, nothing outside. The runner's own commit (git add -A) then carries the
+# deletion in the patch. It holds no key and runs no program.
+declare -gr FT_VERSION=1.0.0
+mcp_server file-tool "$FT_VERSION" --instructions "Delete one file in your own checkout."
+FILES_DIR=${FILES_DIR:?FILES_DIR is not set}
+
+mcp_tool file_delete ft_delete --description "Delete one plain file in your own checkout, for example a scratch file you made or a file the change should remove. PATH is relative to the top folder of the checkout. Refused: a path outside the checkout, anything in .git, a directory, a link, a file that is not there."
+mcp_arg file_delete path string --required --description "The file, for example: scratch.txt"
+fn ft_delete() {
+	local p=${MCP_ARGS["path"]} root=${FILES_DIR%/} rel cur part
+	local -a parts
+	# a path inside the checkout may be given in full
+	[[ $p == "$root/"* ]] && p=${p#"$root/"}
+	[[ -n $p && $p != /* && $p != */ && $p != *//* && $p != *$'\n'* ]] || { mcp_error "refused: PATH must be a file inside the checkout, relative to its top folder"; return 0; }
+	IFS=/ read -r -a parts <<< "$p"
+	cur=$root
+	rel=""
+	for part in "${parts[@]}"; do
+		case $part in
+			.|..|.git) mcp_error "refused: $p: a path with . or .. or .git in it"; return 0 ;;
+		esac
+		cur=$cur/$part
+		rel=${rel:+$rel/}$part
+		[[ ! -L $cur ]] || { mcp_error "refused: $rel is a link"; return 0; }
+	done
+	[[ -e $cur ]] || { mcp_error "refused: $rel is not there"; return 0; }
+	[[ -f $cur ]] || { mcp_error "refused: $rel is not a plain file"; return 0; }
+	rm -f "$cur" || { mcp_error "could not delete $rel"; return 0; }
+	mcp_text "deleted $rel"
+}

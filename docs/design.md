@@ -195,6 +195,13 @@ the owner has read it. A member drafts the change from the
 talk, or the owner writes it; either way it changes nothing until the owner approves it, and then every later job starts from it.
 Chat text never changes a member by itself: in a shared room others write too, and an approved, written change can be read and undone.
 
+## Deleting a file
+A work job has no shell, so it cannot remove a file. It has one more tool for that (#70), `file_delete(path)`
+(agents/file-tool.hibr), served by the runner over stdio with the job's own folder. It deletes one plain file inside that folder
+and refuses everything else: a path outside the folder, a `.` or `..` or `.git` in the path, a folder, a link (also on the way to
+the file), a file that is not there. The runner's one commit (`git add -A`) then carries the deletion in the patch, and it lands
+on main like any change. It holds no key and runs no program.
+
 ## Running tests: the test box
 A job has no shell: the runner's container holds the runner keys and the model login, and a shell there would hand both to whatever a
 ticket says. Commands run in the test box instead (#27): a container on the `testing` network that holds no credential, reaches no

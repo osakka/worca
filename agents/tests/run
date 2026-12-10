@@ -1220,6 +1220,7 @@ issue 391 '[[box]]' agent:ready owner
 rounds 2
 check "39 a work job ran a command in the box on its own change: the box read the file the job had just written" '[[ $(git -C "$T/forge/o/r.git" show main:test.txt) == *"box: exit: 0"*"boxed-391"* ]]' "$(tail -5 "$T/runner.log")"
 check "39 the work and review jobs had the run tool and the box server; the runner logged each command" 'contains "$T/calls.log" "mcp__box__run" && contains "$T/calls.log" "run-tool.hibr" && contains "$T/runner.log" "test box: echo"'
+check "70 a work job got the delete tool and its server, with its own folder (case 70 below tests the tool itself)" 'contains "$T/calls.log" "mcp__files__file_delete" && contains "$T/calls.log" "file-tool.hibr" && contains "$T/calls.log" "FILES_DIR"'
 check "39 the review quotes what the box returned" '[[ $(comments 391) == *"Ran in the box: exit: 0"* ]]'
 check "39 the box holds nothing after a run, and site-tools counted the runs" '[[ -z $(ls -A "$T/box" 2> /dev/null) ]] && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\"}"'
 # a suite that fails on the base too (#50): the review ran it with the change and on the base (an empty patch), said "already failing on main" and gave no CHANGES
@@ -1227,6 +1228,10 @@ issue 392 '[[box-base]] [[change]]' agent:ready owner
 rounds 2
 check "39 a suite failing on the base too: the review ran it on the base, noted it, and gave no CHANGES" '[[ $(comments 392) == *"already failing on main"* && $(comments 392) != *"VERDICT: CHANGES"* && $(git -C "$T/forge/o/r.git" show main:test.txt) == *"made by the stand-in"* ]]'
 check "39 the prompts and the reviewer handbook tell it to run the base first" '[[ $(< "$T/prompts.log") == *"run the same suite on the base without the patch"* && $(< "$T/prompts.log") == *"already failing on main\", is never a reason for CHANGES"* && $(< "$T/prompts.log") == *"base set to 1"* ]]'
+# (#70) a file deleted in the checkout is deleted on main when the patch lands: the stand-in deletes README.md, a tracked file
+issue 393 '[[delete]]' agent:ready owner
+rounds 1
+check "70 a tracked file deleted in the checkout: the patch carries the deletion and main no longer has the file" '[[ $(state 393) == closed ]] && ! git -C "$T/forge/o/r.git" cat-file -e main:README.md 2> /dev/null' "$(comments 393)"
 copy "$T/projects.keep" "$T/projects.json"
 
 # ---- 40. test pools (#30): a run goes to a free box of its project's own pool, never another pool's; all busy: it waits, up to a limit ----
@@ -1336,6 +1341,50 @@ check "52 owner-waiting follows agent:owner" '[[ $(tk owner) == $((o0 + 1)) && $
 done_with 521
 dispatch
 check "52 when the owner has nothing waiting the gauges say so" '[[ $(tk owner) == "$o0" && $(vmval "agent_owner_waiting{project=\"sandbox\"}") == "$o0" ]]'
+
+# ---- 70. the delete tool (agents/file-tool.hibr): a work job deletes a plain file in its own checkout, and nothing else ----
+# the tool is served over HTTP here (the runner serves it over stdio) with FILES_DIR=$T/co, a checkout with a scratch file, a tracked-looking file, a file with a space in its name, a .git folder, a folder and two links
+mkdir -p "$T/co/sub" "$T/co/.git" "$T/ftok" "$T/lg"
+umask 077; bytes rand 16 > "$T/ftok/files.f1"; umask 022
+printf 'x\n' > "$T/co/scratch.txt"; printf 'x\n' > "$T/co/sub/tracked.txt"; printf 'x\n' > "$T/co/.git/config"; printf 'x\n' > "$T/co/with space.txt"; printf 'out\n' > "$T/outside.txt"
+# the links are made by git (the box has no ln): a link to a file outside the checkout, and a link to the folder sub
+git init -q "$T/lg"
+lb=$(printf '%s' "../outside.txt" | git -C "$T/lg" hash-object -w --stdin)
+ld=$(printf '%s' "sub" | git -C "$T/lg" hash-object -w --stdin)
+git -C "$T/lg" --work-tree="$T/co" update-index --add --cacheinfo "120000,$lb,link.txt"
+git -C "$T/lg" --work-tree="$T/co" update-index --add --cacheinfo "120000,$ld,linkdir"
+git -C "$T/lg" --work-tree="$T/co" checkout-index -f link.txt linkdir
+FILES_DIR=$T/co PATH=$T/bin "$MCPBIN" serve http --tools "$here/file-tool.hibr" --listen 127.0.0.1:$((port + 13)) --tokens "$T/ftok" --call-timeout 30 --state "${XDG_RUNTIME_DIR:-/tmp}/ft$$" > "$T/files.log" 2>&1 &
+PIDS+=($!)
+sleepms 1000
+declare -g fh ft fe
+fh := mcpc_open "http://127.0.0.1:$((port + 13))/mcp" -t "$T/ftok/files.f1" -n test
+# fdel PATH: calls the tool; ft is its text, fe true when it refused
+fdel() { local p=$1; ft := mcpc_text "$fh" file_delete "{\"path\":\"$p\"}"; fe=$MCPC_ISERR; }
+fdel "scratch.txt"
+check "70 a plain file in the checkout is deleted" '[[ $fe == false && ! -e "$T/co/scratch.txt" ]]' "$ft"
+fdel "sub/tracked.txt"
+check "70 a file in a folder is deleted, and the folder stays" '[[ $fe == false && ! -e "$T/co/sub/tracked.txt" && -d "$T/co/sub" ]]' "$ft"
+fdel "with space.txt"
+check "70 a file with a space in its name is deleted" '[[ $fe == false && ! -e "$T/co/with space.txt" ]]' "$ft"
+fdel "$T/co/sub/../scratch2.txt"
+check "70 a path with .. is refused" '[[ $fe == true ]]' "$ft"
+fdel "../outside.txt"
+check "70 a path outside the checkout is refused and the file stays" '[[ $fe == true && -e "$T/outside.txt" ]]' "$ft"
+fdel "$T/outside.txt"
+check "70 a full path outside the checkout is refused and the file stays" '[[ $fe == true && -e "$T/outside.txt" ]]' "$ft"
+fdel ".git/config"
+check "70 a file in .git is refused" '[[ $fe == true && -e "$T/co/.git/config" ]]' "$ft"
+fdel "sub"
+check "70 a folder is refused" '[[ $fe == true && -d "$T/co/sub" ]]' "$ft"
+fdel "link.txt"
+check "70 a link is refused and its target stays" '[[ $fe == true && -L "$T/co/link.txt" && -e "$T/outside.txt" ]]' "$ft"
+printf 'y\n' > "$T/co/sub/again.txt"
+fdel "linkdir/again.txt"
+check "70 a file reached through a linked folder is refused" '[[ $fe == true && -e "$T/co/sub/again.txt" ]]' "$ft"
+fdel "nothing-here.txt"
+check "70 a file that is not there is refused" '[[ $fe == true ]]' "$ft"
+mcpc_close "$fh"
 
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'

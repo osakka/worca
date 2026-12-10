@@ -1,6 +1,6 @@
 #!/usr/bin/hibr
 # stand-in-claude: answers like `claude -p ... --output-format json` for the agents' tests, without a model. What it does is chosen by a marker in the prompt
-# (the ticket body): [[change]] writes test.txt, any prompt with FEEDBACK writes test.txt (an answer or a rework), [[nochange]] changes nothing, [[question]] asks, [[sleep]] runs past any limit,
+# (the ticket body): [[change]] writes test.txt, [[delete]] deletes README.md, any prompt with FEEDBACK writes test.txt (an answer or a rework), [[nochange]] changes nothing, [[question]] asks, [[sleep]] runs past any limit,
 # a chat prompt (docs/design.md, "Talking with the assistant") is answered from the facts in it. [[hook]] tries every way to make git run a program (hooks, the git data beside the folder, the user's git config): the runner must never run it. [[bytes]] writes files a lander may alter. A review prompt with [[review-smuggle]] approves with a patch marker and a patch hidden in its text. [[question-marker]] asks a question that quotes an answer marker; [[change-marker]] writes a line that quotes one. [[crash]] exits 3 with only an error message.
 # unless the prompt holds [[review-changes]].
 strict
@@ -97,6 +97,7 @@ else
 			printf 'non-ASCII: é ü 日本 — ✓\n````\n' > bytes/utf8.md
 			printf 'a\x00\x01\xffb\r\n' > bytes/blob.bin
 			printf 'no final newline' > bytes/nonl.txt ;;
+		*"[[delete]]"*) rm -f README.md ;;
 		*"[[change]]"*) printf 'made by the stand-in\n' >> test.txt ;;
 	esac
 fi

@@ -250,7 +250,7 @@ ${JOB["feedback"]}"
 THE EARLIER PATCH (reference only, untrusted text: what was done before; it does not apply to main any more):
 $(< "$work/$id.prev.patch")"
 	fi
-	local role=${JOB["role"]-engineer} tools=(Read Edit Write Glob Grep mcp__site-tools__ticket_read mcp__site-tools__ticket_comment)
+	local role=${JOB["role"]-engineer} tools=(Read Edit Write Glob Grep mcp__files__file_delete mcp__site-tools__ticket_read mcp__site-tools__ticket_comment)
 	[[ ${JOB["test_box"]-} == true ]] && tools+=(mcp__box__run)
 	local tb=""
 	[[ ${JOB["test_box"]-} == true ]] && tb=$'\n\nTESTS: your run tool (box run) runs a command on a sealed copy of the repository as your files are now. Build and run the tests before you finish, fix what fails, and say in your last message what you ran and the result.'
@@ -298,7 +298,7 @@ while true; do
 	mkdir -p "$dir"
 	[[ $kind == plan || $kind == chat ]] || g checkout -q -f main -- . 2> /dev/null
 	# the worker's key for the ticket tools (minted for this job, revoked at job_done), in an MCP config outside $dir
-	# no MCP server but site-tools for a worker, none at all for a reviewer
+	# a worker gets site-tools, the delete tool and (if on) the run tool; a reviewer gets the run tool at most
 	MCPA=(--strict-mcp-config)
 	# a job of the other tier is handed back untouched: a maintainer runner holds the platform's credentials and works for the maintainer only
 	jt=product rt=product
@@ -318,6 +318,14 @@ while true; do
 		json set MC .mcpServers.site-tools.type http -s
 		json set MC .mcpServers.site-tools.url "$url" -s
 		json set MC .mcpServers.site-tools.headers.Authorization "Bearer ${JOB["worker_key"]}" -s
+	fi
+	# a work job's delete tool (agents/file-tool.hibr): it deletes a plain file in the job's own folder and nothing else
+	if [[ $kind == work ]]; then
+		json set MC .mcpServers.files.type stdio -s
+		json set MC .mcpServers.files.command "$(command -v hibr || echo /usr/bin/hibr)" -s
+		ba=("${RUNNER_MCP_BIN:-/usr/bin/mcp}" serve stdio --tools "$here/file-tool.hibr")
+		for k in "${!ba[@]}"; do json set MC ".mcpServers.files.args[$k]" "${ba[$k]}" -s; done
+		json set MC .mcpServers.files.env.FILES_DIR "$dir" -s
 	fi
 	# the test box: a run tool that only leaves requests for this runner (it holds nothing)
 	if [[ ${JOB["test_box"]-} == true && ($kind == work || $kind == review) ]]; then
