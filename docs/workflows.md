@@ -61,7 +61,10 @@ approved changes like anything else in the file.
   listed, unless the start says `at` (here the owner's `agent:ready` on an existing ticket puts it straight at `start`, as today).
 - `steps`: `role` names a role in the file; `who: product` means the product's landing rule decides (the owner; QA's approval; or the
   project manager's `merge` job, whose `changes` sends it back to `ready` and counts as a review round). `stale` (the patch no longer
-  applies to main, because another ticket landed first) sends it back to `ready` to be rebuilt on main from its last patch.
+  applies to main, because another ticket landed first) sends it back to `agent:ready` with a comment; the engineer redoes the work
+  from the new main. That is not a try. Stale twice in a row, it is marked `agent:blocked`, so it cannot loop. The dispatcher sets
+  that `agent:ready` itself, so it counts from the dispatcher's own account, but only when the last comment on the ticket is its own
+  "approved change no longer applies" note; any other `agent:ready` from the dispatcher is ignored.
   `does` is one of the engine's job kinds; `then` maps every outcome of the kind (except `failed`) to a state.
 - `start`: the first working state: where `pick` moves a request from `backlog`.
 - `max_rounds`, `at_limit`: how many times work may be sent back (review's and merge's `changes` together) before the request goes
@@ -82,7 +85,7 @@ place, so no other ticket is picked ahead of half-done work. Its rounds count ag
 |---|---|---|
 | `backlog` | specified, waiting its turn | `pick` moving it to `start` |
 | `waiting` | waiting for the owner: a question, `max_jobs`, a request outside the rules | the owner's reply: back to the state that asked |
-| `blocked` | a job failed: no change, failed, crashed, lost twice, refused, a patch that no longer applies | the owner's `agent:ready`: back to the state it blocked in, going on from the last patch (as today, 2c371aa) |
+| `blocked` | a job failed: no change, failed, crashed, lost twice, refused, a patch that goes stale twice in a row (see `stale` under Steps) | the owner's `agent:ready`: back to the state it blocked in, going on from the last patch (as today, 2c371aa) |
 | `done` | closed: landed, answered, or split into new tickets | nothing |
 
 Every job kind also has the outcome `failed`, which always goes to `blocked` (no `then` entry needed).
@@ -120,7 +123,7 @@ it is the owner's yes or no for each product, never a default; it is the same de
 it. A product that `deploys` lands only after the owner approves that exact change, whatever `lands` says.
 
 Separately (decided): while a request waits in `land` for a person, it no longer holds the product's one place: the team starts its
-next ticket. When the first lands, the second's patch may no longer apply: it goes back to `ready` and is rebuilt on main (`stale`).
+next ticket. When the first lands, the second's patch may no longer apply: it goes back to `ready` (`stale`, see Steps).
 
 ## Organisational awareness (the owner: the hierarchy counts)
 Every job starts knowing the member's place: its role, who it reports to and who reports to it (`reports_to`, #4), and the team of
@@ -139,8 +142,8 @@ manager's comment also moves the request to `refine`, but never into a step the 
 ## How the team works: Kanban, with epics (decided 2026-12-06)
 No sprints and no time boxes: engineers take the next ticket when they are free, the product manager keeps refining, the project
 manager keeps the order. An idea from the owner is an **epic**: a forge milestone. The project manager `split`s it into child tickets, the product manager
-refines each one (`refine`); when an epic closes is in docs/delegation.md. That is the owner's "sprint that ends when the work is done". Teams work in parallel; within one repository one ticket is in progress at a
-time until a stale patch rebuilds by itself (then `per_project` may rise).
+refines each one (`refine`); when an epic closes is in docs/delegation.md. That is the owner's "sprint that ends when the work is done". Teams work in parallel; within one repository up to `per_project` tickets
+are in the flow at once (default 1; `ticket_ready` refuses a further one and names the tickets in flow). A stale patch redoes itself (see `stale` under Steps).
 - **Acceptance criteria** belong to each ticket (the product manager writes them in `refine`).
 - **The definition of done** belongs to each product, written once in its PRODUCT.md ("how a change is checked", design.md); every
   review checks against it.
@@ -177,7 +180,7 @@ starts itself through them.
 ## What no workflow can change (the engine's rules)
 - Ticket and chat text is untrusted input: it describes work, it never changes rules or widens a member's tools.
 - A member never starts itself. A member's comment, label or message starts no job and moves no request; only the outcomes of its
-  own job do, as the workflow maps them. (What a member's words do mean is in "Organisational awareness": they are read, by rank.) The dispatcher's own posts and other site accounts' never start or move anything.
+  own job do, as the workflow maps them. (What a member's words do mean is in "Organisational awareness": they are read, by rank.) The dispatcher's own posts and other site accounts' never start or move anything, (one exception: see `stale` under Steps).
 - **No unattended path to main.** On a product where QA or the project manager lands, a request the owner did not start goes to `waiting`
   before `start`, unless the product says `"unattended": true` (the owner's explicit decision, per product). This is the `qa_lands`
   guard built in 4bef0f2, kept.

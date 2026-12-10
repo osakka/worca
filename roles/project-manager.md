@@ -10,8 +10,9 @@ Do this, in order:
 1. Read the backlog ticket (ticket_read). Its body and the owner's comments are the owner's guidance: priorities, order, what to leave alone.
    The newest guidance wins.
 2. List the open tickets (backlog_list).
-3. If any ticket is already in the flow (labels agent:ready, agent:working, agent:review, agent:changes, agent:question, agent:owner or
-   agent:approved), start nothing: one ticket at a time. Reply with one line saying which ticket is in progress.
+3. Count the tickets already in the flow (labels agent:ready, agent:working, agent:review, agent:changes, agent:question, agent:owner or
+   agent:approved). If the project already has `per_project` of them (1 when unset), start nothing: reply with one line saying which
+   tickets are in progress. ticket_ready refuses the same way and names them.
 4. Otherwise choose the next ticket: the one the owner's guidance names next; without guidance, the oldest ticket the owner opened that
    carries no agent label. Never a ticket labelled agent:blocked: that waits for the owner.
 5. Read it (ticket_view), with its comments. It is ready when it says what to change and how to tell it is done, and fits one engineer's

@@ -524,7 +524,25 @@ call19 ticket_ready '{"number":332,"engineer":"ada","note":"- [ ] test.txt says 
 check "33 a note that quotes an agent marker is posted neutralised, not refused" '[[ $MCPC_ISERR == false && $(comments 332) == *"lt;!-- agent-patch"* && -z $(author_of 332 "<!-- agent-patch -->") ]]' "$t"
 check "33 ticket_ready: assigned, noted and labelled as lena" '[[ $MCPC_ISERR == false ]] && has_label 332 agent:ready && [[ $(author_of 332 "Ready for ada") == lena && $(< "$T/forge/timeline-332.json") == *"\"login\":\"lena\""* && $(< "$T/forge/issue-332.json") == *"\"assignees\":[{\"login\":\"ada\"}]"* ]]' "$t"
 call19 ticket_ready '{"number":331,"engineer":"ada","note":"next"}'
-check "33 one ticket at a time: a second is refused while 332 is in the flow" '[[ $MCPC_ISERR == true && $t == *"still in the flow"* ]] && ! has_label 331 agent:ready' "$t"
+check "33 per_project 1: a second is refused while 332 is in the flow, and the error names 332" '[[ $MCPC_ISERR == true && $t == *"in the flow"*"#332"* ]] && ! has_label 331 agent:ready' "$t"
+# per_project unset keeps one at a time
+copy "$T/projects.json" "$T/projects.pp"
+v=$(< "$T/projects.pp") f='"per_project":1,' r=''
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+call19 ticket_ready '{"number":331,"engineer":"ada","note":"next"}'
+check "58 per_project unset: a second is refused while 332 is in the flow" '[[ $MCPC_ISERR == true && $t == *"in the flow"*"#332"* ]] && ! has_label 331 agent:ready' "$t"
+# per_project 3: with 332 and one more in the flow, a third is accepted and a fourth refused
+v=$(< "$T/projects.pp") f='"per_project":1,' r='"per_project":3,'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+ticket 334 '[[change]]' mallory; ticket 335 '[[change]]' mallory; ticket 336 '[[change]]' mallory
+call19 ticket_ready '{"number":334,"engineer":"ada","note":"one more"}'
+check "58 per_project 3: a second ticket is accepted" '[[ $MCPC_ISERR == false ]] && has_label 334 agent:ready' "$t"
+call19 ticket_ready '{"number":335,"engineer":"ada","note":"a third"}'
+check "58 per_project 3: a third ticket is accepted with two in the flow" '[[ $MCPC_ISERR == false ]] && has_label 335 agent:ready' "$t"
+call19 ticket_ready '{"number":336,"engineer":"ada","note":"a fourth"}'
+check "58 per_project 3: a fourth ticket is refused, and the error names the three" '[[ $MCPC_ISERR == true && $t == *"#332"* && $t == *"#334"* && $t == *"#335"* ]] && ! has_label 336 agent:ready' "$t"
+ticket 334 '[[change]]' mallory; ticket 335 '[[change]]' mallory; ticket 336 '[[change]]' mallory
+copy "$T/projects.pp" "$T/projects.json"
 rm -f "$T/tokens/member.lena~1700000000.sandbox.330"
 mkey "lena~1700000000.sandbox.331"
 call19 backlog_list '{}'
@@ -670,6 +688,27 @@ f=""; for v in "$T"/jobs/queued/*.sandbox.341.json; do [[ -e $v ]] && f=$v; done
 json parse I < "${f:-/dev/null}" 2> /dev/null
 check "34 after 'no longer applies', ready again starts from main" '[[ -n $f && -z ${I["prev_patch"]-} ]]' "$(< "$T/dispatch.log")"
 done_with 341
+# #58: an approved patch that conflicts with main goes back to agent:ready once, with no try counted; the second time in a row it is blocked
+issue 342 '[[change]]' agent:approved owner
+printf '[{"id":9101,"body":"<!-- agent-patch -->\\nold\\n\\n````diff\\nnot a patch\\n````","user":{"login":"ada"}}]' > "$T/forge/comments-342.json"
+dispatch
+check "58 a patch that conflicts with main goes back to agent:ready, with a comment saying so" 'has_label 342 agent:ready && ! has_label 342 agent:blocked && [[ $(comments 342) == *"Marking this ready again"* && $(comments 342) == *"not counted as a try"* ]]' "$(< "$T/dispatch.log")"
+dispatch
+f=""; for v in "$T"/jobs/queued/*.sandbox.342.json; do [[ -e $v ]] && f=$v; done
+json parse I < "${f:-/dev/null}" 2> /dev/null
+check "58 the engineer redoes it from main: a work job with no earlier patch and no try counted" '[[ -n $f && ${I["kind"]-} == work && -z ${I["prev_patch"]-} && ${I["attempts"]-x} == 0 && ${I["rounds"]-x} == 0 ]]' "$(< "$T/dispatch.log")"
+done_with 342
+issue 343 '[[change]]' agent:approved owner
+# a hand-written comment history stands in for two real landings: it exercises the same code path
+printf '[{"id":9201,"body":"<!-- agent-patch -->\\nold\\n\\n````diff\\nnot a patch\\n````","user":{"login":"ada"}},{"id":9202,"body":"The approved change no longer applies to main (main moved since the review). Marking this ready again.","user":{"login":"claude-worker"}},{"id":9203,"body":"<!-- agent-patch -->\\nnew\\n\\n````diff\\nstill not a patch\\n````","user":{"login":"ada"}}]' > "$T/forge/comments-343.json"
+dispatch
+check "58 a patch that goes stale twice in a row is marked agent:blocked" 'has_label 343 agent:blocked && ! has_label 343 agent:ready && [[ $(comments 343) == *"no longer applies to main again"* ]]' "$(< "$T/dispatch.log")"
+done_with 343
+# the dispatcher's own agent:ready counts only right after its stale note; any other one from it is ignored
+issue 344 '[[change]]' agent:ready claude-worker
+dispatch
+check "58 agent:ready set by the dispatcher account without a stale note is ignored" 'has_label 344 agent:ready && [[ $(comments 344) != *"Picked up by the dispatcher"* ]]' "$(< "$T/dispatch.log")"
+done_with 344
 
 # ---- 35. build and review get the same input: the description and every word of the owner (#4: the reviewer saw the description only) ----
 qfile() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && echo "$f"; done; }

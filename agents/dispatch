@@ -20,7 +20,7 @@ need fetch
 need sys
 declare -g live=0 once=0 interval JB_TOKEN SITE_FORGE owner worker pk now
 declare -ga pa
-declare -gA C T CM PI SC BS BO OWS
+declare -gA C T CM LS PI SC BS BO OWS
 # the ticket being handled: its first assignee (jb_pick prefers it)
 declare -g ASSIGNEE=""
 for a in "$@"; do case $a in --live) live=1 ;; --once) once=1 ;; esac; done
@@ -222,7 +222,7 @@ setter() {
 # said to the worker since it last spoke (review text, owner's words)
 # CSPEC: every word of the owner and of the project's project manager on the ticket, oldest first; build and review are both given it with the
 # description (spec), so the reviewer judges against exactly what the engineer was told (#4: it saw the description only)
-declare -g CTOTAL CBASE CTIN CTOUT CPATCH CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CQN
+declare -g CSTALE CTOTAL CBASE CTIN CTOUT CPATCH CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CQN
 # add_tokens COMMENT: the tokens a patch note or a review comment reports ("Tokens: N in, R cache read, W cache write, M out") join CTIN and CTOUT
 add_tokens() {
 	local tk tin tout
@@ -232,12 +232,21 @@ add_tokens() {
 	[[ -n $tout && -z ${tout//[0-9]/} ]] && CTOUT=$((CTOUT + tout))
 	return 0
 }
+# last_is_stale REPO NUM: the last comment is the dispatcher's own "approved change no longer applies" note (the only agent:ready it may set itself)
+last_is_stale() {
+	local n
+	jb_api GET "/repos/$1/issues/$2/comments?limit=100"
+	json parse LS "$JB_RB"
+	n := json len LS .
+	(( n > 0 )) || return 1
+	[[ ${LS[$((n - 1))]["user"]["login"]-} == "$worker" && ${LS[$((n - 1))]["body"]-} == "The approved change no longer applies"* ]]
+}
 scan_comments() {
 	local repo=$1 num=$2 n i cb login
 	jb_api GET "/repos/$repo/issues/$num/comments?limit=100"
 	json parse CM "$JB_RB"
 	n := json len CM .
-	CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CQN=0
+	CSTALE=0 CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CQN=0
 	for ((i = 0; i < n; i++)); do
 		cb=${CM[$i]["body"]}
 		login=${CM[$i]["user"]["login"]-}
@@ -268,7 +277,12 @@ ${cb#*<!-- agent-escalate -->}
 $cb
 "; continue; fi
 		# the last patch no longer applies to main (at landing, or when a rework started from it): ready again redoes the work from main
-		if [[ $login == "$worker" && ( $cb == "The approved change no longer applies"* || $cb == *"the earlier patch no longer applies to main"* ) ]]; then CPATCH=""; continue; fi
+		# CSTALE: how many times in a row the approved patch went stale at landing; the comment that blocks it ends the run
+		if [[ $login == "$worker" ]]; then
+			if [[ $cb == "The approved change no longer applies to main again"* ]]; then CSTALE=0 CPATCH=""; continue
+			elif [[ $cb == "The approved change no longer applies"* ]]; then CSTALE=$((CSTALE + 1)) CPATCH=""; continue
+			elif [[ $cb == *"the earlier patch no longer applies to main"* ]]; then CPATCH=""; continue; fi
+		fi
 		# a marker counts only at the very start of a comment and only from a member whose role writes it, on this repo (site-tools writes it there, as that
 		# member; its note tool and job_done refuse text carrying one): anywhere else, or from anyone else, it is plain text
 		if [[ $cb == "<!-- agent-patch -->"* ]] && jb_works_on "$login" "$repo" "$(jb_worker "$repo")"; then
@@ -393,7 +407,7 @@ lg() {
 }
 # land the reviewed patch on main with git: main fetched with no files checked out, the patch applied to the index exactly as written (CR, trailing
 # spaces and binary kept; the forge's diffpatch strips them), one commit, pushed as the worker account. A push refused because main moved is tried
-# again next pass; a patch that no longer applies blocks the ticket.
+# again next pass; a patch that no longer applies sends the ticket back to agent:ready once (no try counted) and blocks it the second time in a row.
 declare -g LD
 land() {
 	local repo=$1 num=$2 title=$3 tree commit
@@ -405,12 +419,21 @@ land() {
 	fi
 	lg read-tree main
 	if ! lg apply --cached "$LD.patch" 2> "$LD.err"; then
-		jb_comment "$repo" "$num" "The approved change no longer applies to main (main moved since the review). Marking this blocked: set agent:ready again to redo it.
+		if (( CSTALE == 0 )); then
+			jb_comment "$repo" "$num" "The approved change no longer applies to main (main moved since the review). Marking this ready again: the engineer redoes the work from the new main. This is not counted as a try.
 
 \`\`\`
 $(< "$LD.err")
 \`\`\`"
-		jb_setlabel "$repo" "$num" agent:approved agent:blocked
+			jb_setlabel "$repo" "$num" agent:approved "${JB_CFG["ready_label"]}"
+		else
+			jb_comment "$repo" "$num" "The approved change no longer applies to main again (the second time in a row). Marking this blocked: set agent:ready again to redo it.
+
+\`\`\`
+$(< "$LD.err")
+\`\`\`"
+			jb_setlabel "$repo" "$num" agent:approved agent:blocked
+		fi
 		jb_metric agent_job_outcome "project=$proj" kind=land outcome=failed
 		rm -rf "$LD" "$LD.index" "$LD.patch" "$LD.err"
 		return 0
@@ -772,8 +795,8 @@ pass() {
 			[[ -n $act ]] || continue
 			who=$(setter "$repo" "$num" "$act")
 			if [[ $act == "${JB_CFG["ready_label"]}" ]]; then
-				# agent:ready counts from the owner, or from the project's project manager (a member whose role may call ticket_ready, on this repo)
-				[[ $who == "$owner" ]] || { [[ -n $bl ]] && jb_may "$who" ticket_ready && jb_works_on "$who" "$repo"; } || { echo "  $proj #$num: $act set by '${who:-unknown}' (not the owner or the project manager): ignored"; continue; }
+				# agent:ready counts from the owner, from the dispatcher itself only right after its own stale-patch note (the last comment), or from the project's project manager (a member whose role may call ticket_ready, on this repo)
+				[[ $who == "$owner" ]] || { [[ $who == "$worker" ]] && last_is_stale "$repo" "$num"; } || { [[ -n $bl ]] && jb_may "$who" ticket_ready && jb_works_on "$who" "$repo"; } || { echo "  $proj #$num: $act set by '${who:-unknown}' (not the owner or the project manager): ignored"; continue; }
 			elif [[ $act == agent:approved ]] && jb_owner_lands "$proj"; then
 				# agent:approved on a repo where only the owner lands counts only from the owner
 				[[ $who == "$owner" ]] || { echo "  $proj #$num: $act set by '${who:-unknown}' (not the owner): ignored"; continue; }
