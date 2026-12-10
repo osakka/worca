@@ -234,6 +234,10 @@ The web UI still has its own copy of the label order (`wc_state`, `WC_BOARD_COLU
 metric with its labels, type and meaning, and the `label_rules` that put a ticket in a state (in order, the first that fits; `board_state` in
 `agents/dispatch` only walks them). The dashboard is generated from it (`agents/dashboard.lib`): a row per catalogue row, a panel per metric; the
 project list is read from `agent_tickets`, so a product with tickets and no jobs shows; a metric not yet emitted shows "no data".
+A catalogue metric may also carry a `headline` list (a tile of the first row, "Now") and a `summaries` list (the second row); nothing else is placed.
+Each entry has a `title` and a `show`: `now`, `max now`, `increase 24h`, `per hour`, `total` (all time) or `average 24h`; and, when it needs them,
+`by` (a label to split by), `where` (`label=value,label=value`), `in_flow` (only the states in the flow) and `of` (a gauge shown beside it, for the cap).
+`show` must fit the metric's type; the generator refuses one that does not, and `agents/tests/run` checks that each `of` is a catalogue metric.
 The board reaches Grafana as a file: the site's Grafana builds it from the Worca package at start (it runs `agents/dashboard json` into its `Worca` folder),
 so the board changes with each Worca release and the dispatcher holds no Grafana token. `agents/dashboard json` prints that JSON.
 `agents/dashboard docs-into docs/design.md` makes the list below. To add or rename a metric, change the catalogue and run that command;

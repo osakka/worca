@@ -1458,7 +1458,7 @@ bare_panels() {
 	echo "$c"
 }
 cat54=$(< "$here/metrics.json")
-o='"agent_capacity"' n='"agent_slots"'
+o='{"name": "agent_capacity"' n='{"name": "agent_slots"'
 printf '%s\n' "${cat54/"$o"/"$n"}" > "$T/metrics-renamed.json"
 o='{"title": "The queue", "metrics": [' n='{"title": "The queue", "metrics": [{"name": "agent_extra", "type": "gauge", "labels": [], "meaning": "extra"},'
 printf '%s\n' "${cat54/"$o"/"$n"}" > "$T/metrics-added.json"
@@ -1491,6 +1491,61 @@ check "54 the test sees a label rule that gives a state the catalogue lacks" '! 
 check "54 the catalogue holds no coordinates and no state lists" '[[ $typed == 0 ]]'
 check "54 the project list is read from agent_tickets (a product with tickets and no jobs shows)" '[[ $vproj == 1 ]]'
 check "54 no panel makes up a value: none uses vector, each says no data when empty" '[[ $(bare_panels) == 0 && $dash54 != *vector* && $cat54 != *vector* ]]'
+
+# ---- 60. the headline row and the summaries are made from the catalogue ----
+# headlines_match CATALOGUE: 0 when every headline and summary entry of the catalogue is on a catalogue metric, and every "of" names a catalogue metric; says what differs
+headlines_match() {
+	local r m i k n nm ok=0 s
+	declare -A have
+	json parse CJ < "$1"
+	while IFS= read -r s; do [[ -n $s ]] && have[$s]=1; done <<< "$(dashc "$1" series)"
+	for ((r = 0; r < $(json len CJ .rows); r++)); do
+		nm=$(json len CJ ".rows[$r].metrics")
+		for ((m = 0; m < nm; m++)); do
+			for k in headline summaries; do
+				n=$(json len CJ ".rows[$r].metrics[$m].$k" 2> /dev/null) || n=0
+				for ((i = 0; i < n; i++)); do
+					[[ -n ${CJ[rows][$r][metrics][$m][$k][$i][of]-} && -z ${have[${CJ[rows][$r][metrics][$m][$k][$i][of]-}]-} ]] && { echo "a headline names a metric that is not in the catalogue: ${CJ[rows][$r][metrics][$m][$k][$i][of]}"; ok=1; }
+				done
+			done
+		done
+	done
+	return $ok
+}
+# first_row_tiles: the number of stat panels right after the first row panel, and whether the first panel is a row
+first_row_tiles() {
+	local i n c=0
+	json parse DJ "$(dashc "$here/metrics.json" json)"
+	n=$(json len DJ .panels)
+	[[ $(json get DJ ".panels[0].type") == row ]] || { echo "no row first"; return; }
+	for ((i = 1; i < n; i++)); do
+		[[ $(json get DJ ".panels[$i].type") == stat ]] || break
+		c=$((c + 1))
+	done
+	echo "$c"
+}
+# how many stat and bargauge panels have no noValue text
+bare_views() {
+	local i n c=0 t
+	json parse DJ "$(dashc "$here/metrics.json" json)"
+	n=$(json len DJ .panels)
+	for ((i = 0; i < n; i++)); do
+		t=$(json get DJ ".panels[$i].type")
+		[[ $t == stat || $t == bargauge ]] || continue
+		[[ $(json get DJ ".panels[$i].fieldConfig.defaults.noValue") == "no data" ]] || c=$((c + 1))
+	done
+	echo "$c"
+}
+tiles60=$(first_row_tiles)
+check "60 the first row has the seven tiles, each a stat panel made from the catalogue" '[[ $tiles60 == 7 ]]'
+check "60 every headline and summary of the catalogue is on a metric of the catalogue" 'headlines_match "$here/metrics.json"'
+check "60 the test sees a headline that names a metric the catalogue lacks" '! headlines_match "$T/metrics-renamed.json" > /dev/null'
+w1='agent_job_outcome_total{project=~\"$project\",kind=\"land\",outcome=\"landed\"}[24h]'
+w2='kind=\"review\",outcome=\"changes\"'
+w3='sum(agent_capacity)'
+w4='max (agent_owner_waiting_oldest_seconds'
+check "60 the tiles ask for what the catalogue says: landed and sent back from the outcome counter, the cap beside the working count, the oldest as a maximum" '[[ $dash54 == *"$w1"* && $dash54 == *"$w2"* && $dash54 == *"$w3"* && $dash54 == *"$w4"* ]]'
+check "60 each summary view says no data when empty" '[[ $(bare_views) == 0 ]]'
 
 echo "$passes passed, $fails failed (logs in $T)"
 (( fails == 0 ))

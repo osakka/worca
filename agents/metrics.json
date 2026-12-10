@@ -1,5 +1,5 @@
 {
-  "dashboard": {"uid": "worca-agents", "title": "Worca agents", "project_from": "agent_tickets"},
+  "dashboard": {"uid": "worca-agents", "title": "Worca agents", "project_from": "agent_tickets", "headline_row": "Now", "summaries_row": "Summaries"},
   "states": [
     {"name": "backlog", "flow": false, "meaning": "no agent label: not yet in the flow"},
     {"name": "ready", "flow": true, "meaning": "marked agent:ready, waiting for a job"},
@@ -25,21 +25,36 @@
   "rows": [
     {"title": "The board", "metrics": [
       {"name": "agent_tickets", "type": "gauge", "labels": ["project", "state"], "state_label": "state",
-       "meaning": "how many open tickets are in each state; all states are pushed every pass, zero included. Only the first 50 open tickets a read lists (oldest first) are counted, so with 50 or more open tickets it undercounts"},
+       "meaning": "how many open tickets are in each state; all states are pushed every pass, zero included. Only the first 50 open tickets a read lists (oldest first) are counted, so with 50 or more open tickets it undercounts",
+       "summaries": [
+         {"title": "Open tickets in the flow, by project", "show": "now", "by": "project", "in_flow": true},
+         {"title": "Waiting on you, by project", "show": "now", "by": "project", "where": "state=owner"},
+         {"title": "Backlog, by project", "show": "now", "by": "project", "where": "state=backlog"}]},
       {"name": "agent_ticket_moves", "type": "counter", "labels": ["project", "from", "to"],
        "meaning": "+1 when a ticket's state differs from its last pass; from=new when the ticket was not there before, to=closed when it is no longer open (not counted when the list is full at 50 tickets). The last state of each ticket is kept in $SITE_JOBS/board-seen; the first run with no such file only records, and moves are kept only with --live"},
       {"name": "agent_owner_waiting", "type": "gauge", "labels": ["project"],
-       "meaning": "the tickets in state owner"},
+       "meaning": "the tickets in state owner",
+       "headline": [{"title": "Waiting on you now", "show": "now"}]},
       {"name": "agent_owner_waiting_oldest_seconds", "type": "gauge", "labels": ["project"], "unit": "s",
-       "meaning": "the age of the oldest ticket in state owner, counted from the pass where the dispatcher first saw it there (0 when none)"},
+       "meaning": "the age of the oldest ticket in state owner, counted from the pass where the dispatcher first saw it there (0 when none)",
+       "headline": [{"title": "Oldest waiting on you", "show": "max now"}]},
       {"name": "worca_owner_touch", "type": "counter", "labels": ["project", "reason"],
-       "meaning": "each time the owner is needed, and why (docs/delegation.md)"}
+       "meaning": "each time the owner is needed, and why (docs/delegation.md)",
+       "headline": [{"title": "Questions to you, last 24 h", "show": "increase 24h", "where": "reason=question"}]}
     ]},
     {"title": "Jobs", "metrics": [
       {"name": "agent_job_outcome", "type": "counter", "labels": ["project", "kind", "outcome"],
-       "meaning": "how each job ended"},
+       "meaning": "how each job ended",
+       "headline": [
+         {"title": "Landed, last 24 h", "show": "increase 24h", "where": "kind=land,outcome=landed"},
+         {"title": "Reviews sent back, last 24 h", "show": "increase 24h", "where": "kind=review,outcome=changes"}],
+       "summaries": [
+         {"title": "Landings per hour, by project", "show": "per hour", "by": "project", "where": "kind=land,outcome=landed"},
+         {"title": "Work handed in per hour, by project", "show": "per hour", "by": "project", "where": "kind=work,outcome=committed"},
+         {"title": "Landed in all, by project", "show": "total", "by": "project", "where": "kind=land,outcome=landed"}]},
       {"name": "agent_job_seconds", "type": "summary", "labels": ["project", "kind"], "unit": "s",
-       "meaning": "how long a job took, from taken to handed back (the panel shows the average)"},
+       "meaning": "how long a job took, from taken to handed back (the panel shows the average)",
+       "summaries": [{"title": "Average job length, last 24 h, by kind", "show": "average 24h", "by": "kind"}]},
       {"name": "agent_tokens_in", "type": "counter", "labels": ["project", "kind"],
        "meaning": "input tokens the jobs reported, not counting the cache"},
       {"name": "agent_tokens_cache_read", "type": "counter", "labels": ["project", "kind"],
@@ -47,7 +62,10 @@
       {"name": "agent_tokens_cache_write", "type": "counter", "labels": ["project", "kind"],
        "meaning": "input tokens the jobs wrote to the cache"},
       {"name": "agent_tokens_out", "type": "counter", "labels": ["project", "kind"],
-       "meaning": "output tokens the jobs reported"},
+       "meaning": "output tokens the jobs reported",
+       "summaries": [
+         {"title": "Tokens out per hour, by project", "show": "per hour", "by": "project"},
+         {"title": "Tokens out in all, by project", "show": "total", "by": "project"}]},
       {"name": "agent_rounds_capped", "type": "counter", "labels": ["project"],
        "meaning": "a ticket stopped because it used up its review rounds (docs/delegation.md)"}
     ]},
@@ -55,11 +73,13 @@
       {"name": "agent_queue_depth", "type": "gauge", "labels": [],
        "meaning": "jobs waiting for a runner"},
       {"name": "agent_running", "type": "gauge", "labels": [],
-       "meaning": "jobs a runner has taken"},
+       "meaning": "jobs a runner has taken",
+       "headline": [{"title": "Working now, and the cap", "show": "now", "of": "agent_capacity"}]},
       {"name": "agent_capacity", "type": "gauge", "labels": [],
        "meaning": "the most jobs that may run at once (projects.json max_concurrent)"},
       {"name": "agent_dispatcher_last_pass_seconds", "type": "timestamp", "labels": [],
-       "meaning": "when the dispatcher last ran a pass (the panel shows its age; it grows when the dispatcher is stuck)"}
+       "meaning": "when the dispatcher last ran a pass (the panel shows its age; it grows when the dispatcher is stuck)",
+       "headline": [{"title": "Since the dispatcher's last pass", "show": "now"}]}
     ]},
     {"title": "The test box", "metrics": [
       {"name": "agent_test_runs", "type": "counter", "labels": ["pool", "project", "kind"],

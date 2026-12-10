@@ -6,7 +6,7 @@
 # agents/dispatch). A metric not yet emitted has no series: its panel says "no data" (no value is made up).
 # Needs: json, and the caller's "strict". Call db_load first (env WORCA_METRICS: another catalogue, for tests; default agents/metrics.json beside the script).
 declare -gA DB_M
-declare -g DB_nst=0 DB_nr=0 DB_PID=0 DB_px=0 DB_py=0 DB_GP DB_PANELS="" DB_name DB_type DB_unit DB_meaning DB_LBL DB_HASP DB_EXPOSED
+declare -g DB_nst=0 DB_nr=0 DB_PID=0 DB_px=0 DB_sx=0 DB_py=0 DB_EXPR DB_GP DB_PANELS="" DB_name DB_type DB_unit DB_meaning DB_LBL DB_HASP DB_EXPOSED
 declare -ga DB_SER
 
 db_load() {
@@ -44,7 +44,8 @@ db_flow_states() {
 # the place of the next panel: two to a row, a row title across the full width
 db_place_row() {
 	(( DB_px )) && DB_py=$((DB_py + 8))
-	DB_px=0
+	(( DB_sx )) && DB_py=$((DB_py + 4))
+	DB_px=0 DB_sx=0
 	DB_GP="{\"h\":1,\"w\":24,\"x\":0,\"y\":$DB_py}"
 	DB_py=$((DB_py + 1))
 }
@@ -52,24 +53,87 @@ db_place_panel() {
 	DB_GP="{\"h\":8,\"w\":12,\"x\":$DB_px,\"y\":$DB_py}"
 	if (( DB_px )); then DB_px=0; DB_py=$((DB_py + 8)); else DB_px=12; fi
 }
+# a tile of the headline row: six to a row
+db_place_stat() {
+	DB_GP="{\"h\":4,\"w\":4,\"x\":$DB_sx,\"y\":$DB_py}"
+	DB_sx=$((DB_sx + 4))
+	if (( DB_sx >= 24 )); then DB_sx=0; DB_py=$((DB_py + 4)); fi
+}
 db_add() { DB_PANELS+="${DB_PANELS:+,
 }$1"; }
-# db_panel TITLE DESCRIPTION UNIT EXPR LEGEND
+# db_panel TITLE DESCRIPTION UNIT EXPR LEGEND [TYPE [EXPR2 LEGEND2]]: TYPE is timeseries (default), stat or bargauge; the last two ask for the value now, not a series
 db_panel() {
-	db_place_panel
+	local t=${6:-timeseries} inst="" tg
+	if [[ $t == stat ]]; then db_place_stat; else db_place_panel; fi
+	[[ $t == timeseries ]] || inst=',"instant":true'
 	DB_PID=$((DB_PID + 1))
-	db_add "{\"id\":$DB_PID,\"type\":\"timeseries\",\"title\":\"$(db_esc "$1")\",\"description\":\"$(db_esc "$2")\",\"datasource\":{\"type\":\"prometheus\",\"uid\":\"\${datasource}\"},\"gridPos\":$DB_GP,\"fieldConfig\":{\"defaults\":{\"noValue\":\"no data\"${3:+,\"unit\":\"$3\"}},\"overrides\":[]},\"targets\":[{\"refId\":\"A\",\"expr\":\"$(db_esc "$4")\",\"legendFormat\":\"$(db_esc "$5")\"}]}"
+	tg="{\"refId\":\"A\",\"expr\":\"$(db_esc "$4")\",\"legendFormat\":\"$(db_esc "$5")\"$inst}"
+	[[ -n ${7-} ]] && tg+=",{\"refId\":\"B\",\"expr\":\"$(db_esc "$7")\",\"legendFormat\":\"$(db_esc "${8-}")\"$inst}"
+	db_add "{\"id\":$DB_PID,\"type\":\"$t\",\"title\":\"$(db_esc "$1")\",\"description\":\"$(db_esc "$2")\",\"datasource\":{\"type\":\"prometheus\",\"uid\":\"\${datasource}\"},\"gridPos\":$DB_GP,\"fieldConfig\":{\"defaults\":{\"noValue\":\"no data\"${3:+,\"unit\":\"$3\"}},\"overrides\":[]},\"targets\":[$tg]}"
+}
+# db_row TITLE: a row title across the full width
+db_row() {
+	db_place_row
+	DB_PID=$((DB_PID + 1))
+	db_add "{\"id\":$DB_PID,\"type\":\"row\",\"title\":\"$(db_esc "$1")\",\"collapsed\":false,\"gridPos\":$DB_GP,\"panels\":[]}"
+}
+# db_view_expr NAME SHOW BY WHERE INFLOW STATE_LABEL: sets DB_EXPR (and DB_unit) for one summary of the metric db_metric just read.
+#   SHOW (the catalogue's "headline" or "summaries" entry): now, max now, increase 24h, per hour (increase over 1h), total (all time), average 24h (a summary)
+#   BY: a label to split by; WHERE: label=value,label=value; INFLOW: not empty to keep only the states in the flow (of STATE_LABEL)
+db_view_expr() {
+	local name=$1 by="" sel="" m="" p
+	local -a A
+	(( DB_HASP )) && m=',project=~"$project"'
+	[[ -n $3 ]] && by="by ($3) "
+	if [[ -n $4 ]]; then
+		IFS=, read -r -a A <<< "$4"
+		for p in "${A[@]}"; do m+=",${p%%=*}=\"${p#*=}\""; done
+	fi
+	[[ -n $5 ]] && m+=",$6=~\"$(db_flow_states)\""
+	[[ -n $m ]] && sel="{${m#,}}"
+	case "$2:$DB_type" in
+		"now:gauge") DB_EXPR="sum $by($name$sel)" ;;
+		"max now:gauge") DB_EXPR="max $by($name$sel)" ;;
+		"now:timestamp") DB_EXPR="time() - $name" DB_unit=s ;;
+		"increase 24h:counter") DB_EXPR="sum $by(increase(${name}_total$sel[24h]))" ;;
+		"per hour:counter") DB_EXPR="sum $by(increase(${name}_total$sel[1h]))" ;;
+		"total:counter") DB_EXPR="sum $by(${name}_total$sel)" ;;
+		"average 24h:summary") DB_EXPR="sum $by(increase(${name}_sum$sel[24h])) / sum $by(increase(${name}_count$sel[24h]))" ;;
+		*) echo "agents/dashboard: $name cannot show \"$2\" (it is a $DB_type)" >&2; return 1 ;;
+	esac
+}
+# db_views KEY ROWTITLE TYPE: a row of the entries named KEY ("headline" or "summaries") in the catalogue, one panel each (no row when there is none).
+# An entry: title, show, and optionally by, where, in_flow, of (a gauge to show beside it, for example agent_capacity). TYPE is the panel type; a "per hour" summary is a series.
+db_views() {
+	local r m n nm i opened=0 t ty of
+	for ((r = 0; r < DB_nr; r++)); do
+		nm=$(json len DB_M ".rows[$r].metrics")
+		for ((m = 0; m < nm; m++)); do
+			n=$(json len DB_M ".rows[$r].metrics[$m].$1" 2> /dev/null) || n=0
+			(( n )) || continue
+			db_metric "$r" "$m" || return 1
+			for ((i = 0; i < n; i++)); do
+				t=${DB_M[rows][$r][metrics][$m][$1][$i][title]}
+				db_view_expr "$DB_name" "${DB_M[rows][$r][metrics][$m][$1][$i][show]}" "${DB_M[rows][$r][metrics][$m][$1][$i][by]-}" "${DB_M[rows][$r][metrics][$m][$1][$i][where]-}" "${DB_M[rows][$r][metrics][$m][$1][$i][in_flow]-}" "${DB_M[rows][$r][metrics][$m][state_label]-}" || return 1
+				(( opened )) || { db_row "$2"; opened=1; }
+				ty=$3
+				[[ ${DB_M[rows][$r][metrics][$m][$1][$i][show]} == "per hour" ]] && ty=timeseries
+				of=${DB_M[rows][$r][metrics][$m][$1][$i][of]-}
+				db_panel "$t" "$DB_meaning" "$DB_unit" "$DB_EXPR" "$(db_legend "${DB_M[rows][$r][metrics][$m][$1][$i][by]-}")" "$ty" ${of:+"sum($of)"} ${of:+"$of"}
+			done
+		done
+	done
 }
 # the legend of a split: {{label}} for each label
 db_legend() { local l r="" a; local -a A; IFS=, read -r -a A <<< "$1"; for l in "${A[@]}"; do r+="${r:+ }{{$l}}"; done; printf '%s' "$r"; }
 # db_json: the dashboard (JSON) on stdout
 db_json() {
 	local r m nm sel by expr unit t
-	DB_PID=0 DB_px=0 DB_py=0 DB_PANELS=""
+	DB_PID=0 DB_px=0 DB_sx=0 DB_py=0 DB_PANELS=""
+	db_views headline "${DB_M[dashboard][headline_row]}" stat || return 1
+	db_views summaries "${DB_M[dashboard][summaries_row]}" bargauge || return 1
 	for ((r = 0; r < DB_nr; r++)); do
-		db_place_row
-		DB_PID=$((DB_PID + 1))
-		db_add "{\"id\":$DB_PID,\"type\":\"row\",\"title\":\"$(db_esc "${DB_M[rows][$r][title]}")\",\"collapsed\":false,\"gridPos\":$DB_GP,\"panels\":[]}"
+		db_row "${DB_M[rows][$r][title]}"
 		nm=$(json len DB_M ".rows[$r].metrics")
 		for ((m = 0; m < nm; m++)); do
 			db_metric "$r" "$m" || return 1
