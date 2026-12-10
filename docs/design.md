@@ -141,7 +141,8 @@ jobs and posts the answers, and it is off until switched on.
   and the member the text starts with: a leading `@handle:server` (on the owner's server too), a leading display name whose first word is a member's handle,
   followed by a colon or a comma (`Ines Kovač: …`), or one plain word and a colon or comma (any case). Each word is looked up as a handle in the
   table (`mx_mention`, `mx_first_name`). A message naming nobody starts nothing and is not answered: it is only logged and counted. The receiver writes one
-  file per member addressed to `$SITE_JOBS/chat-in`; each starts a chat job on its role's handbook.
+  file per member addressed to `$SITE_JOBS/chat-in`; each starts a chat job on its role's handbook. The exception is `odin` (IT): a message for
+  IT is written by the receiver to `$SITE_JOBS/it-inbox` instead, one file in the same form, which IT reads. It never starts a job and the dispatcher does not read it.
 - **From its own account:** the dispatcher posts the answer logged in as the member (user = handle, password =
   `SITE_MEMBERS/HANDLE.password`, the directory app password `org/generate` writes with the member's forge token). So the dispatcher
   holds every member's chat password; it uses one only to post that member's own reply or busy note. The job itself holds no credential. If the member

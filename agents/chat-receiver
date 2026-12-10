@@ -15,8 +15,8 @@ SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 . "$here/jobs.lib"
 . "${SITE_MATRIX_LIB:-$here/matrix.lib}"
 [[ -r $HS ]] || { echo "chat-receiver: cannot read the HS token file" >&2; exit 1; }
-declare -g IN=$SITE_JOBS/chat-in TXN=$SITE_JOBS/chat-txn DM=$SITE_JOBS/chat-direct
-mkdir -p "$IN" "$TXN" "$DM"
+declare -g IN=$SITE_JOBS/chat-in INBOX=$SITE_JOBS/it-inbox TXN=$SITE_JOBS/chat-txn DM=$SITE_JOBS/chat-direct
+mkdir -p "$IN" "$INBOX" "$TXN" "$DM"
 webserve limit body 4194304
 
 reply() { webserve reply "$1" "$2" -t application/json; }
@@ -33,7 +33,7 @@ token_ok() {
 # event I of the transaction: log it, count it, and leave a file for each member it is for
 declare -ga MEMB=()
 event() {
-	local i=$1 txn=$2 t room ev sender oid mt rel body ids="" k u dm="" df kind=shared addr=false m n=0 to=nobody
+	local i=$1 txn=$2 t room ev sender oid mt rel body ids="" k u dm="" df kind=shared addr=false m d n=0 to=nobody
 	t=${EV["events"][$i]["type"]-}
 	room=${EV["events"][$i]["room_id"]-}
 	ev=${EV["events"][$i]["event_id"]-}
@@ -60,13 +60,15 @@ event() {
 		if mx_recipients "$dm" "${oid#*:}" "$body" "$ids" "${MEMB[@]}"; then
 			addr=true
 			for m in "${MX_TO[@]}"; do
+				# a message for IT (odin) is left in the inbox IT reads, never for a job
+				d=$IN; [[ $m == odin ]] && d=$INBOX
 				OUT=(); json parse OUT '{}'
 				json set OUT .room "$room" -s
 				json set OUT .event "$ev" -s
 				json set OUT .member "$m" -s
 				json set OUT .message "$MX_REQ" -s
-				json emit OUT > "$IN/$txn.$i.$m.json.tmp"
-				mv "$IN/$txn.$i.$m.json.tmp" "$IN/$txn.$i.$m.json"
+				json emit OUT > "$d/$txn.$i.$m.json.tmp"
+				mv "$d/$txn.$i.$m.json.tmp" "$d/$txn.$i.$m.json"
 				n=$((n + 1))
 			done
 			to=${MX_TO[*]}

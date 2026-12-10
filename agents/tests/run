@@ -921,7 +921,7 @@ cfile() { local f; for f in "$T"/jobs/queued/*.chat.*.json; do [[ -e $f ]] && { 
 mira_posts() { local l n=0; [[ -e $T/mx/by-room ]] || { echo 0; return; }; while IFS= read -r l; do [[ $l == *'"body":"Mira'* ]] && n=$((n + 1)); done < "$T/mx/by-room"; echo "$n"; }
 # messages in rooms posted by SENDER (a full chat id) whose text starts with TEXT: how many (events.tsv: ROOM SENDER EVENT CONTENT)
 posts_by() { local r s e b n=0; [[ -e $T/mx/events.tsv ]] || { echo 0; return; }; while IFS=$'\t' read -r r s e b; do [[ $s == "$1" && $b == *'"body":"'"$2"* ]] && n=$((n + 1)); done < "$T/mx/events.tsv"; echo "$n"; }
-v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"mira":{"role":"assistant","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"leif":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"ines":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},'
+v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"mira":{"role":"assistant","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"leif":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"ines":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"odin":{"role":"maintainer","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 # each member answers from its own chat account: its app password (SITE_MEMBERS/HANDLE.password) logs in to the stand-in chat server as that user
 for m in mira leif ines; do printf '%s-pw\n' "$m" > "$T/members/$m.password"; printf '%s-pw\n' "$m" > "$T/mx/password-$m"; done
@@ -1080,6 +1080,14 @@ check "55 a direct room's message of another sender is for nobody" '[[ $(cin) ==
 push d5 '{"type":"m.room.member","room_id":"!r13:chat.test","sender":"@eve:chat.test","state_key":"@mira:chat.test","event_id":"$d5","content":{"membership":"invite","is_direct":true}}'
 chat_says '!r13:chat.test' @owner:chat.test '$d6' "hello there"
 check "55 an invite to a direct room from someone who is not the owner does not make one" '[[ $(cin) == 0 ]] && contains "$T/receiver.log" "chat: event \$d6 (m.room.message) in a shared room: for nobody"'
+# a message for odin (IT) is left in the IT inbox, and starts no job
+ib() { local f n=0; for f in "$T"/jobs/it-inbox/*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
+chat_says "$R7" @owner:chat.test '$o1' "odin: the disk is full"
+nj=$(cjobs)
+ibf=""; for f in "$T"/jobs/it-inbox/*.json; do [[ -e $f ]] && ibf=$f; done
+check "55 a message for odin is written to the IT inbox, not to chat-in" '[[ $(ib) == 1 && $(cin) == 0 ]] && json parse I < "$ibf" && [[ ${I["member"]} == odin && ${I["message"]} == "the disk is full" && ${I["room"]} == "$R7" ]]' "$(ib) $(cin)"
+dispatch
+check "55 a message for odin starts no job" '[[ $(cjobs) == $nj ]]' "$(< "$T/dispatch.log")"
 # counted: worca_chat_events{room_kind,addressed}
 check "55 every event is counted by room kind and whether it was addressed" 'contains "$T/jobs/metrics.log" "worca_chat_events{room_kind=\"shared\",addressed=\"true\"}" && contains "$T/jobs/metrics.log" "worca_chat_events{room_kind=\"shared\",addressed=\"false\"}" && contains "$T/jobs/metrics.log" "worca_chat_events{room_kind=\"direct\",addressed=\"true\"}" && contains "$T/jobs/metrics.log" "worca_chat_events{room_kind=\"direct\",addressed=\"false\"}"'
 # the dispatcher no longer reads chat: no sync, no joins, no invite handling
