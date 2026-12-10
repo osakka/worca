@@ -68,6 +68,10 @@
        "meaning": "the seconds runs spent finding a box (not the time the command then ran)"},
       {"name": "agent_test_busy", "type": "counter", "labels": ["pool"],
        "meaning": "once for each run that found every box busy (to alert on waiting and to resize a pool)"}
+    ]},
+    {"title": "Chat", "metrics": [
+      {"name": "worca_chat_events", "type": "counter", "labels": ["room_kind", "addressed"],
+       "meaning": "each event chat pushed to the receiver (agents/chat-receiver) with the right token, by the kind of room (direct or shared) and whether it was addressed to a member (true or false); a repeated transaction is not counted again"}
     ]}
   ]
 }

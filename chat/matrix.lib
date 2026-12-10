@@ -9,11 +9,13 @@
 #   mx_first_name TEXT SERVER [HANDLE...]     0 when TEXT starts with a name: the name lands in MX_NAME (lower case), the words after it in MX_REQ.
 #                                             The one home of this rule; docs/design.md ("Talking with a member in chat") says which forms count
 #   mx_addressed NAME TEXT                    0 when TEXT starts with NAME: or NAME, (any case) and not a mention; the words after it land in MX_REQ
+#   mx_recipients DIRECT SERVER BODY MENTIONS MEMBER...   who a message is for: the members in MX_TO, the request in MX_REQ (the one rule, below)
 #   mx_post ROOM TEXT [ROOT]                  a plain-text message, in ROOT's thread when given; its event id lands in MX_EVENT
 # Every call logs in on the first use and again once when the token has expired; MX_RS holds the last HTTP status (0 = unreachable).
 # Needs: need fetch, need sys.
 declare -g MX_URL="" MX_USER="" MX_PWFILE="" MX_TIMEOUT=30 MX_TOKEN="" MX_TOKFILE="" MX_ROOM="" MX_EVENT="" MX_RS=0 MX_BODY="" MX_TXN=0
 declare -gA MX_R MX_J MX_X
+declare -ga MX_TO=()
 MX_HANDLE_RE='[A-Za-z0-9_-]+'
 
 mx_init() {
@@ -99,6 +101,40 @@ mx_addressed() {
 	[[ $2 == @* ]] && return 1   # a mention (@name:server) is not "NAME:": the dispatcher takes it
 	mx_first_name "$2" "" && [[ $MX_NAME == "${1,,}" ]]
 }
+# who a message is for: the one rule is in docs/design.md ("Talking with a member in chat"); used by agents/chat-receiver.
+# mx_recipients DIRECT SERVER BODY MENTIONS MEMBER...   (DIRECT: the member of a direct room, empty in a shared room; MENTIONS: m.mentions user ids, space-separated)
+# The handles land in MX_TO (in the order named, none twice), the request in MX_REQ. Returns 1 when nobody is addressed or the request is empty.
+mx_recipients() {
+	local direct=$1 srv=$2 body=$3 ment=$4 u
+	local -a ids
+	shift 4
+	MX_TO=() MX_REQ=""
+	mx_own_words "$body"
+	MX_REQ=$MX_TEXT
+	if [[ -n $direct ]]; then
+		mx_is_member "$direct" "$@" && MX_TO=("$direct")
+	else
+		read -r -a ids <<< "$ment"
+		for u in "${ids[@]}"; do
+			mx_mention "$u" "$srv" && mx_is_member "$MX_NAME" "$@" && mx_to_add "$MX_NAME"
+		done
+		if mx_first_name "$MX_TEXT" "$srv" "$@" && mx_is_member "$MX_NAME" "$@"; then
+			mx_to_add "$MX_NAME"
+		else
+			MX_REQ=$MX_TEXT
+		fi
+	fi
+	(( ${#MX_TO[@]} )) && [[ -n $MX_REQ ]] || { MX_TO=(); return 1; }
+}
+# 0 when NAME is one of the handles after it
+mx_is_member() {
+	local n=$1 h
+	shift
+	for h in "$@"; do [[ $h == "$n" ]] && return 0; done
+	return 1
+}
+# NAME to MX_TO, once
+mx_to_add() { mx_is_member "$1" "${MX_TO[@]}" || MX_TO+=("$1"); }
 # ID is a user id @handle:server (on SERVER when one is given). The handle lands in MX_NAME, in lower case.
 mx_mention() {
 	local re="^@($MX_HANDLE_RE):([A-Za-z0-9.-]+(:[0-9]+)?)\$"

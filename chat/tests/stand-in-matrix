@@ -64,11 +64,6 @@ handle() {
 		"POST /join/%23"*"%3Achat.test"|"GET /directory/room/%23"*"%3Achat.test")
 			a=${p#*%23}; a=${a%%%3A*}
 			if [[ -s $ST/room-$a ]]; then reply "200 OK" "{\"room_id\":\"$(< "$ST/room-$a")\"}"; else reply "404 Not Found" '{"errcode":"M_NOT_FOUND"}'; fi ;;
-		"POST /join/%21r"*"%3Achat.test")
-			# a room by its id, as for an invite: joined (recorded in $ST/joined)
-			a=${p#/join/%21}; a=${a%%%3A*}
-			printf '!%s:chat.test\n' "$a" >> "$ST/joined"
-			reply "200 OK" "{\"room_id\":\"!$a:chat.test\"}" ;;
 		"POST /createRoom")
 			# as Tuwunel (room version 12): the creator may not be named in the power list
 			if [[ $body == *"\"@$user:chat.test\":"* ]]; then reply "400 Bad Request" '{"errcode":"M_INVALID_PARAM","error":"creator user IDs are not allowed in the users field"}'; return; fi
@@ -98,14 +93,7 @@ handle() {
 				done < "$ST/events.tsv"
 			fi
 			for rm in "${!EV[@]}"; do out+="${out:+,}\"$rm\":{\"timeline\":{\"events\":[${EV[$rm]}]}}"; done
-			# invites: $ST/invites holds "ROOM<TAB>INVITER" lines, shown with the room's invite_state (the invite as a stripped member event) on every sync
-			local inv=""
-			if [[ -s $ST/invites ]]; then
-				while IFS=$'\t' read -r r s; do
-					[[ -n $r ]] && inv+="${inv:+,}\"$r\":{\"invite_state\":{\"events\":[{\"type\":\"m.room.create\",\"sender\":\"$s\",\"content\":{}},{\"type\":\"m.room.member\",\"sender\":\"$s\",\"state_key\":\"@$user:chat.test\",\"content\":{\"membership\":\"invite\"}}]}}"
-				done < "$ST/invites"
-			fi
-			reply "200 OK" "{\"next_batch\":\"$k\",\"rooms\":{\"join\":{$out},\"invite\":{$inv}}}" ;;
+			reply "200 OK" "{\"next_batch\":\"$k\",\"rooms\":{\"join\":{$out}}}" ;;
 		"GET /rooms/%21r"*"%3Achat.test/state")
 			a=${p#/rooms/%21}; a=${a%%%3A*}
 			if [[ -s $ST/state-$a ]]; then reply "200 OK" "$(< "$ST/state-$a")"; else reply "403 Forbidden" '{"errcode":"M_FORBIDDEN"}'; fi ;;

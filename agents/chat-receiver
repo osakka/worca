@@ -1,0 +1,96 @@
+#!/usr/bin/hibr
+# chat-receiver: the one place chat pushes its events to (Matrix application service API: PUT /_matrix/app/v1/transactions/{txnId}), running in
+# site-tools beside mcp and the dispatcher. It holds no chat credential and never talks to chat: it checks, counts, and leaves files for the dispatcher.
+# The rules (token, repeated ids, counting, who a message is for) are in docs/design.md, "Talking with a member in chat", "The receiver".
+# usage: chat-receiver   env: CHAT_RECEIVER_LISTEN, SITE_CHAT_HS_TOKEN_FILE, SITE_JOBS, SITE_PROJECTS, SITE_TABLE, SITE_MATRIX_LIB (default matrix.lib beside this file)
+app worca-chat-receiver 1.0.0
+strict
+need sys
+need fetch
+need bytes
+need webserve
+declare -gA WS EV OUT X
+declare -g here=${0%/*} HS="${SITE_CHAT_HS_TOKEN_FILE:?SITE_CHAT_HS_TOKEN_FILE is not set}" LISTEN="${CHAT_RECEIVER_LISTEN:?CHAT_RECEIVER_LISTEN is not set}"
+SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
+. "$here/jobs.lib"
+. "${SITE_MATRIX_LIB:-$here/matrix.lib}"
+[[ -r $HS ]] || { echo "chat-receiver: cannot read the HS token file" >&2; exit 1; }
+declare -g IN=$SITE_JOBS/chat-in TXN=$SITE_JOBS/chat-txn DM=$SITE_JOBS/chat-direct
+mkdir -p "$IN" "$TXN" "$DM"
+webserve limit body 4194304
+
+reply() { webserve reply "$1" "$2" -t application/json; }
+# the token sent matches the HS token. Both are hashed first, so the comparison does not depend on where they differ; nothing is logged.
+token_ok() {
+	local got=${WS["query"]["access_token"]-} auth=${WS["header"]["authorization"]-} want ha hb
+	[[ $auth == "Bearer "* ]] && got=${auth#"Bearer "}
+	want=$(< "$HS")
+	[[ -n $got && -n $want ]] || return 1
+	ha := bytes sha256 "$got"
+	hb := bytes sha256 "$want"
+	[[ $ha == "$hb" ]]
+}
+# event I of the transaction: log it, count it, and leave a file for each member it is for
+declare -ga MEMB=()
+event() {
+	local i=$1 txn=$2 t room ev sender oid mt rel body ids="" k u dm="" df kind=shared addr=false m n=0 to=nobody
+	t=${EV["events"][$i]["type"]-}
+	room=${EV["events"][$i]["room_id"]-}
+	ev=${EV["events"][$i]["event_id"]-}
+	sender=${EV["events"][$i]["sender"]-}
+	oid=${JB_CFG["chat"]["owner"]-}
+	[[ -n $oid && $sender == "$oid" ]] || oid=""
+	df=$DM/$(mx_pe "$room")
+	# an invite of a member to a direct room, by the owner: the room is direct from now on
+	if [[ -n $room && $t == m.room.member && -n $oid && ${EV["events"][$i]["content"]["membership"]-} == invite && ${EV["events"][$i]["content"]["is_direct"]-} == true ]]; then
+		u=${EV["events"][$i]["state_key"]-}
+		if mx_mention "$u" "${oid#*:}" && mx_is_member "$MX_NAME" "${MEMB[@]}"; then printf '%s\n' "$MX_NAME" > "$df"; fi
+	fi
+	[[ -n $room && -s $df ]] && { read -r dm < "$df"; kind=direct; }
+	mt=${EV["events"][$i]["content"]["msgtype"]-}
+	rel=${EV["events"][$i]["content"]["m.relates_to"]["rel_type"]-}
+	# a text message of the owner, not an edit
+	if [[ $t == m.room.message && -n $oid && $mt == m.text && $rel != m.replace ]]; then
+		body=${EV["events"][$i]["content"]["body"]-}
+		for ((k = 0; ; k++)); do
+			u=${EV["events"][$i]["content"]["m.mentions"]["user_ids"][$k]-}
+			[[ -n $u ]] || break
+			ids+="${ids:+ }$u"
+		done
+		if mx_recipients "$dm" "${oid#*:}" "$body" "$ids" "${MEMB[@]}"; then
+			addr=true
+			for m in "${MX_TO[@]}"; do
+				OUT=(); json parse OUT '{}'
+				json set OUT .room "$room" -s
+				json set OUT .event "$ev" -s
+				json set OUT .member "$m" -s
+				json set OUT .message "$MX_REQ" -s
+				json emit OUT > "$IN/$txn.$i.$m.json.tmp"
+				mv "$IN/$txn.$i.$m.json.tmp" "$IN/$txn.$i.$m.json"
+				n=$((n + 1))
+			done
+			to=${MX_TO[*]}
+		fi
+	fi
+	jb_metric worca_chat_events "room_kind=$kind" "addressed=$addr"
+	# stdout is the connection: the log goes to stderr
+	echo "chat: event ${ev:-none} ($t) in a $kind room: for $to" >&2
+}
+# PUT /_matrix/app/v1/transactions/{txnId}
+transaction() {
+	local txn=${WS["param"]["txnId"]-} n i
+	token_ok || { reply 403 '{"errcode":"M_FORBIDDEN","error":"wrong or missing token"}'; return 0; }
+	[[ $txn =~ ^[A-Za-z0-9._~-]{1,128}$ ]] || { reply 400 '{"errcode":"M_INVALID_PARAM","error":"bad transaction id"}'; return 0; }
+	EV=()
+	json parse EV "${WS["body"]-}" 2> /dev/null || { reply 400 '{"errcode":"M_NOT_JSON","error":"not JSON"}'; return 0; }
+	# the id is recorded before anything is done; mkdir fails when it is there: a repeat is answered and not acted on
+	mkdir "$TXN/$txn" 2> /dev/null || { reply 200 '{}'; return 0; }
+	# the table and the settings are read again at every request
+	jb_table
+	read -r -a MEMB <<< "$(json keys JB_TB .members)"
+	n=$(json len EV .events 2> /dev/null) || n=0
+	for ((i = 0; i < n; i++)); do event "$i" "$txn"; done
+	reply 200 '{}'
+}
+webserve on PUT /_matrix/app/v1/transactions/{txnId} transaction -o
+listen -f "$LISTEN" 'webserve serve'

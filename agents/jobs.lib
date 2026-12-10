@@ -195,13 +195,14 @@ jb_project_busy() {
 	done
 	(( n >= ${JB_CFG["per_project"]-1} ))
 }
-# jb_kind_busy KIND PROJECT: whether PROJECT has a job of KIND queued or taken (a plan job: one per project; a chat job: project "chat", one for the whole site)
+# jb_kind_busy KIND PROJECT [EVENT]: whether PROJECT has a job of KIND queued or taken (a plan job: one per project; a chat job: one at a time for
+# the whole site). With EVENT, jobs of that chat event are not counted: the members one message names each get their job, so they do not hold each other up.
 jb_kind_busy() {
 	local f
 	for f in "$SITE_JOBS"/queued/*."$2".*.json "$SITE_JOBS"/taken/*."$2".*@*.json; do
 		[[ -e $f ]] || continue
 		json parse JB_K < "$f"
-		[[ ${JB_K["kind"]-} == "$1" ]] && return 0
+		[[ ${JB_K["kind"]-} == "$1" && ( -z ${3-} || ${JB_K["event"]-} != "$3" ) ]] && return 0
 	done
 	return 1
 }

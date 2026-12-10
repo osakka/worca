@@ -10,7 +10,8 @@
 # The project manager (a project in projects.json "pm"): a plan job on the project's backlog ticket when the owner opens a ticket, writes on the
 # backlog ticket or on a ticket not yet in the flow, or a change lands; one at a time per project, and only on those edges: an idle pass starts
 # nothing, and nothing the project manager does wakes it again (it opens no ticket, and its labels and comments are not the owner's).
-# The owner's talk to a member in chat (projects.json chat.talk, off unless true): a chat job per message of the owner's own that starts with a member's name, answered in the room by that member (talk, send_replies below).
+# The owner's talk to a member in chat (projects.json chat.talk, off unless true): a chat job for each member a message of the owner's is for, answered in the room by that member (talk, send_replies below).
+# Chat is not read here: agents/chat-receiver takes the events chat pushes and leaves one file per member addressed in $SITE_JOBS/chat-in.
 # per_project jobs per project at a time (default 1); a job taken but not handed back within its job_minutes + 10 is queued again, and blocked after 2 tries. Runners (claude container) take jobs through site-tools' job tools.
 # Each job names the member who does it (the table, SITE_TABLE, read again every pass): an engineer of the ticket's repo for work, its QA for review: the
 # ticket's assignee when it is one, else the first by handle; with none, the ticket is blocked for the owner. A marker comment counts only from a member with the role that writes it (patch and question: engineer; review: qa) on that repo.
@@ -502,14 +503,13 @@ requeue_stale() {
 	done
 }
 # ---- the owner talks to a member in chat (docs/design.md, "Talking with a member in chat"). Off unless projects.json has "chat": {"talk": true}; only with --live.
-# The rules (who counts, handle, quotes, one job at a time, chat-since) are written once: see docs/design.md, "Talking with a member in chat".
+# The rules (who counts, who it is for, quotes, one job at a time) are written once: see docs/design.md, "Talking with a member in chat".
 # The limits (chat_max_turns, chat_minutes and their defaults) are set in queue_chat; the sizes below are in characters,
 # so one message or answer cannot fill a prompt or a room:
 declare -gr CHAT_REQ_MAX=2000 CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=4000   # the owner's request, the facts given to the job, a reply posted
 declare -gr CHAT_RECENT_MAX=10 CHAT_RECENT_LEN=300   # the room's recent messages given to the job: how many, and characters of each
 declare -gr CHAT_NAME_MAX=100 CHAT_TOPIC_MAX=300 CHAT_PEOPLE_MAX=20   # the room's name and topic (characters) and people listed, so the room cannot push the tickets out
-declare -gA TS CF CR
-declare -ga ji jr
+declare -gA CF CR
 declare -g CR_TEXT=""
 declare -ga CR_PROJS
 declare -g RS_NAME="" RS_TOPIC="" RS_ALIAS=""
@@ -651,88 +651,23 @@ queue_chat() {
 	jb_enqueue "${EPOCHREALTIME%.*}.chat.$num"
 	echo "  chat: the owner's message $3 queued for $1"
 }
-# room_has_assistant ROOMID: 0 when a member whose role is assistant has joined the room
-room_has_assistant() {
-	local u
-	room_state "$1" || return 1
-	for u in "${RS_USERS[@]}"; do
-		u=${u#@}; u=${u%%:*}
-		[[ $(jb_role "$u") == assistant ]] && return 0
-	done
-	return 1
-}
-# talk: read the new messages and queue or answer "busy"
+# talk: the messages agents/chat-receiver left in $SITE_JOBS/chat-in, one file per member a message is for (the one addressing rule is
+# chat/matrix.lib, mx_recipients, used there): queue a chat job, or answer "busy". The dispatcher does not read chat itself. With chat.talk off the files
+# are removed unread, so a message from before it was switched on starts nothing later.
 talk() {
-	local rid ev sender body mt rel i k oid h u ex named req mb since="" first=0
-	local -a MEMB
-	(( chat && live )) && [[ ${JB_CFG["chat"]["talk"]-} == true ]] || return 0
-	oid=${JB_CFG["chat"]["owner"]}
-	mb=$(json keys JB_TB .members) || echo "  chat: the member list is not readable"
-	read -r -a MEMB <<< "$mb"
-	[[ -s $SITE_JOBS/chat-since ]] && read -r since < "$SITE_JOBS/chat-since"
-	[[ -n $since ]] || first=1
-	mx_call get "/_matrix/client/v3/sync?timeout=0${since:+&since=$(mx_pe "$since")}&filter=$(mx_pe '{"room":{"timeline":{"types":["m.room.message"],"limit":50},"state":{"types":[]},"ephemeral":{"types":[]},"account_data":{"types":[]}},"presence":{"types":[]},"account_data":{"types":[]}}')"
-	[[ $MX_RS == 200 ]] || { echo "  chat: not read (HTTP $MX_RS)"; return 0; }
-	TS=(); json parse TS "$MX_BODY"
-	if (( ! first )); then
-		# a room the owner invited this account to: joined, so the owner can talk in a private room (an invite from anyone else is left alone)
-		read -r -a ji <<< "$(json keys TS .rooms.invite 2> /dev/null)"
-		for rid in "${ji[@]}"; do
-			for ((i = 0; ; i++)); do
-				k=${TS["rooms"]["invite"][$rid]["invite_state"]["events"][$i]["type"]-}
-				[[ -n $k ]] || break
-				if [[ $k == m.room.member && ${TS["rooms"]["invite"][$rid]["invite_state"]["events"][$i]["sender"]-} == "$oid" ]]; then
-					mx_call post "/_matrix/client/v3/join/$(mx_pe "$rid")" '{}'
-					echo "  chat: invited by the owner to $rid: join answered HTTP $MX_RS"
-					break
-				fi
-			done
-		done
-		read -r -a jr <<< "$(json keys TS .rooms.join 2> /dev/null)"
-		for rid in "${jr[@]}"; do
-			# room ids hold ! and : , so the events are walked by subscript until there are no more
-			for ((i = 0; ; i++)); do
-				ev=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["event_id"]-}
-				[[ -n $ev ]] || break
-				sender=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["sender"]-}
-				[[ $sender == "$oid" ]] || continue
-				mt=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["content"]["msgtype"]-}
-				rel=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["content"]["m.relates_to"]["rel_type"]-}
-				[[ $mt == m.text && $rel != m.replace ]] || continue
-				body=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["content"]["body"]-}
-				# the owner's own words (quoted lines out). Who it is for: the first mentioned user that is a member, else what the text starts with
-				# (chat/matrix.lib mx_first_name; docs/design.md, "Talking with a member in chat")
-				mx_own_words "$body"
-				h="" named=0 req=$MX_TEXT
-				for ((k = 0; ; k++)); do
-					u=${TS["rooms"]["join"][$rid]["timeline"]["events"][$i]["content"]["m.mentions"]["user_ids"][$k]-}
-					[[ -n $u ]] || break
-					named=1
-					mx_mention "$u" "${oid#*:}" && [[ $(json type JB_TB ".members.$MX_NAME" 2> /dev/null) == object ]] && { h=$MX_NAME; break; }
-				done
-				if mx_first_name "$MX_TEXT" "${oid#*:}" "${MEMB[@]}"; then
-					named=1
-					[[ -z $h || $h == "$MX_NAME" ]] && { h=$MX_NAME; req=$MX_REQ; }
-				fi
-				if [[ -z $h || $(json type JB_TB ".members.$h" 2> /dev/null) != object ]]; then
-					echo "  chat: the owner's message $ev names no member: nothing started"
-					# someone was named: always answered. Plain talk only in a room with an assistant (else it is ordinary talk, and the
-					# room is read only then: chat_room reads it for a started job, not for this message)
-					if (( named )) || room_has_assistant "$rid"; then
-						ex=${MEMB[0]:-name}
-						mx_post "$rid" "I could not tell who this is for. Start with a name, like \`${ex^}: …\`." "$ev" || echo "  chat: note not posted (HTTP $MX_RS)"
-					fi
-					continue
-				fi
-				[[ -n $req ]] || continue
-				(( ${#req} > CHAT_REQ_MAX )) && req="${req:0:CHAT_REQ_MAX} [cut]"
-				if jb_kind_busy chat chat; then
-					post_as "$h" "$rid" "${h^} is busy with an earlier message. Ask again in a moment." "$ev" || echo "  chat: busy note not posted (HTTP $MX_RS)"
-				else queue_chat "$h" "$rid" "$ev" "$req"; fi
-			done
-		done
-	fi
-	printf '%s\n' "${TS[next_batch]}" > "$SITE_JOBS/chat-since"
+	local f rid ev h req
+	(( chat && live )) || return 0
+	for f in "$SITE_JOBS"/chat-in/*.json; do
+		[[ -e $f ]] || continue
+		json parse JB_K < "$f"
+		rid=${JB_K["room"]-} ev=${JB_K["event"]-} h=${JB_K["member"]-} req=${JB_K["message"]-}
+		rm -f "$f"
+		[[ ${JB_CFG["chat"]["talk"]-} == true && -n $rid && -n $h && -n $req ]] || continue
+		(( ${#req} > CHAT_REQ_MAX )) && req="${req:0:CHAT_REQ_MAX} [cut]"
+		if jb_kind_busy chat chat "$ev"; then
+			post_as "$h" "$rid" "${h^} is busy with an earlier message. Ask again in a moment." "$ev" || echo "  chat: busy note not posted (HTTP $MX_RS)"
+		else queue_chat "$h" "$rid" "$ev" "$req"; fi
+	done
 }
 # post_as MEMBER ROOM TEXT EVENT: mx_post from the member's own chat account (its directory app password, SITE_MEMBERS/MEMBER.password; the
 # chat user is the handle), then back to the dispatcher's account. MX_RS holds the status of the post.
