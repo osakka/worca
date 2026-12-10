@@ -32,8 +32,8 @@
 #   user-create HANDLE DISPLAY GROUPS   user-update HANDLE DISPLAY GROUPS   user-disable HANDLE   user-enable HANDLE
 #   server-table SHA                    (the running MCP server reads another table: the site deploys it with this one, the table file plus
 #                                        a newline; apply checks it, last, and stops until it is so. It is never "nothing to do" while behind)
-#   user-secret HANDLE (a new app password: the stored one is missing)    user-accounts HANDLE DISPLAY (log in once as it: make or rename
-#   its forge and chat accounts)
+#   user-secret HANDLE (a new app password: the stored one is missing)    user-accounts HANDLE DISPLAY (log in once as it to make or rename
+#   its forge account; its chat account is made and named through the application service)
 #   user-token HANDLE (its own forge token, made by it, kept for the MCP server)   table-write SHA256 (org/table's output, put in place; the
 #   sha256 of exactly that table, so an approval of the plan covers the table's content)
 #   team-create ORG PRODUCT             team-repo ORG PRODUCT REPO     team-repo-remove ORG PRODUCT REPO

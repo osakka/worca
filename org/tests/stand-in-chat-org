@@ -1,7 +1,8 @@
 #!/usr/bin/hibr
 # stand-in-chat-org: the chat calls the generator makes (Matrix client API, server name chat.test), state in files under $CH_STATE, for
-# org/tests/drivers. Any user with $CH_STATE/pw-USER may log in (as with directory logins, the first login makes the account). A user
-# joins a room only when invited (or as its creator); only a joined member may invite or remove.
+# org/tests/drivers. Any user with $CH_STATE/pw-USER may log in (the generator's own account only; the first login makes the account). Members act
+# through the application service: a request with the token in $CH_STATE/astoken is made as ?user_id=, and POST /register makes an account (M_USER_IN_USE
+# when it exists). A user joins a room only when invited (or as its creator); only a joined member may invite or remove.
 #   $CH_STATE/room-NAME          the room id of #NAME:chat.test         $CH_STATE/members-ID   "USERID MEMBERSHIP" lines (last one wins)
 #   $CH_STATE/name-USER          a display name                          $CH_STATE/created      the last createRoom body
 #   $CH_STATE/requests           "USER METHOD PATH" per call
@@ -25,9 +26,11 @@ membership() {
 	printf '%s' "$l"
 }
 handle() {
-	local line hdr cl=0 body="" m p auth="" me="" tok u id n a
+	local line hdr cl=0 body="" m p q auth="" me="" tok u id n a
 	read -r line
-	m=${line%% *}; p=${line#* }; p=${p%% *}; p=${p%%\?*}
+	m=${line%% *}; p=${line#* }; p=${p%% *}; q=""
+	[[ $p == *\?* ]] && q=${p#*\?}
+	p=${p%%\?*}
 	while read -r hdr; do
 		hdr=${hdr%$'\r'}
 		[[ -z $hdr ]] && break
@@ -37,11 +40,21 @@ handle() {
 	p=${p#/_matrix/client/v3}
 	tok=${auth#Bearer }
 	[[ -n $tok && -s $ST/tok-$tok ]] && me=$(< "$ST/tok-$tok")
+	# the application service token: the request is made as the user_id given (no user_id: as the service itself)
+	if [[ -n $tok && -s $ST/astoken && $tok == "$(< "$ST/astoken")" ]]; then
+		me=$(dec "${q#user_id=}"); me=${me:-as}
+		if [[ $m == POST && $p == /register ]]; then
+			B=(); json parse B "$body"; u=${B[username]}
+			echo "as $m $p" >> "$ST/requests"
+			if [[ -e $ST/name-$u:chat.test ]]; then reply "400 Bad Request" '{"errcode":"M_USER_IN_USE"}'
+			else printf '%s\n' "$u" > "$ST/name-$u:chat.test"; reply "200 OK" "{\"user_id\":\"@$u:chat.test\"}"; fi
+			return
+		fi
+	fi
 	echo "${me:-nobody} $m $p" >> "$ST/requests"
 	if [[ $m == POST && $p == /login ]]; then
 		B=(); json parse B "$body"; u=${B[identifier][user]}
-		if [[ -s $ST/pw-$u && ${B[password]} == "$(< "$ST/pw-$u")" ]] ||
-			[[ -n ${DIR_STATE-} && -s $DIR_STATE/apppw-$u && ${B[password]} == "pw-$u-$(< "$DIR_STATE/apppw-$u")" ]]; then
+		if [[ -s $ST/pw-$u && ${B[password]} == "$(< "$ST/pw-$u")" ]]; then
 			n := bytes rand 8
 			echo "@$u:chat.test" > "$ST/tok-$n"
 			# the first login makes the account (display name: the user name)

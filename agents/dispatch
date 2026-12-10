@@ -15,7 +15,7 @@
 # per_project jobs per project at a time (default 1); a job taken but not handed back within its job_minutes + 10 is queued again, and blocked after 2 tries. Runners (claude container) take jobs through site-tools' job tools.
 # Each job names the member who does it (the table, SITE_TABLE, read again every pass): an engineer of the ticket's repo for work, its QA for review: the
 # ticket's assignee when it is one, else the first by handle; with none, the ticket is blocked for the owner. A marker comment counts only from a member with the role that writes it (patch and question: engineer; review: qa) on that repo.
-# usage: dispatch [--live] [--once]   env: SITE_CHAT_PASSWORD_FILE and SITE_MATRIX_LIB (chat, optional), SITE_FORGE, SITE_FORGE_GIT (git remote base, default SITE_FORGE), SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_JOBS, SITE_TABLE, SITE_MEMBERS (each member's forge token HANDLE.forge.token and chat password HANDLE.password), HIBR_TLS_CAFILE, VM_URL (metrics), GRAFANA_URL and GRAFANA_TOKEN_FILE (where Grafana is; the dispatcher delivers Worca's dashboard there at start), AGENT_POLL (s, default 30)
+# usage: dispatch [--live] [--once]   env: SITE_CHAT_PASSWORD_FILE (the dispatcher's own chat account), SITE_CHAT_AS_TOKEN_FILE (members speak through the application service) and SITE_MATRIX_LIB (chat, optional), SITE_FORGE, SITE_FORGE_GIT (git remote base, default SITE_FORGE), SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_JOBS, SITE_TABLE, SITE_MEMBERS (each member's forge token HANDLE.forge.token), HIBR_TLS_CAFILE, VM_URL (metrics), GRAFANA_URL and GRAFANA_TOKEN_FILE (where Grafana is; the dispatcher delivers Worca's dashboard there at start), AGENT_POLL (s, default 30)
 strict
 need fetch
 need sys
@@ -53,6 +53,7 @@ declare -g chat=0 seeded=0 seen_dirty=0
 if [[ -n ${SITE_CHAT_PASSWORD_FILE-} && -r ${SITE_CHAT_PASSWORD_FILE-} && -n ${JB_CFG["chat"]["url"]-} ]]; then
 	. "${SITE_MATRIX_LIB:-${0%/*}/matrix.lib}"
 	mx_init "${JB_CFG["chat"]["url"]}" "${JB_CFG["chat"]["user"]}" "$SITE_CHAT_PASSWORD_FILE" 5 "$SITE_JOBS/chat-token"
+	mx_as_token "${SITE_CHAT_AS_TOKEN_FILE-}"
 	chat=1
 fi
 if [[ -e $SITE_JOBS/chat-seen ]]; then
@@ -665,20 +666,15 @@ talk() {
 		[[ ${JB_CFG["chat"]["talk"]-} == true && -n $rid && -n $h && -n $req ]] || continue
 		(( ${#req} > CHAT_REQ_MAX )) && req="${req:0:CHAT_REQ_MAX} [cut]"
 		if jb_kind_busy chat chat "$ev"; then
-			post_as "$h" "$rid" "${h^} is busy with an earlier message. Ask again in a moment." "$ev" || echo "  chat: busy note not posted (HTTP $MX_RS)"
+			member_say "$h" "$rid" "${h^} is busy with an earlier message. Ask again in a moment." "$ev" || echo "  chat: busy note not posted (HTTP $MX_RS)"
 		else queue_chat "$h" "$rid" "$ev" "$req"; fi
 	done
 }
-# post_as MEMBER ROOM TEXT EVENT: mx_post from the member's own chat account (its directory app password, SITE_MEMBERS/MEMBER.password; the
-# chat user is the handle), then back to the dispatcher's account. MX_RS holds the status of the post.
-# Each account keeps its login in a token file in the jobs folder (mx_init reads it), so a reply does not add a device each time.
-post_as() {
-	local d=("$MX_URL" "$MX_USER" "$MX_PWFILE" "$MX_TIMEOUT" "$MX_TOKFILE") rc=0
-	[[ -r ${SITE_MEMBERS:?}/$1.password ]] || { MX_RS=0; echo "  chat: no chat password for $1"; return 1; }
-	mx_init "$MX_URL" "$1" "$SITE_MEMBERS/$1.password" "$MX_TIMEOUT" "$SITE_JOBS/chat-token.$1"
-	mx_post "$2" "$3" "$4" || rc=1
-	mx_init "${d[@]}"
-	return $rc
+# member_say MEMBER ROOM TEXT EVENT: the member says it itself, through the application service (mx_say_as; docs/design.md, "From its own account").
+# MX_RS holds the status of the post.
+member_say() {
+	local srv=${JB_CFG["chat"]["owner"]-}
+	mx_say_as "@$1:${srv#*:}" "$2" "$3" "$4"
 }
 # send_replies: the answers (or errors) of chat jobs, left in $SITE_JOBS/replies by site-tools, posted in the room in the thread of the owner's message, from the member's own account
 send_replies() {
@@ -691,7 +687,7 @@ send_replies() {
 		t=${JB_K["text"]-}
 		(( ${#t} > CHAT_REPLY_MAX )) && t="${t:0:CHAT_REPLY_MAX} [cut]"
 		if [[ ${JB_K["outcome"]-} == answered ]]; then t="${JB_K["member"]^}: $t"; else t="${JB_K["member"]^} could not answer: $t"; fi
-		if post_as "${JB_K["member"]}" "${JB_K["room"]}" "$t" "${JB_K["event"]}"; then rm -f "$f"; else echo "  chat: reply not posted (HTTP $MX_RS), trying next pass"; fi
+		if member_say "${JB_K["member"]}" "${JB_K["room"]}" "$t" "${JB_K["event"]}"; then rm -f "$f"; else echo "  chat: reply not posted (HTTP $MX_RS), trying next pass"; fi
 	done
 }
 pass() {

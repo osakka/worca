@@ -11,12 +11,16 @@
 #   mx_addressed NAME TEXT                    0 when TEXT starts with NAME: or NAME, (any case) and not a mention; the words after it land in MX_REQ
 #   mx_recipients DIRECT SERVER BODY MENTIONS MEMBER...   who a message is for: the members in MX_TO, the request in MX_REQ (the one rule, below)
 #   mx_post ROOM TEXT [ROOT]                  a plain-text message, in ROOT's thread when given; its event id lands in MX_EVENT
+#   mx_as_token FILE                          the application service token file (SITE_CHAT_AS_TOKEN_FILE); see docs/design.md
+#   mx_as METHOD PATH USERID [BODY]           one request as USERID (?user_id=); mx_register USERID makes the account; mx_join_as USERID ROOM joins
+#                                             (accepting an invite); mx_say_as USERID ROOM TEXT [ROOT] is mx_post as the member (joins first if it must)
 # Every call logs in on the first use and again once when the token has expired; MX_RS holds the last HTTP status (0 = unreachable).
 # Needs: need fetch, need sys.
 declare -g MX_URL="" MX_USER="" MX_PWFILE="" MX_TIMEOUT=30 MX_TOKEN="" MX_TOKFILE="" MX_ROOM="" MX_EVENT="" MX_RS=0 MX_BODY="" MX_TXN=0
 declare -gA MX_R MX_J MX_X
 declare -ga MX_TO=()
 MX_HANDLE_RE='[A-Za-z0-9_-]+'
+declare -g MX_ASFILE="" MX_PATH="" MX_CONTENT=""
 
 mx_init() {
 	MX_URL=$1 MX_USER=$2 MX_PWFILE=$3 MX_TIMEOUT=${4:-30} MX_TOKEN="" MX_TOKFILE=${5-}
@@ -172,15 +176,62 @@ mx_first_name() {
 	fi
 	MX_REQ=${MX_REQ#"${MX_REQ%%[![:space:]]*}"}
 }
-mx_post() {
+# the send request for mx_post and mx_say_as: its path in MX_PATH, its content in MX_CONTENT
+mx_send_request() {
 	local c
-	MX_EVENT=""
 	c="{\"msgtype\":\"m.text\",\"body\":$(mx_js "$2")"
 	[[ -n ${3-} ]] && c+=",\"m.relates_to\":{\"rel_type\":\"m.thread\",\"event_id\":$(mx_js "$3"),\"is_falling_back\":true,\"m.in_reply_to\":{\"event_id\":$(mx_js "$3")}}"
 	c+="}"
 	MX_TXN=$((MX_TXN + 1))
-	mx_call put "/_matrix/client/v3/rooms/$(mx_pe "$1")/send/m.room.message/m$EPOCHREALTIME.$MX_TXN" "$c"
+	MX_PATH="/_matrix/client/v3/rooms/$(mx_pe "$1")/send/m.room.message/m$EPOCHREALTIME.$MX_TXN" MX_CONTENT=$c
+}
+# the event id of a sent message, in MX_EVENT; 1 unless the send answered 200
+mx_event_id() {
 	[[ $MX_RS == 200 ]] || return 1
 	MX_J=(); json parse MX_J "$MX_BODY"
 	MX_EVENT=${MX_J[event_id]}
+}
+mx_post() {
+	MX_EVENT=""
+	mx_send_request "$@"
+	mx_call put "$MX_PATH" "$MX_CONTENT"
+	mx_event_id
+}
+# the application service: acting as a member (docs/design.md, "From its own account"). mx_as_token FILE names the file holding the AS token (SITE_CHAT_AS_TOKEN_FILE);
+# mx_as METHOD PATH USERID [BODY] is one request as USERID (?user_id=), or as the service itself when USERID is empty; MX_RS and MX_BODY as in mx_raw.
+mx_as_token() { MX_ASFILE=$1; }
+mx_as() {
+	local tok="" a=(-H 'Content-Type: application/json' -t "$MX_TIMEOUT") p=$2
+	if [[ -r $MX_ASFILE ]]; then read -r tok < "$MX_ASFILE" || true; fi
+	[[ -n $tok ]] || { MX_RS=0 MX_BODY=""; echo "matrix: no application service token" >&2; return 1; }
+	a+=(-H "Authorization: Bearer $tok")
+	tok=""
+	[[ -n $3 ]] && p+="?user_id=$(mx_pe "$3")"
+	[[ -n ${4-} ]] && a+=(-d "$4")
+	MX_R := fetch "$1" "$MX_URL$p" "${a[@]}" 2> /dev/null || true
+	MX_RS=${MX_R[status]:-0} MX_BODY=${MX_R[body]-}
+}
+# make USERID's account if the server does not have it yet (M_USER_IN_USE: it does); 0 when it exists after
+mx_register() {
+	local u=${1#@}
+	mx_as post /_matrix/client/v3/register "" "{\"type\":\"m.login.application_service\",\"username\":$(mx_js "${u%%:*}")}" || return 1
+	[[ $MX_RS == 200 ]] || { [[ $MX_RS == 400 && $MX_BODY == *M_USER_IN_USE* ]]; }
+}
+# USERID joins ROOM (an id or alias); a pending invite is accepted by it. 0 on success
+mx_join_as() {
+	mx_as post "/_matrix/client/v3/join/$(mx_pe "$2")" "$1" '{}' || return 1
+	[[ $MX_RS == 200 ]]
+}
+# mx_say_as USERID ROOM TEXT [ROOT]: mx_post as that member. When the member is not in the room yet (403), it joins (accepting its invite) and sends again.
+mx_say_as() {
+	local u=$1
+	MX_EVENT=""
+	shift
+	mx_send_request "$@"
+	mx_as put "$MX_PATH" "$u" "$MX_CONTENT" || return 1
+	if [[ $MX_RS == 403 ]]; then
+		mx_join_as "$u" "$1" || return 1
+		mx_as put "$MX_PATH" "$u" "$MX_CONTENT" || return 1
+	fi
+	mx_event_id
 }

@@ -143,12 +143,16 @@ jobs and posts the answers, and it is off until switched on.
   table (`mx_mention`, `mx_first_name`). A message naming nobody starts nothing and is not answered: it is only logged and counted. The receiver writes one
   file per member addressed to `$SITE_JOBS/chat-in`; each starts a chat job on its role's handbook. The exception is `odin` (IT): a message for
   IT is written by the receiver to `$SITE_JOBS/it-inbox` instead, one file in the same form, which IT reads. It never starts a job and the dispatcher does not read it.
-- **From its own account:** the dispatcher posts the answer logged in as the member (user = handle, password =
-  `SITE_MEMBERS/HANDLE.password`, the directory app password `org/generate` writes with the member's forge token). So the dispatcher
-  holds every member's chat password; it uses one only to post that member's own reply or busy note. The job itself holds no credential. If the member
-  has no password or cannot post, the reply stays and is tried again at the next pass, and the log says so. The member's account must be in the room.
-  The "busy" note is posted the same way, from the member's account. Each account keeps its login in a token file in the jobs folder
-  (`chat-token` for the dispatcher, `chat-token.HANDLE` for a member), so a reply does not add a device.
+- **From its own account, through the application service (#56):** the dispatcher posts the answer as the member (`@HANDLE` on the owner's
+  server) with the application service token (`Authorization: Bearer`, `?user_id=@HANDLE:server`; `SITE_CHAT_AS_TOKEN_FILE`, the same
+  secret as chat's `CHAT_AS_TOKEN`; `member_say` in `agents/dispatch`, `mx_say_as` in `chat/matrix.lib`). No member has a chat password and none
+  is made or read in Worca. (A member's directory app password, `HANDLE.password`, still exists: the generator uses it only to log in to the
+  forge and make the member's forge token; chat never uses it.) The job itself holds no credential. A member that is not in the room yet (the send is refused with 403)
+  first joins it through the same token, which accepts its invite, and then sends again: an invite works with no other setup. If there is no
+  token or the post fails, the reply stays and is tried again at the next pass, and the log says so. The "busy" note is posted the same way.
+  The generator makes a member's chat account and sets its name through the token too (`POST /register` with `m.login.application_service`;
+  `M_USER_IN_USE` means it exists) and joins it to its rooms; it reads the same setting, `SITE_CHAT_AS_TOKEN_FILE`. Only the dispatcher's own
+  account logs in with a password (`chat-token` in the jobs folder holds its login).
 - **Config** (the site's `projects.json`): `chat.talk` must be `true` (default off; with it off the dispatcher removes the receiver's files unread, so no message
   from before it was switched on starts anything); `chat.owner` is the owner's full chat id; `chat_max_turns` and `chat_minutes` (both default 5, set in `queue_chat`) bound one answer.
 - **Owner only:** a message starts a member only when its sender is exactly `chat.owner`. Messages from anyone else, from bots
@@ -172,7 +176,7 @@ jobs and posts the answers, and it is off until switched on.
   Not in this part (#36): ticket discussion.
 - **Bounds:** the request, the facts and the reply are cut to a fixed size; of the room, the name to 100 characters, the topic to 300, 20 people, and 10 messages of 300 characters each, so the room cannot push the tickets out of the facts. If the job fails, runs out of turns or does not come
   back within its time, the room gets a visible "could not answer" message with the reason.
-- **No reading of chat:** the dispatcher has no sync loop, joins no room and handles no invite; rooms are joined by chat's own set-up (IT). It still reads a
+- **No reading of chat:** the dispatcher has no sync loop and handles no invite event; a member joins a room only when it first has to speak there (see "From its own account"). It still reads a
   room's state and recent messages with its own account, to give a job the facts.
 
 ## Memory
@@ -288,7 +292,7 @@ No member holds a token, a password, or a raw API.
 | chat | room_read, say, reply |
 | the site's platform | the platform's own MCP gateway; maintainers only |
 - A role's `may` IS its list of MCP tools; the server refuses any other.
-- Each member has its own key; the server holds the member's forge and chat credentials and acts under its name. Every call is logged.
+- Each member has its own key; the server holds the member's forge token and acts under its name; chat is spoken through the application service token (see "From its own account"). Every call is logged.
 - Any engine plugs in by speaking MCP; one that cannot is not used. A second engine gets its own container only when a member uses it.
 
 ## Where members run

@@ -6,6 +6,7 @@
 # what is still different.
 #   org/generate CONFIG plan                 print the actions, then "fingerprint<TAB>SHA256"; change nothing (nothing to do: no output)
 #   org/generate CONFIG apply SHA256         apply, if the plan made now has the fingerprint SHA256
+# env: SITE_CHAT_AS_TOKEN_FILE, the chat application service token: members' chat accounts are made and join through it (no member chat password)
 # CONFIG (JSON; no secrets in it, only paths to them):
 #   { "organization": "agents/organization.json",
 #     "directory": { "url": "https://box", "basic_file": "/path/directory.basic" },
@@ -16,7 +17,7 @@
 #                    "server": "example.org", "owner": "@owner:example.org" },
 #     "dispatcher": "its handle, the same on chat and the forge (optional: its own forge team, writing on every project repo, and an
 #                    invitation to every room)",
-#     "secrets": "/path/members",   (each member's directory app password HANDLE.password and own forge token HANDLE.forge.token, mode 600)
+#     "secrets": "/path/members",   (each member's directory app password HANDLE.password, used only to log in to the forge, and own forge token HANDLE.forge.token, mode 600; chat uses neither)
 #     "table":   "/path/table.json",   (the MCP server's table: org/table's output, written when it differs)
 #     "server":  { "url": "https://tools/mcp", "key_file": "/path/observer.key" } }   (optional: the running MCP server, read back with its
 #                server_status tool, an observer key, so a plan sees a server that runs another table; the site deploys the server)
@@ -73,7 +74,7 @@ fg_init "${G[forge][url]}" "${G[forge][token_file]}" "$FORGS" "${G[secrets]}" ||
 fg_orgs_check || die "forge: $FG_ERR"
 for b in "${REPOS[@]}"; do fg_repo_check "$b" || die "forge: $FG_ERR"; done
 mx_init "${G[chat][url]}" "${G[chat][user]}" "${G[chat][password_file]}" 30 "${G[chat][token_file]}"
-ch_init "${G[chat][server]}" "${G[chat][owner]}" "${G[secrets]}"
+ch_init "${G[chat][server]}" "${G[chat][owner]}" "${SITE_CHAT_AS_TOKEN_FILE:?SITE_CHAT_AS_TOKEN_FILE is not set}"
 [[ -n ${G[table]-} ]] || die "the config names no table file"
 snap=${TMPDIR:-/tmp}/worca-generate.$$.snapshot plan=${TMPDIR:-/tmp}/worca-generate.$$.plan
 trap 'rm -f "$snap" "$snap".[utrl] "$plan"' EXIT

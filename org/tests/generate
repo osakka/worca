@@ -20,7 +20,7 @@ ok() { passes=$((passes + 1)); echo "  ok   $1"; }
 bad() { fails=$((fails + 1)); echo "  FAIL $1"; [[ -n ${2-} ]] && printf '       got: %s\n' "$2"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1" "${3-}"; fi; }
 up() { local i; for ((i = 0; i < 50; i++)); do R=(); R := fetch get "$1" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && return 0; sleepms 100; done; return 1; }
-gen() { out=$(PATH=/nonexistent TMPDIR=$T "$HIBR" "$here/org/generate" "$T/config.json" "$@" 2>&1); rc=$?; }
+gen() { out=$(PATH=/nonexistent TMPDIR=$T SITE_CHAT_AS_TOKEN_FILE=$T/chat/astoken "$HIBR" "$here/org/generate" "$T/config.json" "$@" 2>&1); rc=$?; }
 # requests that change something (logging in is not a change)
 writes() { local w=0 l; while read -r l; do [[ $l == *" POST /login" ]] && continue; [[ $l == *" POST "* || $l == *" PUT "* || $l == *" PATCH "* || $l == *" DELETE "* || $l == "POST "* || $l == "PUT "* ]] && w=$((w + 1)); done < <(cat_all); echo "$w"; }
 cat_all() { local f l; for f in "$T"/dir/requests "$T"/forge/requests "$T"/chat/requests; do [[ -e $f ]] && while IFS= read -r l; do echo "$l"; done < "$f"; done; }
@@ -34,7 +34,7 @@ printf '{"name":"owner","uidnumber":10001,"primarygroup":10001,"secondary_groups
 # the dispatcher's forge account exists (made once by the site, as on a real one)
 printf '{"login":"disp","full_name":"Dispatcher","description":""}\n' > "$T/forge/user-disp.json"
 printf 'org-token\n' > "$T/forge/token"; printf 'org-token\n' > "$T/forge.token"; echo 0 > "$T/forge/teams"
-echo 0 > "$T/chat/rooms"; printf 'gen-pw\n' > "$T/chat/pw-worca"; printf 'gen-pw\n' > "$T/chat.pw"
+echo 0 > "$T/chat/rooms"; printf 'gen-pw\n' > "$T/chat/pw-worca"; printf 'gen-pw\n' > "$T/chat.pw"; printf 'as-secret\n' > "$T/chat/astoken"
 printf '{"organization":"organization.json","directory":{"url":"http://127.0.0.1:%s","basic_file":"%s"},"forge":{"url":"http://127.0.0.1:%s","token_file":"%s","org":"acme"},"chat":{"url":"http://127.0.0.1:%s","user":"worca","password_file":"%s","token_file":"%s","server":"chat.test","owner":"@owner:chat.test"},"dispatcher":"disp","secrets":"%s","table":"%s","server":{"url":"http://127.0.0.1:%s/mcp","key_file":"%s"}}\n' \
 	"$port" "$T/dir.basic" $((port + 1)) "$T/forge.token" $((port + 2)) "$T/chat.pw" "$T/chat.token" "$T/secrets" "$T/table.json" $((port + 3)) "$T/tokens/observer.gen" > "$T/config.json"
 # the running server: it reads its own copy of the table (the site deploys it), empty at first
@@ -42,7 +42,7 @@ mkdir -p "$T/tokens" "$T/server"; bytes rand 16 > "$T/tokens/observer.gen"; fmod
 SITE_TABLE=$T/server/table.json "$MCPBIN" serve http --tools "$here/org/tests/stand-in-server.hibr" --listen 127.0.0.1:$((port + 3)) --tokens "$T/tokens" --state "${XDG_RUNTIME_DIR:-/tmp}/gt$$" > "$T/server.log" 2>&1 & PIDS+=($!)
 DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-directory" "$port" >> "$T/dir.log" 2>&1 & PIDS+=($!)
 FG_STATE=$T/forge DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-forge-org" $((port + 1)) >> "$T/forge.log" 2>&1 & PIDS+=($!)
-CH_STATE=$T/chat DIR_STATE=$T/dir PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-chat-org" $((port + 2)) >> "$T/chat.log" 2>&1 & PIDS+=($!)
+CH_STATE=$T/chat PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-chat-org" $((port + 2)) >> "$T/chat.log" 2>&1 & PIDS+=($!)
 up "http://127.0.0.1:$port/"; up "http://127.0.0.1:$((port + 1))/"; up "http://127.0.0.1:$((port + 2))/"; up "http://127.0.0.1:$((port + 3))/mcp"
 
 # the fingerprint a plan ends with (its last line: fingerprint<TAB>SHA)
@@ -77,7 +77,7 @@ else
 	check "5 members are in the directory: staff + worca, (AI)" '[[ ${R[primarygroup]} == 10001 && ${R[secondary_groups][0]} == 10020 && ${R[sn]} == "(AI)" ]]'
 	R=(); json parse R "$(< "$T/forge/user-mira.json")"
 	check "6 each made its own forge account, named as an AI, and is in its product teams" '[[ ${R[full_name]} == "Mira Hale (AI)" && $(< "$T/forge/team-1.members") == *mira* && $(< "$T/forge/team-2.members") == *mira* ]]'
-	check "7 the product room exists; its PM, architect, project manager and the assistant joined as themselves" '[[ $(< "$T/chat/members-!r1:chat.test") == *"@mira:chat.test join"* && $(< "$T/chat/members-!r1:chat.test") == *"@tomas:chat.test join"* && $(< "$T/chat/members-!r1:chat.test") != *"@ada:chat.test"* ]]'
+	check "7 the product room exists; its PM, architect, project manager and the assistant joined through the application service, with no member password" '[[ $(< "$T/chat/members-!r1:chat.test") == *"@mira:chat.test join"* && $(< "$T/chat/members-!r1:chat.test") == *"@tomas:chat.test join"* && $(< "$T/chat/members-!r1:chat.test") != *"@ada:chat.test"* && $(< "$T/chat/requests") == *"@mira:chat.test POST /join"* ]]' "$(< "$T/chat/requests")"
 	s=$(fmode "$T/secrets/ada.forge.token" 2>&1)$(fmode "$T/secrets/ada.password" 2>&1)
 	check "8 each member made its own forge token; it and the password are private files, never printed" '[[ $s == *600*600* && $out != *pw-* && $(< "$T/secrets/ada.forge.token") == "$(< "$T/forge/mtoken-ada")" && $(< "$T/forge/mtoken-ada.asked") == *write:issue* && $(< "$T/forge/mtoken-ada.asked") != *write:repository* ]]' "$s"
 	check "8b the MCP server's table is in place, as org/table makes it" '[[ $(< "$T/table.json") == "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/organization.json")" ]]' "$(< "$T/table.json")"

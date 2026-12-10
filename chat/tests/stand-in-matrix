@@ -1,7 +1,7 @@
 #!/usr/bin/hibr
 # stand-in-matrix: the Matrix client calls the chat parts make, with its state in files under $MX_STATE, for chat/tests/run.
-# One user, $MX_STATE/user (default alerts), @USER:chat.test, whose password is in $MX_STATE/password; any other user whose password is in
-# $MX_STATE/password-USER may log in too (its messages carry its own id). Rooms by alias (#NAME:chat.test), made by
+# One user, $MX_STATE/user (default alerts), @USER:chat.test, whose password is in $MX_STATE/password. The token in $MX_STATE/astoken is the application
+# service's: a request with it is made as ?user_id= (no login); a user with $MX_STATE/notjoined-USER gets 403 on send until it joins by room id. Rooms by alias (#NAME:chat.test), made by
 # createRoom as !rN:chat.test. /sync returns every message after `since` (a line number in events.tsv) at once (no long poll). Flags a test sets: $MX_STATE/down (every call 503), $MX_STATE/expire (the next message call finds the token
 # expired, once). Every message lands as one JSON line in $MX_STATE/messages, and as "ROOM BODY-JSON" in $MX_STATE/by-room.
 # events.tsv lines: ROOM SENDER EVENT CONTENT-JSON [TYPE (default m.room.message)] [UNSIGNED-JSON]. For the approvals room:
@@ -45,19 +45,17 @@ handle() {
 			n=$(( $(< "$ST/logins") + 1 )); echo "$n" > "$ST/logins"
 			echo "tok-$n" > "$ST/token"
 			reply "200 OK" "{\"access_token\":\"tok-$n\",\"user_id\":\"@$user:chat.test\",\"device_id\":\"D$n\"}"
-		elif [[ -s $ST/password-${B[identifier][user]} && ${B[password]} == "$(< "$ST/password-${B[identifier][user]}")" ]]; then
-			# another user, whose password is in $ST/password-USER: its token (tok-N) maps to it in $ST/tokuser-N
-			n=$(( $(< "$ST/logins") + 1 )); echo "$n" > "$ST/logins"
-			echo "${B[identifier][user]}" > "$ST/tokuser-$n"
-			reply "200 OK" "{\"access_token\":\"tok-$n\",\"user_id\":\"@${B[identifier][user]}:chat.test\",\"device_id\":\"D$n\"}"
 		else
 			reply "403 Forbidden" '{"errcode":"M_FORBIDDEN"}'
 		fi
 		return
 	fi
 	[[ -s $ST/token ]] && read -r tok < "$ST/token"
-	if [[ -n $tok && $auth == "Bearer $tok" ]]; then :
-	elif [[ $auth == "Bearer tok-"* && -s $ST/tokuser-${auth#Bearer tok-} ]]; then read -r user < "$ST/tokuser-${auth#Bearer tok-}"
+	if [[ -s $ST/astoken && $auth == "Bearer $(< "$ST/astoken")" ]]; then
+		# the application service: the request is made as the ?user_id= given, with no login
+		a=${p#*user_id=}; a=${a%%&*}; a=${a//%40/@}; a=${a//%3A/:}; user=${a#@}; user=${user%%:*}
+		p=${p%%\?*}
+	elif [[ -n $tok && $auth == "Bearer $tok" ]]; then :
 	else reply "401 Unauthorized" '{"errcode":"M_UNKNOWN_TOKEN"}'; return; fi
 	case "$m $p" in
 		"GET /account/whoami") reply "200 OK" "{\"user_id\":\"@$user:chat.test\"}" ;;
@@ -72,7 +70,13 @@ handle() {
 			n=$(( $(< "$ST/rooms") + 1 )); echo "$n" > "$ST/rooms"
 			echo "!r$n:chat.test" > "$ST/room-${B[room_alias_name]}"
 			reply "200 OK" "{\"room_id\":\"!r$n:chat.test\"}" ;;
+		"POST /join/%21r"*"%3Achat.test")
+			# a user with $ST/notjoined-USER is invited, not in the rooms yet: joining (accepting the invite) lets it send
+			rm -f "$ST/notjoined-$user"
+			a=${p#/join/%21}; a=${a%%%3A*}
+			reply "200 OK" "{\"room_id\":\"!$a:chat.test\"}" ;;
 		"PUT /rooms/%21r"*"%3Achat.test/send/m.room.message/"*)
+			[[ ! -e $ST/notjoined-$user ]] || { reply "403 Forbidden" '{"errcode":"M_FORBIDDEN","error":"not in the room"}'; return; }
 			if [[ -e $ST/expire ]]; then rm -f "$ST/expire" "$ST/token"; reply "401 Unauthorized" '{"errcode":"M_UNKNOWN_TOKEN"}'; return; fi
 			n=$(( $(< "$ST/events") + 1 )); echo "$n" > "$ST/events"
 			printf '%s\n' "$body" >> "$ST/messages"

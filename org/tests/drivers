@@ -134,12 +134,12 @@ check "18 a wrong token stops the driver" '[[ $rc != 0 && $FG_ERR == *401* ]]' "
 # ---- chat ----
 C=$T/chat; mkdir -p "$C"
 echo 0 > "$C/rooms"; printf 'gen-pw\n' > "$C/pw-worca"; printf 'gen-pw\n' > "$T/gen.pw"
-printf '%s\n' "$(< "$T/secrets/ada.password")" > "$C/pw-ada"; printf 'owner-pw\n' > "$C/pw-owner"
+printf 'owner-pw\n' > "$C/pw-owner"; printf 'as-secret\n' > "$C/astoken"
 CH_STATE=$C PATH=/nonexistent "$HIBR" "$here/org/tests/stand-in-chat-org" $((port + 2)) >> "$T/chat.log" 2>&1 &
 PIDS+=($!)
 up "http://127.0.0.1:$((port + 2))/"
 mx_init "http://127.0.0.1:$((port + 2))" worca "$T/gen.pw" 30 "$T/gen.token"
-ch_init chat.test @owner:chat.test "$T/secrets"
+ch_init chat.test @owner:chat.test "$C/astoken"
 ch_snapshot '#shell' > "$T/c1.json"; rc=$?
 check "19 a room that does not exist is not in the snapshot" '[[ $rc == 0 && $(< "$T/c1.json") == "[]" ]]' "rc=$rc $CH_ERR $(< "$T/c1.json")"
 ch_invite '#shell' ada; rc=$?
@@ -148,12 +148,17 @@ ch_room_create '#shell'; rc=$?
 R=(); json parse R "$(< "$C/created")"
 check "21 a product room is private, the owner invited with full power" '[[ $rc == 0 && ${R[preset]} == private_chat && ${R[invite][0]} == @owner:chat.test && ${R[power_level_content_override][users][@owner:chat.test]} == 100 ]]' "rc=$rc $CH_ERR $(< "$C/created")"
 ch_account ada "Ada Lind (AI)"; rc=$?
-check "22 the member logs in as itself once and says it is an AI" '[[ $rc == 0 && $(< "$C/name-ada:chat.test") == "Ada Lind (AI)" ]]' "rc=$rc $CH_ERR"
+check "22 the account is made through the application service, with no password, and says it is an AI" '[[ $rc == 0 && $(< "$C/name-ada:chat.test") == "Ada Lind (AI)" && $(< "$C/requests") == *"as POST /register"* && $(< "$C/requests") == *"@ada:chat.test PUT /profile/"* ]]' "rc=$rc $CH_ERR"
+ch_account ada "Ada Lind (AI)"; rc=$?
+check "22b an account the server already has (M_USER_IN_USE) is not an error" '[[ $rc == 0 ]]' "rc=$rc $CH_ERR"
+printf 'wrong\n' > "$C/astoken.bad"; ch_init chat.test @owner:chat.test "$C/astoken.bad"; ch_account bob "Bob (AI)" 2> /dev/null; rc=$?
+ch_init chat.test @owner:chat.test "$C/astoken"
+check "22c a wrong application service token makes no account" '[[ $rc != 0 && ! -e $C/name-bob:chat.test ]]' "rc=$rc"
 ch_invite '#shell' ada; rc=$?
 ch_snapshot '#shell' > "$T/c2.json"
 R=(); json parse R "{\"l\":$(< "$T/c2.json")}"
 s=" "; for ((i = 0; i < $(json len R .l[0].members); i++)); do s+="${R[l][0][members][$i]} "; done
-check "23 an invited member joins as itself; the snapshot lists who is in the room" '[[ $rc == 0 && $(< "$C/members-!r1:chat.test") == *"@ada:chat.test join"* && $s == *" ada "* && $s == *" owner "* && $s == *" worca "* ]]' "rc=$rc $CH_ERR $(< "$T/c2.json")"
+check "23 an invited member joins through the application service; the snapshot lists who is in the room" '[[ $rc == 0 && $(< "$C/members-!r1:chat.test") == *"@ada:chat.test join"* && $s == *" ada "* && $s == *" owner "* && $s == *" worca "* ]]' "rc=$rc $CH_ERR $(< "$T/c2.json")"
 ch_remove '#shell' ada; rc=$?
 ch_snapshot '#shell' > "$T/c3.json"
 check "24 a member removed from a room is gone from the snapshot" '[[ $rc == 0 && $(< "$T/c3.json") != *'"'"'"ada"'"'"'* ]]' "rc=$rc $CH_ERR $(< "$T/c3.json")"

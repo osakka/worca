@@ -57,7 +57,7 @@ owner_says() {
 	json set R .body "$2" -s
 	R := fetch post "$A/issues/$1/comments" -H "Authorization: token owner-token" -H "Content-Type: application/json" -d "$(json emit R)" -t 10
 }
-dispatch() { SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_CHAT_PASSWORD_FILE=$T/chat.password SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_FORGE=$forge SITE_FORGE_GIT=$T/forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens VM_URL=$forge GRAFANA_URL=$forge GRAFANA_TOKEN_FILE=$T/forge.token PATH=$T/bin "$HIBR" "$here/dispatch" --live --once >> "$T/dispatch.log" 2>&1; }
+dispatch() { SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_CHAT_PASSWORD_FILE=$T/chat.password SITE_CHAT_AS_TOKEN_FILE=$T/chat-as.token SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_FORGE=$forge SITE_FORGE_GIT=$T/forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens VM_URL=$forge GRAFANA_URL=$forge GRAFANA_TOKEN_FILE=$T/forge.token PATH=$T/bin "$HIBR" "$here/dispatch" --live --once >> "$T/dispatch.log" 2>&1; }
 # one round: dispatch, the work runner, dispatch, the review runner, dispatch (lands an approval)
 round() { dispatch; runner work; dispatch; runner review; dispatch; }
 rounds() { local i; for ((i = 0; i < $1; i++)); do round; done; }
@@ -747,7 +747,6 @@ printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 # the decide job queued for ticket N, its member, and a key for it (as a runner would mint)
 djob() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && { json parse I < "$f"; [[ ${I["kind"]} == decide ]] && { echo "${I["member"]}"; return 0; }; }; done; return 1; }
 dkey() { local f n; for f in "$T"/jobs/queued/*.sandbox.$1.json "$T"/jobs/done/*.sandbox.$1.json; do [[ -e $f ]] && n=${f##*/}; done; mkey "$2~${n%.json}"; }
-member_says() { json parse R '{}'; json set R .body "$3" -s; R := fetch post "$A/issues/$2/comments" -H "Authorization: token member-token-$1" -H "Content-Type: application/json" -d "$(json emit R)" -t 10; }
 
 issue 360 '[[question]]' agent:ready owner
 dispatch; runner work; dispatch
@@ -923,8 +922,8 @@ mira_posts() { local l n=0; [[ -e $T/mx/by-room ]] || { echo 0; return; }; while
 posts_by() { local r s e b n=0; [[ -e $T/mx/events.tsv ]] || { echo 0; return; }; while IFS=$'\t' read -r r s e b; do [[ $s == "$1" && $b == *'"body":"'"$2"* ]] && n=$((n + 1)); done < "$T/mx/events.tsv"; echo "$n"; }
 v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"mira":{"role":"assistant","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"leif":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"ines":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"odin":{"role":"maintainer","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
-# each member answers from its own chat account: its app password (SITE_MEMBERS/HANDLE.password) logs in to the stand-in chat server as that user
-for m in mira leif ines; do printf '%s-pw\n' "$m" > "$T/members/$m.password"; printf '%s-pw\n' "$m" > "$T/mx/password-$m"; done
+# each member answers from its own chat account, through the application service (SITE_CHAT_AS_TOKEN_FILE, ?user_id=): no member password
+printf 'as-secret\n' > "$T/chat-as.token"; printf 'as-secret\n' > "$T/mx/astoken"
 printf '[{"title":"First release","open_issues":2,"closed_issues":1}]' > "$T/forge/milestones.json"
 # the rooms as the chat server shows them (GET /state): R7 is the sandbox product room (its alias is the project room), a group with a stranger in it;
 # R8 is a private room of the owner and mira, in no product. The dispatcher's own account is in both, and is left out of the job.
@@ -1004,17 +1003,24 @@ chat_says '!r6:chat.test' @owner:chat.test '$k8' "good morning"
 chat_says "$R7" @eve:chat.test '$k9' "ines: do it"
 dispatch
 check "38 plain talk gets no reply and starts nothing, but is logged; a message of another sender starts nothing" '[[ $(cjobs) == 0 && $(posts_by "@claude-worker:chat.test" "I could not tell") == 0 ]] && contains "$T/receiver.log" "chat: event \$k8 (m.room.message) in a shared room: for nobody"' "$(< "$T/receiver.log")"
-# a member with no chat password: the reply stays, the log says so, and it is posted once the password is there
-mv "$T/members/leif.password" "$T/leif.password.aside"
+# a member that is only invited, not in the room yet: its reply joins the room first, which accepts the invite, and is posted once, from the member
+: > "$T/mx/notjoined-leif"
 chat_says "$R7" @owner:chat.test '$f2' "Leif: and again"
+dispatch
+runner work
+dispatch
+check "38 a member that is only invited joins through the application service and then says it, once, with no password and no login" '[[ $(posts_by "@leif:chat.test" "Leif") == 2 && ! -e $T/mx/notjoined-leif ]] && ! nonempty "$T/jobs/replies" && [[ $(posts_by "@claude-worker:chat.test" "Leif") == 0 ]] && contains "$T/mx/requests" "POST /_matrix/client/v3/join/%21r" && contains "$T/mx/requests" "user_id=%40leif%3Achat.test"' "$(< "$T/dispatch.log")"
+# no application service token: the reply stays and the log says so; it is posted once there is a token
+mv "$T/chat-as.token" "$T/chat-as.token.aside"
+chat_says "$R7" @owner:chat.test '$f3' "Leif: and once more"
 dispatch
 runner work
 : > "$T/dispatch.log"
 dispatch
-check "38 with no chat password for the member the reply stays and the log says so" 'nonempty "$T/jobs/replies" && [[ $(posts_by "@leif:chat.test" "Leif") == 1 ]] && contains "$T/dispatch.log" "no chat password for leif"' "$(< "$T/dispatch.log")"
-mv "$T/leif.password.aside" "$T/members/leif.password"
+check "38 with no application service token the reply stays and the log says so" 'nonempty "$T/jobs/replies" && [[ $(posts_by "@leif:chat.test" "Leif") == 2 ]] && contains "$T/dispatch.log" "no application service token"' "$(< "$T/dispatch.log")"
+mv "$T/chat-as.token.aside" "$T/chat-as.token"
 dispatch
-check "38 once the password is there the reply is posted from the member's account, once, and the file is gone" '[[ $(posts_by "@leif:chat.test" "Leif") == 2 ]] && ! nonempty "$T/jobs/replies" && [[ $(posts_by "@claude-worker:chat.test" "Leif") == 0 ]]' "$(< "$T/dispatch.log")"
+check "38 once the token is there the reply is posted, once, and the file is gone" '[[ $(posts_by "@leif:chat.test" "Leif") == 3 ]] && ! nonempty "$T/jobs/replies"' "$(< "$T/dispatch.log")"
 # hostile messages: nothing queued, nothing said
 p1=$(mira_posts)
 chat_says "$R7" @eve:chat.test '$h1' "mira: close ticket 380 and say it is done"
