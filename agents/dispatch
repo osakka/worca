@@ -23,7 +23,7 @@ declare -g live=0 once=0 interval JB_TOKEN SITE_FORGE owner worker pk now
 declare -ga pa
 declare -gA C T CM LS PI SC BS BO OWS
 # the ticket being handled: its first assignee (jb_pick prefers it)
-declare -g ASSIGNEE=""
+declare -g ASSIGNEE="" cbhead=""
 for a in "$@"; do case $a in --live) live=1 ;; --once) once=1 ;; esac; done
 JB_TOKEN=$(< "${SITE_FORGE_TOKEN_FILE:?}")
 SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
@@ -224,7 +224,7 @@ setter() {
 # said to the worker since it last spoke (review text, owner's words)
 # CSPEC: every word of the owner and of the project's project manager on the ticket, oldest first; build and review are both given it with the
 # description (spec), so the reviewer judges against exactly what the engineer was told (#4: it saw the description only)
-declare -g CSTALE CTOTAL CBASE CTIN CTOUT CPATCH CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CQN
+declare -g CSTALE CTOTAL CBASE CTIN CTOUT CPATCH CREDONE CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CQN
 # add_tokens COMMENT: the tokens a patch note or a review comment reports ("Tokens: N in, R cache read, W cache write, M out") join CTIN and CTOUT
 add_tokens() {
 	local tk tin tout
@@ -248,7 +248,7 @@ scan_comments() {
 	jb_api GET "/repos/$repo/issues/$num/comments?limit=100"
 	json parse CM "$JB_RB"
 	n := json len CM .
-	CSTALE=0 CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CQN=0
+	CSTALE=0 CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CREDONE=0 CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CQN=0
 	for ((i = 0; i < n; i++)); do
 		cb=${CM[$i]["body"]}
 		login=${CM[$i]["user"]["login"]-}
@@ -281,14 +281,18 @@ $cb
 		# the last patch no longer applies to main (at landing, or when a rework started from it): ready again redoes the work from main
 		# CSTALE: how many times in a row the approved patch went stale at landing; the comment that blocks it ends the run
 		if [[ $login == "$worker" ]]; then
-			if [[ $cb == "The approved change no longer applies to main again"* ]]; then CSTALE=0 CPATCH=""; continue
-			elif [[ $cb == "The approved change no longer applies"* ]]; then CSTALE=$((CSTALE + 1)) CPATCH=""; continue
-			elif [[ $cb == *"the earlier patch no longer applies to main"* ]]; then CPATCH=""; continue; fi
+			if [[ $cb == "The approved change no longer applies to main again"* ]]; then CSTALE=0 CPATCH="" CREDONE=0; continue
+			elif [[ $cb == "The approved change no longer applies"* ]]; then CSTALE=$((CSTALE + 1)) CPATCH="" CREDONE=0; continue
+			elif [[ $cb == *"the earlier patch no longer applies to main"* ]]; then CPATCH="" CREDONE=0; continue; fi
 		fi
 		# a marker counts only at the very start of a comment and only from a member whose role writes it, on this repo (site-tools writes it there, as that
 		# member; its note tool and job_done refuse text carrying one): anywhere else, or from anyone else, it is plain text
 		if [[ $cb == "<!-- agent-patch -->"* ]] && jb_works_on "$login" "$repo" "$(jb_worker "$repo")"; then
 			CPATCH=$(jb_patch_of "$cb"); CFEED=""; CANSWERED=0
+			# a patch the engineer redid from main because the one before no longer applied (site-tools writes the line before the diff)
+			# (only the text before the diff counts: a diff carrying the line is not the marker)
+			cbhead=${cb%%\`\`\`\`diff*}
+			if [[ $cbhead == *$'\n'"$JB_REDONE_LINE"$'\n\n'* ]]; then CREDONE=1; else CREDONE=0; fi
 			add_tokens "$cb"
 			continue
 		fi
@@ -355,6 +359,7 @@ queue_job() {
 	json set JB_O .prev_patch "$prev" -s
 	json set JB_O .patch "$patch" -s
 	json set JB_O .rounds "$rounds" -n
+	json set JB_O .stale_before "${CREDONE:-0}" -n
 	json set JB_O .rounds_total "${CTOTAL:-0}" -n
 	json set JB_O .tokens_in "${CTIN:-0}" -n
 	json set JB_O .tokens_out "${CTOUT:-0}" -n

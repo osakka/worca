@@ -1,0 +1,6 @@
+cb=$'<!-- a -->\nProposed.\nRedone from the new main: the earlier patch no longer applied.\n\n````diff\nx'
+[[ $cb == *$'\nRedone from the new main: the earlier patch no longer applied.\n\n'* ]] && echo MATCH1
+[[ $cb == *$'\nRedone'* ]] && echo MATCH2
+[[ $cb == *"Redone from the new main: the earlier patch no longer applied."* ]] && echo MATCH3
+CR=0; CR=0; [[ $cb == *"Redone"* ]] && CR=1; echo CR=$CR
+CS=7 CT=""; CS=0 CT=""; CR=0; [[ $cb == *"Redone"* ]] && CR=1; echo CR=$CR

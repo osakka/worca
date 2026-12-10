@@ -65,6 +65,10 @@ approved changes like anything else in the file.
   from the new main. That is not a try. Stale twice in a row, it is marked `agent:blocked`, so it cannot loop. The dispatcher sets
   that `agent:ready` itself, so it counts from the dispatcher's own account, but only when the last comment on the ticket is its own
   "approved change no longer applies" note; any other `agent:ready` from the dispatcher is ignored.
+  The same rule holds on the rework path: when the earlier patch no longer applies to main as a rework job starts, the job does the
+  rework from main, with the review's feedback and the old patch as reference text (what was done before). That is not a try and
+  not a block; the patch it hands back says "Redone from the new main". If the next rework is stale again, the job fails and the
+  ticket is `agent:blocked`, with the reason said once.
   `does` is one of the engine's job kinds; `then` maps every outcome of the kind (except `failed`) to a state.
 - `start`: the first working state: where `pick` moves a request from `backlog`.
 - `max_rounds`, `at_limit`: how many times work may be sent back (review's and merge's `changes` together) before the request goes

@@ -535,13 +535,14 @@ mcp_arg job_done input_tokens integer --default 0 --min 0 --description "Tokens 
 mcp_arg job_done cache_read_input_tokens integer --default 0 --min 0 --description "Tokens in that were read from the cache"
 mcp_arg job_done cache_creation_input_tokens integer --default 0 --min 0 --description "Tokens in that were written to the cache"
 mcp_arg job_done output_tokens integer --default 0 --min 0 --description "Tokens out"
+mcp_arg job_done redone integer --default 0 --min 0 --max 1 --description "work/committed: 1 when the earlier patch no longer applied to main and the work was redone from main"
 mcp_arg job_done turns integer --default 0 --min 0 --description "Turns"
 # a comment by the job's member, with its own token (the forge shows it as the author); the dispatcher's own notes and every label stay with its token
 st_say() { jb_as "${ST_JOB["member"]-}" || { jb_as_none; JB_RS=0; JB_RB=""; return 1; }; jb_comment "$@"; jb_as_none; }
 # the member's result could not be posted as the member: say so as the dispatcher and block (LABEL is the ticket's label now)
 st_unsaid() { jb_comment "$repo" "$num" "${ST_JOB["member"]-}'s $kind result could not be posted on the ticket as ${ST_JOB["member"]-} (the forge answered $JB_RS). Marking this blocked for the owner."; jb_setlabel "$repo" "$num" "$1" agent:blocked; }
 fn st_job_done() {
-	local c id=${MCP_ARGS["id"]} f repo num kind out=${MCP_ARGS["outcome"]} text=${MCP_ARGS["text"]-} patch=${MCP_ARGS["patch"]-} proj rounds maxr took total
+	local c redo id=${MCP_ARGS["id"]} f repo num kind out=${MCP_ARGS["outcome"]} text=${MCP_ARGS["text"]-} patch=${MCP_ARGS["patch"]-} proj rounds maxr took total
 	f=$(st_taken "$id")
 	st_mine "$f" || { mcp_error "job $id is not yours (wrong key or secret, or it was handed out again)"; return 0; }
 	repo=${ST_JOB["repo"]} num=${ST_JOB["number"]} kind=${ST_JOB["kind"]} proj=${ST_JOB["project"]}
@@ -555,8 +556,11 @@ fn st_job_done() {
 	case "$kind:$out" in
 		work:committed)
 			[[ -n $patch ]] || { mcp_error "committed needs the patch"; return 0; }
+			# the line the dispatcher reads back (scan_comments, CREDONE): this patch was a redo from main, so a second stale rework in a row blocks
+			redo=""
+			[[ ${MCP_ARGS["redone"]-0} == 1 ]] && redo=$'\n'$JB_REDONE_LINE
 			c="<!-- agent-patch -->
-Proposed change from the worker (a patch for main; nothing was pushed). Tokens: $tokens, ${MCP_ARGS["turns"]} turns. Waiting for the reviewer.
+Proposed change from the worker (a patch for main; nothing was pushed). Tokens: $tokens, ${MCP_ARGS["turns"]} turns. Waiting for the reviewer.$redo
 
 \`\`\`\`diff
 $patch

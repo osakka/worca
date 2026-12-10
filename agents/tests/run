@@ -747,6 +747,21 @@ issue 344 '[[change]]' agent:ready claude-worker
 dispatch
 check "58 agent:ready set by the dispatcher account without a stale note is ignored" 'has_label 344 agent:ready && [[ $(comments 344) != *"Picked up by the dispatcher"* ]]' "$(< "$T/dispatch.log")"
 done_with 344
+# #65: a rework whose earlier patch no longer applies to main is redone from main (no block, no try), with the old patch as reference text;
+# stale twice in a row is blocked. A hand-written comment history stands in for a ticket that landed first and moved main.
+issue 345 '[[change]]' agent:changes owner
+printf '[{"id":9301,"body":"<!-- agent-patch -->\\nold\\n\\n````diff\\nnot a patch\\n````","user":{"login":"ada"}},{"id":9302,"body":"<!-- agent-review -->\\nThe change needs a test.\\n\\nVERDICT: CHANGES","user":{"login":"greta"}}]' > "$T/forge/comments-345.json"
+dispatch; runner work
+pl=$(< "$T/prompts.log"); pl=${pl%$'\n===END==='}; pl=${pl##*$'\n===END===\n'}
+check "65 a stale rework is redone from main: a patch for review, not blocked" 'has_label 345 agent:review && ! has_label 345 agent:blocked && [[ $(comments 345) == *"Redone from the new main"* ]]' "$(< "$T/runner.log")"
+check "65 the prompt holds the review feedback and the old patch as reference" '[[ $pl == *"what was done before"* && $pl == *"not a patch"* && $pl == *"The change needs a test."* && $pl == *"not in the files here"* ]]' "$pl"
+done_with 345
+issue 346 '[[change]]' agent:changes owner
+redo_line=$(declare -gA JB_CFG; SITE_TABLE=$T/table.json; SITE_PROJECTS=$T/projects.json; SITE_JOBS=$T/p; . "$here/jobs.lib"; echo "$JB_REDONE_LINE")
+printf '[{"id":9401,"body":"<!-- agent-patch -->\\nold\\n\\n````diff\\nnot a patch\\n````","user":{"login":"ada"}},{"id":9402,"body":"<!-- agent-patch -->\\nProposed.\\n%s\\n\\n````diff\\nstill not a patch\\n````","user":{"login":"ada"}},{"id":9403,"body":"<!-- agent-review -->\\nThe change needs a test.\\n\\nVERDICT: CHANGES","user":{"login":"greta"}}]' "$redo_line" > "$T/forge/comments-346.json"
+dispatch; runner work
+check "65 stale twice in a row is marked agent:blocked, with the reason" 'has_label 346 agent:blocked && ! has_label 346 agent:review && [[ $(comments 346) == *"the second time in a row"* ]]' "$(< "$T/runner.log")"
+done_with 346
 
 # ---- 35. build and review get the same input: the description and every word of the owner (#4: the reviewer saw the description only) ----
 qfile() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && echo "$f"; done; }
