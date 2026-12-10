@@ -1,7 +1,7 @@
 # agents/dashboard.lib: Worca's Grafana dashboard and the metric list of docs/design.md, both made from the one metric catalogue, agents/metrics.json
 # (each metric: its labels, type and meaning; the board states, which of them are in the flow, and the label rules that put a ticket in a state).
 # Nothing is placed or listed by hand: a row is a catalogue row, a panel is a catalogue metric, and the position of a panel comes from its place in the catalogue.
-# Used by agents/dashboard (the command line), and by agents/dispatch (the states, and delivering the dashboard to Grafana).
+# Used by agents/dashboard (the command line), and by agents/dispatch (the states).
 # A metric name is the name given to jb_metric (a counter is exposed as NAME_total, a summary as NAME_sum and NAME_count, see pushmetrics in
 # agents/dispatch). A metric not yet emitted has no series: its panel says "no data" (no value is made up).
 # Needs: json, and the caller's "strict". Call db_load first (env WORCA_METRICS: another catalogue, for tests; default agents/metrics.json beside the script).

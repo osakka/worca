@@ -1,6 +1,6 @@
 #!/usr/bin/hibr
 # agents/dashboard: the Grafana dashboard and the metric list of docs/design.md, made from the one metric catalogue, agents/metrics.json (see agents/dashboard.lib)
-#   agents/dashboard json              the Grafana dashboard (JSON) on stdout (the dispatcher delivers the same JSON to Grafana, see GRAFANA_URL in agents/dispatch)
+#   agents/dashboard json              the Grafana dashboard (JSON) on stdout (the site's Grafana builds its board from this at start)
 #   agents/dashboard series            the names of the series Worca must emit, one per line (what the tests compare with what is pushed)
 #   agents/dashboard docs              the generated metric list (markdown) on stdout
 #   agents/dashboard docs-into FILE    put that list into FILE, between its two "metrics:" marker lines

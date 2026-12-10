@@ -234,9 +234,8 @@ The web UI still has its own copy of the label order (`wc_state`, `WC_BOARD_COLU
 metric with its labels, type and meaning, and the `label_rules` that put a ticket in a state (in order, the first that fits; `board_state` in
 `agents/dispatch` only walks them). The dashboard is generated from it (`agents/dashboard.lib`): a row per catalogue row, a panel per metric; the
 project list is read from `agent_tickets`, so a product with tickets and no jobs shows; a metric not yet emitted shows "no data".
-The dispatcher delivers that dashboard to Grafana each time it starts (once, no retry: if Grafana is down then, or the token file is missing or
-unreadable, it logs one line and keeps running, and the old dashboard stays until the next start), so Worca ships its own dashboard and nothing is run by hand: the site
-only says where Grafana is (`GRAFANA_URL`, and `GRAFANA_TOKEN_FILE`, a token that may write dashboards). `agents/dashboard json` prints the same JSON.
+The board reaches Grafana as a file: the site's Grafana builds it from the Worca package at start (it runs `agents/dashboard json` into its `Worca` folder),
+so the board changes with each Worca release and the dispatcher holds no Grafana token. `agents/dashboard json` prints that JSON.
 `agents/dashboard docs-into docs/design.md` makes the list below. To add or rename a metric, change the catalogue and run that command;
 `agents/tests/run` fails when the list, a panel or what the code emits no longer matches the catalogue.
 The `project` label of `worca_owner_touch` is the same label every other metric uses, so the dashboard's project variable filters it.

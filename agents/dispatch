@@ -15,7 +15,7 @@
 # per_project jobs per project at a time (default 1); a job taken but not handed back within its job_minutes + 10 is queued again, and blocked after 2 tries. Runners (claude container) take jobs through site-tools' job tools.
 # Each job names the member who does it (the table, SITE_TABLE, read again every pass): an engineer of the ticket's repo for work, its QA for review: the
 # ticket's assignee when it is one, else the first by handle; with none, the ticket is blocked for the owner. A marker comment counts only from a member with the role that writes it (patch and question: engineer; review: qa) on that repo.
-# usage: dispatch [--live] [--once]   env: SITE_CHAT_PASSWORD_FILE (the dispatcher's own chat account), SITE_CHAT_AS_TOKEN_FILE (members speak through the application service) and SITE_MATRIX_LIB (chat, optional), SITE_FORGE, SITE_FORGE_GIT (git remote base, default SITE_FORGE), SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_JOBS, SITE_TABLE, SITE_MEMBERS (each member's forge token HANDLE.forge.token), HIBR_TLS_CAFILE, VM_URL (metrics), GRAFANA_URL and GRAFANA_TOKEN_FILE (where Grafana is; the dispatcher delivers Worca's dashboard there at start), AGENT_POLL (s, default 30)
+# usage: dispatch [--live] [--once]   env: SITE_CHAT_PASSWORD_FILE (the dispatcher's own chat account), SITE_CHAT_AS_TOKEN_FILE (members speak through the application service) and SITE_MATRIX_LIB (chat, optional), SITE_FORGE, SITE_FORGE_GIT (git remote base, default SITE_FORGE), SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_JOBS, SITE_TABLE, SITE_MEMBERS (each member's forge token HANDLE.forge.token), HIBR_TLS_CAFILE, VM_URL (metrics), AGENT_POLL (s, default 30)
 strict
 need fetch
 need sys
@@ -800,18 +800,6 @@ pushmetrics() {
 	[[ $live == 1 && -n ${VM_URL-} ]] || return 0
 	JB_R := fetch post "$VM_URL/api/v1/import/prometheus" -d "$body" -t 10
 }
-# deliver_dashboard: the dashboard of the catalogue (db_json) to Grafana, at start. GRAFANA_URL says where Grafana is; GRAFANA_TOKEN_FILE holds a token that may write dashboards.
-# The same uid replaces the dashboard each time, so what Grafana shows is always what this version of Worca generates.
-deliver_dashboard() {
-	local dash tok
-	[[ $live == 1 && -n ${GRAFANA_URL-} ]] || return 0
-	dash=$(db_json) || { echo "  dashboard: cannot be made from the catalogue"; return 0; }
-	[[ -n ${GRAFANA_TOKEN_FILE-} && -r ${GRAFANA_TOKEN_FILE-} ]] || { echo "  dashboard: GRAFANA_TOKEN_FILE is not set or cannot be read; dashboard not delivered"; return 0; }
-	tok=$(< "$GRAFANA_TOKEN_FILE") || { echo "  dashboard: token file cannot be read; dashboard not delivered"; return 0; }
-	JB_R := fetch post "$GRAFANA_URL/api/dashboards/db" -t 10 -H "Authorization: Bearer $tok" -H "Content-Type: application/json" -d "{\"dashboard\":$dash,\"overwrite\":true}"
-	echo "  dashboard: Grafana answered HTTP ${JB_R["status"]-0}"
-}
-deliver_dashboard
 while true; do
 	talk
 	pass

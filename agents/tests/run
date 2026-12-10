@@ -57,7 +57,7 @@ owner_says() {
 	json set R .body "$2" -s
 	R := fetch post "$A/issues/$1/comments" -H "Authorization: token owner-token" -H "Content-Type: application/json" -d "$(json emit R)" -t 10
 }
-dispatch() { SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_CHAT_PASSWORD_FILE=$T/chat.password SITE_CHAT_AS_TOKEN_FILE=$T/chat-as.token SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_FORGE=$forge SITE_FORGE_GIT=$T/forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens VM_URL=$forge GRAFANA_URL=$forge GRAFANA_TOKEN_FILE=$T/forge.token PATH=$T/bin "$HIBR" "$here/dispatch" --live --once >> "$T/dispatch.log" 2>&1; }
+dispatch() { SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_CHAT_PASSWORD_FILE=$T/chat.password SITE_CHAT_AS_TOKEN_FILE=$T/chat-as.token SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_FORGE=$forge SITE_FORGE_GIT=$T/forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens VM_URL=$forge PATH=$T/bin "$HIBR" "$here/dispatch" --live --once >> "$T/dispatch.log" 2>&1; }
 # one round: dispatch, the work runner, dispatch, the review runner, dispatch (lands an approval)
 round() { dispatch; runner work; dispatch; runner review; dispatch; }
 rounds() { local i; for ((i = 0; i < $1; i++)); do round; done; }
@@ -1467,8 +1467,6 @@ printf '%s\n' "${cat54/"$o"/"$n"}" > "$T/metrics-noflow.json"
 o='{"name": "backlog", "flow": false,' n='{"name": "later", "flow": false,'
 printf '%s\n' "${cat54/"$o"/"$n"}" > "$T/metrics-badstate.json"
 dash54=$(dashc "$here/metrics.json" json)
-sent54=""; [[ -e $T/forge/grafana.body ]] && sent54=$(< "$T/forge/grafana.body")
-auth54=""; [[ -e $T/forge/grafana.auth ]] && auth54=$(< "$T/forge/grafana.auth")
 add54=$(dashc "$T/metrics-added.json" json)
 ren54=$(dashc "$T/metrics-renamed.json" json)
 flow54=$(dashc "$T/metrics-noflow.json" json)
@@ -1490,7 +1488,6 @@ check "54 a metric renamed in the catalogue is a renamed panel" '[[ $renamed == 
 check "54 the states in the flow come from the catalogue: flow false takes a state out of the panel" '[[ $flowed == 1 ]]'
 check "54 the label rules give exactly the states of the catalogue, and dispatch pushes each of them" 'rules_match "$here/metrics.json" && [[ $allstates == 1 ]]'
 check "54 the test sees a label rule that gives a state the catalogue lacks" '! rules_match "$T/metrics-badstate.json" > /dev/null'
-check "54 the dispatcher delivers the generated dashboard to Grafana with a token" '[[ $sent54 == "{\"dashboard\":${dash54},\"overwrite\":true}" && $auth54 == "Authorization: Bearer "* ]]'
 check "54 the catalogue holds no coordinates and no state lists" '[[ $typed == 0 ]]'
 check "54 the project list is read from agent_tickets (a product with tickets and no jobs shows)" '[[ $vproj == 1 ]]'
 check "54 no panel makes up a value: none uses vector, each says no data when empty" '[[ $(bare_panels) == 0 && $dash54 != *vector* && $cat54 != *vector* ]]'

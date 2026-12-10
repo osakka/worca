@@ -80,7 +80,6 @@ handle() {
 		"GET /milestones?"*) if [[ -e $ST/milestones-broken ]]; then reply 500 "{}"
 			elif [[ -e $ST/milestones.json ]]; then reply 200 "$(< "$ST/milestones.json")"; else reply 200 "[]"; fi ;;
 		"POST /api/v1/import/prometheus") printf '%s' "$body" > "$ST/vm.body"; reply 204 "" ;;
-		"POST /api/dashboards/db") printf '%s' "$body" > "$ST/grafana.body"; printf '%s' "$auth" > "$ST/grafana.auth"; reply 200 '{"status":"success"}' ;;
 		"POST /issues") printf '%s' "$body" > "$ST/ticket-posted.json"; reply 201 '{"number":900}' ;;
 			# another team's repo (o/other): only issues are opened there, by whoever the token is (requests.log says who)
 			"POST /api/v1/repos/o/other/issues") printf '%s' "$body" > "$ST/ticket-posted-other.json"; reply 201 '{"number":77}' ;;
