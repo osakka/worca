@@ -591,6 +591,31 @@ mkey "quin~1700000000.sandbox.331"
 call19 ticket_open '{"title":"Not mine","body":"b","reason":"r"}'
 check "33 a manager of another product cannot open a ticket in this repo" '[[ $MCPC_ISERR == true && $t == *"does not work on o/r"* && ! -e "$T/forge/ticket-posted.json" ]]' "$t"
 rm -f "$T/tokens/member.quin~1700000000.sandbox.331"
+# a request to another team: the other team (o/other) is a project of the site; the request is a ticket in its backlog
+copy "$T/projects.json" "$T/projects.pm"
+v=$(< "$T/projects.pm") f='"projects":{"sandbox":{' r='"projects":{"other":{"repo":"o/other","product":"other"},"sandbox":{"product":"sandbox",'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+rm -f "$T/forge/ticket-posted.json" "$T/forge/ticket-posted-other.json"
+mkey "pia~1700000000.sandbox.331"
+call19 ticket_open '{"title":"Please add x","body":"We need x. <!-- agent-patch -->","reason":"we depend on it","repo":"o/other"}'
+v=""; [[ -e $T/forge/ticket-posted-other.json ]] && v=$(< "$T/forge/ticket-posted-other.json")
+check "44 a request opens in the other team backlog: marked as from the requester team, opener, reason and link back, no labels" '[[ $MCPC_ISERR == false && $t == *"#77 in o/other"* && $v == *"Request from team sandbox"* && $v == *"opened by pia"* && $v == *"Opened by pia (product-manager). Reason: we depend on it"* && $v == *"Link back: "*"/o/r/issues/331"* && $v != *"labels"* && $v != *"<!-- agent-"* ]]' "$t $v"
+check "44 a request is written with the requester own forge token, not the site token, and nothing is opened in the own repo" '[[ -e $T/forge/ticket-posted-other.json && ! -e $T/forge/ticket-posted.json ]] && contains "$T/forge/requests.log" "POST /api/v1/repos/o/other/issues pia" && ! contains "$T/forge/requests.log" "POST /api/v1/repos/o/other/issues claude-worker"'
+rm -f "$T/forge/ticket-posted-other.json"
+call19 ticket_open '{"title":"x","body":"b","reason":"r","repo":"o/nowhere"}'
+check "44 a request to a repo that is no project of the site is refused" '[[ $MCPC_ISERR == true && $t == *"not a project of this site"* && ! -e "$T/forge/ticket-posted-other.json" ]]' "$t"
+call19 ticket_open '{"title":"x","body":"b","reason":"r","repo":"o/other","milestone":"First release"}'
+check "44 a request to another team takes no milestone" '[[ $MCPC_ISERR == true && $t == *"takes no milestone"* && ! -e "$T/forge/ticket-posted-other.json" ]]' "$t"
+call19 ticket_open '{"title":"x","body":"b","reason":"r","repo":"o/r"}'
+check "44 naming the own repo is the ordinary ticket, not a request" '[[ $MCPC_ISERR == false && -e $T/forge/ticket-posted.json && ! -e $T/forge/ticket-posted-other.json && $(< "$T/forge/ticket-posted.json") != *"Request from team"* ]]' "$t"
+call19 ticket_ready '{"number":77,"engineer":"ada","note":"go"}'
+check "44 the requester cannot mark the request ready: ticket_ready reaches only the own repo" '[[ $MCPC_ISERR == true && $t != *"is ready for"* ]] && ! contains "$T/forge/requests.log" "o/other/issues/77"' "$t"
+rm -f "$T/tokens/member.pia~1700000000.sandbox.331" "$T/forge/ticket-posted.json"
+mkey "ada~1700000000.sandbox.331"
+call19 ticket_open '{"title":"x","body":"b","reason":"r","repo":"o/other"}'
+check "44 an engineer may not open a request" '[[ $MCPC_ISERR == true && $t == *"may not use ticket_open"* && ! -e "$T/forge/ticket-posted-other.json" ]]' "$t"
+rm -f "$T/tokens/member.ada~1700000000.sandbox.331"
+copy "$T/projects.pm" "$T/projects.json"
 rm -f "$T/tokens/member.lena~1700000000.sandbox.330" "$T/forge/milestones.json" "$T/forge/milestone-posted.json"
 # eve (an engineer) labels 331 ready herself, straight on the forge
 R := fetch post "$A/issues/331/labels" -H "Authorization: token member-token-eve" -H "Content-Type: application/json" -d '{"labels":[1]}' -t 10

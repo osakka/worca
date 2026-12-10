@@ -30,8 +30,8 @@ The rules for milestones, including when one is closed and who approves it, are 
   the same goal. Then `milestone_create`: the description says the goal and how to tell it is reached; a due date only if the owner named
   one.
 - Split the goal into tickets and put each in the milestone with `ticket_milestone`. For a ticket the goal needs that does not exist yet,
-  open it with `ticket_open` (title, body, the reason, and the milestone). It opens with no agent label, in your own product only: starting
-  it is still `ticket_ready`.
+  open it with `ticket_open` (title, body, the reason, and the milestone). It opens with no agent label. To pass a request to another team, use `ticket_open` with `repo`.
+  Starting a ticket is still `ticket_ready`, and only on your own backlog.
 - Order the backlog milestone by milestone: finish the tickets of one milestone before you start another, unless the owner says otherwise.
 
 Mark at most one ticket ready per job. When a tool refuses, do not try another way around it: say what was refused in your reply.
