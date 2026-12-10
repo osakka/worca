@@ -246,7 +246,9 @@ Jobs:
 
 - `agent_job_outcome{project,kind,outcome}` (counter; series `agent_job_outcome_total`): how each job ended
 - `agent_job_seconds{project,kind}` (summary; series `agent_job_seconds_sum`, `agent_job_seconds_count`): how long a job took, from taken to handed back (the panel shows the average)
-- `agent_tokens_in{project,kind}` (counter; series `agent_tokens_in_total`): input tokens the jobs reported
+- `agent_tokens_in{project,kind}` (counter; series `agent_tokens_in_total`): input tokens the jobs reported, not counting the cache
+- `agent_tokens_cache_read{project,kind}` (counter; series `agent_tokens_cache_read_total`): input tokens the jobs read from the cache
+- `agent_tokens_cache_write{project,kind}` (counter; series `agent_tokens_cache_write_total`): input tokens the jobs wrote to the cache
 - `agent_tokens_out{project,kind}` (counter; series `agent_tokens_out_total`): output tokens the jobs reported
 - `agent_rounds_capped{project}` (counter; series `agent_rounds_capped_total`): a ticket stopped because it used up its review rounds (docs/delegation.md)
 

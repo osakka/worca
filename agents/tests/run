@@ -131,6 +131,14 @@ check "1 members act as themselves: the engineer posted the patch, QA the review
 IFS= read -r -d "" pl < "$T/prompts.log"; wp=${pl%%$'\n===END==='*}; rv=${pl#*$'\n===END===\n'}; rv=${rv%%$'\n===END==='*}
 check "1 the work prompt: the runner's rules first, then the manifesto, the engineer handbook and ada's notes, not greta's" '[[ $wp == "You are a worker agent"* && $wp == *MANIFESTO-MARK*"# Engineer"*"You are Ada Lind (ada), engineer"*ADA-LESSON*"TICKET #1"* && $wp != *GRETA-LESSON* ]]' "$wp"
 check "1 the review prompt: the QA handbook word for word, then the manifesto and greta's notes, not ada's" '[[ $rv == "# The review bar"* && $rv == *MANIFESTO-MARK*"You are Greta Holm (greta), qa"*GRETA-LESSON*"TICKET #1"* && $rv != *ADA-LESSON* && $rv != *"YOUR HANDBOOK"* ]]' "$rv"
+# the token numbers (#48): a result without cache fields (ticket 1) shows 0 for both, never an error
+check "48 an older result without cache fields: the notes show 0 cache read and 0 cache write" '[[ $(comments 1) == *"Tokens: 1 in, 0 cache read, 0 cache write, 2 out, 1 turns."* && $(comments 1) == *"Tokens: 1 in, 0 cache read, 0 cache write, 2 out."* ]]' "$(comments 1)"
+check "48 the cache counters are counted as 0 for it" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\"} 0" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"review\"} 0"'
+# a result with cache fields (30 read, 400 written): four counters and four numbers on the ticket, for the patch and for the review
+issue 480 '[[change]] [[cache]]' agent:ready owner
+rounds 1
+check "48 the patch note and the review note show in, cache read, cache write and out" '[[ $(comments 480) == *"Tokens: 1 in, 30 cache read, 400 cache write, 2 out, 1 turns."*"Tokens: 1 in, 30 cache read, 400 cache write, 2 out."* ]]' "$(comments 480)"
+check "48 the four counters are counted for work and for review" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"work\"} 400" && contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"review\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"review\"} 400" && contains "$T/jobs/metrics.log" "agent_tokens_in{project=\"sandbox\",kind=\"work\"} 1" && contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"review\"} 2"'
 # ---- 2. ready set by someone untrusted: ignored ----
 issue 2 '[[change]]' agent:ready mallory
 rounds 1

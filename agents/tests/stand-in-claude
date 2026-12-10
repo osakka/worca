@@ -101,6 +101,8 @@ else
 	esac
 fi
 declare -gA J
-json parse J '{"type":"result","session_id":"stand-in","num_turns":1,"usage":{"input_tokens":1,"output_tokens":2}}'
+# [[cache]] in the prompt: the result also carries cache reads (30) and writes (400), as Claude reports them; without it, an older result with neither
+if [[ $prompt == *"[[cache]]"* ]]; then json parse J '{"type":"result","session_id":"stand-in","num_turns":1,"usage":{"input_tokens":1,"cache_read_input_tokens":30,"cache_creation_input_tokens":400,"output_tokens":2}}'
+else json parse J '{"type":"result","session_id":"stand-in","num_turns":1,"usage":{"input_tokens":1,"output_tokens":2}}'; fi
 json set J .result "$res" -s
 json emit J

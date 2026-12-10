@@ -471,7 +471,9 @@ mcp_arg job_done outcome string --required --enum committed,question,no-change,f
 mcp_arg job_done about string --default other --enum what,other --description "work/question: what (the need or how to tell it is done: the product manager decides) or other (the project manager)"
 mcp_arg job_done text string --default "" --description "The question, the review, or why it failed"
 mcp_arg job_done patch string --default "" --description "work/committed: the patch"
-mcp_arg job_done input_tokens integer --default 0 --min 0 --description "Tokens in"
+mcp_arg job_done input_tokens integer --default 0 --min 0 --description "Tokens in (the part that was neither read from nor written to the cache)"
+mcp_arg job_done cache_read_input_tokens integer --default 0 --min 0 --description "Tokens in that were read from the cache"
+mcp_arg job_done cache_creation_input_tokens integer --default 0 --min 0 --description "Tokens in that were written to the cache"
 mcp_arg job_done output_tokens integer --default 0 --min 0 --description "Tokens out"
 mcp_arg job_done turns integer --default 0 --min 0 --description "Turns"
 # a comment by the job's member, with its own token (the forge shows it as the author); the dispatcher's own notes and every label stay with its token
@@ -484,6 +486,8 @@ fn st_job_done() {
 	st_mine "$f" || { mcp_error "job $id is not yours (wrong key or secret, or it was handed out again)"; return 0; }
 	repo=${ST_JOB["repo"]} num=${ST_JOB["number"]} kind=${ST_JOB["kind"]} proj=${ST_JOB["project"]}
 	maxr=${JB_CFG["max_review_rounds"]-2} rounds=${ST_JOB["rounds"]-0}
+	# the four numbers a note shows (dispatch reads them back: add_tokens)
+	local tokens="${MCP_ARGS["input_tokens"]} in, ${MCP_ARGS["cache_read_input_tokens"]} cache read, ${MCP_ARGS["cache_creation_input_tokens"]} cache write, ${MCP_ARGS["output_tokens"]} out"
 	# the dispatcher acts on markers: the text is neutralised, so quoting one is ordinary work and the result still lands
 	# (the patch is not touched: it sits in a code block after the marker line, and it must read back exactly)
 	# (not for chat: a chat answer acts on nothing, and it is shown to the owner as written)
@@ -492,7 +496,7 @@ fn st_job_done() {
 		work:committed)
 			[[ -n $patch ]] || { mcp_error "committed needs the patch"; return 0; }
 			c="<!-- agent-patch -->
-Proposed change from the worker (a patch for main; nothing was pushed). Tokens: ${MCP_ARGS["input_tokens"]} in, ${MCP_ARGS["output_tokens"]} out, ${MCP_ARGS["turns"]} turns. Waiting for the reviewer.
+Proposed change from the worker (a patch for main; nothing was pushed). Tokens: $tokens, ${MCP_ARGS["turns"]} turns. Waiting for the reviewer.
 
 \`\`\`\`diff
 $patch
@@ -525,7 +529,7 @@ The worker has a question and cannot go on without an answer. Reply here and it 
 			jb_setlabel "$repo" "$num" agent:working agent:blocked ;;
 		review:approve)
 			st_say "$repo" "$num" "<!-- agent-review -->
-Tokens: ${MCP_ARGS["input_tokens"]} in, ${MCP_ARGS["output_tokens"]} out.
+Tokens: $tokens.
 $text"
 			if [[ $JB_RS != 201 ]]; then st_unsaid agent:review; out=not-posted
 			elif jb_owner_lands "$proj"; then
@@ -534,7 +538,7 @@ $text"
 			else jb_setlabel "$repo" "$num" agent:review agent:approved; fi ;;
 		review:changes)
 			st_say "$repo" "$num" "<!-- agent-review -->
-Tokens: ${MCP_ARGS["input_tokens"]} in, ${MCP_ARGS["output_tokens"]} out.
+Tokens: $tokens.
 $text"
 			if [[ $JB_RS != 201 ]]; then st_unsaid agent:review; out=not-posted
 			elif (( ${ST_JOB["rounds_total"]-0} + 1 >= ${JB_CFG["max_rounds_total"]-8} )); then
@@ -569,6 +573,8 @@ The reviewer asked for changes $((rounds + 1)) times, the most a ticket gets. Th
 	took=${f##*@}; took=${took%.json}
 	jb_metric agent_job_outcome "project=$proj" "kind=$kind" "outcome=$out"
 	jb_metric agent_tokens_in "project=$proj" "kind=$kind" -- "${MCP_ARGS["input_tokens"]}"
+	jb_metric agent_tokens_cache_read "project=$proj" "kind=$kind" -- "${MCP_ARGS["cache_read_input_tokens"]}"
+	jb_metric agent_tokens_cache_write "project=$proj" "kind=$kind" -- "${MCP_ARGS["cache_creation_input_tokens"]}"
 	jb_metric agent_tokens_out "project=$proj" "kind=$kind" -- "${MCP_ARGS["output_tokens"]}"
 	jb_metric agent_job_seconds_sum "project=$proj" "kind=$kind" -- "$(( ${EPOCHREALTIME%.*} - took ))"
 	jb_metric agent_job_seconds_count "project=$proj" "kind=$kind"

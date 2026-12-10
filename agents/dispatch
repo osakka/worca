@@ -223,11 +223,11 @@ setter() {
 # CSPEC: every word of the owner and of the project's project manager on the ticket, oldest first; build and review are both given it with the
 # description (spec), so the reviewer judges against exactly what the engineer was told (#4: it saw the description only)
 declare -g CTOTAL CBASE CTIN CTOUT CPATCH CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CQN
-# add_tokens COMMENT: the tokens a patch note or a review comment reports ("Tokens: N in, M out") join CTIN and CTOUT
+# add_tokens COMMENT: the tokens a patch note or a review comment reports ("Tokens: N in, R cache read, W cache write, M out") join CTIN and CTOUT
 add_tokens() {
 	local tk tin tout
 	[[ $1 == *"Tokens: "* ]] || return 0
-	tk=${1#*"Tokens: "}; tin=${tk%%" in, "*}; tk=${tk#*" in, "}; tout=${tk%%" out"*}
+	tk=${1#*"Tokens: "}; tin=${tk%%" in, "*}; tk=${tk%%" out"*}; tout=${tk##*", "}
 	[[ -n $tin && -z ${tin//[0-9]/} ]] && CTIN=$((CTIN + tin))
 	[[ -n $tout && -z ${tout//[0-9]/} ]] && CTOUT=$((CTOUT + tout))
 	return 0

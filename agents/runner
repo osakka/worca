@@ -137,6 +137,8 @@ hand_back() {
 	json set A .text "${2-}" -s
 	json set A .patch "${3-}" -s
 	json set A .input_tokens "${J["usage"]["input_tokens"]-0}" -n
+	json set A .cache_read_input_tokens "${J["usage"]["cache_read_input_tokens"]-0}" -n
+	json set A .cache_creation_input_tokens "${J["usage"]["cache_creation_input_tokens"]-0}" -n
 	json set A .output_tokens "${J["usage"]["output_tokens"]-0}" -n
 	json set A .turns "${J["num_turns"]-0}" -n
 	[[ $1 == question ]] && json set A .about "$ABOUT" -s
