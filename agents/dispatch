@@ -14,7 +14,7 @@
 # per_project jobs per project at a time (default 1); a job taken but not handed back within its job_minutes + 10 is queued again, and blocked after 2 tries. Runners (claude container) take jobs through site-tools' job tools.
 # Each job names the member who does it (the table, SITE_TABLE, read again every pass): an engineer of the ticket's repo for work, its QA for review: the
 # ticket's assignee when it is one, else the first by handle; with none, the ticket is blocked for the owner. A marker comment counts only from a member with the role that writes it (patch and question: engineer; review: qa) on that repo.
-# usage: dispatch [--live] [--once]   env: SITE_CHAT_PASSWORD_FILE and SITE_MATRIX_LIB (chat, optional), SITE_FORGE, SITE_FORGE_GIT (git remote base, default SITE_FORGE), SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_JOBS, SITE_TABLE, SITE_MEMBERS (each member's forge token HANDLE.forge.token and chat password HANDLE.password), HIBR_TLS_CAFILE, VM_URL (metrics), AGENT_POLL (s, default 30)
+# usage: dispatch [--live] [--once]   env: SITE_CHAT_PASSWORD_FILE and SITE_MATRIX_LIB (chat, optional), SITE_FORGE, SITE_FORGE_GIT (git remote base, default SITE_FORGE), SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_JOBS, SITE_TABLE, SITE_MEMBERS (each member's forge token HANDLE.forge.token and chat password HANDLE.password), HIBR_TLS_CAFILE, VM_URL (metrics), GRAFANA_URL and GRAFANA_TOKEN_FILE (where Grafana is; the dispatcher delivers Worca's dashboard there at start), AGENT_POLL (s, default 30)
 strict
 need fetch
 need sys
@@ -115,25 +115,34 @@ engineers() {
 # (SINCE: the epoch second the dispatcher first saw it in that state), kept in $SITE_JOBS/board-seen so a restart counts no move twice.
 # A change of state is a move (agent_ticket_moves), from "new" when the ticket was not there before, to "closed" when it is no longer open.
 # The first run with no board-seen file only records. BO: the tickets open in this pass. SC["PROJ|STATE"]: this pass's count. OWS[PROJ]: the oldest owner-waiting SINCE.
-declare -g BST="" ACT="" board_seeded=0
-declare -ga BOARD_STATES=(backlog ready working review changes approved owner other)
+declare -g BST="" ACT="" board_seeded=0 bi
+# the states and the label rules that put a ticket in one are written once, in the metric catalogue (agents/metrics.json), which the dashboard and
+# docs/design.md read too. RL_*: the rules in order (a rule's label is empty for the last one, which takes every ticket; RL_FROM names the config key that holds the label).
+declare -ga RL_LABEL=() RL_FROM=() RL_WITH=() RL_STATE=() RL_ACT=()
+. "${0%/*}/dashboard.lib"
+db_load || exit 1
+for ((bi = 0; bi < $(json len DB_M .label_rules); bi++)); do
+	RL_LABEL+=("${DB_M[label_rules][$bi][label]-}") RL_FROM+=("${DB_M[label_rules][$bi][label_from]-}") RL_WITH+=("${DB_M[label_rules][$bi][with]-}")
+	RL_STATE+=("${DB_M[label_rules][$bi][state]}") RL_ACT+=("${DB_M[label_rules][$bi][act]-false}")
+done
 [[ -e $SITE_JOBS/board-seen ]] && board_seeded=1
 if (( board_seeded )); then while read -r k v s; do [[ -n $k && -n $v ]] && BS[$k]="$v $s"; done < "$SITE_JOBS/board-seen"; fi
 # board_state LABELS (each with a space on both sides): sets BST (the state) and ACT (the label the flow acts on; empty when none).
-# The one ordered list of "first label that fits": pass() reads ACT from here. agent:question is a flow label but counts as owner (when also agent:owner) or other.
+# The first rule of the catalogue (label_rules) that fits: pass() reads ACT from here. A label ending in * is a prefix; "with" is a second label the ticket must have.
 board_state() {
+	local i l
 	ACT=""
-	case $1 in
-		*" agent:approved "*) BST=approved ACT=agent:approved ;;
-		*" agent:review "*) BST=review ACT=agent:review ;;
-		*" agent:changes "*) BST=changes ACT=agent:changes ;;
-		*" agent:question "*) ACT=agent:question; [[ $1 == *" agent:owner "* ]] && BST=owner || BST=other ;;
-		*" agent:working "*) BST=working ACT=agent:working ;;
-		*" ${JB_CFG["ready_label"]} "*) BST=ready ACT=${JB_CFG["ready_label"]} ;;
-		*" agent:owner "*) BST=owner ;;
-		*" agent:"*) BST=other ;;
-		*) BST=backlog ;;
-	esac
+	for ((i = 0; i < ${#RL_STATE[@]}; i++)); do
+		l=${RL_LABEL[$i]}
+		[[ -n ${RL_FROM[$i]} ]] && l=${JB_CFG["${RL_FROM[$i]}"]}
+		if [[ -n $l ]]; then
+			if [[ $l == *"*" ]]; then [[ $1 == *" ${l%"*"}"* ]] || continue; else [[ $1 == *" $l "* ]] || continue; fi
+		fi
+		[[ -z ${RL_WITH[$i]} || $1 == *" ${RL_WITH[$i]} "* ]] || continue
+		BST=${RL_STATE[$i]}
+		[[ ${RL_ACT[$i]} == true ]] && ACT=$l
+		return 0
+	done
 }
 # board_note PROJ NUM LABELS: count the ticket in its state, and record a move when the state changed
 board_note() {
@@ -743,7 +752,7 @@ pass() {
 		n := json len C .
 		bl=$(jb_pm "$proj") || bl=""
 		top=0 PL=() hw=${PMS["$proj.num"]-}
-		for k in "${BOARD_STATES[@]}"; do SC["$proj|$k"]=0; done
+		for ((bi = 0; bi < DB_nst; bi++)); do SC["$proj|${DB_M[states][$bi][name]}"]=0; done
 		for ((i = 0; i < n; i++)); do
 			num=${C[$i]["number"]} title=${C[$i]["title"]} body=${C[$i]["body"]-} ASSIGNEE=${C[$i]["assignees"][0]["login"]-}
 			lbls=" "
@@ -832,6 +841,18 @@ pushmetrics() {
 	[[ $live == 1 && -n ${VM_URL-} ]] || return 0
 	JB_R := fetch post "$VM_URL/api/v1/import/prometheus" -d "$body" -t 10
 }
+# deliver_dashboard: the dashboard of the catalogue (db_json) to Grafana, at start. GRAFANA_URL says where Grafana is; GRAFANA_TOKEN_FILE holds a token that may write dashboards.
+# The same uid replaces the dashboard each time, so what Grafana shows is always what this version of Worca generates.
+deliver_dashboard() {
+	local dash tok
+	[[ $live == 1 && -n ${GRAFANA_URL-} ]] || return 0
+	dash=$(db_json) || { echo "  dashboard: cannot be made from the catalogue"; return 0; }
+	[[ -n ${GRAFANA_TOKEN_FILE-} && -r ${GRAFANA_TOKEN_FILE-} ]] || { echo "  dashboard: GRAFANA_TOKEN_FILE is not set or cannot be read; dashboard not delivered"; return 0; }
+	tok=$(< "$GRAFANA_TOKEN_FILE") || { echo "  dashboard: token file cannot be read; dashboard not delivered"; return 0; }
+	JB_R := fetch post "$GRAFANA_URL/api/dashboards/db" -t 10 -H "Authorization: Bearer $tok" -H "Content-Type: application/json" -d "{\"dashboard\":$dash,\"overwrite\":true}"
+	echo "  dashboard: Grafana answered HTTP ${JB_R["status"]-0}"
+}
+deliver_dashboard
 while true; do
 	talk
 	pass

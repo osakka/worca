@@ -1,0 +1,69 @@
+{
+  "dashboard": {"uid": "worca-agents", "title": "Worca agents", "project_from": "agent_tickets"},
+  "states": [
+    {"name": "backlog", "flow": false, "meaning": "no agent label: not yet in the flow"},
+    {"name": "ready", "flow": true, "meaning": "marked agent:ready, waiting for a job"},
+    {"name": "working", "flow": true, "meaning": "an engineer has it"},
+    {"name": "review", "flow": true, "meaning": "waiting for, or in, review"},
+    {"name": "changes", "flow": true, "meaning": "the review asked for changes"},
+    {"name": "approved", "flow": true, "meaning": "approved, waiting to land"},
+    {"name": "owner", "flow": false, "meaning": "agent:owner, or a question for the owner: waits for the owner"},
+    {"name": "other", "flow": false, "meaning": "any other agent label, such as agent:question or agent:blocked"}
+  ],
+  "label_rules": [
+    {"label": "agent:approved", "state": "approved", "act": true},
+    {"label": "agent:review", "state": "review", "act": true},
+    {"label": "agent:changes", "state": "changes", "act": true},
+    {"label": "agent:question", "with": "agent:owner", "state": "owner", "act": true},
+    {"label": "agent:question", "state": "other", "act": true},
+    {"label": "agent:working", "state": "working", "act": true},
+    {"label_from": "ready_label", "state": "ready", "act": true},
+    {"label": "agent:owner", "state": "owner"},
+    {"label": "agent:*", "state": "other"},
+    {"state": "backlog"}
+  ],
+  "rows": [
+    {"title": "The board", "metrics": [
+      {"name": "agent_tickets", "type": "gauge", "labels": ["project", "state"], "state_label": "state",
+       "meaning": "how many open tickets are in each state; all states are pushed every pass, zero included. Only the first 50 open tickets a read lists (oldest first) are counted, so with 50 or more open tickets it undercounts"},
+      {"name": "agent_ticket_moves", "type": "counter", "labels": ["project", "from", "to"],
+       "meaning": "+1 when a ticket's state differs from its last pass; from=new when the ticket was not there before, to=closed when it is no longer open (not counted when the list is full at 50 tickets). The last state of each ticket is kept in $SITE_JOBS/board-seen; the first run with no such file only records, and moves are kept only with --live"},
+      {"name": "agent_owner_waiting", "type": "gauge", "labels": ["project"],
+       "meaning": "the tickets in state owner"},
+      {"name": "agent_owner_waiting_oldest_seconds", "type": "gauge", "labels": ["project"], "unit": "s",
+       "meaning": "the age of the oldest ticket in state owner, counted from the pass where the dispatcher first saw it there (0 when none)"},
+      {"name": "worca_owner_touch", "type": "counter", "labels": ["project", "reason"],
+       "meaning": "each time the owner is needed, and why (docs/delegation.md)"}
+    ]},
+    {"title": "Jobs", "metrics": [
+      {"name": "agent_job_outcome", "type": "counter", "labels": ["project", "kind", "outcome"],
+       "meaning": "how each job ended"},
+      {"name": "agent_job_seconds", "type": "summary", "labels": ["project", "kind"], "unit": "s",
+       "meaning": "how long a job took, from taken to handed back (the panel shows the average)"},
+      {"name": "agent_tokens_in", "type": "counter", "labels": ["project", "kind"],
+       "meaning": "input tokens the jobs reported"},
+      {"name": "agent_tokens_out", "type": "counter", "labels": ["project", "kind"],
+       "meaning": "output tokens the jobs reported"},
+      {"name": "agent_rounds_capped", "type": "counter", "labels": ["project"],
+       "meaning": "a ticket stopped because it used up its review rounds (docs/delegation.md)"}
+    ]},
+    {"title": "The queue", "metrics": [
+      {"name": "agent_queue_depth", "type": "gauge", "labels": [],
+       "meaning": "jobs waiting for a runner"},
+      {"name": "agent_running", "type": "gauge", "labels": [],
+       "meaning": "jobs a runner has taken"},
+      {"name": "agent_capacity", "type": "gauge", "labels": [],
+       "meaning": "the most jobs that may run at once (projects.json max_concurrent)"},
+      {"name": "agent_dispatcher_last_pass_seconds", "type": "timestamp", "labels": [],
+       "meaning": "when the dispatcher last ran a pass (the panel shows its age; it grows when the dispatcher is stuck)"}
+    ]},
+    {"title": "The test box", "metrics": [
+      {"name": "agent_test_runs", "type": "counter", "labels": ["pool", "project", "kind"],
+       "meaning": "each test run that reached a box"},
+      {"name": "agent_test_wait_seconds", "type": "counter", "labels": ["pool"], "unit": "s",
+       "meaning": "the seconds runs spent finding a box (not the time the command then ran)"},
+      {"name": "agent_test_busy", "type": "counter", "labels": ["pool"],
+       "meaning": "once for each run that found every box busy (to alert on waiting and to resize a pool)"}
+    ]}
+  ]
+}

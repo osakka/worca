@@ -1,0 +1,125 @@
+# agents/dashboard.lib: Worca's Grafana dashboard and the metric list of docs/design.md, both made from the one metric catalogue, agents/metrics.json
+# (each metric: its labels, type and meaning; the board states, which of them are in the flow, and the label rules that put a ticket in a state).
+# Nothing is placed or listed by hand: a row is a catalogue row, a panel is a catalogue metric, and the position of a panel comes from its place in the catalogue.
+# Used by agents/dashboard (the command line), and by agents/dispatch (the states, and delivering the dashboard to Grafana).
+# A metric name is the name given to jb_metric (a counter is exposed as NAME_total, a summary as NAME_sum and NAME_count, see pushmetrics in
+# agents/dispatch). A metric not yet emitted has no series: its panel says "no data" (no value is made up).
+# Needs: json, and the caller's "strict". Call db_load first (env WORCA_METRICS: another catalogue, for tests; default agents/metrics.json beside the script).
+declare -gA DB_M
+declare -g DB_nst=0 DB_nr=0 DB_PID=0 DB_px=0 DB_py=0 DB_GP DB_PANELS="" DB_name DB_type DB_unit DB_meaning DB_LBL DB_HASP DB_EXPOSED
+declare -ga DB_SER
+
+db_load() {
+	local cat=${WORCA_METRICS:-${0%/*}/metrics.json}
+	json parse DB_M < "$cat" 2> /dev/null || { echo "agents/dashboard: cannot read the catalogue $cat" >&2; return 1; }
+	DB_nst=$(json len DB_M .states)
+	DB_nr=$(json len DB_M .rows)
+}
+# db_esc TEXT: TEXT for inside a JSON string
+db_esc() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '%s' "$s"; }
+# db_metric R M: sets DB_name DB_type DB_unit DB_meaning, DB_LBL (the labels, comma-separated), DB_HASP (1 when it has a project label), DB_EXPOSED (the series names)
+db_metric() {
+	local l n
+	DB_name=${DB_M[rows][$1][metrics][$2][name]} DB_type=${DB_M[rows][$1][metrics][$2][type]}
+	DB_unit=${DB_M[rows][$1][metrics][$2][unit]-} DB_meaning=${DB_M[rows][$1][metrics][$2][meaning]}
+	DB_LBL="" DB_HASP=0
+	n=$(json len DB_M ".rows[$1].metrics[$2].labels")
+	for ((l = 0; l < n; l++)); do
+		DB_LBL+="${DB_LBL:+,}${DB_M[rows][$1][metrics][$2][labels][$l]}"
+		[[ ${DB_M[rows][$1][metrics][$2][labels][$l]} == project ]] && DB_HASP=1
+	done
+	case $DB_type in
+		gauge|timestamp) DB_EXPOSED=$DB_name ;;
+		counter) DB_EXPOSED=${DB_name}_total ;;
+		summary) DB_EXPOSED="${DB_name}_sum ${DB_name}_count" ;;
+		*) echo "agents/dashboard: $DB_name has the unknown type $DB_type" >&2; return 1 ;;
+	esac
+}
+# db_flow_states: the states that are in the flow, as a regular expression
+db_flow_states() {
+	local s r=""
+	for ((s = 0; s < DB_nst; s++)); do [[ ${DB_M[states][$s][flow]} == true ]] && r+="${r:+|}${DB_M[states][$s][name]}"; done
+	printf '%s' "$r"
+}
+# the place of the next panel: two to a row, a row title across the full width
+db_place_row() {
+	(( DB_px )) && DB_py=$((DB_py + 8))
+	DB_px=0
+	DB_GP="{\"h\":1,\"w\":24,\"x\":0,\"y\":$DB_py}"
+	DB_py=$((DB_py + 1))
+}
+db_place_panel() {
+	DB_GP="{\"h\":8,\"w\":12,\"x\":$DB_px,\"y\":$DB_py}"
+	if (( DB_px )); then DB_px=0; DB_py=$((DB_py + 8)); else DB_px=12; fi
+}
+db_add() { DB_PANELS+="${DB_PANELS:+,
+}$1"; }
+# db_panel TITLE DESCRIPTION UNIT EXPR LEGEND
+db_panel() {
+	db_place_panel
+	DB_PID=$((DB_PID + 1))
+	db_add "{\"id\":$DB_PID,\"type\":\"timeseries\",\"title\":\"$(db_esc "$1")\",\"description\":\"$(db_esc "$2")\",\"datasource\":{\"type\":\"prometheus\",\"uid\":\"\${datasource}\"},\"gridPos\":$DB_GP,\"fieldConfig\":{\"defaults\":{\"noValue\":\"no data\"${3:+,\"unit\":\"$3\"}},\"overrides\":[]},\"targets\":[{\"refId\":\"A\",\"expr\":\"$(db_esc "$4")\",\"legendFormat\":\"$(db_esc "$5")\"}]}"
+}
+# the legend of a split: {{label}} for each label
+db_legend() { local l r="" a; local -a A; IFS=, read -r -a A <<< "$1"; for l in "${A[@]}"; do r+="${r:+ }{{$l}}"; done; printf '%s' "$r"; }
+# db_json: the dashboard (JSON) on stdout
+db_json() {
+	local r m nm sel by expr unit t
+	DB_PID=0 DB_px=0 DB_py=0 DB_PANELS=""
+	for ((r = 0; r < DB_nr; r++)); do
+		db_place_row
+		DB_PID=$((DB_PID + 1))
+		db_add "{\"id\":$DB_PID,\"type\":\"row\",\"title\":\"$(db_esc "${DB_M[rows][$r][title]}")\",\"collapsed\":false,\"gridPos\":$DB_GP,\"panels\":[]}"
+		nm=$(json len DB_M ".rows[$r].metrics")
+		for ((m = 0; m < nm; m++)); do
+			db_metric "$r" "$m" || return 1
+			sel="" by="" unit=$DB_unit
+			(( DB_HASP )) && sel='{project=~"$project"}'
+			[[ -n $DB_LBL ]] && by="by ($DB_LBL) "
+			case $DB_type in
+				gauge) expr="sum $by($DB_name$sel)" ;;
+				timestamp) expr="time() - $DB_name" unit=s ;;
+				counter) expr="sum $by(increase(${DB_name}_total$sel[\$__rate_interval]))" ;;
+				summary) expr="sum $by(increase(${DB_name}_sum$sel[\$__rate_interval])) / sum $by(increase(${DB_name}_count$sel[\$__rate_interval]))" ;;
+			esac
+			db_panel "$DB_name" "$DB_meaning" "$unit" "$expr" "$(db_legend "$DB_LBL")"
+			# a metric with a state label also gets a panel for the states that are in the flow (a property of a state in the catalogue)
+			t=${DB_M[rows][$r][metrics][$m][state_label]-}
+			if [[ -n $t ]]; then
+				db_panel "$DB_name: in the flow" "$DB_meaning (only the states that are in the flow)" "$unit" "sum by (project) ($DB_name{project=~\"\$project\",$t=~\"$(db_flow_states)\"})" "{{project}}"
+			fi
+		done
+	done
+	printf '{"uid":"%s","title":"%s","schemaVersion":39,"refresh":"30s","time":{"from":"now-24h","to":"now"},"templating":{"list":[{"name":"datasource","type":"datasource","query":"prometheus","label":"Data source"},{"name":"project","type":"query","label":"Project","datasource":{"type":"prometheus","uid":"${datasource}"},"query":"label_values(%s, project)","definition":"label_values(%s, project)","refresh":2,"multi":true,"includeAll":true}]},"panels":[\n%s\n]}\n' \
+		"$(db_esc "${DB_M[dashboard][uid]}")" "$(db_esc "${DB_M[dashboard][title]}")" "${DB_M[dashboard][project_from]}" "${DB_M[dashboard][project_from]}" "$DB_PANELS"
+}
+# db_docs: the generated metric list (markdown) on stdout
+db_docs() {
+	local r m s nm sep='`, `'
+	printf '<!-- metrics:begin (generated from agents/metrics.json by agents/dashboard docs-into: change the catalogue, not this list) -->\n'
+	printf 'The board states (the label `state` of `agent_tickets`; "in the flow" is a property of the state):\n\n'
+	for ((s = 0; s < DB_nst; s++)); do
+		printf -- '- `%s`%s: %s\n' "${DB_M[states][$s][name]}" "$([[ ${DB_M[states][$s][flow]} == true ]] && echo " (in the flow)")" "${DB_M[states][$s][meaning]}"
+	done
+	for ((r = 0; r < DB_nr; r++)); do
+		printf '\n%s:\n\n' "${DB_M[rows][$r][title]}"
+		nm=$(json len DB_M ".rows[$r].metrics")
+		for ((m = 0; m < nm; m++)); do
+			db_metric "$r" "$m" || return 1
+			printf -- '- `%s%s` (%s; series `%s`): %s\n' "$DB_name" "${DB_LBL:+{$DB_LBL\}}" "$DB_type" "${DB_EXPOSED// /$sep}" "$DB_meaning"
+		done
+	done
+	printf '<!-- metrics:end -->\n'
+}
+# db_series: the names of the series Worca must emit, one per line (what the tests compare with what is pushed)
+db_series() {
+	local r m s nm
+	for ((r = 0; r < DB_nr; r++)); do
+		nm=$(json len DB_M ".rows[$r].metrics")
+		for ((m = 0; m < nm; m++)); do
+			db_metric "$r" "$m" || return 1
+			read -r -a DB_SER <<< "$DB_EXPOSED"
+			for s in "${DB_SER[@]}"; do echo "$s"; done
+		done
+	done
+}

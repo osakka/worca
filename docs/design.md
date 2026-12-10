@@ -203,24 +203,66 @@ projects.json `test_wait_seconds` (default 120, at most 170: the runner waits 18
 "all N boxes of POOL are busy" (with the error of any box that could not be reached). Each round sends the full bundle to every box, so the cost
 while waiting is bundle size × boxes × once a second, for up to the limit. A box that cannot be reached is skipped like a busy one; if none can be reached the answer says so. `test_pools` replaces the old
 `SITE_TESTBOX_URL`: a site with `test_box` on and no `test_pools` (or none for the product's pool, `hibr` by default) has no test box. A job is
-offered the run tool only when its project has `test_box` on and its pool has at least one box. Metrics (counters, in the dispatcher's
-metrics log): `agent_test_runs{pool,project,kind}` for each run that reached a box, `agent_test_wait_seconds{pool}` for the seconds a run
-spent finding a box (not the time its command then ran), and `agent_test_busy_total{pool}` once for each run that found every box busy (to alert on waiting and to resize a pool).
+offered the run tool only when its project has `test_box` on and its pool has at least one box. Its metrics are in the list under "Metrics" below.
 
 **The board in numbers (#52).** The dispatcher pushes these in its `pushmetrics`, every pass, per project, from the open tickets it lists.
-Each open ticket is in exactly one state, the first that fits: `approved`, `review`, `changes`, `working`, `ready`, `owner` (`agent:owner`),
-`other` (any other agent label, such as `agent:question` or `agent:blocked`), else `backlog` (no agent label).
-The dispatcher keeps this order in one place, `board_state` in `agents/dispatch`, and its flow (`pass()`) reads the label to act on from there too.
-(`agent:question` is acted on before `working` and `ready`, and counts as `owner` when the ticket also has `agent:owner`, else `other`.)
+Each open ticket is in exactly one state: the first that fits in `board_state`. The states and their meanings are the generated list under "Metrics" below.
+The order is the catalogue's `label_rules` (see "Metrics" below); the dispatcher's flow reads the label to act on from the same place.
 The web UI still has its own copy of the label order (`wc_state`, `WC_BOARD_COLUMNS` in `web/core.lib`); #53 removes it.
-- `agent_tickets{project,state}`: how many open tickets are in each state. All eight states are pushed every pass, zero included.
-  The numbers cover only the first 50 open tickets a read lists (oldest first); with 50 or more open tickets they undercount, as does the owner-waiting pair below.
-- `agent_ticket_moves_total{project,from,to}`: a counter, +1 when a ticket's state differs from its last pass. `from="new"` when the ticket was not
-  there before, `to="closed"` when it is no longer open (not counted when the list is full at 50 tickets, as a ticket may only be past the end).
-  The last state of each ticket is kept in `$SITE_JOBS/board-seen`; the first run with no such file only records, and counts no moves.
-- `agent_owner_waiting{project}`: the tickets in state `owner`. `agent_owner_waiting_oldest_seconds{project}`: the age of the oldest, counted from the pass
-  where the dispatcher first saw it in that state (0 when none).
-Moves and the board file are kept only with `--live`.
+
+**Metrics.** Worca owns its dashboard (#54). One catalogue, `agents/metrics.json`, gives the board states (and which are in the flow) and every
+metric with its labels, type and meaning, and the `label_rules` that put a ticket in a state (in order, the first that fits; `board_state` in
+`agents/dispatch` only walks them). The dashboard is generated from it (`agents/dashboard.lib`): a row per catalogue row, a panel per metric; the
+project list is read from `agent_tickets`, so a product with tickets and no jobs shows; a metric not yet emitted shows "no data".
+The dispatcher delivers that dashboard to Grafana each time it starts (once, no retry: if Grafana is down then, or the token file is missing or
+unreadable, it logs one line and keeps running, and the old dashboard stays until the next start), so Worca ships its own dashboard and nothing is run by hand: the site
+only says where Grafana is (`GRAFANA_URL`, and `GRAFANA_TOKEN_FILE`, a token that may write dashboards). `agents/dashboard json` prints the same JSON.
+`agents/dashboard docs-into docs/design.md` makes the list below. To add or rename a metric, change the catalogue and run that command;
+`agents/tests/run` fails when the list, a panel or what the code emits no longer matches the catalogue.
+The `project` label of `worca_owner_touch` is the same label every other metric uses, so the dashboard's project variable filters it.
+A name in the catalogue is the name given to `jb_metric`; a counter is exposed with `_total` added.
+
+<!-- metrics:begin (generated from agents/metrics.json by agents/dashboard docs-into: change the catalogue, not this list) -->
+The board states (the label `state` of `agent_tickets`; "in the flow" is a property of the state):
+
+- `backlog`: no agent label: not yet in the flow
+- `ready` (in the flow): marked agent:ready, waiting for a job
+- `working` (in the flow): an engineer has it
+- `review` (in the flow): waiting for, or in, review
+- `changes` (in the flow): the review asked for changes
+- `approved` (in the flow): approved, waiting to land
+- `owner`: agent:owner, or a question for the owner: waits for the owner
+- `other`: any other agent label, such as agent:question or agent:blocked
+
+The board:
+
+- `agent_tickets{project,state}` (gauge; series `agent_tickets`): how many open tickets are in each state; all states are pushed every pass, zero included. Only the first 50 open tickets a read lists (oldest first) are counted, so with 50 or more open tickets it undercounts
+- `agent_ticket_moves{project,from,to}` (counter; series `agent_ticket_moves_total`): +1 when a ticket's state differs from its last pass; from=new when the ticket was not there before, to=closed when it is no longer open (not counted when the list is full at 50 tickets). The last state of each ticket is kept in $SITE_JOBS/board-seen; the first run with no such file only records, and moves are kept only with --live
+- `agent_owner_waiting{project}` (gauge; series `agent_owner_waiting`): the tickets in state owner
+- `agent_owner_waiting_oldest_seconds{project}` (gauge; series `agent_owner_waiting_oldest_seconds`): the age of the oldest ticket in state owner, counted from the pass where the dispatcher first saw it there (0 when none)
+- `worca_owner_touch{project,reason}` (counter; series `worca_owner_touch_total`): each time the owner is needed, and why (docs/delegation.md)
+
+Jobs:
+
+- `agent_job_outcome{project,kind,outcome}` (counter; series `agent_job_outcome_total`): how each job ended
+- `agent_job_seconds{project,kind}` (summary; series `agent_job_seconds_sum`, `agent_job_seconds_count`): how long a job took, from taken to handed back (the panel shows the average)
+- `agent_tokens_in{project,kind}` (counter; series `agent_tokens_in_total`): input tokens the jobs reported
+- `agent_tokens_out{project,kind}` (counter; series `agent_tokens_out_total`): output tokens the jobs reported
+- `agent_rounds_capped{project}` (counter; series `agent_rounds_capped_total`): a ticket stopped because it used up its review rounds (docs/delegation.md)
+
+The queue:
+
+- `agent_queue_depth` (gauge; series `agent_queue_depth`): jobs waiting for a runner
+- `agent_running` (gauge; series `agent_running`): jobs a runner has taken
+- `agent_capacity` (gauge; series `agent_capacity`): the most jobs that may run at once (projects.json max_concurrent)
+- `agent_dispatcher_last_pass_seconds` (timestamp; series `agent_dispatcher_last_pass_seconds`): when the dispatcher last ran a pass (the panel shows its age; it grows when the dispatcher is stuck)
+
+The test box:
+
+- `agent_test_runs{pool,project,kind}` (counter; series `agent_test_runs_total`): each test run that reached a box
+- `agent_test_wait_seconds{pool}` (counter; series `agent_test_wait_seconds_total`): the seconds runs spent finding a box (not the time the command then ran)
+- `agent_test_busy{pool}` (counter; series `agent_test_busy_total`): once for each run that found every box busy (to alert on waiting and to resize a pool)
+<!-- metrics:end -->
 
 ## Every system through MCP
 A member touches the outside world only through MCP tools; the only direct work is in its own job's scratch clone (edit, build, test).

@@ -57,7 +57,7 @@ owner_says() {
 	json set R .body "$2" -s
 	R := fetch post "$A/issues/$1/comments" -H "Authorization: token owner-token" -H "Content-Type: application/json" -d "$(json emit R)" -t 10
 }
-dispatch() { SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_CHAT_PASSWORD_FILE=$T/chat.password SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_FORGE=$forge SITE_FORGE_GIT=$T/forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens VM_URL=$forge PATH=$T/bin "$HIBR" "$here/dispatch" --live --once >> "$T/dispatch.log" 2>&1; }
+dispatch() { SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_CHAT_PASSWORD_FILE=$T/chat.password SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_FORGE=$forge SITE_FORGE_GIT=$T/forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens VM_URL=$forge GRAFANA_URL=$forge GRAFANA_TOKEN_FILE=$T/forge.token PATH=$T/bin "$HIBR" "$here/dispatch" --live --once >> "$T/dispatch.log" 2>&1; }
 # one round: dispatch, the work runner, dispatch, the review runner, dispatch (lands an approval)
 round() { dispatch; runner work; dispatch; runner review; dispatch; }
 rounds() { local i; for ((i = 0; i < $1; i++)); do round; done; }
@@ -744,7 +744,8 @@ PROJECTS_BEFORE_CAP=$v
 rounds 1
 check "36 at the total cap the ticket goes to the owner, not back to the project manager" 'has_label 363 agent:owner && ! has_label 363 agent:question && ! has_label 363 agent:changes' "$(labels 363)"
 check "36 the cap note lists the count, the tokens and the last blocking points" '[[ $(comments 363) == *"asked for changes 3 times in all"*"Tokens over all patches and reviews: 6 in, 12 out"*"The change needs a test."* ]]' "$(comments 363)"
-check "36 the capped round is counted" 'contains "$T/jobs/metrics.log" "agent_rounds_capped_total{project=\"sandbox\"}"'
+check "36 the capped round is counted" 'contains "$T/jobs/metrics.log" "agent_rounds_capped{project=\"sandbox\"}"'
+check "54 the owner touch carries the project label, from the label change" 'contains "$T/jobs/metrics.log" "worca_owner_touch{project=\"sandbox\",reason=\"owner\"}"'
 printf '%s\n' "$PROJECTS_BEFORE_CAP" > "$T/projects.json"
 done_with 363
 
@@ -1076,7 +1077,7 @@ a1=$(< "$T/p1") a2=$(< "$T/p2") a3=$(< "$T/p3")
 check "40 two runs at once in a pool of two boxes both run, one in each box" '[[ $a1 == *"exit: 0"* && $a2 == *"exit: 0"* && ( ( $a1 == *on-box1* && $a2 == *on-box2* ) || ( $a1 == *on-box2* && $a2 == *on-box1* ) ) ]]' "$a1 / $a2"
 check "40 a third run waits for a free box, then runs in one of the pool" '[[ $a3 == *"exit: 0"* && ( $a3 == *on-box1* || $a3 == *on-box2* ) ]]' "$a3"
 check "40 no run of the pool hibr went to the pool other" '[[ $a1$a2$a3 != *on-box3* ]]'
-check "40 the metrics: the wait was counted, and each run by pool, project and kind" 'contains "$T/jobs/metrics.log" "agent_test_busy_total{pool=\"hibr\"} 1" && contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\"} 1"'
+check "40 the metrics: the wait was counted, and each run by pool, project and kind" 'contains "$T/jobs/metrics.log" "agent_test_busy{pool=\"hibr\"} 1" && contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\"} 1"'
 # the wait counts the time to find a box, not the time the command ran: a run of 3 seconds on a free box waited 0 or 1 seconds
 runin 3 "$T/p9"
 a9=$(< "$T/p9")
@@ -1143,6 +1144,112 @@ check "52 when the owner has nothing waiting the gauges say so" '[[ $(tk owner) 
 
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
+
+# ---- 54. Worca owns its dashboard: agents/metrics.json is the one catalogue; the dashboard (agents/dashboard json) and the metric list of docs/design.md are made from it ----
+declare -gA DJ CJ
+# dashc CATALOGUE MODE...: agents/dashboard on another catalogue
+dashc() { local c=$1; shift; WORCA_METRICS=$c "$HIBR" "$here/dashboard" "$@"; }
+# series_match CATALOGUE: 0 when the series the catalogue names are exactly the series the dispatcher pushed (the last body in the stand-in metrics store); says what differs
+series_match() {
+	local l s ok=0
+	declare -A want got
+	while IFS= read -r l; do [[ -n $l ]] && want[$l]=1; done <<< "$(dashc "$1" series)"
+	while IFS= read -r l; do [[ -n $l ]] && got[${l%%[\{ ]*}]=1; done < "$T/forge/vm.body"
+	for s in "${!want[@]}"; do [[ -n ${got[$s]-} ]] || { echo "named but not emitted: $s"; ok=1; }; done
+	for s in "${!got[@]}"; do [[ -n ${want[$s]-} ]] || { echo "emitted but not in the catalogue: $s"; ok=1; }; done
+	return $ok
+}
+# panels_match CATALOGUE: 0 when every metric and state a generated panel names is in the catalogue, and every series of the catalogue has a panel
+panels_match() {
+	local i n e w st s ok=0
+	local -a W SA
+	declare -A want seen states
+	json parse CJ < "$1"
+	for ((i = 0; i < $(json len CJ .states); i++)); do states[${CJ[states][$i][name]}]=1; done
+	while IFS= read -r s; do [[ -n $s ]] && want[$s]=1; done <<< "$(dashc "$1" series)"
+	json parse DJ "$(dashc "$1" json)"
+	n=$(json len DJ .panels)
+	for ((i = 0; i < n; i++)); do
+		e=$(json get DJ ".panels[$i].targets[0].expr" 2> /dev/null) || continue
+		IFS=$' (){}[],=~"|' read -r -a W <<< "$e"
+		for w in "${W[@]}"; do
+			[[ $w == agent_* || $w == worca_* ]] || continue
+			seen[$w]=1
+			[[ -n ${want[$w]-} ]] || { echo "a panel names a metric that is not in the catalogue: $w"; ok=1; }
+		done
+		if [[ $e == *'state=~"'* ]]; then
+			st=${e#*'state=~"'}; st=${st%%'"'*}
+			IFS='|' read -r -a SA <<< "$st"
+			for w in "${SA[@]}"; do [[ -n ${states[$w]-} ]] || { echo "a panel names a state that is not in the catalogue: $w"; ok=1; }; done
+		fi
+	done
+	for s in "${!want[@]}"; do [[ -n ${seen[$s]-} ]] || { echo "no panel for $s"; ok=1; }; done
+	return $ok
+}
+# rules_match CATALOGUE: 0 when every label rule gives a state the catalogue has, and every state of the catalogue is given by some rule
+rules_match() {
+	local r s ok=0
+	declare -A states hit
+	json parse CJ < "$1"
+	for ((s = 0; s < $(json len CJ .states); s++)); do states[${CJ[states][$s][name]}]=1; done
+	for ((r = 0; r < $(json len CJ .label_rules); r++)); do
+		s=${CJ[label_rules][$r][state]}
+		[[ -n ${states[$s]-} ]] || { echo "a label rule gives a state that is not in the catalogue: $s"; ok=1; }
+		hit[$s]=1
+	done
+	for s in "${!states[@]}"; do [[ -n ${hit[$s]-} ]] || { echo "a state no label rule gives: $s"; ok=1; }; done
+	return $ok
+}
+# docs_match: the metric list in docs/design.md is what the catalogue generates
+docs_match() { local t b g; t=$(< "$here/../docs/design.md"); b="<!-- metrics:begin${t#*"<!-- metrics:begin"}"; b="${b%%"<!-- metrics:end -->"*}<!-- metrics:end -->"; g=$(dashc "$here/metrics.json" docs); [[ $b == "$g" ]]; }
+# how many panels have no noValue text, or a query that makes up a value
+bare_panels() {
+	local i n c=0
+	json parse DJ "$(dashc "$here/metrics.json" json)"
+	n=$(json len DJ .panels)
+	for ((i = 0; i < n; i++)); do
+		[[ $(json get DJ ".panels[$i].type") == timeseries ]] || continue
+		[[ $(json get DJ ".panels[$i].fieldConfig.defaults.noValue") == "no data" && $(json get DJ ".panels[$i].targets[0].expr") != *vector* ]] || c=$((c + 1))
+	done
+	echo "$c"
+}
+cat54=$(< "$here/metrics.json")
+o='"agent_capacity"' n='"agent_slots"'
+printf '%s\n' "${cat54/"$o"/"$n"}" > "$T/metrics-renamed.json"
+o='{"title": "The queue", "metrics": [' n='{"title": "The queue", "metrics": [{"name": "agent_extra", "type": "gauge", "labels": [], "meaning": "extra"},'
+printf '%s\n' "${cat54/"$o"/"$n"}" > "$T/metrics-added.json"
+o='{"name": "review", "flow": true,' n='{"name": "review", "flow": false,'
+printf '%s\n' "${cat54/"$o"/"$n"}" > "$T/metrics-noflow.json"
+o='{"name": "backlog", "flow": false,' n='{"name": "later", "flow": false,'
+printf '%s\n' "${cat54/"$o"/"$n"}" > "$T/metrics-badstate.json"
+dash54=$(dashc "$here/metrics.json" json)
+sent54=""; [[ -e $T/forge/grafana.body ]] && sent54=$(< "$T/forge/grafana.body")
+auth54=""; [[ -e $T/forge/grafana.auth ]] && auth54=$(< "$T/forge/grafana.auth")
+add54=$(dashc "$T/metrics-added.json" json)
+ren54=$(dashc "$T/metrics-renamed.json" json)
+flow54=$(dashc "$T/metrics-noflow.json" json)
+docs_add54=$(dashc "$T/metrics-added.json" docs)
+added=0; [[ $add54 == *'"title":"agent_extra"'* && $docs_add54 == *'`agent_extra`'* ]] && added=1
+renamed=0; [[ $ren54 == *'"title":"agent_slots"'* && $ren54 != *'"title":"agent_capacity"'* ]] && renamed=1
+flowed=0; [[ $dash54 == *'state=~\"ready|working|review|changes|approved\"'* && $flow54 == *'state=~\"ready|working|changes|approved\"'* && $flow54 != *'|review|'* ]] && flowed=1
+typed=0; read -r -a KW <<< 'gridPos "x" "y" "w" "h" ready| working|'
+for k in "${KW[@]}"; do [[ $cat54 == *"$k"* ]] && typed=1; done
+vproj=0; [[ $dash54 == *'"query":"label_values(agent_tickets, project)"'* ]] && vproj=1
+json parse CJ < "$here/metrics.json"
+allstates=1; for ((i = 0; i < $(json len CJ .states); i++)); do [[ $(tk "${CJ[states][$i][name]}") == none ]] && allstates=0; done
+check "54 the metric list in docs/design.md is the one the catalogue generates" 'docs_match'
+check "54 the series Worca emits are exactly the series the catalogue names (every emitted metric has a panel)" 'series_match "$here/metrics.json"'
+check "54 every metric and state a panel names is one the catalogue has, and every catalogue series has a panel" 'panels_match "$here/metrics.json"'
+check "54 the test sees a metric the catalogue names but Worca does not emit" '! series_match "$T/metrics-renamed.json" > /dev/null'
+check "54 a metric added to the catalogue is a new panel and a new line in the list, with no other edit" '[[ $added == 1 ]]'
+check "54 a metric renamed in the catalogue is a renamed panel" '[[ $renamed == 1 ]]'
+check "54 the states in the flow come from the catalogue: flow false takes a state out of the panel" '[[ $flowed == 1 ]]'
+check "54 the label rules give exactly the states of the catalogue, and dispatch pushes each of them" 'rules_match "$here/metrics.json" && [[ $allstates == 1 ]]'
+check "54 the test sees a label rule that gives a state the catalogue lacks" '! rules_match "$T/metrics-badstate.json" > /dev/null'
+check "54 the dispatcher delivers the generated dashboard to Grafana with a token" '[[ $sent54 == "{\"dashboard\":${dash54},\"overwrite\":true}" && $auth54 == "Authorization: Bearer "* ]]'
+check "54 the catalogue holds no coordinates and no state lists" '[[ $typed == 0 ]]'
+check "54 the project list is read from agent_tickets (a product with tickets and no jobs shows)" '[[ $vproj == 1 ]]'
+check "54 no panel makes up a value: none uses vector, each says no data when empty" '[[ $(bare_panels) == 0 && $dash54 != *vector* && $cat54 != *vector* ]]'
 
 echo "$passes passed, $fails failed (logs in $T)"
 (( fails == 0 ))

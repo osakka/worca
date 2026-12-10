@@ -44,9 +44,9 @@ organisation, the manifesto or a member's notes, and approving a milestone.
 - **Review rounds have a hard cap.** The rounds of one pickup are bounded as above, but a manager's decision starts a new pickup. So the
   total of CHANGES reviews over every pickup is also capped: `max_rounds_total` in projects.json, default 8. At the cap the ticket goes
   to the owner (`agent:owner`) with the count, the tokens of all patches and reviews and the last review's blocking points, and
-  `agent_rounds_capped_total{project}` is counted. A manager cannot extend or reset it; it can propose a split. Marking the ticket
+  it is counted (Metrics in docs/design.md). A manager cannot extend or reset it; it can propose a split. Marking the ticket
   ready again does not reset it either: the owner raises `max_rounds_total` to give the ticket more rounds.
-- **It is measured.** `worca_owner_touch_total{reason}` counts every time the owner is needed and why, so the dashboard shows
+- **It is measured.** Every time the owner is needed, and why, is counted (Metrics in docs/design.md), so the dashboard shows
   whether the owner is still the bottleneck.
 
 ## What changes

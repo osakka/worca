@@ -432,7 +432,7 @@ fn st_test_run() {
 		(( used )) && break
 		(( busy )) || { mcp_error "no box of test pool $pool can be reached: $err"; return 0; }
 		# every box busy: counted once per run, then wait up to the limit
-		(( first )) && jb_metric agent_test_busy_total "pool=$pool"
+		(( first )) && jb_metric agent_test_busy "pool=$pool"
 		first=0
 		now=${EPOCHREALTIME%.*}
 		if (( now - ms >= limit )); then
@@ -546,7 +546,7 @@ The last review:
 
 $text"
 				jb_setlabel "$repo" "$num" agent:review agent:owner
-				jb_metric agent_rounds_capped_total "project=$proj"
+				jb_metric agent_rounds_capped "project=$proj"
 			elif (( rounds + 1 >= maxr )) && jb_delegates "$proj"; then
 				# out of rounds: the project manager decides how it goes on (docs/delegation.md), as a question
 				jb_comment "$repo" "$num" "<!-- agent-stuck -->

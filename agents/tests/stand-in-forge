@@ -80,6 +80,7 @@ handle() {
 		"GET /milestones?"*) if [[ -e $ST/milestones-broken ]]; then reply 500 "{}"
 			elif [[ -e $ST/milestones.json ]]; then reply 200 "$(< "$ST/milestones.json")"; else reply 200 "[]"; fi ;;
 		"POST /api/v1/import/prometheus") printf '%s' "$body" > "$ST/vm.body"; reply 204 "" ;;
+		"POST /api/dashboards/db") printf '%s' "$body" > "$ST/grafana.body"; printf '%s' "$auth" > "$ST/grafana.auth"; reply 200 '{"status":"success"}' ;;
 		"POST /issues") printf '%s' "$body" > "$ST/ticket-posted.json"; reply 201 '{"number":900}' ;;
 			"POST /milestones") printf '%s' "$body" > "$ST/milestone-posted.json"; reply 201 '{"id":10}' ;;
 		"GET /issues/"*"/timeline"*) n=${p#/issues/}; n=${n%%/*}; reply 200 "$(< "$ST/timeline-$n.json")" ;;

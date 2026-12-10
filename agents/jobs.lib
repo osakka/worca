@@ -83,11 +83,18 @@ jb_role() { echo "${JB_TB[members][$1][role]-member}"; }
 # jb_worker REPO: the role that does REPO's work jobs and writes its patch and question markers: its project's "worker" (org/table
 # writes it for a product worked by a maintainer), else engineer
 jb_worker() {
-	local -a P
 	local p
+	p=$(jb_project_of "$1") || { echo engineer; return 0; }
+	echo "${JB_CFG["projects"][$p]["worker"]-engineer}"
+}
+# jb_project_of REPO: the project whose repo it is (the one lookup of repo to project; metrics carry the project, never the repo).
+# Fails, printing nothing, when no project has that repo.
+jb_project_of() {
+	local p
+	local -a P
 	read -r -a P <<< "$(json keys JB_CFG .projects 2> /dev/null)"
-	for p in "${P[@]}"; do [[ ${JB_CFG["projects"][$p]["repo"]-} == "$1" ]] && { echo "${JB_CFG["projects"][$p]["worker"]-engineer}"; return 0; }; done
-	echo engineer
+	for p in "${P[@]}"; do [[ ${JB_CFG["projects"][$p]["repo"]-} == "$1" ]] && { echo "$p"; return 0; }; done
+	return 1
 }
 # jb_a ROLE: the role with its article ("an engineer", "a maintainer")
 jb_a() { case $1 in [aeiou]*) echo "an $1" ;; *) echo "a $1" ;; esac; }
@@ -151,11 +158,12 @@ jb_labelid() {
 	return 1
 }
 jb_setlabel() {
-	local repo=$1 num=$2 drop=$3 add=$4 id
+	local repo=$1 num=$2 drop=$3 add=$4 id proj
 	if [[ -n $drop ]] && id=$(jb_labelid "$repo" "$drop"); then jb_api DELETE "/repos/$repo/issues/$num/labels/$id"; fi
 	if [[ -n $add ]] && id=$(jb_labelid "$repo" "$add"); then jb_api POST "/repos/$repo/issues/$num/labels" "{\"labels\":[$id]}"; fi
 	# every time a ticket comes to wait for the owner, counted: whether the owner is still the bottleneck (docs/delegation.md)
-	[[ $add == agent:blocked || $add == agent:owner ]] && jb_metric worca_owner_touch "repo=$repo" "reason=${add#agent:}"
+	# a repo that is no project's is not counted: no made-up project label
+	if [[ $add == agent:blocked || $add == agent:owner ]] && proj=$(jb_project_of "$repo"); then jb_metric worca_owner_touch "project=$proj" "reason=${add#agent:}"; fi
 	return 0
 }
 jb_comment() {
