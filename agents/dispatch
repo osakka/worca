@@ -687,41 +687,21 @@ chat_room() {
 		CR_HIST="  not readable just now"$'\n'
 	fi
 }
-# chat_facts MEMBER: what Worca can see, as text for the member: the open tickets (number, title,
-# labels, assignee) and open milestones of the member's own products first (where the member is spoken to does not matter), then of every
-# other product of the room; then the queue of jobs, the member's own products first. Every ticket is given with its product (worca#40).
-# Ticket titles were written by others; the member is told they are data.
+# chat_facts MEMBER MESSAGE: what Worca can see, as text for the member (docs/design.md, "What it knows"), in this order: the job queue, the tickets
+# in the flow (any agent: label) of every product, one line per product, and then the ticket titles as far as CHAT_FACTS_MAX has space left: the products
+# the owner's MESSAGE names first, then the room's, then the rest. The first three are never cut. What the titles leave out is named ("moon: 9 more
+# tickets not shown"), so a member never takes a ticket that is not shown for one that does not exist. Every ticket is given with its product (worca#40).
+# The products are the member's own and the room's. Ticket titles were written by others; the member is told they are data.
 chat_facts() {
-	local proj repo i n k nl lbl out="" f tag pass is_mine
-	local -a order=() mine=()
-	for proj in "${pa[@]}"; do jb_works_on "$1" "${PI[$proj]}" && mine+=("$proj"); done
-	order=("${mine[@]}")
-	for proj in "${CR_PROJS[@]}"; do [[ " ${mine[*]} " == *" $proj "* ]] || order+=("$proj"); done
-	for proj in "${order[@]}"; do
-		repo=${PI[$proj]}
-		tag="in this room"
-		[[ " ${mine[*]} " == *" $proj "* ]] && tag="own product of the member"
-		out+="PRODUCT $proj ($repo; $tag)"$'\n'
-		jb_api GET "/repos/$repo/issues?state=open&type=issues&limit=50&sort=oldest"
-		if [[ $JB_RS == 200 ]]; then
-			CF=(); json parse CF "$JB_RB"
-			n := json len CF .
-			for ((i = 0; i < n; i++)); do
-				lbl=""
-				nl := json len CF .[$i].labels
-				for ((k = 0; k < nl; k++)); do lbl+="${lbl:+, }${CF[$i]["labels"][$k]["name"]}"; done
-				out+="  open ticket $proj#${CF[$i]["number"]} ${CF[$i]["title"]} [labels: ${lbl:-none}; assigned: ${CF[$i]["assignees"][0]["login"]-nobody}]"$'\n'
-			done
-			(( n )) || out+="  no open tickets"$'\n'
-		else out+="  open tickets: not readable (the forge answered $JB_RS)"$'\n'; fi
-		jb_api GET "/repos/$repo/milestones?state=open&limit=50"
-		if [[ $JB_RS == 200 ]]; then
-			CF=(); json parse CF "$JB_RB"
-			n := json len CF .
-			for ((i = 0; i < n; i++)); do out+="  open milestone ${CF[$i]["title"]}: ${CF[$i]["open_issues"]-0} open, ${CF[$i]["closed_issues"]-0} closed"$'\n'; done
-		else out+="  milestones: not readable (the forge answered $JB_RS)"$'\n'; fi
-	done
-	out+="JOB QUEUE (who works on what)"$'\n'
+	local proj repo i n k nl lbl line tag pass is_mine f st left hn hm blk msg=${2,,} head="" flow="" sums="" titles="" queue=""
+	local -a mine=() all=() order=()
+	local -A hd=() it=() nopen=() nflow=() nwait=()
+	for proj in "${pa[@]}"; do jb_works_on "$1" "${PI[$proj]}" && { mine+=("$proj"); all+=("$proj"); }; done
+	for proj in "${CR_PROJS[@]}"; do [[ " ${mine[*]} " == *" $proj "* ]] || all+=("$proj"); done
+	for proj in "${all[@]}"; do [[ $msg == *"${proj,,}"* ]] && order+=("$proj"); done
+	for proj in "${all[@]}"; do [[ " ${order[*]} " != *" $proj "* && " ${CR_PROJS[*]} " == *" $proj "* ]] && order+=("$proj"); done
+	for proj in "${all[@]}"; do [[ " ${order[*]} " == *" $proj "* ]] || order+=("$proj"); done
+	queue="JOB QUEUE (who works on what)"$'\n'
 	for pass in yes no; do
 		for f in "$SITE_JOBS"/queued/*.json "$SITE_JOBS"/taken/*.json; do
 			[[ -e $f ]] || continue
@@ -729,11 +709,69 @@ chat_facts() {
 			[[ ${JB_K["kind"]-} == chat ]] && continue
 			[[ " ${mine[*]} " == *" ${JB_K["project"]} "* ]] && is_mine=yes || is_mine=no
 			[[ $is_mine == "$pass" ]] || continue
-			out+="  $([[ $f == */taken/* ]] && echo running || echo waiting): ${JB_K["kind"]} job on ${JB_K["project"]}#${JB_K["number"]} for ${JB_K["member"]-nobody}$([[ $is_mine == yes ]] && echo " (own product of the member)")"$'\n'
+			queue+="  $([[ $f == */taken/* ]] && echo running || echo waiting): ${JB_K["kind"]} job on ${JB_K["project"]}#${JB_K["number"]} for ${JB_K["member"]-nobody}$([[ $is_mine == yes ]] && echo " (own product of the member)")"$'\n'
 		done
 	done
-	(( ${#out} > CHAT_FACTS_MAX )) && out="${out:0:CHAT_FACTS_MAX} [cut]"
-	printf '%s' "$out"
+	for proj in "${order[@]}"; do
+		repo=${PI[$proj]}
+		tag="in this room"
+		[[ " ${mine[*]} " == *" $proj "* ]] && tag="own product of the member"
+		hd[$proj]="PRODUCT $proj ($repo; $tag)"$'\n'
+		nopen[$proj]=0 nflow[$proj]=0 nwait[$proj]=0 it[$proj]=""
+		jb_api GET "/repos/$repo/issues?state=open&type=issues&limit=50&sort=oldest"
+		if [[ $JB_RS == 200 ]]; then
+			CF=(); json parse CF "$JB_RB"
+			n := json len CF .
+			for ((i = 0; i < n; i++)); do
+				lbl="" st=""
+				nl := json len CF .[$i].labels
+				for ((k = 0; k < nl; k++)); do
+					lbl+="${lbl:+, }${CF[$i]["labels"][$k]["name"]}"
+					case ${CF[$i]["labels"][$k]["name"]} in
+						agent:question|agent:owner|agent:blocked) st=wait ;;
+						agent:*) [[ $st == wait ]] || st=flow ;;
+					esac
+				done
+				line="  open ticket $proj#${CF[$i]["number"]} ${CF[$i]["title"]//$'\n'/ } [labels: ${lbl:-none}; assigned: ${CF[$i]["assignees"][0]["login"]-nobody}]"
+				nopen[$proj]=$((${nopen[$proj]} + 1))
+				[[ $st == flow ]] && nflow[$proj]=$((${nflow[$proj]} + 1))
+				[[ $st == wait ]] && nwait[$proj]=$((${nwait[$proj]} + 1))
+				if [[ -n $st ]]; then flow+="$line"$'\n'; else it[$proj]+="$line"$'\n'; fi
+			done
+			sums+="  $proj: ${nopen[$proj]} open tickets, ${nflow[$proj]} in the flow, ${nwait[$proj]} waiting on the owner"$'\n'
+		else
+			hd[$proj]+="  open tickets: not readable (the forge answered $JB_RS)"$'\n'
+			sums+="  $proj: open tickets not readable (the forge answered $JB_RS)"$'\n'
+		fi
+		jb_api GET "/repos/$repo/milestones?state=open&limit=50"
+		if [[ $JB_RS == 200 ]]; then
+			CF=(); json parse CF "$JB_RB"
+			n := json len CF .
+			for ((i = 0; i < n; i++)); do it[$proj]+="  open milestone ${CF[$i]["title"]}: ${CF[$i]["open_issues"]-0} open, ${CF[$i]["closed_issues"]-0} closed"$'\n'; done
+		else hd[$proj]+="  milestones: not readable (the forge answered $JB_RS)"$'\n'; fi
+	done
+	head=$queue
+	if (( ${#order[@]} )); then
+		[[ -n $flow ]] || flow="  none"$'\n'
+		head+="TICKETS IN THE FLOW (any agent: label, every product; the queue above says who works on what)"$'\n'"$flow"
+		head+="PRODUCTS (open tickets, in the flow, waiting on the owner)"$'\n'"$sums"
+		titles="TICKET TITLES (the products the owner's message names first, then the room's; what does not fit is named: a ticket not shown still exists)"$'\n'
+		left=$((CHAT_FACTS_MAX - ${#head} - ${#titles}))
+		for proj in "${order[@]}"; do
+			blk=${hd[$proj]} hn=0 hm=0
+			left=$((left - ${#blk}))
+			while IFS= read -r line; do
+				[[ -n $line ]] || continue
+				if (( ${#line} + 1 <= left )); then blk+="$line"$'\n'; left=$((left - ${#line} - 1))
+				elif [[ $line == "  open milestone"* ]]; then hm=$((hm + 1))
+				else hn=$((hn + 1)); fi
+			done <<< "${it[$proj]}"
+			(( hn )) && blk+="  $proj: $hn more $([[ $hn == 1 ]] && echo ticket || echo tickets) not shown"$'\n'
+			(( hm )) && blk+="  $proj: $hm more $([[ $hm == 1 ]] && echo milestone || echo milestones) not shown"$'\n'
+			titles+=$blk
+		done
+	fi
+	printf '%s' "$head$titles"
 }
 # queue_chat MEMBER ROOM EVENT MESSAGE STAMP (STAMP: when the first message came; EVENT: the last one, a shared room's answer goes in its thread)
 queue_chat() {
@@ -756,7 +794,7 @@ queue_chat() {
 	json set JB_O .history "$CR_HIST" -s
 	json set JB_O .since "$CR_SINCE" -s
 	json set JB_O .model "${JB_TB[members][$1][model]-}" -s
-	json set JB_O .body "$(chat_facts "$1")" -s
+	json set JB_O .body "$(chat_facts "$1" "$4")" -s
 	json set JB_O .role "$(jb_role "$1")" -s
 	json set JB_O .chat_max_turns "${JB_CFG["chat_max_turns"]-5}" -n
 	json set JB_O .job_minutes "${JB_CFG["chat_minutes"]-5}" -n

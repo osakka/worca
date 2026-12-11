@@ -257,9 +257,13 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   the table says so and is not tried again.
 - **What it knows:** the dispatcher puts what Worca sees into the job as data (`chat_room` and `chat_facts` in `agents/dispatch`):
   the room (its name and topic, private or group, its products, who is in it with name and role or "the owner", and the last 30 messages
-  before the owner's, oldest first; the runner uses the room and these 30 only for a new session, see "One Claude session per member and room"), then the open tickets (with labels) and open milestones of the member's own products first
-  (the projects on repos the member works on, wherever the member is spoken to), then of every other product of the room, each product
-  named, and the job queue, the member's own products first. A ticket number is always given with its product (`worca#40`), in the
+  before the owner's, oldest first; the runner uses the room and these 30 only for a new session, see "One Claude session per member and room"), then the
+  facts, in this order (#95). The products are the member's own (the projects on repos the member works on, wherever the member is spoken to) and the room's.
+  1. The job queue, the member's own products first. 2. The open tickets in the flow (any `agent:` label, with labels and assignee) of every product.
+  3. One line per product: its open tickets, how many are in the flow, how many wait on the owner (`agent:question`, `agent:owner`, `agent:blocked`).
+  These three are never cut. 4. The other open tickets (with labels) and open milestones, product by product, as far as `CHAT_FACTS_MAX` has space left: the
+  products the owner's message names first, then the room's, then the rest. What does not fit is said in the text ("moon: 9 more tickets not shown"), so a
+  member says it sees only part, and never that something does not exist. A product lists at most its 50 oldest open tickets. A ticket number is always given with its product (`worca#40`), in the
   facts and in the answers the prompt asks for. The room is read from the chat server (`/state`, `/messages`) **as the member**, through the application
   service (`mx_as get`, `?user_id=`), in every room: the dispatcher's own account is not in a direct chat, and the member's own earlier answers are among the
   messages. A read that fails is a log line (room, member, status) and a count (`worca_chat_read_failures`); the job is told only "not readable just now", so the
