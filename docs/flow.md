@@ -33,6 +33,10 @@ flowchart TD
 | Approve | QA, where the site says `lands: qa` (Worca does); otherwise the owner | `agent:owner` → `agent:approved` |
 | Land | the dispatcher | closed |
 
+QA blocks (CHANGES) only for behaviour that misses the ticket's acceptance, a missing or failing test for it, a security problem, or
+broken existing behaviour. Everything else is a note; on approval QA opens one follow-up ticket for the notes. The bar is
+`roles/qa.md`.
+
 ## Known gap
 
 Engineers and QA run tests only where projects.json `test_box` is on for the project (the test box, docs/design.md). Where it is

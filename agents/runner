@@ -161,7 +161,7 @@ PROPOSED CHANGE (a patch; it is already applied in your working directory so you
 
 $(< "$work/$id.patch")"
 	J=()
-	local -a rt=(Read Grep Glob)
+	local -a rt=(Read Grep Glob mcp__site-tools__ticket_open)
 	[[ ${JOB["test_box"]-} == true ]] && { rt+=(mcp__box__run); prompt+=$'\n\nTESTS: your run tool (box run) runs a command on a sealed copy of the repository with this change applied. Run the tests the change touches, and say in your review exactly what you ran and what came out.'; }
 	run_claude "$prompt" "${JOB["review_max_turns"]-20}" "${rt[@]}" || { hand_back changes $'The review did not finish within the time limit.\n\nVERDICT: CHANGES'; return; }
 	json parse J "$raw" 2> /dev/null || { why; J=(); hand_back changes $'The review could not be produced (unreadable output).\n\nVERDICT: CHANGES'; return; }

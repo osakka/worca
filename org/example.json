@@ -10,7 +10,7 @@
     { "name": "architect", "may": ["ticket_read", "ticket_comment"], "tier": "product" },
     { "name": "project-manager", "may": ["ticket_read", "ticket_comment"], "tier": "product" },
     { "name": "engineer", "may": ["ticket_read", "ticket_comment"], "tier": "product" },
-    { "name": "qa", "may": ["ticket_read", "ticket_comment"], "tier": "product" }
+    { "name": "qa", "may": ["ticket_read", "ticket_comment", "ticket_open"], "tier": "product" }
   ],
   "members": [
     { "handle": "mira", "name": "Mira Hale", "role": "assistant", "reports_to": "owner", "products": ["*"], "skills": ["planning", "triage"],

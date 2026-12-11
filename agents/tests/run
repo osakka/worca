@@ -1270,6 +1270,9 @@ issue 392 '[[box-base]] [[change]]' agent:ready owner
 rounds 2
 check "39 a suite failing on the base too: the review ran it on the base, noted it, and gave no CHANGES" '[[ $(comments 392) == *"already failing on main"* && $(comments 392) != *"VERDICT: CHANGES"* && $(git -C "$T/forge/o/r.git" show main:test.txt) == *"made by the stand-in"* ]]'
 check "39 the prompts and the reviewer handbook tell it to run the base first" '[[ $(< "$T/prompts.log") == *"run the same suite on the base without the patch"* && $(< "$T/prompts.log") == *"already failing on main\", is never a reason for CHANGES"* && $(< "$T/prompts.log") == *"base set to 1"* ]]'
+# (#73) QA blocks only on behaviour, tests, security and broken behaviour; the rest is a note and one follow-up ticket; the review job may open it
+check "73 the reviewer handbook blocks only on behaviour, tests, security and broken behaviour, and sends the rest to Notes and one follow-up" '[[ $(< "$T/prompts.log") == *"You block (VERDICT: CHANGES) only for these four things"* && $(< "$T/prompts.log") == *"Everything else is a note, never a block"* && $(< "$T/prompts.log") == *"open ONE follow-up ticket"* ]]'
+check "73 the review job was given ticket_open" 'contains "$T/calls.log" "mcp__site-tools__ticket_open"'
 # (#70) a file deleted in the checkout is deleted on main when the patch lands: the stand-in deletes README.md, a tracked file
 issue 393 '[[delete]]' agent:ready owner
 rounds 1
