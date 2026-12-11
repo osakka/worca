@@ -121,6 +121,18 @@ sits in every room (the owner can also start any member there by name, see "Talk
 The owner also talks with staff directly: a private room with each member, rooms with a few members the owner picks, and one room
 with everyone. What a member should take from such a talk becomes a written change, never something it quietly remembers (see Memory).
 
+## When a runner stops
+A release restarts the runners. A job a runner holds is never lost by that, and it never costs a try (a try is counted only when a job is lost: taken and not
+handed back within its time limit plus 10 minutes, `requeue_stale` in the dispatcher). This holds for every kind of job: work, review, plan, decide and chat.
+- **SIGTERM** (the platform's stop): the runner stops Claude and everything it started, then calls site-tools `job_release` for its job (reason `stopped`) and leaves.
+  The job goes back to `queued/` at once, as it was (a chat job with its message): its secret and member key are revoked, nothing is posted, `attempts` is not
+  raised, and the ticket's label stays. The next dispatcher pass sees it queued, and a runner takes it again. A chat message is answered once, after that.
+- **site-tools away** (it restarts in the same release): the runner tries `job_release` again every 2 seconds until it is answered or the platform kills it.
+- **SIGKILL, or a runner that could not hand back**: the job stays taken. When a runner starts, before it takes any job, it calls `job_release` with no job named,
+  which hands back every job its own key still holds. A runner key is one runner, so this is only ever its own earlier job.
+- A job that is not held (it was already handed in, or lost and queued again) is not an error for `job_release`: the answer says "nothing to release".
+- Counted in `agent_job_outcome` as `outcome=released`.
+
 ## Talking with a member in chat
 The owner writes to any member (Mira, Leif, ...) in any room the members are in, by naming the member, or in a direct room with that member
 by writing anything. The member answers there, from its own chat account: in a direct room as an ordinary message (in the thread only when the owner

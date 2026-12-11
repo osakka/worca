@@ -1576,6 +1576,115 @@ fdel "nothing-here.txt"
 check "70 a file that is not there is refused" '[[ $fe == true ]]' "$ft"
 mcpc_close "$fh"
 
+# ---- 78. a stopped runner hands its job back (docs/design.md, "When a runner stops"): at once, queued again, not a try; whatever the kind; found again at the next start ----
+# earlier cases leave tickets in the flow: this one lets several run at once
+copy "$T/projects.json" "$T/projects.keep78"
+v=$(< "$T/projects.keep78") f='"per_project":1' r='"per_project":20'
+v=${v/"$f"/"$r"}
+f='"owner":"@owner:chat.test"' r='"owner":"@owner:chat.test","talk":true'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+rounds 3
+tfile() { local f; for f in "$T"/jobs/taken/*.sandbox.$1@*.json; do [[ -e $f ]] && echo "$f"; done; }
+declare -g RP n0 t0 t1 ok78 w78
+# a runner in the background, to be sent SIGTERM
+runner_bg() { RUNNER_MCP_BIN=$MCPBIN RUNNER_GUIDES=$T/guides.json RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + ${P78:-1}))/mcp RUNNER_WORK=$T/work-r CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1 & RP=$!; }
+# 1. SIGTERM while Claude works: the job is queued again within seconds, with no try counted, its secret and member key gone, the ticket not blocked
+issue 781 '[[sleep]]' agent:ready owner
+dispatch
+check "78 (setup) the job for the sleeping ticket is queued, and it is the only job" '[[ -n $(qfile 781) ]]'
+n0=$(wc_lines "$T/calls.log")
+runner_bg
+for ((i = 0; i < 100; i++)); do (( $(wc_lines "$T/calls.log") > n0 )) && break; sleepms 200; done
+t0=${EPOCHREALTIME%.*}
+kill -TERM "$RP"
+for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+t1=${EPOCHREALTIME%.*}
+ok78=0; kill -0 "$RP" 2> /dev/null || ok78=1
+json parse I < "$(qfile 781)"
+check "78 SIGTERM while Claude works: the runner ends within 10 seconds, and the job is queued again with no try counted and no secret" '[[ $ok78 == 1 && $(( t1 - t0 )) -lt 10 && -z $(tfile 781) && ${I["attempts"]} == 0 && -z ${I["secret"]} && -z ${I["taker"]} && ! -e "$T/tokens/member.ada~${I["id"]}" ]]' "$(< "$T/runner.log")"
+check "78 the ticket is still being worked on, not blocked, and the release was counted" 'has_label 781 agent:working && ! has_label 781 agent:blocked && contains "$T/jobs/metrics.log" "kind=\"work\",outcome=\"released\""'
+done_with 781
+# 2. a review job and a chat job are handed back by id and secret, in the same way; a second hand-back is no error
+issue 782 '[[change]]' agent:ready owner
+dispatch; runner work; dispatch
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/reviewer.v1" -n test
+t := mcpc_text "$h" job_next '{}'
+json parse JOB "$t"
+w=${JOB["id"]}; old=${JOB["secret"]}
+t := mcpc_text "$h" job_release "{\"id\":\"$w\",\"secret\":\"$old\",\"reason\":\"stopped\"}"
+ok78=$MCPC_ISERR
+t := mcpc_text "$h" job_release "{\"id\":\"$w\",\"secret\":\"$old\",\"reason\":\"stopped\"}"
+json parse I < "$(qfile 782)"
+check "78 a review job is handed back: queued again as a review job, no try counted, a second hand-back is no error" '[[ $ok78 == false && $MCPC_ISERR == false && ${I["kind"]} == review && ${I["attempts"]} == 0 && -z ${I["secret"]} && -z $(tfile 782) ]]' "$t"
+mcpc_close "$h"
+for ((i = 0; i < 6; i++)); do [[ -z $(qfile 782) ]] && break; runner review; done
+dispatch
+check "78 and it is reviewed after the hand-back, once" '[[ $(state 782) == closed && $(comments 782) == *"agent-review"* ]]'
+copy "$T/table.json" "$T/table.keep78"
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"mira":{"role":"assistant","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+w78=${EPOCHREALTIME%.*}.chat.7801
+printf '{"id":"'$w78'","kind":"chat","member":"mira","project":"chat","repo":"","number":7801,"title":"chat","room":"%s","event":"$r78","message":"are you there?","stamp":"1","body":"nothing","role":"assistant","chat_max_turns":5,"job_minutes":5,"attempts":0}\n' "$R7" > "$T/jobs/queued/$w78.json"
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" job_next '{}'
+json parse JOB "$t"
+w=${JOB["id"]}; old=${JOB["secret"]}
+t := mcpc_text "$h" job_release "{\"id\":\"$w\",\"secret\":\"00000000000000000000000000000000\",\"reason\":\"stopped\"}"
+check "78 a hand-back with the wrong secret releases nothing and the job stays taken" '[[ ${JOB["kind"]} == chat && $t == *"not held by you"* && $(cjobs) == 1 && $(cfile) == /dev/null ]]' "$t"
+t := mcpc_text "$h" job_release "{\"id\":\"$w\",\"secret\":\"$old\",\"reason\":\"stopped\"}"
+mcpc_close "$h"
+json parse I < "$(cfile)"
+check "78 a chat job is handed back: queued again with its message, no answer posted yet" '[[ ${I["kind"]} == chat && ${I["message"]} == "are you there?" && -z ${I["secret"]} && $(posts_by "@mira:chat.test" "Message: are you there?") == 0 ]]' "$t"
+for ((i = 0; i < 6; i++)); do [[ $(cfile) == /dev/null ]] && break; runner work; done
+dispatch
+check "78 the chat message is answered once, after the hand-back" '[[ $(posts_by "@mira:chat.test" "Message: are you there?") == 1 && $(cjobs) == 0 ]]'
+# 3. a runner killed without warning: the job stays taken; the next start hands back what its key still holds, and then works it (once, no try counted)
+issue 783 '[[change]]' agent:ready owner
+dispatch
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" job_next '{}'
+json parse JOB "$t"
+mcpc_close "$h"
+check "78 a job taken by a runner that is then killed stays taken" '[[ -z $(qfile 783) && -n $(tfile 783) ]]'
+runner work
+dispatch
+check "78 the next start handed it back first, then worked it: the patch is on the ticket, the ticket is not blocked" '[[ -z $(tfile 783) && -n $(author_of 783 "<!-- agent-patch -->") ]] && ! has_label 783 agent:blocked && contains "$T/runner.log" "handed back the jobs held from before: released 1 jobs"' "$(< "$T/runner.log")"
+done_with 783
+# 4. site-tools is away (it restarts in the same release): the runner at start-up takes no job before its hand-back has worked; a runner stopped meanwhile keeps trying and hands the job back when site-tools answers
+declare -g S78 P78=15 up78 took78 alive78
+srv78() {
+	SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_MATRIX_LIB=$here/../chat/matrix.lib \
+		PATH=$T/bin "$MCPBIN" serve http --tools "$here/site-tools.hibr" --listen 127.0.0.1:$((port + P78)) --tokens "$T/tokens" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/at78$$" > "$T/mcp78.log" 2>&1 &
+	S78=$!; PIDS+=($!)
+	up78=0
+	for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + P78))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && { up78=1; break; }; sleepms 200; done
+}
+issue 784 '[[sleep]]' agent:ready owner
+dispatch
+runner_bg
+sleepms 5000
+alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
+check "78 site-tools away at start: the runner waits and takes no job" '[[ $alive78 == 1 && -n $(qfile 784) && -z $(tfile 784) ]]'
+srv78
+took78=0
+for ((i = 0; i < 100; i++)); do [[ -n $(tfile 784) ]] && { took78=1; break; }; sleepms 200; done
+check "78 site-tools back: the runner then takes the job" '[[ $up78 == 1 && $took78 == 1 ]]' "$(< "$T/runner.log")"
+kill "$S78"; wait "$S78" 2> /dev/null
+kill -TERM "$RP"
+sleepms 5000
+alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
+check "78 SIGTERM while site-tools is away: the runner is still alive and the job is still taken" '[[ $alive78 == 1 && -n $(tfile 784) ]]'
+srv78
+for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
+json parse I < "$(qfile 784)"
+check "78 site-tools back: the runner handed the job back and ended, no try counted" '[[ $alive78 == 0 && -z $(tfile 784) && ${I["attempts"]} == 0 && -z ${I["secret"]} ]]' "$(< "$T/runner.log")"
+kill "$S78"; wait "$S78" 2> /dev/null
+P78=1
+done_with 784
+copy "$T/projects.keep78" "$T/projects.json"
+copy "$T/table.keep78" "$T/table.json"
+
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
 

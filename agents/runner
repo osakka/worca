@@ -4,6 +4,7 @@
 # For each job: job_next (the job, its secret, its limits, for work a worker key minted for this job), job_snapshot (the repository as a git bundle),
 # Claude in a folder with NO git data anywhere while it runs (made from the snapshot before and after; git reads no user or system config),
 # then job_done. A new MCP session for every step, so a long Claude run never holds one. Claude is stopped at the job's time limit, with everything it started.
+# A stopped runner (SIGTERM) hands its job back with job_release; at start it hands back any job its key still holds (docs/design.md, "When a runner stops").
 # usage: runner [--once]   env: RUNNER_KEY_FILE (0600, one line), RUNNER_MCP_URL (required), RUNNER_COMMIT_MAIL (default claude-worker@noreply.localhost), RUNNER_WORK (default $HOME/work),
 #        RUNNER_GUIDES (default guides.json beside the runner: org/guides' bundle of the manifesto, the role handbooks and the members' notes),
 #        HIBR_TLS_CAFILE, CLAUDE_BIN; Claude's login comes from the container.
@@ -13,10 +14,10 @@
 strict
 need sys
 need bytes
-declare -g jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind proj num title dir gd secret mins raw rc crc=0 out snap
+declare -g jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind proj num title dir gd secret mins raw rc crc=0 out snap held="" cpid="" stopping=0
 # Claude's MCP options, as an ARRAY (hibr does not split an unquoted string into arguments)
 declare -ga MCPA
-declare -gA JOB J A G
+declare -gA JOB J A G RA
 for a in "$@"; do [[ $a == --once ]] && once=1; done
 here=${0%/*}
 for d in ~/.config/hibr/lib "$HIBR_SYSDIR/lib" "${XDG_DATA_HOME:-$HOME/.local/share}/hibr/lib"; do [[ -r $d/mcpc.hibr ]] && { . "$d/mcpc.hibr"; break; }; done
@@ -62,6 +63,26 @@ repo_up() {
 }
 repo_down() { rm -rf "$gd" "$work/$id.bundle"; }
 g() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$dir" --git-dir="$gd" --work-tree="$dir" -c core.hooksPath=/dev/null -c core.fsmonitor=false -c user.name=claude-worker -c user.email=${RUNNER_COMMIT_MAIL:-claude-worker@noreply.localhost} "$@"; }
+# ---- a stopped runner hands its job back (docs/design.md, "When a runner stops"). held is the id of the job this runner holds (its secret is in secret), empty between jobs.
+# release [ID]: job_release for ID (and its secret), or for every job this key holds; tried again every 2 seconds until site-tools answers (it may be restarting
+# in the same release): the platform's SIGKILL is what ends it, and the next start hands back what is still held
+release() {
+	json parse RA '{}'
+	json set RA .reason stopped -s
+	[[ -z ${1-} ]] || { json set RA .id "$1" -s; json set RA .secret "$secret" -s; }
+	until call job_release "$(json emit RA)" 30; do echo "runner: job_release: $out"; sleepms 2000; done
+	echo "runner: handed back ${1:-the jobs held from before}: $out"
+}
+# SIGTERM: stop Claude and everything it started, hand the job back, leave
+on_term() {
+	(( stopping )) && return
+	stopping=1
+	echo "runner: stopped${held:+: handing back $held}"
+	[[ -z $cpid ]] || { kill -TERM -"$cpid" 2> /dev/null; sleepms 300; kill -KILL -"$cpid" 2> /dev/null; }
+	[[ -z $held ]] || release "$held"
+	exit 0
+}
+trap on_term TERM
 # run Claude once in $dir: run_claude PROMPT MAXTURNS TOOLS...; stopped with everything it started at the job's limit; its JSON in raw
 run_claude() {
 	local prompt=$1 turns=$2 pid deadline
@@ -71,12 +92,14 @@ run_claude() {
 	(( $# )) || ta=(--tools "")
 	( setpgrp; export MCP_TOOL_TIMEOUT=1300000; cd "$dir" && exec ${CLAUDE_BIN:-claude} -p "$prompt" --output-format json --max-turns "$turns" --permission-mode acceptEdits "${MCPA[@]}" "${ta[@]}" < /dev/null > "$work/$id.out" 2> "$work/$id.err" ) &
 	pid=$!
+	cpid=$pid
 	deadline=$(( ${EPOCHREALTIME%.*} + mins * 60 ))
 	while kill -0 "$pid" 2> /dev/null; do
-		if (( ${EPOCHREALTIME%.*} > deadline )); then kill -TERM -"$pid" 2> /dev/null; sleepms 3000; kill -KILL -"$pid" 2> /dev/null; raw=""; echo "runner: $id stopped at its limit of $mins minutes"; return 1; fi
+		if (( ${EPOCHREALTIME%.*} > deadline )); then kill -TERM -"$pid" 2> /dev/null; sleepms 3000; kill -KILL -"$pid" 2> /dev/null; raw=""; cpid=""; echo "runner: $id stopped at its limit of $mins minutes"; return 1; fi
 		[[ ${JOB["test_box"]-} == true ]] && box_serve
 		sleepms 2000
 	done
+	cpid=""
 	wait "$pid" 2> /dev/null
 	crc=$?
 	raw=$(< "$work/$id.out")
@@ -143,7 +166,8 @@ hand_back() {
 	json set A .turns "${J["num_turns"]-0}" -n
 	[[ $1 == question ]] && json set A .about "$ABOUT" -s
 	[[ $1 == committed && $REDONE == 1 ]] && json set A .redone 1 -n
-	call job_done "$(json emit A)" 120 || echo "runner: job_done for $id: $out"
+	# handed in: the job is no longer held (when the call fails, a stop or the next start hands it back)
+	if call job_done "$(json emit A)" 120; then held=""; else echo "runner: job_done for $id: $out"; fi
 	echo "runner: $id $kind -> $1"
 }
 review() {
@@ -275,6 +299,8 @@ ${JOB["body"]-}$tb"
 	g commit -q --no-verify -m "ticket #$num: $title"
 	hand_back committed "" "$(g format-patch -1 --stdout)"
 }
+# a job this key still holds from an earlier run (it was killed without warning, or could not hand the job back) goes back first
+release
 while true; do
 	if ! call job_next "{\"tier\":\"${RUNNER_TIER-product}\"}" 30 || [[ $out == none ]]; then
 		[[ $out == none ]] || echo "runner: $out"
@@ -284,6 +310,7 @@ while true; do
 	fi
 	json parse JOB "$out"
 	id=${JOB["id"]} kind=${JOB["kind"]} proj=${JOB["project"]} num=${JOB["number"]} title=${JOB["title"]} secret=${JOB["secret"]} mins=${JOB["job_minutes"]-45}
+	held=$id
 	echo "runner: took $id ($kind, $proj #$num)"
 	dir=$work/$id.files gd=$work/$id.git
 	rm -rf "$dir" "$gd"
