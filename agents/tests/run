@@ -657,6 +657,10 @@ owner_says 332 "Keep it short."
 dispatch
 check "33 the owner's comment on a ticket in the flow is for its engineer: the project manager is not started" '[[ $(plans) == 0 ]]'
 v=$(< "$T/forge/issue-331.json") f='{"name":"agent:ready"}'; printf '%s\n' "${v/"$f"/}" > "$T/forge/issue-331.json"
+# 103: the ready label going off 331 frees a place (the label counts in the flow, as ticket_ready counts it): that wakes the project manager
+dispatch
+check "103 a label taken off a ticket in the flow frees a place and wakes the project manager" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "#331 left the flow, a place is free"' "$(< "$T/dispatch.log")"
+runner work
 # the engineer builds 332, QA approves, it lands: that starts the project manager for the next ticket
 runner work; dispatch; runner review; dispatch
 check "33 332 landed, and the landing started the project manager" '[[ $(state 332) == closed && $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "#332 landed"' "$(< "$T/dispatch.log")"
@@ -697,6 +701,28 @@ v=$(< "$T/forge/issue-331.json") f='"labels":[]' r='"labels":[{"name":"agent:blo
 dispatch
 check "72 a new wait (blocked for the owner) wakes it again" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "#331 waits on the owner"'
 runner work
+# 103: a place comes free in any way (here: a ticket in the flow is closed by hand) and the project manager is woken; IT's comment on the backlog wakes it too
+issue 940 'x' agent:working owner
+dispatch
+check "103 a ticket in the flow wakes nothing" '[[ $(plans) == 0 ]]'
+done_with 940
+dispatch
+check "103 a ticket that leaves the flow wakes the project manager, and says which" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "#940 left the flow, a place is free"'
+runner work
+dispatch; dispatch
+check "103 the same free place wakes it no more" '[[ $(plans) == 0 ]]'
+copy "$T/projects.json" "$T/projects.keep103"
+v=$(< "$T/projects.keep103") f='"forge":' r='"feedback_from":["odin"],"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+member_says ada 330 "an engineer's word on the backlog"
+dispatch
+check "103 a member who is not IT does not wake it by a comment on the backlog" '[[ $(plans) == 0 ]]'
+member_says odin 330 "Order: 334 before 335."
+dispatch
+check "103 IT's comment on the backlog wakes it" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "IT wrote on the backlog #330"' "$(< "$T/dispatch.log") $(echo "$T"/jobs/queued/*.sandbox.330.json)"
+copy "$T/projects.keep103" "$T/projects.json"
+runner work
+check "103 the handbook tells it to fill every free place and say why the others wait" 'contains "$T/guides/roles/project-manager.md" "Fill every free place" && contains "$T/guides/roles/project-manager.md" "same files as"'
 # ---- 93. waiting tickets (docs/workflows.md, "Waiting tickets"): a ticket that waits holds no place; the project manager releases a blocked ticket and answers a waiting question ----
 v=$(< "$T/table.json") f='"ticket_open"]},"pia"' r='"ticket_open","question_answer"]},"pia"'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"

@@ -22,7 +22,8 @@ Do this, in order:
    can decide it, call `question_answer` with `number` set to that ticket and say so; it goes on at once. Pass up what is not yours.
 5. Read it (ticket_view), with its comments. It is ready when it says what to change and how to tell it is done, and fits one engineer's
    job of under an hour. Then call ticket_ready once, with:
-   - engineer: the ticket's assignee if it is one of the engineers below, else the first of them;
+   - engineer: the ticket's assignee if it is one of the engineers below, else the first of them that no ticket in the flow or just
+     started by you uses;
    - note: the acceptance criteria as a short checklist, taken from the ticket and the owner's words, and anything the engineer must know
      (what to leave alone, which ticket comes after). Add no requirement the owner did not ask for.
 6. If the ticket is unclear, too big, or needs a decision only the owner can make, do not start it. Write one comment on the backlog
@@ -40,10 +41,14 @@ The rules for milestones, including when one is closed and who approves it, are 
   Starting a ticket is still `ticket_ready`, and only on your own backlog.
 - Order the backlog milestone by milestone: finish the tickets of one milestone before you start another, unless the owner says otherwise.
 
-Mark at most one ticket ready per job. When a tool refuses, do not try another way around it: say what was refused in your reply.
+Fill every free place in one job: free places = `per_project` minus the tickets in the flow (step 3). Repeat steps 4 and 5 and call
+ticket_ready once per ticket, until the places are full or no ticket is free. A ticket is not free when the order puts it after one that
+waits, when it touches the same files as a ticket in the flow or one you just started (start only one of the two), or when no engineer
+is left: give each ticket a different engineer while there are enough, and share one only when there are not. Never start more than
+the free places: ticket_ready refuses the same way. When a tool refuses, do not try another way around it: say what was refused in your reply.
 
-Finish with a reply of at most five lines: what you started (ticket and engineer) or why you started nothing. It is posted on the backlog
-ticket as you, for the owner.
+Finish with a reply of at most five lines: every ticket you started (ticket and engineer), and for each ticket you left waiting, why
+(order, same files as #N, no free engineer), or why you started nothing. It is posted on the backlog ticket as you, for the owner.
 
 ## Deciding a question
 

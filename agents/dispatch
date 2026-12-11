@@ -102,9 +102,10 @@ save_seen() {
 
 # ---- the project manager's wake-ups, kept in $SITE_JOBS/pm-seen: PMS["PROJ.num"] the highest ticket number seen, PMS["PROJ.cid"] the
 # highest comment id seen, PMS["PROJ.t"] when comments were last read, PMS["PROJ.pend"] why it should start (kept until a plan job can be queued),
-# PMS["PROJ.wNUM"] 1 while ticket NUM waits on the owner and has already woken it.
+# PMS["PROJ.wNUM"] 1 while ticket NUM waits on the owner and has already woken it, PMS["PROJ.flow"] the tickets in the flow last pass (",12,14"): one
+# that left it, other than by landing, frees a place and wakes it. LANDED[PROJ]: this pass's landings (",12").
 # PL: this pass's open tickets of the project being read, number -> labels.
-declare -gA PMS PL
+declare -gA PMS PL LANDED
 if [[ -e $SITE_JOBS/pm-seen ]]; then while read -r k v; do [[ -n $k ]] && PMS[$k]=$v; done < "$SITE_JOBS/pm-seen"; fi
 # engineers REPO: the handles of its engineers, comma-separated
 engineers() {
@@ -206,8 +207,10 @@ pm_comments() {
 		(( id > cid )) || continue
 		(( id > ${PMS["$proj.cid"]-0} )) && PMS["$proj.cid"]=$id
 		(( first )) && continue
-		is_owner_word "${CM[$i]["user"]["login"]-}" "${CM[$i]["body"]-}" || continue
 		iss=${CM[$i]["issue_url"]-}; iss=${iss##*/}
+		# IT (feedback_from) changes the order on the backlog ticket: that wakes it too
+		if [[ $iss == "$bl" && " ${JB_CFG["feedback_from"][*]-} " == *" ${CM[$i]["user"]["login"]-} "* ]]; then pm_wake "$proj" "IT wrote on the backlog #$bl"; continue; fi
+		is_owner_word "${CM[$i]["user"]["login"]-}" "${CM[$i]["body"]-}" || continue
 		if [[ $iss == "$bl" ]]; then pm_wake "$proj" "the owner wrote on the backlog #$bl"
 		elif [[ -n ${PL[$iss]-} && ${PL[$iss]} != *" agent:"* ]]; then pm_wake "$proj" "the owner wrote on #$iss"; fi
 	done
@@ -465,6 +468,7 @@ $(< "$LD.err")
 		rm -rf "$LD" "$LD.index" "$LD.patch"
 		return 0
 	fi
+	LANDED[$proj]+=",$num"   # its landing wakes the project manager itself: pass() does not count its leaving the flow again
 	jb_comment "$repo" "$num" "Landed on main as ${commit:0:7}. The reviewer approved the change; closing this ticket."
 	jb_setlabel "$repo" "$num" agent:approved ""
 	jb_api PATCH "/repos/$repo/issues/$num" '{"state":"closed"}'
@@ -839,8 +843,9 @@ send_replies() {
 	done
 }
 pass() {
-	local proj repo n i num title body lbls nl k act who bl top hw
-	SC=() BO=() OWS=()
+	local proj repo n i num title body lbls nl k act who bl top hw flow
+	local -a fl
+	SC=() BO=() OWS=() LANDED=()
 	jb_table
 	projects
 	# which tickets have a job, taken BEFORE the tickets are listed: a job that finishes during the pass leaves a stale label, and must not get a second job
@@ -853,7 +858,7 @@ pass() {
 		json parse C "$JB_RB"
 		n := json len C .
 		bl=$(jb_pm "$proj") || bl=""
-		top=0 PL=() hw=${PMS["$proj.num"]-}
+		top=0 PL=() flow="" hw=${PMS["$proj.num"]-}
 		for ((bi = 0; bi < DB_nst; bi++)); do SC["$proj|${DB_M[states][$bi][name]}"]=0; done
 		for ((i = 0; i < n; i++)); do
 			num=${C[$i]["number"]} title=${C[$i]["title"]} body=${C[$i]["body"]-} ASSIGNEE=${C[$i]["assignees"][0]["login"]-}
@@ -873,6 +878,11 @@ pass() {
 			else PMS["$proj.w$num"]=""; fi
 			# the backlog ticket is the project manager's, never in the flow
 			[[ $num == "$bl" ]] && continue
+			# in the flow, as ticket_ready counts it: a ticket that waits (question, owner, blocked) holds no place
+			case $lbls in
+				*" agent:question "*|*" agent:owner "*|*" agent:blocked "*) ;;
+				*" agent:ready "*|*" agent:working "*|*" agent:review "*|*" agent:changes "*|*" agent:approved "*) flow+=",$num" ;;
+			esac
 			# a ticket the owner opened since the last pass, not yet in the flow
 			[[ -n $bl && -n $hw && $lbls != *" agent:"* && ${C[$i]["user"]["login"]-} == "$owner" ]] && (( num > hw )) && pm_wake "$proj" "the owner opened #$num"
 			(( num > top )) && top=$num
@@ -933,6 +943,22 @@ The engineer stopped at its time or turn limit $CUNFN times in a row; the unfini
 		# the project manager: the first pass only records where things stand; later passes start it on what changed since
 		if [[ -z ${PMS["$proj.num"]-} ]]; then PMS["$proj.num"]=$top; echo "  $proj: project manager on, backlog #$bl"
 		elif (( top > hw )); then PMS["$proj.num"]=$top; fi
+		# a place comes free in any way (done, blocked, asked, closed by hand, label taken off): a ticket that was in the flow last pass and is not now, and did not land
+		# (a landing woke it already). 50 is the most one read lists, so with that many nothing is concluded.
+		if (( n < 50 )); then
+			if [[ -n ${PMS["$proj.flow"]-} ]]; then
+				read -r -a fl <<< "${PMS["$proj.flow"]//,/ }"
+				for k in "${fl[@]}"; do
+					[[ "$flow," == *",$k,"* || "${LANDED[$proj]-}," == *",$k,"* ]] && continue
+					pm_wake "$proj" "#$k left the flow, a place is free"
+				done
+			fi
+			# a ticket landed in this pass was listed before it closed: it is not in the flow any more
+			read -r -a fl <<< "${flow//,/ }"
+			flow=""
+			for k in "${fl[@]}"; do [[ "${LANDED[$proj]-}," == *",$k,"* ]] || flow+=",$k"; done
+			PMS["$proj.flow"]=${flow:-,}
+		fi
 		pm_comments "$proj" "$repo" "$bl"
 		[[ -n ${PMS["$proj.pend"]-} ]] || continue
 		jb_kind_busy plan "$proj" && continue
