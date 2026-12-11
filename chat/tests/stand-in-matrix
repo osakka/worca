@@ -1,7 +1,7 @@
 #!/usr/bin/hibr
 # stand-in-matrix: the Matrix client calls the chat parts make, with its state in files under $MX_STATE, for chat/tests/run.
 # One user, $MX_STATE/user (default alerts), @USER:chat.test, whose password is in $MX_STATE/password. The token in $MX_STATE/astoken is the application
-# service's: a request with it is made as ?user_id= (no login); a user with $MX_STATE/notjoined-USER gets 403 on send until it joins by room id. Rooms by alias (#NAME:chat.test), made by
+# service's (a send answers the status on the first line of $MX_STATE/send-status, only when its body holds the second line, if any; or the status in send-status-thread when it is in a thread: a way for a test to make chat refuse): a request with it is made as ?user_id= (no login); a user with $MX_STATE/notjoined-USER gets 403 on send until it joins by room id. Rooms by alias (#NAME:chat.test), made by
 # createRoom as !rN:chat.test. /sync returns every message after `since` (a line number in events.tsv) at once (no long poll). Flags a test sets: $MX_STATE/down (every call 503), $MX_STATE/expire (the next message call finds the token
 # expired, once). Every message lands as one JSON line in $MX_STATE/messages, and as "ROOM BODY-JSON" in $MX_STATE/by-room.
 # events.tsv lines: ROOM SENDER EVENT CONTENT-JSON [TYPE (default m.room.message)] [UNSIGNED-JSON]. For the approvals room:
@@ -81,6 +81,12 @@ handle() {
 			reply "200 OK" "{\"room_id\":\"!$a:chat.test\"}" ;;
 		"PUT /rooms/%21r"*"%3Achat.test/send/m.room.message/"*)
 			[[ ! -e $ST/notjoined-$user ]] || { reply "403 Forbidden" '{"errcode":"M_FORBIDDEN","error":"not in the room"}'; return; }
+			if [[ -s $ST/send-status ]]; then
+				local ss sm=""
+				{ read -r ss; read -r sm || true; } < "$ST/send-status"
+				[[ -n $sm && $body != *"$sm"* ]] || { reply "$ss Refused" '{"errcode":"M_UNKNOWN"}'; return; }
+			fi
+			if [[ -s $ST/send-status-thread && $body == *'"m.thread"'* ]]; then reply "$(< "$ST/send-status-thread") Refused" '{"errcode":"M_UNKNOWN"}'; return; fi
 			if [[ -e $ST/expire ]]; then rm -f "$ST/expire" "$ST/token"; reply "401 Unauthorized" '{"errcode":"M_UNKNOWN_TOKEN"}'; return; fi
 			n=$(( $(< "$ST/events") + 1 )); echo "$n" > "$ST/events"
 			printf '%s\n' "$body" >> "$ST/messages"

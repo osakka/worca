@@ -229,9 +229,13 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   is made or read in Worca. (A member's directory app password, `HANDLE.password`, still exists: the generator uses it only to log in to the
   forge and make the member's forge token; chat never uses it.) The job itself holds no credential. A member that is not in the room yet (the send is refused with 403)
   first joins it through the same token, which accepts its invite, and then sends again: an invite works with no other setup. If there is no
-  token or the post fails, the reply stays and is tried again at the next step of the chat loop, and the log says so. Where the answer goes
-  (`reply_root`): a room chat says holds exactly the owner and the member (`mx_direct`, asked each time; when chat cannot be asked the reply waits and is tried again) is direct; the answer is then an ordinary message, unless the owner's message is itself
-  in a thread (read as the member, `GET .../event/ID`), then in that thread; any other room: in the thread of the owner's last message.
+  token or the post fails, the reply is kept and the log says so. Where the answer goes
+  (`reply_root`, one rule for every room): when the owner's message is in a thread (read as the member, `GET .../event/ID`), the answer goes in that thread, with the thread's
+  root. Otherwise, in a room chat says holds exactly the owner and the member (`mx_direct`, asked each time; when chat cannot be asked the reply waits and is tried again) the answer is an ordinary message,
+  and in any other room it starts a thread on the owner's message. **A reply chat does not take (#116):** no answer, 429 or 5xx (`mx_retryable`): it is tried
+  again with a pause that doubles (`CHAT_REPLY_PAUSE` 5 seconds, at most `CHAT_REPLY_PAUSE_MAX` 120; kept in the reply file as `tries` and `next`), for at most
+  `CHAT_REPLY_GIVE_UP` (10 minutes) from the first failure. Any other 4xx (a 403 that a join fixes is joined first) will not change by trying again: the reply goes once more without a thread
+  (when it had one); if that is refused too it is dropped with one log line, and the room gets one short notice.
   The generator makes a member's chat account and sets its name through the token too (`POST /register` with `m.login.application_service`;
   `M_USER_IN_USE` means it exists) and joins it to its rooms; it reads the same setting, `SITE_CHAT_AS_TOKEN_FILE`. Only the dispatcher's own
   account logs in with a password (`chat-token` in the jobs folder holds its login).

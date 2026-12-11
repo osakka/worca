@@ -16,7 +16,8 @@
 #   mx_as_token FILE                          the application service token file (SITE_CHAT_AS_TOKEN_FILE); see docs/design.md
 #   mx_as METHOD PATH USERID [BODY]           one request as USERID (?user_id=); mx_register USERID makes the account; mx_join_as USERID ROOM joins
 #                                             (accepting an invite); mx_say_as USERID ROOM TEXT [ROOT] is mx_post as the member (joins first if it must)
-#   mx_direct ROOM OWNER MEMBER...            asks chat who is in ROOM; MX_DM is the member of a direct room, empty in a shared one; 1 when chat could not be asked
+#   mx_retryable STATUS                       0 when a failed call may work later (HTTP 0, 429, 5xx), 1 for any other status
+#   mx_direct ROOM OWNER MEMBER...          asks chat who is in ROOM; MX_DM is the member of a direct room, empty in a shared one; 1 when chat could not be asked
 # Every call logs in on the first use and again once when the token has expired; MX_RS holds the last HTTP status (0 = unreachable).
 # Needs: need fetch, need sys.
 declare -g MX_URL="" MX_USER="" MX_PWFILE="" MX_TIMEOUT=30 MX_TOKEN="" MX_TOKFILE="" MX_ROOM="" MX_EVENT="" MX_RS=0 MX_BODY="" MX_TXN=0
@@ -315,6 +316,8 @@ mx_direct() {
 	done
 	(( ! unasked ))
 }
+# mx_retryable STATUS: 0 when chat may answer differently later (no answer, 429, 5xx); a 4xx will not change by trying again
+mx_retryable() { (( $1 == 0 || $1 == 429 || $1 >= 500 )); }
 # mx_say_as USERID ROOM TEXT [ROOT]: mx_post as that member. When the member is not in the room yet (403), it joins (accepting its invite) and sends again.
 mx_say_as() {
 	local u=$1

@@ -592,7 +592,7 @@ requeue_stale() {
 # The rules (who counts, who it is for, quotes, queued messages, errors) are written once: see docs/design.md, "Talking with a member in chat".
 # The limits (chat_max_turns, chat_minutes and their defaults) are set in queue_chat; the sizes below are in characters,
 # so one message or answer cannot fill a prompt or a room:
-declare -gr CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=4000 CHAT_RETRY_SECONDS=60   # the facts given to the job, a reply posted, the wait before a failed message is tried again
+declare -gr CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=4000 CHAT_RETRY_SECONDS=60 CHAT_REPLY_PAUSE=5 CHAT_REPLY_PAUSE_MAX=120 CHAT_REPLY_GIVE_UP=600   # the facts given to the job, a reply posted, the wait before a failed message is tried again; a reply chat did not take: the first pause, the longest pause, and when it is given up (seconds)
 declare -gr CHAT_BATCH_MAX=10   # the owner's messages one job takes together (talk); the rest wait for the next
 declare -gr CHAT_HISTORY_MAX=30 CHAT_RECENT_LEN=300   # the room's last messages given to the job (the runner uses them once, for a new session): how many, and characters of each
 declare -gr CHAT_NAME_MAX=100 CHAT_TOPIC_MAX=300 CHAT_PEOPLE_MAX=20   # the room's name and topic (characters) and people listed, so the room cannot push the tickets out
@@ -795,23 +795,29 @@ talk() {
 member_say() {
 	mx_say_as "$(member_id "$1")" "$2" "$3" "$4"
 }
-# reply_root ROOM EVENT MEMBER: where the answer goes, in REPLY_ROOT: the owner's event (its thread) in a shared room; in a direct room (asked of chat, mx_direct)
-# nothing, an ordinary message, unless the owner wrote in a thread: then that thread's root. Returns 1 when chat could not be asked (the answer waits).
+# reply_root ROOM EVENT MEMBER: where the answer goes, in REPLY_ROOT, one rule for every room: when the owner's event is in a thread (read as the member,
+# GET .../event/ID), that thread's root. Otherwise the event itself in a shared room (the answer starts a thread), and nothing in a direct room (an ordinary message;
+# asked of chat, mx_direct). Returns 1 when chat could not be asked (MX_RS holds why; the answer waits, see reply_wait).
 declare -g REPLY_ROOT=""
 reply_root() {
-	REPLY_ROOT=$2
-	mx_direct "$1" "${JB_CFG["chat"]["owner"]-}" "$3" || return 1
-	[[ -n $MX_DM ]] || return 0
+	local who=${JB_CFG["chat"]["owner"]-}
 	REPLY_ROOT=""
+	mx_direct "$1" "$who" "$3" || return 1
 	[[ -n $2 ]] || return 0
 	mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$1")/event/$(mx_pe "$2")" "$(member_id "$3")" || true
+	# a member that is only invited cannot read yet: it joins (accepting the invite), as in mx_say_as
+	if [[ $MX_RS == 403 ]] && mx_join_as "$(member_id "$3")" "$1"; then
+		mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$1")/event/$(mx_pe "$2")" "$(member_id "$3")" || true
+	fi
 	if [[ $MX_RS == 200 ]]; then
 		MX_J=(); json parse MX_J "$MX_BODY"
-		[[ ${MX_J["content"]["m.relates_to"]["rel_type"]-} == m.thread ]] && REPLY_ROOT=${MX_J["content"]["m.relates_to"]["event_id"]-}
-	else
-		echo "  chat: the event $2 was not read as $3 (HTTP $MX_RS): the answer goes in the room, not in a thread"
-		jb_metric worca_chat_read_failures part=event
+		if [[ ${MX_J["content"]["m.relates_to"]["rel_type"]-} == m.thread ]]; then REPLY_ROOT=${MX_J["content"]["m.relates_to"]["event_id"]-}
+		elif [[ -z $MX_DM ]]; then REPLY_ROOT=$2; fi
+		return 0
 	fi
+	jb_metric worca_chat_read_failures part=event
+	mx_retryable "$MX_RS" && return 1
+	echo "  chat: the event $2 was not read as $3 (HTTP $MX_RS): the answer goes in the room, not in a thread"
 	return 0
 }
 # chat_sorry REASON: what the room is told when a job failed, in plain words (REASON is for the log: it may hold raw text and is never posted)
@@ -820,27 +826,59 @@ chat_sorry() {
 		*"time limit"*|*"came back within"*) printf '%s' "I took too long and stopped; I will try again shortly." ;;
 		*"is not in the organisation"*) printf '%s' "I am not set up to answer yet." ;;
 		*"not approved yet"*) printf '%s' "I am not ready to answer yet; I will try again shortly." ;;
+		*"reply dropped"*) printf '%s' "I had an answer, but chat would not take it." ;;
 		*) printf '%s' "I couldn't answer just now; I will try again shortly." ;;
 	esac
 }
 # send_replies: posts the answers and errors of chat jobs (left in $SITE_JOBS/replies) as the member; a failed job's message goes back to chat-in to be tried
 # again after CHAT_RETRY_SECONDS (docs/design.md, "Errors are said in the room").
 send_replies() {
-	local f t h rid ev msg stamp
+	local f t h rid ev msg stamp ok st root
 	# not gated on chat.talk: only chat jobs leave replies, and none exist while talk is off
 	(( chat && live )) || return 0
 	for f in "$SITE_JOBS"/replies/*.json; do
 		[[ -e $f ]] || continue
 		json parse JB_K < "$f"
+		(( ${JB_K["next"]-0} > ${EPOCHREALTIME%.*} )) && continue
 		h=${JB_K["member"]-} rid=${JB_K["room"]-} ev=${JB_K["event"]-} msg=${JB_K["message"]-} stamp=${JB_K["stamp"]-} t=${JB_K["text"]-}
 		(( ${#t} > CHAT_REPLY_MAX )) && t="${t:0:CHAT_REPLY_MAX} [cut]"
 		[[ ${JB_K["outcome"]-} == answered ]] || { echo "  chat: $h could not answer: $t"; t=$(chat_sorry "$t"); }
-		reply_root "$rid" "$ev" "$h" || { echo "  chat: cannot ask who is in $rid (HTTP $MX_RS), trying again"; continue; }
-		if member_say "$h" "$rid" "$t" "$REPLY_ROOT"; then
-			[[ ${JB_K["outcome"]-} == answered || -z $msg ]] || jb_chat_in "$SITE_JOBS/chat-in" "${stamp:-${EPOCHREALTIME/./}}.retry.$h.json" "$rid" "$ev" "$h" "$msg" $(( ${EPOCHREALTIME%.*} + CHAT_RETRY_SECONDS ))
+		ok=0
+		if reply_root "$rid" "$ev" "$h" && member_say "$h" "$rid" "$t" "$REPLY_ROOT"; then ok=1
+		else
+			st=$MX_RS root=$REPLY_ROOT
+			if reply_wait "$f"; then echo "  chat: reply not posted (HTTP $st), trying again"; continue; fi
+			# chat refused it for good (4xx), or it did not answer for CHAT_REPLY_GIVE_UP: once more, without a thread
+			if [[ -n $root ]]; then
+				echo "  chat: reply refused (HTTP $st): trying once without a thread"
+				member_say "$h" "$rid" "$t" "" && ok=1
+			fi
+		fi
+		if (( ! ok )); then
+			echo "  chat: reply dropped (HTTP $MX_RS)"
+			member_say "$h" "$rid" "$(chat_sorry "reply dropped")" "" || true
 			rm -f "$f"
-		else echo "  chat: reply not posted (HTTP $MX_RS), trying again"; fi
+			continue
+		fi
+		[[ ${JB_K["outcome"]-} == answered || -z $msg ]] || jb_chat_in "$SITE_JOBS/chat-in" "${stamp:-${EPOCHREALTIME/./}}.retry.$h.json" "$rid" "$ev" "$h" "$msg" $(( ${EPOCHREALTIME%.*} + CHAT_RETRY_SECONDS ))
+		rm -f "$f"
 	done
+}
+# reply_wait FILE: after a failed post (status MX_RS), the reply FILE (parsed in JB_K) waits: returns 0 when chat may answer differently later (no answer, 429, 5xx)
+# and the first failure is less than CHAT_REPLY_GIVE_UP ago; the pause before the next try (from CHAT_REPLY_PAUSE, doubled each time, at most CHAT_REPLY_PAUSE_MAX)
+# is kept in the file. Returns 1 when the reply must not be tried again as it is.
+reply_wait() {
+	local now=${EPOCHREALTIME%.*} first=${JB_K["first"]-0} tries=${JB_K["tries"]-0} pause
+	mx_retryable "$MX_RS" || return 1
+	(( first )) || first=$now
+	(( now - first < CHAT_REPLY_GIVE_UP )) || return 1
+	pause=$CHAT_REPLY_PAUSE_MAX
+	(( tries < 10 && (CHAT_REPLY_PAUSE << tries) < CHAT_REPLY_PAUSE_MAX )) && pause=$(( CHAT_REPLY_PAUSE << tries ))
+	json set JB_K .first "$first" -n
+	json set JB_K .tries $(( tries + 1 )) -n
+	json set JB_K .next $(( now + pause )) -n
+	json emit JB_K > "$1.tmp"
+	mv "$1.tmp" "$1"
 }
 pass() {
 	local proj repo n i num title body lbls nl k act who bl top hw flow
