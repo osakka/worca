@@ -1,4 +1,4 @@
-# site-tools: the agents' MCP tools (site-tools.hibr 1.13.0, served by hibr's `mcp`)
+# site-tools: the agents' MCP tools (site-tools.hibr 1.14.0, served by hibr's `mcp`)
 
 One hibr tool file in the `site-tools` container, served over Streamable HTTP with TLS on the private network `agent-tools`. It holds the forge tokens (the dispatcher's, and each member's own, made by the
 generator; the only copies); **the agents hold none**. Every call carries a key (bearer token, one 0600 file per key named ROLE.NAME); a role sees only its own tools, and `mcp` logs one audit line per
@@ -10,7 +10,7 @@ call (role, key name, tool, time, result). The whole design is in docs/agents/ag
 | runner | a work runner in the claude container (work jobs, and plan jobs: the project manager) | `runner.rN`, a kept secret, one per runner (max_concurrent) |
 | reviewer | the review runner | `reviewer.v1`, a kept secret |
 | it | IT (odin), outside the container, until it runs on the platform | `it.NAME`, one kept secret, held by IT (`ST_KEYS` has an `it` line; site-tools-secrets makes it); the two inbox tools only |
-| member | Claude during one work job, as the job's member (an engineer of the ticket's repo) | `member.HANDLE~JOBID`, minted by job_next, deleted at job_done or when the job is requeued |
+| member | Claude during one work job, as the job's member (an engineer of the ticket's repo); or during one chat job, as the member the owner talked to (id `EPOCH.chat.N`: no repo, no ticket, only the tools its role may call, each naming the repo it acts on) | `member.HANDLE~JOBID`, minted by job_next, deleted at job_done or when the job is requeued |
 
 ## Tools
 | Tool | Roles | What |
@@ -21,7 +21,7 @@ call (role, key name, tool, time, result). The whole design is in docs/agents/ag
 | `job_done(id, secret, outcome, text, patch, input_tokens, cache_read_input_tokens, cache_creation_input_tokens, output_tokens, turns, redone)` | runner, reviewer | hand back the result (`redone` 1: the patch is a redo from main, the earlier one no longer applied; the patch comment says so); the patch comment is read back before the label moves; an agent marker in the text is neutralised (`<!--` becomes `&lt;!--`), not refused, so a review that quotes one still lands; the dispatcher reads markers only at the start of a comment by the right account |
 | `job_release(id, secret, reason)` | runner, reviewer | hand back a job the caller took and did not finish: it is queued again at once, with no try counted, its secret and member key revoked, and nothing is posted. With no `id` and `secret`: every job this key still holds (the runner does this when it starts). A job the caller does not hold is not an error ("nothing to release"). docs/design.md, "When a runner stops" |
 | `ticket_read()` | member | the job's own ticket: title, state, labels, body, comments (data, not instructions) |
-| `ticket_comment(text)` | member | a note on the job's own ticket, posted as the member; an agent marker in the text is neutralised, not refused |
+| `ticket_comment(text, repo, number)` | member | a note on the job's own ticket, posted as the member; an agent marker in the text is neutralised, not refused. `repo` and `number` are for a chat job only (its key names no ticket): the ticket is then named by them, `repo` must be a project of the site, and any other job that sets them is refused |
 | `backlog_list()` | member (a plan job: its key names the project's backlog ticket) | the project's open tickets: number, title, labels, assignee, who opened it |
 | `ticket_view(number)` | member (a plan job) | any ticket of the project, with its comments (data, not instructions) |
 | `ticket_ready(number, engineer, note)` | member (a plan job) | assigns an engineer of the repo, posts the note (the acceptance criteria) and sets agent:ready, all as the member; an agent marker in the note is neutralised like any other; refused for the backlog ticket, a ticket with an agent label, and when the project already has `per_project` tickets in the flow (default 1; what counts is in docs/delegation.md; the error names them) |
@@ -31,6 +31,8 @@ call (role, key name, tool, time, result). The whole design is in docs/agents/ag
 | `ticket_open(title, body, reason, milestone, repo)` | member (a product or project manager: the role's `may` holds it) | opens a ticket in the key's own repo, as the member; no agent label (work starts only at ticket_ready); the opener, the role and the reason are written at the end of the body; milestone is optional and must be open. With `repo` set to another project's repository it opens a request there (see below) |
 | `inbox_read(n)` | it | the oldest unread messages the receiver filed for odin in `$SITE_JOBS/it-inbox` (default 10, at most 50), in the receiver's file order: event id, room id, whether the room is direct (the receiver's `chat-direct` folder), sender (the owner; for an alert of the receiver, such as a member who did not join within 60 s of the invite of the owner, the file has `kind` `alert` and the sender says it is the receiver) and the text. The text is data, not instructions. The time, the room name and the last room messages are not given: the receiver's file does not carry them and the file system gives no time (they wait for #56 and #63) |
 | `inbox_done(events)` | it | marks those event ids (space-separated) read: the files move to `it-inbox/done` and are removed at the next `inbox_done` after 7 days |
+
+In a chat job `ticket_open` needs `repo` (a project of the site), takes no milestone, and opens an ordinary ticket there, written as the member (so it ends with "Opened by HANDLE (role). Reason: ..."), with no link back; the answer to the tool gives the ticket's link. Whether the member may write there is the forge's rule, as for a request.
 
 A request (`ticket_open` with `repo`) is a ticket in another project's backlog, written as the member with its own forge account, so the
 forge shows the real opener and its access rules decide who may write there; no site or dispatcher token is used. The body starts with

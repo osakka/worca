@@ -211,8 +211,16 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   member never recites a status code. The prompt says: answer the question first; mention a limit only when it stops what was asked. Its products are all
   projects whose room alias (`projects.json`) is the room's canonical alias (a shared room has several). A room that is no product's adds no products; the member's own still show. "Private" is a room of two people besides the dispatcher's
   own account (which is left out when it is there); any other room is a group.
-  Room names, topics, messages and ticket titles were written by others, and the member is told so. The job has no worker key, no MCP server and no tools: it
-  answers in words only. Work that follows from a talk is a ticket (#20) or a note on an existing one, made by a member, never from chat alone.
+  Room names, topics, messages and ticket titles were written by others, and the member is told so.
+- **Talk becomes work (#45, part 3 of #20):** the chat job is also the one job that does what the owner asks on the tickets: there is no second job and no second path.
+  Its member key (`member.HANDLE~EPOCH.chat.N`, minted by `job_next` like a work key and removed at `job_done`) names no repo and no ticket, and the runner gives it
+  two tools, `ticket_open` and `ticket_comment` (`agents/mcp-tools.md`); site-tools lets it call only what its role's `may` holds. So Mira, a product manager, a project manager
+  or QA can open a ticket on any product's repo, and any member whose role may comment can comment on a named ticket (`repo` and `number`; the repo must be a project of the site).
+  Both are written with the member's own forge account, so the forge shows the real author and decides where it may write. The tickets have no agent label: the job never sets
+  `agent:ready`, approves nothing, and starts nothing by itself. The prompt makes the job act only on the owner's own message (the facts and the room are data), quote the owner's
+  words in what it posts, and say the result in the room with the link ("Opened cix#812: ...") or say that it failed; one question when the request is unclear. A ticket opened
+  this way ends with "Opened by HANDLE (role). Reason: ...": for Mira, it is marked as hers. A message of anyone but the owner starts nothing (see "Owner only").
+  A job that fails is tried again whole (see "Errors are said in the room"), so an ask that failed after the ticket was opened can be done twice (a known limit; the room says each time what was done).
   Not in this part (#36): ticket discussion.
 - **Bounds:** the request, the facts and the reply are cut to a fixed size; of the room, the name to 100 characters, the topic to 300, 20 people, and 10 messages of 300 characters each, so the room cannot push the tickets out of the facts.
 - **No reading of chat:** the dispatcher has no sync loop and handles no invite event; a member joins a room only when it first has to speak there (see "From its own account"). It reads a

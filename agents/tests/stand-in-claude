@@ -60,7 +60,7 @@ else
 		*"[[crash]]"*) echo "stand-in: crashed on purpose" >&2; exit 3 ;;
 		*"YOU ARE ANSWERING THE OWNER IN CHAT"*)
 				# a chat answer: only from what is between the BEGIN and END lines. The queue lines (waiting or running) answer a question about the queue;
-				# the answer also repeats the owner's message as it reached the job, so a test sees which text got through. No tools and no MCP server: calls.log shows " | ".
+				# the answer also repeats the owner's message as it reached the job, so a test sees which text got through. It is given the two ticket tools and its key (calls.log shows them); it calls none.
 				fa=${prompt#*"BEGIN WHAT WORCA SEES"$'\n'}
 				fa=${fa%%$'\n'"END WHAT WORCA SEES"*}
 				ma=${prompt##*"THE OWNER'S MESSAGE:"$'\n'}
