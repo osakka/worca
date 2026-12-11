@@ -104,7 +104,7 @@ SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_
 PIDS+=($!)
 # the chat receiver (agents/chat-receiver) on port+12, with the HS token chat would push with: case 38 and 55
 umask 077; bytes rand 16 > "$T/hs.token"; umask 022
-SITE_TABLE=$T/table.json SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_CHAT_HS_TOKEN_FILE=$T/hs.token CHAT_RECEIVER_LISTEN=127.0.0.1:$((port + 12)) \
+SITE_TABLE=$T/table.json SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_CHAT_HS_TOKEN_FILE=$T/hs.token SITE_CHAT_AS_TOKEN_FILE=$T/chat-as.token CHAT_RECEIVER_LISTEN=127.0.0.1:$((port + 12)) \
 	PATH=$T/bin "$HIBR" "$here/chat-receiver" > "$T/receiver.log" 2>&1 &
 PIDS+=($!)
 # the guides (org/guides) from the example organisation, with an approved manifesto and handbooks, and notes for ada and greta:
@@ -1148,6 +1148,35 @@ check "55 a direct room's message of another sender is for nobody" '[[ $(cin) ==
 push d5 '{"type":"m.room.member","room_id":"!r13:chat.test","sender":"@eve:chat.test","state_key":"@mira:chat.test","event_id":"$d5","content":{"membership":"invite","is_direct":true}}'
 chat_says '!r13:chat.test' @owner:chat.test '$d6' "hello there"
 check "55 an invite to a direct room from someone who is not the owner does not make one" '[[ $(cin) == 0 ]] && contains "$T/receiver.log" "chat: event \$d6 (m.room.message) in a shared room: for nobody"'
+# ---- #67: a member joins when the owner invites them (the receiver joins through the application service, chat/matrix.lib mx_join_as)
+# wait up to 10 s until file $1 holds $2
+wait_for() { local i; for ((i = 0; i < 40; i++)); do [[ -e $1 ]] && contains "$1" "$2" && return 0; sleepms 250; done; return 1; }
+jr="POST /_matrix/client/v3/join/%21"
+# 1: the owner invites mira to a shared room (no is_direct): she joins, and the log says so
+push j1 '{"type":"m.room.member","room_id":"!r14:chat.test","sender":"@owner:chat.test","state_key":"@mira:chat.test","event_id":"$j1","content":{"membership":"invite"}}'
+wait_for "$T/receiver.log" "chat: joined mira in !r14:chat.test" && rc=0 || rc=1
+check "67 1 an invite by the owner to any room makes the member join it through the application service, within 10 seconds" '[[ $rc == 0 ]] && contains "$T/mx/requests" "${jr}r14%3Achat.test?user_id=%40mira%3Achat.test"' "$(< "$T/receiver.log")"
+# 3: chat is down: the failure is one log line with member and room, and the join is tried again until it works
+: > "$T/mx/down"
+push j2 '{"type":"m.room.member","room_id":"!r15:chat.test","sender":"@owner:chat.test","state_key":"@ines:chat.test","event_id":"$j2","content":{"membership":"invite","is_direct":true}}'
+wait_for "$T/receiver.log" "chat: cannot join ines in !r15:chat.test" && rc=0 || rc=1
+rm -f "$T/mx/down"
+check "67 3 a join that fails is one log line with the member and the room" '[[ $rc == 0 ]]' "$(< "$T/receiver.log")"
+wait_for "$T/receiver.log" "chat: joined ines in !r15:chat.test" && rc=0 || rc=1
+check "67 3 a failed join is tried again, and a join that works is one log line with the member and the room" '[[ $rc == 0 ]] && contains "$T/mx/requests" "${jr}r15%3Achat.test?user_id=%40ines%3Achat.test"' "$(< "$T/receiver.log")"
+# 4: an invite by someone else, and an invite of someone who is no member, join nobody
+push j3 '{"type":"m.room.member","room_id":"!r16:chat.test","sender":"@eve:chat.test","state_key":"@leif:chat.test","event_id":"$j3","content":{"membership":"invite"}}'
+push j4 '{"type":"m.room.member","room_id":"!r17:chat.test","sender":"@owner:chat.test","state_key":"@zed:chat.test","event_id":"$j4","content":{"membership":"invite"}}'
+sleepms 7000
+check "67 4 only invites by the owner of a member are acted on: nobody joins for another sender or for a name that is no member" '! contains "$T/mx/requests" "${jr}r16" && ! contains "$T/mx/requests" "${jr}r17"'
+# 2: a member invited before the receiver started is joined at its start, with no new invite (a second receiver; chat shows the invites as a sync does)
+printf '%s\n' '!r18:chat.test @owner:chat.test' '!r19:chat.test @eve:chat.test' > "$T/mx/invites-leif"
+SITE_TABLE=$T/table.json SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs2 SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_CHAT_HS_TOKEN_FILE=$T/hs.token SITE_CHAT_AS_TOKEN_FILE=$T/chat-as.token CHAT_RECEIVER_LISTEN=127.0.0.1:$((port + 14)) \
+	PATH=$T/bin "$HIBR" "$here/chat-receiver" > "$T/receiver2.log" 2>&1 &
+PIDS+=($!)
+wait_for "$T/receiver2.log" "chat: joined leif in !r18:chat.test" && rc=0 || rc=1
+sleepms 4000
+check "67 2 a member invited by the owner before the receiver started is joined without a new invite; an invite by someone else is not" '[[ $rc == 0 ]] && contains "$T/mx/requests" "${jr}r18%3Achat.test?user_id=%40leif%3Achat.test" && ! contains "$T/mx/requests" "${jr}r19"' "$(< "$T/receiver2.log")"
 # a message for odin (IT) is left in the IT inbox, and starts no job
 ib() { local f n=0; for f in "$T"/jobs/it-inbox/*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
 chat_says "$R7" @owner:chat.test '$o1' "odin: the disk is full"

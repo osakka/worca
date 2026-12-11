@@ -84,6 +84,15 @@ handle() {
 			printf '!%s %s\n' "$a" "$body" >> "$ST/by-room"
 			printf '!%s:chat.test\t@%s:chat.test\t$ev%s\t%s\n' "$a" "$user" "$n" "$body" >> "$ST/events.tsv"
 			reply "200 OK" "{\"event_id\":\"\$ev$n\"}" ;;
+		"GET /sync")
+			# a sync made as a user (application service): its pending invites, one line "ROOM SENDER" each in $ST/invites-USER
+			local ir is out="" ev=""
+			if [[ -s $ST/invites-$user ]]; then
+				while read -r ir is; do
+					out+="${out:+,}\"$ir\":{\"invite_state\":{\"events\":[{\"type\":\"m.room.member\",\"sender\":\"$is\",\"state_key\":\"@$user:chat.test\",\"content\":{\"membership\":\"invite\"}}]}}"
+				done < "$ST/invites-$user"
+			fi
+			reply "200 OK" "{\"next_batch\":\"0\",\"rooms\":{\"invite\":{$out}}}" ;;
 		"GET /sync?"*)
 			# every event after position since (a line number in events.tsv); a test adds other users' messages to that file itself
 			local since=0 q=${p#*\?} kv k=0 r s e b out="" first=1 rm t u

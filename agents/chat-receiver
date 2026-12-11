@@ -1,8 +1,8 @@
 #!/usr/bin/hibr
 # chat-receiver: the one place chat pushes its events to (Matrix application service API: PUT /_matrix/app/v1/transactions/{txnId}), running in
-# site-tools beside mcp and the dispatcher. It holds no chat credential and never talks to chat: it checks, counts, and leaves files for the dispatcher.
+# site-tools beside mcp and the dispatcher. It checks, counts, and leaves files for the dispatcher; its one call to chat is the join of a member the owner invited.
 # The rules (token, repeated ids, counting, who a message is for) are in docs/design.md, "Talking with a member in chat", "The receiver".
-# usage: chat-receiver   env: CHAT_RECEIVER_LISTEN, SITE_CHAT_HS_TOKEN_FILE, SITE_JOBS, SITE_PROJECTS, SITE_TABLE, SITE_MATRIX_LIB (default matrix.lib beside this file)
+# usage: chat-receiver   env: CHAT_RECEIVER_LISTEN, SITE_CHAT_HS_TOKEN_FILE, SITE_CHAT_AS_TOKEN_FILE (the members join through it), SITE_JOBS, SITE_PROJECTS, SITE_TABLE, SITE_MATRIX_LIB (default matrix.lib beside this file)
 app worca-chat-receiver 1.0.0
 strict
 need sys
@@ -15,10 +15,11 @@ SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 . "$here/jobs.lib"
 . "${SITE_MATRIX_LIB:-$here/matrix.lib}"
 [[ -r $HS ]] || { echo "chat-receiver: cannot read the HS token file" >&2; exit 1; }
-declare -g IN=$SITE_JOBS/chat-in INBOX=$SITE_JOBS/it-inbox TXN=$SITE_JOBS/chat-txn DM=$SITE_JOBS/chat-direct REF=$SITE_JOBS/chat-ref
+declare -g IN=$SITE_JOBS/chat-in INBOX=$SITE_JOBS/it-inbox TXN=$SITE_JOBS/chat-txn DM=$SITE_JOBS/chat-direct REF=$SITE_JOBS/chat-ref JOIN=$SITE_JOBS/chat-join
 declare -gr REQ_MAX=2000   # the longest request written for a member; more is cut
 declare -gr REF_DAYS=7  # see docs/design.md (chat)
-mkdir -p "$IN" "$INBOX" "$TXN" "$DM" "$REF"
+declare -gr JOIN_EVERY=3   # seconds between two passes of join_loop: a first join is made within 10 s, a failed one tried again
+mkdir -p "$IN" "$INBOX" "$TXN" "$DM" "$REF" "$JOIN"
 webserve limit body 4194304
 
 reply() { webserve reply "$1" "$2" -t application/json; }
@@ -32,6 +33,61 @@ token_ok() {
 	hb := bytes sha256 "$want"
 	[[ $ha == "$hb" ]]
 }
+# ---- joining: chat passes a room's messages on only once the member has joined it, so a member invited by the owner joins at once (docs/design.md, "The receiver")
+# the member is to join the room: one file in $JOIN, left until the join worked
+join_want() { printf '%s %s\n' "$1" "$2" > "$JOIN/$1.$(mx_pe "$2")"; }
+# the rooms the owner invited member $1 to before the receiver knew (a sync as the member, through the application service), into JOIN
+join_catch_up() {
+	local m=$1 owner=${JB_CFG["chat"]["owner"]-} room k s
+	local -a rooms=()
+	mx_as get "/_matrix/client/v3/sync?filter=$(mx_pe '{"room":{"timeline":{"limit":0},"state":{"types":[]},"ephemeral":{"types":[]},"account_data":{"types":[]}},"presence":{"types":[]},"account_data":{"types":[]}}')" "@$m:${owner#*:}" || true
+	if [[ $MX_RS != 200 ]]; then echo "chat: cannot look for the invites of $m (HTTP $MX_RS), will try again" >&2; return 1; fi
+	MX_J=(); json parse MX_J "$MX_BODY"
+	read -r -a rooms <<< "$(json keys MX_J .rooms.invite 2> /dev/null || true)"
+	for room in "${rooms[@]}"; do
+		for ((k = 0; ; k++)); do
+			s=${MX_J["rooms"]["invite"][$room]["invite_state"]["events"][$k]["sender"]-}
+			[[ -n $s ]] || break
+			if [[ $s == "$owner" && ${MX_J["rooms"]["invite"][$room]["invite_state"]["events"][$k]["type"]-} == m.room.member && ${MX_J["rooms"]["invite"][$room]["invite_state"]["events"][$k]["state_key"]-} == "@$m:${owner#*:}" ]]; then
+				join_want "$m" "$room"
+				break
+			fi
+		done
+	done
+}
+# one pass: look once for old invites of each member, then join every member in JOIN; each join or failure is one log line, a failure stays for the next pass
+join_pass() {
+	local owner f m r
+	local -a mem=()
+	jb_table 2> /dev/null || return 0
+	owner=${JB_CFG["chat"]["owner"]-}
+	[[ -n $owner && -n ${JB_CFG["chat"]["url"]-} ]] || return 0
+	mx_init "${JB_CFG["chat"]["url"]}" "" "" 5
+	read -r -a mem <<< "$(json keys JB_TB .members 2> /dev/null || true)"
+	for m in "${mem[@]}"; do
+		[[ -n ${CAUGHT["$m"]-} ]] || { join_catch_up "$m" && CAUGHT["$m"]=1; }
+	done
+	for f in "$JOIN"/*; do
+		[[ -e $f ]] || continue
+		m="" r=""
+		read -r m r < "$f" || true
+		[[ -n $m && -n $r ]] || continue
+		if mx_join_as "@$m:${owner#*:}" "$r"; then
+			rm -f "$f"
+			echo "chat: joined $m in $r" >&2
+		else
+			echo "chat: cannot join $m in $r (HTTP $MX_RS), will try again" >&2
+		fi
+	done
+}
+# runs beside the server until the receiver ends (PARENT is gone)
+join_loop() {
+	local -A CAUGHT=()
+	while kill -0 "$1" 2> /dev/null; do
+		join_pass
+		sleepms $((JOIN_EVERY * 1000))
+	done
+}
 # event I of the transaction: log it, count it, and leave a file for each member it is for
 declare -ga MEMB=()
 event() {
@@ -43,10 +99,13 @@ event() {
 	oid=${JB_CFG["chat"]["owner"]-}
 	[[ -n $oid && $sender == "$oid" ]] || oid=""
 	df=$DM/$(mx_pe "$room")
-	# an invite of a member to a direct room, by the owner: the room is direct from now on
-	if [[ -n $room && $t == m.room.member && -n $oid && ${EV["events"][$i]["content"]["membership"]-} == invite && ${EV["events"][$i]["content"]["is_direct"]-} == true ]]; then
+	# an invite of a member to any room, by the owner: the member is to join it (join_loop); with is_direct the room is direct from now on
+	if [[ -n $room && $t == m.room.member && -n $oid && ${EV["events"][$i]["content"]["membership"]-} == invite ]]; then
 		u=${EV["events"][$i]["state_key"]-}
-		if mx_mention "$u" "${oid#*:}" && mx_is_member "$MX_NAME" "${MEMB[@]}"; then printf '%s\n' "$MX_NAME" > "$df"; fi
+		if mx_mention "$u" "${oid#*:}" && mx_is_member "$MX_NAME" "${MEMB[@]}"; then
+			join_want "$MX_NAME" "$room"
+			if [[ ${EV["events"][$i]["content"]["is_direct"]-} == true ]]; then printf '%s\n' "$MX_NAME" > "$df"; fi
+		fi
 	fi
 	[[ -n $room && -s $df ]] && { read -r dm < "$df"; kind=direct; }
 	mt=${EV["events"][$i]["content"]["msgtype"]-}
@@ -102,4 +161,6 @@ transaction() {
 	reply 200 '{}'
 }
 webserve on PUT /_matrix/app/v1/transactions/{txnId} transaction -o
+mx_as_token "${SITE_CHAT_AS_TOKEN_FILE-}"
+( join_loop "$$" ) &
 listen -f "$LISTEN" 'webserve serve'

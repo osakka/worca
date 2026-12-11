@@ -129,12 +129,18 @@ It is one path for every member (#32; it began as the assistant's, #19). Chat do
 jobs and posts the answers, and it is off until switched on.
 - **The receiver:** `PUT /_matrix/app/v1/transactions/{txnId}` on a small program started in site-tools beside `mcp` and the dispatcher.
   It has no login: the HS token is the check (`Authorization: Bearer`, or `?access_token=`; a wrong or missing one gets 403 and nothing
-  is written, counted or acted on; both tokens are hashed before they are compared, and the token is never logged). It holds no chat credential and does
-  not talk to chat. A transaction id seen before gets `200 {}` and is not acted on again (the id is recorded first, as a folder in `$SITE_JOBS/chat-txn`; it
+  is written, counted or acted on; both tokens are hashed before they are compared, and the token is never logged). It holds no chat password; its only
+  call to chat is the join below. A transaction id seen before gets `200 {}` and is not acted on again (the id is recorded first, as a folder in `$SITE_JOBS/chat-txn`; it
   must be `[A-Za-z0-9._~-]`, at most 128 characters; these empty folders are kept and never pruned: a forgotten id would let chat's retry of an old
   transaction run twice, and an empty folder costs next to nothing). Every event is logged (`chat: event EV (TYPE) in a direct|shared room: for NAMES|nobody`) and
   counted (`worca_chat_events{room_kind,addressed}`). Settings (environment): `CHAT_RECEIVER_LISTEN` (address and port, plain HTTP on the internal network),
   `SITE_CHAT_HS_TOKEN_FILE`, `SITE_JOBS` (events go to `$SITE_JOBS/chat-in`), and the table and `projects.json` as for the dispatcher (read again at every request).
+- **Joining (#67):** chat passes a room's messages on only once a member has joined it, so a member must join when the owner invites them, to any room. On an
+  invite event whose sender is exactly `chat.owner` and whose invited user is a member on the owner's server, the receiver leaves one file in `$SITE_JOBS/chat-join`
+  and a loop beside the server (every `JOIN_EVERY` seconds, so within 10) joins the member with the application service token (`mx_join_as`; `SITE_CHAT_AS_TOKEN_FILE`).
+  A join is one log line (`chat: joined MEMBER in ROOM`), a failure too (`chat: cannot join MEMBER in ROOM (HTTP n), will try again`); the file stays until the join works.
+  So that an invite from before this existed is not lost, the loop looks once for each member's pending invites (a sync as the member through the same token) and
+  joins the ones the owner sent. Invites from anyone else are ignored.
 - **Who (the one addressing rule, `mx_recipients` in `chat/matrix.lib`):** in a direct room every message is for that member. A room is direct when
   the owner invited a member to it with `is_direct` (the receiver sees the invite; it is kept in `$SITE_JOBS/chat-direct`). In a shared room a
   message is for each member it names, and several names mean several answers (#34): every user in `m.mentions` that is a member (on the owner's server),
