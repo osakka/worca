@@ -168,15 +168,20 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   A join is one log line (`chat: joined MEMBER in ROOM`), a failure too (`chat: cannot join MEMBER in ROOM (HTTP n), will try again`); the file stays until the join works.
   So that an invite from before this existed is not lost, the loop looks once for each member's pending invites (a sync as the member through the same token) and
   joins the ones the owner sent. Invites from anyone else are ignored.- **Who (the one addressing rule, `mx_recipients` in `chat/matrix.lib`):** in a direct room every message is for that member. A room is direct when
-  the people in it are exactly the owner and one member, whatever the invite's `is_direct` says: the receiver follows each invite, join and leave in a room
-  (`$SITE_JOBS/chat-room`) and keeps the member of a direct room in `$SITE_JOBS/chat-direct`. When a third person joins, the room is shared from then on, and again direct if they leave. In a shared room a
+  the people in it are exactly the owner and one member, whatever the invite's `is_direct` says. **The truth about who is in a room is the chat server's (#86):** the
+  receiver asks it for every message in the room (`mx_direct` in `chat/matrix.lib`: `GET /rooms/ROOM/joined_members` through the application service, as a member in turn until one
+  is in the room) and remembers nothing from invite, join or leave events; so a missed event, a new volume or a member that joined early cannot make it wrong, a third person is
+  seen from the next message on, and a room is direct again as soon as they leave. There is no cache. (If one is added, it is dropped at every membership event of the
+  room, and a room not in it is asked for, never guessed.) When chat cannot be asked (not reached, or any answer but 200 and 403), the receiver answers the transaction
+  `500`, chat sends it again, and the events already filed are not filed twice (`done` and `retry` in the transaction's folder in `$SITE_JOBS/chat-txn`); the message is never
+  dropped as "for nobody". A `403` from every member means no member is in the room, so it is shared. In a shared room a
   message is for each member it names, and several names mean several answers (#34): every user in `m.mentions` that is a member (on the owner's server),
   the member the text starts with (a leading `@handle:server`, on the owner's server too; a leading display name whose first word is a member's handle,
   followed by a colon or a comma, `Ines Kovač: …`; or one plain word and a colon or comma, any case; the name is then taken out of the request), and every member
   named anywhere in the first sentence (`mx_sentence_names`: a word that is a handle in any case, `@handle`, or `@handle:server`; the first sentence ends at a
   newline or at `.`, `!` or `?` followed by a blank, or after 300 characters; "hi Mira, …", "Mira and Leif, …"; the whole text is then the request). A reply or a thread is for the
   members its target was for or from: the receiver keeps, per event, the members it addressed and the members who wrote it, in `$SITE_JOBS/chat-ref`
-  (`mx_ref_*`, kept for `REF_DAYS` days). That answers "which member was this event for?"; it is a different fact from `chat-direct` ("is this room a DM?"), and the two do not share
+  (`mx_ref_*`, kept for `REF_DAYS` days). That answers "which member was this event for?"; it is a different fact from "is this room a DM?" (asked of chat), and the two do not share
   a file. Each word is looked up as a handle in the
   table (`mx_mention`, `mx_first_name`). A message naming nobody starts nothing and is not answered: it is only logged and counted. The receiver writes one
   file per member addressed to `$SITE_JOBS/chat-in`, its name starting with the time (digits), so messages are taken in the order they came; each starts a chat job on its role's handbook. There is no exception: every member of the table,
@@ -189,7 +194,7 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   forge and make the member's forge token; chat never uses it.) The job itself holds no credential. A member that is not in the room yet (the send is refused with 403)
   first joins it through the same token, which accepts its invite, and then sends again: an invite works with no other setup. If there is no
   token or the post fails, the reply stays and is tried again at the next step of the chat loop, and the log says so. Where the answer goes
-  (`reply_root`): a room the receiver keeps in `$SITE_JOBS/chat-direct` is direct; the answer is then an ordinary message, unless the owner's message is itself
+  (`reply_root`): a room chat says holds exactly the owner and the member (`mx_direct`, asked each time; when chat cannot be asked the reply waits and is tried again) is direct; the answer is then an ordinary message, unless the owner's message is itself
   in a thread (read as the member, `GET .../event/ID`), then in that thread; any other room: in the thread of the owner's last message.
   The generator makes a member's chat account and sets its name through the token too (`POST /register` with `m.login.application_service`;
   `M_USER_IN_USE` means it exists) and joins it to its rooms; it reads the same setting, `SITE_CHAT_AS_TOKEN_FILE`. Only the dispatcher's own

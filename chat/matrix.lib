@@ -16,6 +16,7 @@
 #   mx_as_token FILE                          the application service token file (SITE_CHAT_AS_TOKEN_FILE); see docs/design.md
 #   mx_as METHOD PATH USERID [BODY]           one request as USERID (?user_id=); mx_register USERID makes the account; mx_join_as USERID ROOM joins
 #                                             (accepting an invite); mx_say_as USERID ROOM TEXT [ROOT] is mx_post as the member (joins first if it must)
+#   mx_direct ROOM OWNER MEMBER...            asks chat who is in ROOM; MX_DM is the member of a direct room, empty in a shared one; 1 when chat could not be asked
 # Every call logs in on the first use and again once when the token has expired; MX_RS holds the last HTTP status (0 = unreachable).
 # Needs: need fetch, need sys.
 declare -g MX_URL="" MX_USER="" MX_PWFILE="" MX_TIMEOUT=30 MX_TOKEN="" MX_TOKFILE="" MX_ROOM="" MX_EVENT="" MX_RS=0 MX_BODY="" MX_TXN=0
@@ -287,6 +288,32 @@ mx_register() {
 mx_join_as() {
 	mx_as post "/_matrix/client/v3/join/$(mx_pe "$2")" "$1" '{}' || return 1
 	[[ $MX_RS == 200 ]]
+}
+# mx_direct ROOM OWNER MEMBER...: who is in ROOM, asked of chat (GET joined_members through the application service, as each MEMBER in turn until one is in the room).
+# The one place that says whether a room is direct (docs/design.md, "Who"); nothing is remembered. MX_DM is the member's handle when the people in the room are exactly
+# OWNER (a full chat id) and one MEMBER, and empty otherwise (shared, or no MEMBER is in the room: chat answers 403). Returns 1 when chat could not be asked (not
+# reached, or an answer other than 200 or 403): the caller must not guess.
+mx_direct() {
+	local room=$1 owner=$2 h u unasked=0
+	local -a ppl
+	shift 2
+	MX_DM=""
+	for h in "$@"; do
+		if ! mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$room")/joined_members" "@$h:${owner#*:}"; then unasked=1; continue; fi
+		if [[ $MX_RS == 200 ]]; then
+			MX_J=(); json parse MX_J "$MX_BODY"
+			read -r -a ppl <<< "$(json keys MX_J .joined 2> /dev/null || true)"
+			if (( ${#ppl[@]} == 2 )) && mx_is_member "$owner" "${ppl[@]}"; then
+				for u in "${ppl[@]}"; do
+					[[ $u == "$owner" ]] && continue
+					mx_mention "$u" "${owner#*:}" && mx_is_member "$MX_NAME" "$@" && MX_DM=$MX_NAME
+				done
+			fi
+			return 0
+		fi
+		[[ $MX_RS == 403 ]] || unasked=1
+	done
+	(( ! unasked ))
 }
 # mx_say_as USERID ROOM TEXT [ROOT]: mx_post as that member. When the member is not in the room yet (403), it joins (accepting its invite) and sends again.
 mx_say_as() {

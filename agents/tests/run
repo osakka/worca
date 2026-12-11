@@ -964,6 +964,9 @@ push() {
 chat_raw() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >> "$T/mx/events.tsv"; PN=$((PN + 1)); push "t$PN" "{\"type\":\"m.room.message\",\"room_id\":\"$1\",\"sender\":\"$2\",\"event_id\":\"$3\",\"content\":$4}"; }
 # a text message: ROOM SENDER EVENT BODY
 chat_says() { local -A Q; json parse Q '{"msgtype":"m.text"}'; json set Q .body "$4" -s; chat_raw "$1" "$2" "$3" "$(json emit Q)"; }
+# who the stand-in chat server says is in room !rN (#86): people N ID...; the receiver asks chat, it remembers nothing from events
+people() { local r=$1; shift; printf '%s\n' "$@" > "$T/mx/people-r$r"; }
+O=@owner:chat.test
 # chat jobs queued or taken
 cjobs() { local f n=0; for f in "$T"/jobs/queued/*.chat.*.json "$T"/jobs/taken/*.chat.*@*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
 cfile() { local f; for f in "$T"/jobs/queued/*.chat.*.json; do [[ -e $f ]] && { echo "$f"; return; }; done; echo /dev/null; }
@@ -1077,9 +1080,10 @@ runner work
 dispatch
 check "38 a member that is only invited joins through the application service and then says it, once, with no password and no login" '[[ $(posts_by "@leif:chat.test" "Message:") == 2 && ! -e $T/mx/notjoined-leif ]] && ! nonempty "$T/jobs/replies" && [[ $(posts_by "@claude-worker:chat.test" "Message:") == 0 ]] && contains "$T/mx/requests" "POST /_matrix/client/v3/join/%21r" && contains "$T/mx/requests" "user_id=%40leif%3Achat.test"' "$(< "$T/dispatch.log")"
 # no application service token: the reply stays and the log says so; it is posted once there is a token
-mv "$T/chat-as.token" "$T/chat-as.token.aside"
+# (the message is taken in first: with no token the receiver cannot ask chat who is in the room, and chat sends it again, #86)
 chat_says "$R7" @owner:chat.test '$f3' "Leif: and once more"
 dispatch
+mv "$T/chat-as.token" "$T/chat-as.token.aside"
 runner work
 : > "$T/dispatch.log"
 dispatch
@@ -1191,6 +1195,7 @@ check "55 no name in a shared room: nothing is filed, and the event is logged" '
 # a direct room: the owner invites ines with is_direct; then every message is for ines, whatever it says
 R12='!r12:chat.test'
 push d1 '{"type":"m.room.member","room_id":"!r12:chat.test","sender":"@owner:chat.test","state_key":"@ines:chat.test","event_id":"$d1","content":{"membership":"invite","is_direct":true}}'
+people 12 $O @ines:chat.test
 chat_says "$R12" @owner:chat.test '$d2' "no name here, just talk"
 check "55 a direct room: a message with no name is for that member" '[[ $(cin) == 1 ]] && json parse I < "$(cin_file ines)" && [[ ${I["message"]} == "no name here, just talk" && ${I["room"]} == "$R12" ]] && contains "$T/receiver.log" "chat: event \$d2 (m.room.message) in a direct room: for ines"' "$(< "$T/receiver.log")"
 dispatch
@@ -1238,18 +1243,50 @@ check "67 2 a member invited by the owner before the receiver started is joined 
 # ---- #74 1: direct is decided from the room's people, not the invite's flag
 R20='!r74a:chat.test'
 push p1 '{"type":"m.room.member","room_id":"!r74a:chat.test","sender":"@owner:chat.test","state_key":"@ines:chat.test","event_id":"$p1","content":{"membership":"invite"}}'
+people 74a $O @ines:chat.test
 chat_says "$R20" @owner:chat.test '$p2' "no name, no flag"
 check "74 1 a room of the owner and one member is direct without any is_direct flag: a message with no name is for that member" '[[ $(cin) == 1 && -s $(cin_file ines) ]] && contains "$T/receiver.log" "chat: event \$p2 (m.room.message) in a direct room: for ines"' "$(< "$T/receiver.log")"
 rm -f "$T"/jobs/chat-in/*.json
 push p3 '{"type":"m.room.member","room_id":"!r74a:chat.test","sender":"@eve:chat.test","state_key":"@eve:chat.test","event_id":"$p3","content":{"membership":"join"}}'
+people 74a $O @ines:chat.test @eve:chat.test
 chat_says "$R20" @owner:chat.test '$p4' "no name, a third person is here"
 check "74 1 when a third person joins the room is shared: a message with no name is for nobody" '[[ $(cin) == 0 ]] && contains "$T/receiver.log" "chat: event \$p4 (m.room.message) in a shared room: for nobody"' "$(< "$T/receiver.log")"
 chat_says "$R20" @owner:chat.test '$p5' "ines: still named works"
 check "74 1 in the shared room a named member is still addressed" '[[ $(cin) == 1 && -s $(cin_file ines) ]]'
 rm -f "$T"/jobs/chat-in/*.json
 push p6 '{"type":"m.room.member","room_id":"!r74a:chat.test","sender":"@eve:chat.test","state_key":"@eve:chat.test","event_id":"$p6","content":{"membership":"leave"}}'
+people 74a $O @ines:chat.test
 chat_says "$R20" @owner:chat.test '$p7' "no name, the third person left"
 check "74 1 when the third person leaves the room is direct again" '[[ $(cin) == 1 && -s $(cin_file ines) ]]'
+rm -f "$T"/jobs/chat-in/*.json
+# ---- #86: who is in a room is asked of chat, never remembered from events
+# 1 and 2: chat says the room holds the owner and ines; no invite or join of it was ever pushed to the receiver (nor to a second one with an empty folder)
+people 90 $O @ines:chat.test
+chat_says '!r90:chat.test' $O '$a1' "the first words in a room the receiver never saw"
+check "86 1 a direct room whose invite and joins were never seen: the first message of the owner is for the member" '[[ $(cin) == 1 && -s $(cin_file ines) ]] && contains "$T/receiver.log" "chat: event \$a1 (m.room.message) in a direct room: for ines"' "$(< "$T/receiver.log")"
+rm -f "$T"/jobs/chat-in/*.json
+PR=(); PR := fetch put "http://127.0.0.1:$((port + 14))/_matrix/app/v1/transactions/v1" -H "Authorization: Bearer $(< "$T/hs.token")" -H "Content-Type: application/json" -d '{"events":[{"type":"m.room.message","room_id":"!r90:chat.test","sender":"@owner:chat.test","event_id":"$v1","content":{"msgtype":"m.text","body":"first words on a new volume"}}]}' -t 10
+check "86 2 the same with the receiver folder empty (a new volume): the message is for the member" 'nonempty "$T/jobs2/chat-in"' "$(< "$T/receiver2.log")"
+# 5: the owner, a member and an account that is not a member: shared
+people 91 $O @ines:chat.test @eve:chat.test
+chat_says '!r91:chat.test' $O '$a2' "no name in a room of three"
+check "86 5 a room with the owner, a member and an account that is no member is shared" '[[ $(cin) == 0 ]] && contains "$T/receiver.log" "chat: event \$a2 (m.room.message) in a shared room: for nobody"' "$(< "$T/receiver.log")"
+# 4: chat does not answer at first: the transaction is refused (500, chat sends it again), nothing is filed or dropped; when chat answers, each message is filed once, in order
+people 92 $O @ines:chat.test
+ev1='{"type":"m.room.message","room_id":"!r92:chat.test","sender":"@owner:chat.test","event_id":"$b1","content":{"msgtype":"m.text","body":"first"}}'
+ev2='{"type":"m.room.message","room_id":"!r92:chat.test","sender":"@owner:chat.test","event_id":"$b2","content":{"msgtype":"m.text","body":"second"}}'
+PN=$((PN + 1)); tx="t$PN"
+: > "$T/mx/down"
+push "$tx" "$ev1,$ev2"
+st1=$PS
+rm -f "$T/mx/down"
+check "86 4 chat cannot be asked: the transaction is refused so that chat sends it again, and the message is neither filed nor dropped as for nobody" '[[ $st1 == 500 && $(cin) == 0 ]] && ! contains "$T/receiver.log" "\$b1 (m.room.message)"' "$(< "$T/receiver.log")"
+push "$tx" "$ev1,$ev2"
+st2=$PS
+push "$tx" "$ev1,$ev2"
+st3=$PS
+msgs=""; for f in "$T"/jobs/chat-in/*.ines.json; do [[ -e $f ]] && { json parse I < "$f"; msgs+="${msgs:+,}${I["message"]}"; }; done
+check "86 4 when chat answers the messages are delivered once, in order, and a further repeat does nothing" '[[ $st2 == 200 && $st3 == 200 && $msgs == first,second && $(cin) == 2 ]]' "$st2 $st3 $msgs"
 rm -f "$T"/jobs/chat-in/*.json
 # a join that failed stays and is tried again; a join that works leaves no join file
 : > "$T/mx/down"
@@ -1366,6 +1403,8 @@ post_of() { local r s e b; [[ -e $T/mx/events.tsv ]] || return 0; while IFS=$'\t
 now_ms() { local t=${EPOCHREALTIME/./}; echo $((t / 1000)); }
 printf '[{"type":"m.room.name","state_key":"","content":{"name":"Leif and the owner"}},%s,%s]' "$(rmember owner)" "$(rmember leif)" > "$T/mx/state-r20"
 : > "$T/mx/strict-members"
+people 20 $O @leif:chat.test
+people 21 $O @leif:chat.test
 push e1 '{"type":"m.room.member","room_id":"!r20:chat.test","sender":"@owner:chat.test","state_key":"@leif:chat.test","event_id":"$e1","content":{"membership":"invite","is_direct":true}}'
 push e2 '{"type":"m.room.member","room_id":"!r21:chat.test","sender":"@owner:chat.test","state_key":"@leif:chat.test","event_id":"$e2","content":{"membership":"invite","is_direct":true}}'
 chat_says "$R20" @leif:chat.test '$x1' "an earlier answer of leif"

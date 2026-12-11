@@ -6,6 +6,7 @@
 # expired, once). Every message lands as one JSON line in $MX_STATE/messages, and as "ROOM BODY-JSON" in $MX_STATE/by-room.
 # events.tsv lines: ROOM SENDER EVENT CONTENT-JSON [TYPE (default m.room.message)] [UNSIGNED-JSON]. For the approvals room:
 # $MX_STATE/state-rN is what GET /rooms/!rN/state returns (with $MX_STATE/strict-members, state and /messages answer 403 to a user who has no m.room.member in it;
+# $MX_STATE/people-rN lists who is in !rN, one user id a line: GET /rooms/!rN/joined_members answers it to a user who is in it, and 403 to any other;
 # GET /rooms/!rN/event/EVENT returns one event of events.tsv); /context/EVENT and /messages?dir=f&from=LINE page through events.tsv, at
 # most $MX_STATE/page events a page (default 100); /messages?dir=b&limit=N gives the last N events of the room, newest first. Tokens are line numbers in events.tsv.
 # usage: stand-in-matrix PORT
@@ -114,7 +115,19 @@ handle() {
 			a=${p#/rooms/%21}; a=${a%%%3A*}
 			if [[ -e $ST/strict-members && ( ! -s $ST/state-$a || $(< "$ST/state-$a") != *"\"state_key\":\"@$user:chat.test\""* ) ]]; then reply "403 Forbidden" '{"errcode":"M_FORBIDDEN","error":"not in the room"}'; return; fi
 			if [[ -s $ST/state-$a ]]; then reply "200 OK" "$(< "$ST/state-$a")"; else reply "403 Forbidden" '{"errcode":"M_FORBIDDEN"}'; fi ;;
-		"GET /rooms/%21r"*"%3Achat.test/event/"*)
+		"GET /rooms/%21r"*"%3Achat.test/joined_members")
+				# who is in the room: the user ids, one a line, in $ST/people-rN; only one of them may ask (403 otherwise, as chat does), and a room with no file has nobody
+				local pl out="" who=0
+				a=${p#/rooms/%21}; a=${a%%%3A*}
+				if [[ -s $ST/people-$a ]]; then
+					while IFS= read -r pl; do
+						[[ -n $pl ]] || continue
+						[[ $pl == "@$user:chat.test" ]] && who=1
+						out+="${out:+,}\"$pl\":{\"display_name\":\"x\"}"
+					done < "$ST/people-$a"
+				fi
+				if (( who )); then reply "200 OK" "{\"joined\":{$out}}"; else reply "403 Forbidden" '{"errcode":"M_FORBIDDEN","error":"not in the room"}'; fi ;;
+			"GET /rooms/%21r"*"%3Achat.test/event/"*)
 			# one event of the room, from events.tsv
 			local want r s e b t u room
 			a=${p#/rooms/%21}; a=${a%%%3A*}; room="!$a:chat.test"

@@ -707,12 +707,13 @@ talk() {
 member_say() {
 	mx_say_as "$(member_id "$1")" "$2" "$3" "$4"
 }
-# reply_root ROOM EVENT MEMBER: where the answer goes, in REPLY_ROOT: the owner's event (its thread) in a shared room; in a direct room (a file of the
-# receiver's, $SITE_JOBS/chat-direct) nothing, an ordinary message, unless the owner wrote in a thread: then that thread's root.
+# reply_root ROOM EVENT MEMBER: where the answer goes, in REPLY_ROOT: the owner's event (its thread) in a shared room; in a direct room (asked of chat, mx_direct)
+# nothing, an ordinary message, unless the owner wrote in a thread: then that thread's root. Returns 1 when chat could not be asked (the answer waits).
 declare -g REPLY_ROOT=""
 reply_root() {
 	REPLY_ROOT=$2
-	[[ -s $SITE_JOBS/chat-direct/$(mx_pe "$1") ]] || return 0
+	mx_direct "$1" "${JB_CFG["chat"]["owner"]-}" "$3" || return 1
+	[[ -n $MX_DM ]] || return 0
 	REPLY_ROOT=""
 	[[ -n $2 ]] || return 0
 	mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$1")/event/$(mx_pe "$2")" "$(member_id "$3")" || true
@@ -746,7 +747,7 @@ send_replies() {
 		h=${JB_K["member"]-} rid=${JB_K["room"]-} ev=${JB_K["event"]-} msg=${JB_K["message"]-} stamp=${JB_K["stamp"]-} t=${JB_K["text"]-}
 		(( ${#t} > CHAT_REPLY_MAX )) && t="${t:0:CHAT_REPLY_MAX} [cut]"
 		[[ ${JB_K["outcome"]-} == answered ]] || { echo "  chat: $h could not answer: $t"; t=$(chat_sorry "$t"); }
-		reply_root "$rid" "$ev" "$h"
+		reply_root "$rid" "$ev" "$h" || { echo "  chat: cannot ask who is in $rid (HTTP $MX_RS), trying again"; continue; }
 		if member_say "$h" "$rid" "$t" "$REPLY_ROOT"; then
 			[[ ${JB_K["outcome"]-} == answered || -z $msg ]] || jb_chat_in "$SITE_JOBS/chat-in" "${stamp:-${EPOCHREALTIME/./}}.retry.$h.json" "$rid" "$ev" "$h" "$msg" $(( ${EPOCHREALTIME%.*} + CHAT_RETRY_SECONDS ))
 			rm -f "$f"

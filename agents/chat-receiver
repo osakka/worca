@@ -15,11 +15,11 @@ SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 . "$here/jobs.lib"
 . "${SITE_MATRIX_LIB:-$here/matrix.lib}"
 [[ -r $HS ]] || { echo "chat-receiver: cannot read the HS token file" >&2; exit 1; }
-declare -g IN=$SITE_JOBS/chat-in TXN=$SITE_JOBS/chat-txn DM=$SITE_JOBS/chat-direct REF=$SITE_JOBS/chat-ref JOIN=$SITE_JOBS/chat-join PEOPLE=$SITE_JOBS/chat-room
+declare -g IN=$SITE_JOBS/chat-in TXN=$SITE_JOBS/chat-txn REF=$SITE_JOBS/chat-ref JOIN=$SITE_JOBS/chat-join
 declare -gr REQ_MAX=2000   # the longest request written for a member; more is cut
 declare -gr REF_DAYS=7  # see docs/design.md (chat)
 declare -gr JOIN_EVERY=3   # seconds between two passes of join_loop: a first join is made within 10 s, a failed one tried again
-mkdir -p "$IN" "$TXN" "$DM" "$REF" "$JOIN" "$PEOPLE"
+mkdir -p "$IN" "$TXN" "$REF" "$JOIN"
 webserve limit body 4194304
 
 reply() { webserve reply "$1" "$2" -t application/json; }
@@ -88,41 +88,26 @@ join_loop() {
 		sleepms $((JOIN_EVERY * 1000))
 	done
 }
-# who is in room $1: user $2 now has membership $3 (invite or join: in; anything else: out). The room's people are one file in $PEOPLE, a user id per line.
-# An invite by the owner means the owner is in too. A room is direct (the member's handle in $DM/ROOM) when it holds exactly the owner and one member,
-# and shared otherwise: a third person in it makes it shared again.
-room_people() {
-	local room=$1 u=$2 ms=$3 by=$4 rf l owner=${JB_CFG["chat"]["owner"]-}
-	local -a cur=()
-	rf=$PEOPLE/$(mx_pe "$room")
-	if [[ -s $rf ]]; then
-		while IFS= read -r l; do
-			if [[ -n $l && $l != "$u" ]]; then cur+=("$l"); fi
-		done < "$rf"
-	fi
-	if [[ $ms == invite || $ms == join ]]; then
-		cur+=("$u")
-		if [[ $ms == invite && -n $owner && $by == "$owner" ]] && ! mx_is_member "$owner" "${cur[@]}"; then cur+=("$owner"); fi
-	fi
-	if (( ${#cur[@]} )); then printf '%s\n' "${cur[@]}" > "$rf"; else rm -f "$rf"; fi
-	rm -f "$DM/$(mx_pe "$room")"
-	if (( ${#cur[@]} == 2 )) && [[ -n $owner ]] && mx_is_member "$owner" "${cur[@]}"; then
-		[[ ${cur[0]} == "$owner" ]] && l=${cur[1]} || l=${cur[0]}
-		if mx_mention "$l" "${owner#*:}" && mx_is_member "$MX_NAME" "${MEMB[@]}"; then printf '%s\n' "$MX_NAME" > "$DM/$(mx_pe "$room")"; fi
-	fi
-	return 0
-}
-# event I of the transaction: log it, count it, and leave a file for each member it is for
+# event I of the transaction: log it, count it, and leave a file for each member it is for. Returns 1 when chat could not be asked who is in the room
+# (the transaction is then answered 500 and chat sends it again).
 declare -ga MEMB=()
 event() {
-	local req i=$1 txn=$2 t room ev sender oid mt rel body ids="" k u dm="" df kind=shared addr=false m d n=0 to=nobody fn osrv=${JB_CFG["chat"]["owner"]-}
+	local req i=$1 txn=$2 t room ev sender oid mt rel body ids="" k u dm="" kind=shared addr=false m d n=0 to=nobody fn osrv=${JB_CFG["chat"]["owner"]-}
 	t=${EV["events"][$i]["type"]-}
 	room=${EV["events"][$i]["room_id"]-}
 	ev=${EV["events"][$i]["event_id"]-}
 	sender=${EV["events"][$i]["sender"]-}
 	oid=${JB_CFG["chat"]["owner"]-}
 	[[ -n $oid && $sender == "$oid" ]] || oid=""
-	df=$DM/$(mx_pe "$room")
+	# who is in the room is asked of chat at every message, never remembered (docs/design.md, "Who"): the room is direct when it holds exactly the owner and one member
+	if [[ -n $room && $t == m.room.message ]]; then
+		if mx_direct "$room" "$osrv" "${MEMB[@]}"; then
+			if [[ -n $MX_DM ]]; then dm=$MX_DM kind=direct; fi
+		elif [[ -n $oid ]]; then
+			echo "chat: cannot ask who is in $room (HTTP $MX_RS), the transaction will be sent again" >&2
+			return 1
+		fi
+	fi
 	# an invite of a member to any room, by the owner: the member is to join it (join_loop); whether the room is direct is decided below, from its people
 	if [[ -n $room && $t == m.room.member && -n $oid && ${EV["events"][$i]["content"]["membership"]-} == invite ]]; then
 		u=${EV["events"][$i]["state_key"]-}
@@ -130,9 +115,6 @@ event() {
 			join_want "$MX_NAME" "$room"
 		fi
 	fi
-	# who is in the room decides whether it is direct (not the invite's is_direct flag)
-	[[ -n $room && $t == m.room.member && -n ${EV["events"][$i]["state_key"]-} ]] && room_people "$room" "${EV["events"][$i]["state_key"]}" "${EV["events"][$i]["content"]["membership"]-}" "$sender"
-	[[ -n $room && -s $df ]] && { read -r dm < "$df"; kind=direct; }
 	mt=${EV["events"][$i]["content"]["msgtype"]-}
 	rel=${EV["events"][$i]["content"]["m.relates_to"]["rel_type"]-}
 	# a text message of the owner, not an edit
@@ -165,22 +147,34 @@ event() {
 	jb_metric worca_chat_events "room_kind=$kind" "addressed=$addr"
 	# stdout is the connection: the log goes to stderr
 	echo "chat: event ${ev:-none} ($t) in a $kind room: for $to" >&2
+	return 0
 }
 # PUT /_matrix/app/v1/transactions/{txnId}
 transaction() {
-	local txn=${WS["param"]["txnId"]-} n i
+	local txn=${WS["param"]["txnId"]-} n i ndone=0
 	token_ok || { reply 403 '{"errcode":"M_FORBIDDEN","error":"wrong or missing token"}'; return 0; }
 	[[ $txn =~ ^[A-Za-z0-9._~-]{1,128}$ ]] || { reply 400 '{"errcode":"M_INVALID_PARAM","error":"bad transaction id"}'; return 0; }
 	EV=()
 	json parse EV "${WS["body"]-}" 2> /dev/null || { reply 400 '{"errcode":"M_NOT_JSON","error":"not JSON"}'; return 0; }
-	# the id is recorded before anything is done; mkdir fails when it is there: a repeat is answered and not acted on
-	mkdir "$TXN/$txn" 2> /dev/null || { reply 200 '{}'; return 0; }
+	# the id is recorded before anything is done; mkdir fails when it is there: a repeat is answered and not acted on, unless it was left half done ("retry")
+	mkdir "$TXN/$txn" 2> /dev/null || [[ -e $TXN/$txn/retry ]] || { reply 200 '{}'; return 0; }
 	# the table and the settings are read again at every request
 	jb_table
 	read -r -a MEMB <<< "$(json keys JB_TB .members)"
+	mx_init "${JB_CFG["chat"]["url"]-}" "" "" 5
 	mx_ref_prune "$REF" $((REF_DAYS * 86400))
 	n=$(json len EV .events 2> /dev/null) || n=0
-	for ((i = 0; i < n; i++)); do event "$i" "$txn"; done
+	[[ -s $TXN/$txn/done ]] && read -r ndone < "$TXN/$txn/done"
+	for ((i = ndone;i < n; i++)); do
+		# chat cannot be asked: what was done stays done ("done" counts the events), the rest waits for chat's retry of this transaction
+		if ! event "$i" "$txn"; then
+			: > "$TXN/$txn/retry"
+			reply 500 '{"errcode":"M_UNKNOWN","error":"chat could not be asked who is in the room, try again"}'
+			return 0
+		fi
+		echo $((i + 1)) > "$TXN/$txn/done"
+	done
+	rm -f "$TXN/$txn/retry"
 	reply 200 '{}'
 }
 webserve on PUT /_matrix/app/v1/transactions/{txnId} transaction -o
