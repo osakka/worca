@@ -143,9 +143,11 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   and a loop beside the server (every `JOIN_EVERY` seconds, so within 10) joins the member with the application service token (`mx_join_as`; `SITE_CHAT_AS_TOKEN_FILE`).
   A join is one log line (`chat: joined MEMBER in ROOM`), a failure too (`chat: cannot join MEMBER in ROOM (HTTP n), will try again`); the file stays until the join works.
   So that an invite from before this existed is not lost, the loop looks once for each member's pending invites (a sync as the member through the same token) and
-  joins the ones the owner sent. Invites from anyone else are ignored.
+  joins the ones the owner sent. Invites from anyone else are ignored. The file keeps the time the invite was first seen. As the owner experiences it: if a member does
+  not join within a minute, IT is told in its inbox (`$SITE_JOBS/it-inbox`, one alert file with `kind` `alert`, once per invite: "alert: MEMBER has not joined ROOM 60 s after the invite of the owner").
 - **Who (the one addressing rule, `mx_recipients` in `chat/matrix.lib`):** in a direct room every message is for that member. A room is direct when
-  the owner invited a member to it with `is_direct` (the receiver sees the invite; it is kept in `$SITE_JOBS/chat-direct`). In a shared room a
+  the people in it are exactly the owner and one member, whatever the invite's `is_direct` says: the receiver follows each invite, join and leave in a room
+  (`$SITE_JOBS/chat-room`) and keeps the member of a direct room in `$SITE_JOBS/chat-direct`. When a third person joins, the room is shared from then on, and again direct if they leave. In a shared room a
   message is for each member it names, and several names mean several answers (#34): every user in `m.mentions` that is a member (on the owner's server),
   the member the text starts with (a leading `@handle:server`, on the owner's server too; a leading display name whose first word is a member's handle,
   followed by a colon or a comma, `Ines Kovač: …`; or one plain word and a colon or comma, any case; the name is then taken out of the request), and every member

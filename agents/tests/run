@@ -482,6 +482,7 @@ mcpc_close "$h"
 mkdir -p "$T/jobs/it-inbox"
 printf '%s\n' '{"room":"!it1:chat.test","event":"$it1","member":"odin","message":"the disk is full"}' > "$T/jobs/it-inbox/t1.0.odin.json"
 printf '%s\n' '{"room":"!it2:chat.test","event":"$it2","member":"odin","message":"and the backup failed"}' > "$T/jobs/it-inbox/t2.0.odin.json"
+printf '%s\n' '{"room":"!it3:chat.test","event":"alert.mira.!it3:chat.test","member":"odin","message":"alert: mira has not joined it","kind":"alert"}' > "$T/jobs/it-inbox/t3.0.alert.json"
 mkdir -p "$T/jobs/chat-direct" "$T/jobs/it-inbox/done"
 printf '%s\n' odin > "$T/jobs/chat-direct/%21it1%3Achat.test"
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/it.odin" -n test
@@ -497,6 +498,7 @@ check "64 inbox_done removes a done file older than 7 days and keeps a recent on
 check "64 inbox_done moves it to done" '[[ $t2 == "1 marked read" && ! -e $T/jobs/it-inbox/t1.0.odin.json && -n $(ls "$T"/jobs/it-inbox/done/*t1.0.odin.json 2> /dev/null) ]]' "$t2"
 t3 := mcpc_text "$h" inbox_read '{}'
 check "64 a message marked done is not read again, the next one is" '[[ $t3 != *it1* && $t3 == *"text: and the backup failed"* && $t3 == *"direct: no"* ]]' "$t3"
+check "74 an alert of the receiver is shown with the receiver as sender, not the owner" '[[ $t3 == *"text: alert: mira has not joined it"* && $t3 == *"sender: the receiver (an alert, not the owner)"* ]]' "$t3"
 t4 := mcpc_text "$h" job_next '{}'
 check "64 the it key may not take jobs" '[[ $t4 != *'"'"'"id"'"'"'* ]]' "$t4"
 t5 := mcpc_text "$h" ticket_read '{}'
@@ -1202,6 +1204,42 @@ PIDS+=($!)
 wait_for "$T/receiver2.log" "chat: joined leif in !r18:chat.test" && rc=0 || rc=1
 sleepms 4000
 check "67 2 a member invited by the owner before the receiver started is joined without a new invite; an invite by someone else is not" '[[ $rc == 0 ]] && contains "$T/mx/requests" "${jr}r18%3Achat.test?user_id=%40leif%3Achat.test" && ! contains "$T/mx/requests" "${jr}r19"' "$(< "$T/receiver2.log")"
+# ---- #74 1: direct is decided from the room's people, not the invite's flag
+R20='!r74a:chat.test'
+push p1 '{"type":"m.room.member","room_id":"!r74a:chat.test","sender":"@owner:chat.test","state_key":"@ines:chat.test","event_id":"$p1","content":{"membership":"invite"}}'
+chat_says "$R20" @owner:chat.test '$p2' "no name, no flag"
+check "74 1 a room of the owner and one member is direct without any is_direct flag: a message with no name is for that member" '[[ $(cin) == 1 && -s $(cin_file ines) ]] && contains "$T/receiver.log" "chat: event \$p2 (m.room.message) in a direct room: for ines"' "$(< "$T/receiver.log")"
+rm -f "$T"/jobs/chat-in/*.json
+push p3 '{"type":"m.room.member","room_id":"!r74a:chat.test","sender":"@eve:chat.test","state_key":"@eve:chat.test","event_id":"$p3","content":{"membership":"join"}}'
+chat_says "$R20" @owner:chat.test '$p4' "no name, a third person is here"
+check "74 1 when a third person joins the room is shared: a message with no name is for nobody" '[[ $(cin) == 0 ]] && contains "$T/receiver.log" "chat: event \$p4 (m.room.message) in a shared room: for nobody"' "$(< "$T/receiver.log")"
+chat_says "$R20" @owner:chat.test '$p5' "ines: still named works"
+check "74 1 in the shared room a named member is still addressed" '[[ $(cin) == 1 && -s $(cin_file ines) ]]'
+rm -f "$T"/jobs/chat-in/*.json
+push p6 '{"type":"m.room.member","room_id":"!r74a:chat.test","sender":"@eve:chat.test","state_key":"@eve:chat.test","event_id":"$p6","content":{"membership":"leave"}}'
+chat_says "$R20" @owner:chat.test '$p7' "no name, the third person left"
+check "74 1 when the third person leaves the room is direct again" '[[ $(cin) == 1 && -s $(cin_file ines) ]]'
+rm -f "$T"/jobs/chat-in/*.json
+# ---- #74 2: an invite that is not joined within 60 seconds is one alert in the IT inbox (the join file is backdated to epoch second 1: no 60 second wait)
+alerts() { local f n=0; for f in "$T"/jobs/it-inbox/*.alert.*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
+alert_file() { local f; for f in "$T"/jobs/it-inbox/*.alert.*.json; do [[ -e $f ]] && { echo "$f"; return; }; done; echo /dev/null; }
+a0=$(alerts)
+R21='!r74b:chat.test'
+: > "$T/mx/down"
+push q1 '{"type":"m.room.member","room_id":"!r74b:chat.test","sender":"@owner:chat.test","state_key":"@mira:chat.test","event_id":"$q1","content":{"membership":"invite"}}'
+wait_for "$T/receiver.log" "chat: cannot join mira in !r74b:chat.test" && rc=0 || rc=1
+sleepms 4000
+check "74 2 a member who cannot join gives no alert before 60 seconds" '[[ $rc == 0 && $(alerts) == $a0 ]]' "$(alerts)"
+printf '%s\n' "mira !r74b:chat.test 1" > "$T/jobs/chat-join/mira.%21r74b%3Achat.test"
+wait_for "$T/receiver.log" "chat: alert for IT: mira has not joined !r74b:chat.test" && rc=0 || rc=1
+sleepms 7000
+json parse I < "$(alert_file)"
+check "74 2 after 60 seconds there is one alert in the IT inbox, from the receiver, with the room and the member" '[[ $rc == 0 && $(alerts) == $((a0 + 1)) && ${I["kind"]} == alert && ${I["member"]} == odin && ${I["room"]} == "$R21" && ${I["message"]} == "alert: mira has not joined !r74b:chat.test 60 s after the invite of the owner" ]]' "$(alerts) ${I["message"]}"
+rm -f "$T/mx/down"
+wait_for "$T/receiver.log" "chat: joined mira in !r74b:chat.test" && rc=0 || rc=1
+check "74 2 the alert is filed once, and a join that works later leaves no join file" '[[ $rc == 0 && $(alerts) == $((a0 + 1)) && ! -e $T/jobs/chat-join/mira.%21r74b%3Achat.test ]]' "$(alerts)"
+check "74 2 an invite that was joined at once gave no alert" '! contains "$T/receiver.log" "alert for IT: mira has not joined !r14" && ! contains "$T/receiver.log" "alert for IT: ines has not joined !r15"'
+rm -f "$T"/jobs/it-inbox/*.alert.*.json
 # a message for odin (IT) is left in the IT inbox, and starts no job
 ib() { local f n=0; for f in "$T"/jobs/it-inbox/*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
 chat_says "$R7" @owner:chat.test '$o1' "odin: the disk is full"

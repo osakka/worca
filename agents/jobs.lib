@@ -218,8 +218,9 @@ jb_chat_busy() {
 	return 1
 }
 # ---- the owner's talk in chat (docs/design.md, "Talking with a member in chat"; projects.json chat.talk): a chat job has project "chat", no repo and no ticket ----
-# jb_chat_in DIR NAME ROOM EVENT MEMBER MESSAGE [AFTER]: the one writer of a message file (the receiver's, and a failed job's put back; docs/design.md, "Who").
+# jb_chat_in DIR NAME ROOM EVENT MEMBER MESSAGE [AFTER [KIND]]: the one writer of a message file (the receiver's, and a failed job's put back; docs/design.md, "Who").
 # NAME starts with the time in digits, so files are taken in order. AFTER (epoch seconds) is the time before which the dispatcher does not take it.
+# KIND "alert" marks a file as the receiver's alert for IT, not a message of the owner (inbox_read shows it so).
 jb_chat_in() {
 	mkdir -p "$1"
 	json parse JB_O '{}'
@@ -228,6 +229,7 @@ jb_chat_in() {
 	json set JB_O .member "$5" -s
 	json set JB_O .message "$6" -s
 	[[ -z ${7-} ]] || json set JB_O .after "$7" -n
+	[[ -z ${8-} ]] || json set JB_O .kind "$8" -s
 	json emit JB_O > "$1/$2.tmp"
 	mv "$1/$2.tmp" "$1/$2"
 }

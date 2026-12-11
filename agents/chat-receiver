@@ -15,11 +15,12 @@ SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 . "$here/jobs.lib"
 . "${SITE_MATRIX_LIB:-$here/matrix.lib}"
 [[ -r $HS ]] || { echo "chat-receiver: cannot read the HS token file" >&2; exit 1; }
-declare -g IN=$SITE_JOBS/chat-in INBOX=$SITE_JOBS/it-inbox TXN=$SITE_JOBS/chat-txn DM=$SITE_JOBS/chat-direct REF=$SITE_JOBS/chat-ref JOIN=$SITE_JOBS/chat-join
+declare -g IN=$SITE_JOBS/chat-in INBOX=$SITE_JOBS/it-inbox TXN=$SITE_JOBS/chat-txn DM=$SITE_JOBS/chat-direct REF=$SITE_JOBS/chat-ref JOIN=$SITE_JOBS/chat-join PEOPLE=$SITE_JOBS/chat-room
 declare -gr REQ_MAX=2000   # the longest request written for a member; more is cut
+declare -gr JOIN_ALERT=60  # seconds after the owner's invite when a member who has not joined is an alert for IT (docs/design.md, "Joining")
 declare -gr REF_DAYS=7  # see docs/design.md (chat)
 declare -gr JOIN_EVERY=3   # seconds between two passes of join_loop: a first join is made within 10 s, a failed one tried again
-mkdir -p "$IN" "$INBOX" "$TXN" "$DM" "$REF" "$JOIN"
+mkdir -p "$IN" "$INBOX" "$TXN" "$DM" "$REF" "$JOIN" "$PEOPLE"
 webserve limit body 4194304
 
 reply() { webserve reply "$1" "$2" -t application/json; }
@@ -34,8 +35,9 @@ token_ok() {
 	[[ $ha == "$hb" ]]
 }
 # ---- joining: chat passes a room's messages on only once the member has joined it, so a member invited by the owner joins at once (docs/design.md, "The receiver")
-# the member is to join the room: one file in $JOIN, left until the join worked
-join_want() { printf '%s %s\n' "$1" "$2" > "$JOIN/$1.$(mx_pe "$2")"; }
+# the member is to join the room: one file in $JOIN "MEMBER ROOM SECONDS [alerted]", left until the join worked. SECONDS is when the invite was
+# first seen; a second sight of the same invite keeps it
+join_want() { local f=$JOIN/$1.$(mx_pe "$2"); [[ -e $f ]] || printf '%s %s %s\n' "$1" "$2" "${EPOCHREALTIME%.*}" > "$f"; }
 # the rooms the owner invited member $1 to before the receiver knew (a sync as the member, through the application service), into JOIN
 join_catch_up() {
 	local m=$1 owner=${JB_CFG["chat"]["owner"]-} room k s
@@ -57,7 +59,7 @@ join_catch_up() {
 }
 # one pass: look once for old invites of each member, then join every member in JOIN; each join or failure is one log line, a failure stays for the next pass
 join_pass() {
-	local owner f m r
+	local owner f m r t a now=${EPOCHREALTIME%.*}
 	local -a mem=()
 	jb_table 2> /dev/null || return 0
 	owner=${JB_CFG["chat"]["owner"]-}
@@ -69,14 +71,23 @@ join_pass() {
 	done
 	for f in "$JOIN"/*; do
 		[[ -e $f ]] || continue
-		m="" r=""
-		read -r m r < "$f" || true
+		m="" r="" t="" a=""
+		read -r m r t a < "$f" || true
 		[[ -n $m && -n $r ]] || continue
 		if mx_join_as "@$m:${owner#*:}" "$r"; then
 			rm -f "$f"
 			echo "chat: joined $m in $r" >&2
 		else
 			echo "chat: cannot join $m in $r (HTTP $MX_RS), will try again" >&2
+			# a file without a time (made before the time was kept) starts its minute now
+			if [[ $t != [0-9]* ]]; then
+				printf '%s %s %s\n' "$m" "$r" "$now" > "$f"
+			elif [[ -z $a ]] && (( now - t >= JOIN_ALERT )); then
+				# only a join that failed can be unjoined for a minute; one alert for IT, once: the file is marked ($t is epoch seconds)
+				jb_chat_in "$INBOX" "${EPOCHREALTIME/./}.alert.$m.$(mx_pe "$r").json" "$r" "alert.$m.$r" odin "alert: $m has not joined $r $JOIN_ALERT s after the invite of the owner" "" alert
+				printf '%s %s %s alerted\n' "$m" "$r" "$t" > "$f"
+				echo "chat: alert for IT: $m has not joined $r" >&2
+			fi
 		fi
 	done
 }
@@ -87,6 +98,30 @@ join_loop() {
 		join_pass
 		sleepms $((JOIN_EVERY * 1000))
 	done
+}
+# who is in room $1: user $2 now has membership $3 (invite or join: in; anything else: out). The room's people are one file in $PEOPLE, a user id per line.
+# An invite by the owner means the owner is in too. A room is direct (the member's handle in $DM/ROOM) when it holds exactly the owner and one member,
+# and shared otherwise: a third person in it makes it shared again.
+room_people() {
+	local room=$1 u=$2 ms=$3 by=$4 rf l owner=${JB_CFG["chat"]["owner"]-}
+	local -a cur=()
+	rf=$PEOPLE/$(mx_pe "$room")
+	if [[ -s $rf ]]; then
+		while IFS= read -r l; do
+			if [[ -n $l && $l != "$u" ]]; then cur+=("$l"); fi
+		done < "$rf"
+	fi
+	if [[ $ms == invite || $ms == join ]]; then
+		cur+=("$u")
+		if [[ $ms == invite && -n $owner && $by == "$owner" ]] && ! mx_is_member "$owner" "${cur[@]}"; then cur+=("$owner"); fi
+	fi
+	if (( ${#cur[@]} )); then printf '%s\n' "${cur[@]}" > "$rf"; else rm -f "$rf"; fi
+	rm -f "$DM/$(mx_pe "$room")"
+	if (( ${#cur[@]} == 2 )) && [[ -n $owner ]] && mx_is_member "$owner" "${cur[@]}"; then
+		[[ ${cur[0]} == "$owner" ]] && l=${cur[1]} || l=${cur[0]}
+		if mx_mention "$l" "${owner#*:}" && mx_is_member "$MX_NAME" "${MEMB[@]}"; then printf '%s\n' "$MX_NAME" > "$DM/$(mx_pe "$room")"; fi
+	fi
+	return 0
 }
 # event I of the transaction: log it, count it, and leave a file for each member it is for
 declare -ga MEMB=()
@@ -99,14 +134,15 @@ event() {
 	oid=${JB_CFG["chat"]["owner"]-}
 	[[ -n $oid && $sender == "$oid" ]] || oid=""
 	df=$DM/$(mx_pe "$room")
-	# an invite of a member to any room, by the owner: the member is to join it (join_loop); with is_direct the room is direct from now on
+	# an invite of a member to any room, by the owner: the member is to join it (join_loop); whether the room is direct is decided below, from its people
 	if [[ -n $room && $t == m.room.member && -n $oid && ${EV["events"][$i]["content"]["membership"]-} == invite ]]; then
 		u=${EV["events"][$i]["state_key"]-}
 		if mx_mention "$u" "${oid#*:}" && mx_is_member "$MX_NAME" "${MEMB[@]}"; then
 			join_want "$MX_NAME" "$room"
-			if [[ ${EV["events"][$i]["content"]["is_direct"]-} == true ]]; then printf '%s\n' "$MX_NAME" > "$df"; fi
 		fi
 	fi
+	# who is in the room decides whether it is direct (not the invite's is_direct flag)
+	[[ -n $room && $t == m.room.member && -n ${EV["events"][$i]["state_key"]-} ]] && room_people "$room" "${EV["events"][$i]["state_key"]}" "${EV["events"][$i]["content"]["membership"]-}" "$sender"
 	[[ -n $room && -s $df ]] && { read -r dm < "$df"; kind=direct; }
 	mt=${EV["events"][$i]["content"]["msgtype"]-}
 	rel=${EV["events"][$i]["content"]["m.relates_to"]["rel_type"]-}
