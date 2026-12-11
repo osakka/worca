@@ -344,6 +344,10 @@ The test box:
 - `agent_test_wait_seconds{pool}` (counter; series `agent_test_wait_seconds_total`): the seconds runs spent finding a box (not the time the command then ran)
 - `agent_test_busy{pool}` (counter; series `agent_test_busy_total`): once for each run that found every box busy (to alert on waiting and to resize a pool)
 
+The platform:
+
+- `agent_platform_calls{project,tool}` (counter; series `agent_platform_calls_total`): each read-only platform tool a maintainer's work job called through site-tools (the call was allowed and was passed to the gateway), by tool
+
 Chat:
 
 - `worca_chat_events{room_kind,addressed}` (counter; series `worca_chat_events_total`): each event chat pushed to the receiver (agents/chat-receiver) with the right token, by the kind of room (direct or shared) and whether it was addressed to a member (true or false); a repeated transaction is not counted again
@@ -374,7 +378,15 @@ the table for those products only (it is in the table either way, for chat), and
 maintainer runner: its key is named in projects.json `"maintainer_runners"` and it runs with `RUNNER_TIER=maintainer`. No job is
 given a credential: what a maintainer may do on the site goes through site-tools (the owner's decision, 2026-12-08: read-only in a work
 job; changes only in an apply step after QA approves and it lands). site-tools never gives a maintainer's job to another runner, nor another job to a maintainer runner, and
-each runner refuses a job of the other tier as well. What a maintainer must still leave to the owner is in `roles/maintainer.md`.
+each runner refuses a job of the other tier as well.
+
+**The maintainer's read-only platform tools (#38).** site-tools holds the maintainer's platform-gateway login (a separate read-only identity, never the owner's) in
+a 0600 file, `SITE_PLATFORM_TOKEN_FILE`, like the forge token. It is the key of site-tools' own connection to the gateway (`projects.json "platform_gateway"`); it is never
+printed, logged, counted, put in a prompt or given to a job, and an answer that holds it is scrubbed. A maintainer's work job calls the `platform_call` tool of site-tools
+(its role's `may` must list it): site-tools passes the call on only when the key is a maintainer's work job on a product worked by a maintainer (no other member, no plan,
+decide, review or chat job), the tool is on the site's allow-list (`projects.json "platform_tools"`, read tools only), and its name is a read (`get…` or `list…`), so a change tool
+is refused even if listed. Tools that render secrets (such as getContainer, platform issue #748) are left off the list. Each passed call is logged (job, tool, arguments) and
+counted as `agent_platform_calls{project,tool}`. Changes to the site stay in the apply step (#39). What a maintainer must still leave to the owner is in `roles/maintainer.md`.
 
 ## Control
 - Inside its role, a member acts without asking. Outside, it asks the owner in chat; the owner approves by replying.

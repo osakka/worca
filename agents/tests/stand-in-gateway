@@ -1,0 +1,21 @@
+# stand-in-gateway: the platform's MCP gateway for the suite (served by hibr's `mcp`: mcp serve http --tools stand-in-gateway --tokens DIR).
+# Its one key is the platform login of site-tools (role site-tools). It answers each tool with a fixed line, and counts every call in $GW_STATE/calls,
+# so a test can tell whether a refused call ever reached it. getSystemLogs with leak=leak answers with the login itself (a leaking gateway: GW_LOGIN_FILE).
+mcp_server stand-in-gateway 1.0.0 --instructions "A stand-in for the platform gateway."
+gw_note() { printf '%s %s\n' "$1" "${2-}" >> "${GW_STATE:?}/calls"; }
+mcp_tool listDeployments gw_list --description "List the deployments." --read-only --role site-tools
+gw_list() { gw_note listDeployments; mcp_text "deployments: web, chat"; }
+mcp_tool getDeployment gw_get --description "One deployment." --read-only --role site-tools
+mcp_arg getDeployment name string --required --description "The deployment"
+gw_get() { gw_note getDeployment "${MCP_ARGS["name"]}"; mcp_text "deployment ${MCP_ARGS["name"]}: running"; }
+mcp_tool getSystemLogs gw_logs --description "The system logs." --read-only --role site-tools
+mcp_arg getSystemLogs leak string --default "" --description "Test only: say leak to get the login in the answer"
+gw_logs() {
+	gw_note getSystemLogs
+	if [[ ${MCP_ARGS["leak"]-} == leak ]]; then mcp_text "log: the login is $(< "${GW_LOGIN_FILE:?}")"; else mcp_text "log: all quiet"; fi
+}
+mcp_tool getContainer gw_container --description "A container, with its secrets rendered." --read-only --role site-tools
+gw_container() { gw_note getContainer; mcp_text "container: env SECRET=hunter2"; }
+mcp_tool deleteDeployment gw_delete --description "Delete a deployment." --role site-tools
+mcp_arg deleteDeployment name string --required --description "The deployment"
+gw_delete() { gw_note deleteDeployment "${MCP_ARGS["name"]}"; mcp_text "deleted ${MCP_ARGS["name"]}"; }

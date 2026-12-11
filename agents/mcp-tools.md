@@ -1,4 +1,4 @@
-# site-tools: the agents' MCP tools (site-tools.hibr 1.15.0, served by hibr's `mcp`)
+# site-tools: the agents' MCP tools (site-tools.hibr 1.16.0, served by hibr's `mcp`)
 
 One hibr tool file in the `site-tools` container, served over Streamable HTTP with TLS on the private network `agent-tools`. It holds the forge tokens (the dispatcher's, and each member's own, made by the
 generator; the only copies); **the agents hold none**. Every call carries a key (bearer token, one 0600 file per key named ROLE.NAME); a role sees only its own tools, and `mcp` logs one audit line per
@@ -28,6 +28,7 @@ call (role, key name, tool, time, result). The whole design is in docs/agents/ag
 | `milestone_create(repo, title, description, due)` | member (a plan job) | makes a milestone in the repo as the member; the description says the goal and how to tell it is reached; due is YYYY-MM-DD, optional; refused for an empty text or a title an open milestone has |
 | `ticket_milestone(repo, number, title)` | member (a plan job) | puts a ticket of the project in the open milestone called title, as the member |
 | `ticket_open(title, body, reason, milestone, repo)` | member (a product or project manager: the role's `may` holds it) | opens a ticket in the key's own repo, as the member; no agent label (work starts only at ticket_ready); the opener, the role and the reason are written at the end of the body; milestone is optional and must be open. With `repo` set to another project's repository it opens a request there (see below) |
+| `platform_call(tool, arguments)` | member (a maintainer's work job only; the role's `may` holds it) | one read-only tool of the platform gateway, answered with the gateway's text. `arguments` is a JSON object (default `{}`). Refused: any key that is not a maintainer's work key on a maintainer-worked product (an engineer's, a plan, decide, review or chat key), a tool not on projects.json `platform_tools`, a name that is not a read (`get…`/`list…`), arguments that are not an object. The login (`SITE_PLATFORM_TOKEN_FILE`, 0600) stays in site-tools and is scrubbed from every answer, log and error; each passed call is logged and counted as `agent_platform_calls{project,tool}`. docs/design.md, "Where members run" |
 
 In a chat job `ticket_open` needs `repo` (a project of the site), takes no milestone, and opens an ordinary ticket there, written as the member (so it ends with "Opened by HANDLE (role). Reason: ..."), with no link back; the answer to the tool gives the ticket's link. Whether the member may write there is the forge's rule, as for a request.
 

@@ -97,8 +97,13 @@ for i in 2 3; do
 	TESTBOX_TEST=1 TESTBOX_DIR=$T/box$i PATH=$T/bin "$MCPBIN" serve http --tools "$here/testbox.hibr" --listen 127.0.0.1:$((port + 8 + i)) --tokens "$T/tbtok" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/tb$$-$i" > "$T/box$i.log" 2>&1 &
 	PIDS+=($!)
 done
+# the platform gateway's stand-in (agents/tests/stand-in-gateway) on port+16: site-tools' login to it is the key file platform.login (case 56)
+mkdir -p "$T/gwtok" "$T/gw"
+umask 077; printf 'platform-login-s3cret\n' > "$T/platform.login"; printf 'platform-login-s3cret\n' > "$T/gwtok/site-tools.st"; umask 022
+GW_STATE=$T/gw GW_LOGIN_FILE=$T/platform.login PATH=$T/bin "$MCPBIN" serve http --tools "$here/tests/stand-in-gateway" --listen 127.0.0.1:$((port + 16)) --tokens "$T/gwtok" --call-timeout 30 --state "${XDG_RUNTIME_DIR:-/tmp}/gw$$" > "$T/gateway.log" 2>&1 &
+PIDS+=($!)
 # site-tools served by mcp on port+1
-SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_MATRIX_LIB=$here/../chat/matrix.lib \
+SITE_PLATFORM_TOKEN_FILE=$T/platform.login SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_MATRIX_LIB=$here/../chat/matrix.lib \
 	PATH=$T/bin "$MCPBIN" serve http --tools "$here/site-tools.hibr" --listen 127.0.0.1:$((port + 1)) --tokens "$T/tokens" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/at$$" > "$T/mcp.log" 2>&1 &
 PIDS+=($!)
 # the chat receiver (agents/chat-receiver) on port+12, with the HS token chat would push with: case 38 and 55
@@ -898,6 +903,7 @@ check "37 a product runner does not take the maintainer's job" '[[ -n $(qfile 37
 : > "$T/calls.log"; : > "$T/prompts.log"
 opsrunner
 check "37 the maintainer runner takes it: site-tools only, no credential, the maintainer handbook" '[[ -z $(qfile 370) && $(< "$T/calls.log") == *"\"site-tools\""* && $(< "$T/calls.log") != *"\"gw\""* && $(< "$T/prompts.log") == *"# Maintainer"* ]]' "$(< "$T/calls.log")"
+check "37 the maintainer job is offered the platform tool, through site-tools" '[[ $(< "$T/calls.log") == *mcp__site-tools__platform_call* ]]' "$(< "$T/calls.log")"
 dispatch; runner review; dispatch
 check "37 the maintainer posts the patch as itself, QA reviews it, and it lands" '[[ $(author_of 370 "<!-- agent-patch -->") == max && $(author_of 370 "<!-- agent-review -->") == greta && $(state 370) == closed ]]' "$(comments 370)"
 check "37 the extra MCP config is not left behind" '! nonempty "$T/work-o" || [[ -z $(for f in "$T"/work-o/*.mcp.json; do [[ -e $f ]] && echo "$f"; done) ]]'
@@ -911,7 +917,9 @@ dispatch
 opsrunner
 json parse I < "$(qfile 371)"
 check "37 the maintainer runner does not take an engineer's job" '[[ ${I["member"]} == ada ]]'
+: > "$T/calls.log"
 rounds 1
+check "37 an engineer job is offered no platform tool" '[[ $(< "$T/calls.log") == *mcp__site-tools__ticket_read* && $(< "$T/calls.log") != *platform_call* ]]' "$(< "$T/calls.log")"
 # a maintainer runner whose key is not named in maintainer_runners takes nothing, and fails nothing
 copy "$T/projects.keep" "$T/projects.json"
 issue 372 '[[change]]' agent:ready owner
@@ -1510,6 +1518,60 @@ check "40 all boxes busy and the wait over: it says all 2 boxes of hibr are busy
 wait "$r1" "$r2"
 mcpc_close "$h"
 copy "$T/projects.keep" "$T/projects.json"
+
+# ---- 56. the platform's read-only tools (#38): a maintainer's work job calls an allow-listed read tool of the gateway through site-tools, which holds the login;
+# a tool off the list, a change tool, any other member or kind of job: refused; the login is in no answer, log or metric ----
+copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
+v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"max":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","platform_call"]},"mia":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+v=$(< "$T/table.json") f='"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]}' r='"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","platform_call"]}'
+[[ $v == *"$f"* ]] || bad "56 test bug: ada is not in the table as expected"
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+v=$(< "$T/projects.keep") f='{"forge":' r='{"platform_gateway":"http://127.0.0.1:'$((port + 16))'/mcp","platform_tools":["listDeployments","getDeployment","getSystemLogs","deleteDeployment"],"forge":'
+v=${v/"$f"/"$r"} f='"owner_lands":false}' r='"owner_lands":false,"worker":"maintainer"}'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+# job files as job_next writes them: a taken work job for max and for ada, a taken plan job for max
+printf '{"kind":"work","project":"sandbox","repo":"o/r","number":56}\n' > "$T/jobs/taken/1700000000.sandbox.56@1.json"
+printf '{"kind":"plan","project":"sandbox","repo":"o/r","number":57}\n' > "$T/jobs/taken/1700000000.sandbox.57@1.json"
+mk56() { printf 'k-%s\n' "$1" > "$T/k56"; fmode -s 600 "$T/k56"; printf 'k-%s\n' "$1" > "$T/tokens/member.$1"; fmode -s 600 "$T/tokens/member.$1"; }
+# pc56 KEY-NAME ARGUMENTS-JSON: the platform_call tool as that member key; the answer in t (and MCPC_ISERR)
+pc56() { t=""; mk56 "$1"; w := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/k56" -n test && { t := mcpc_text "$w" platform_call "$2"; mcpc_close "$w"; }; rm -f "$T/tokens/member.$1"; }
+gw56() { wc_lines "$T/gw/calls"; }
+pc56 "max~1700000000.sandbox.56" '{"tool":"listDeployments"}'
+check "56 a maintainer work job calls an allowed read tool and gets the gateway answer" '[[ $MCPC_ISERR == false && $t == "deployments: web, chat" && $(gw56) == 1 ]]' "$t"
+pc56 "max~1700000000.sandbox.56" '{"tool":"getDeployment","arguments":"{\"name\":\"web\"}"}'
+check "56 the arguments reach the gateway tool" '[[ $MCPC_ISERR == false && $t == "deployment web: running" && $(gw56) == 2 ]]' "$t"
+pc56 "max~1700000000.sandbox.56" '{"tool":"getContainer"}'
+check "56 a tool that is not on the list is refused, and the gateway is not called" '[[ $MCPC_ISERR == true && $t == *"not on the site"* && $t != *hunter2* && $(gw56) == 2 ]]' "$t"
+pc56 "max~1700000000.sandbox.56" '{"tool":"deleteDeployment","arguments":"{\"name\":\"web\"}"}'
+check "56 a change tool is refused in a work job, even when the site listed it, and the gateway is not called" '[[ $MCPC_ISERR == true && $t == *"changes something"* && $(gw56) == 2 ]]' "$t"
+pc56 "max~1700000000.sandbox.56" '{"tool":"getDeployment","arguments":"[1]"}'
+check "56 arguments that are not a JSON object are refused" '[[ $MCPC_ISERR == true && $t == *"JSON object"* && $(gw56) == 2 ]]' "$t"
+pc56 "ada~1700000000.sandbox.56" '{"tool":"listDeployments"}'
+check "56 an engineer job is refused, even when its role may list the tool" '[[ $MCPC_ISERR == true && $t == *"maintainer"* && $(gw56) == 2 ]]' "$t"
+copy "$T/table.keep" "$T/table.json"
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"mia":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+pc56 "ada~1700000000.sandbox.56" '{"tool":"listDeployments"}'
+check "56 an engineer role does not have the tool at all" '[[ $MCPC_ISERR == true && $t == *"may not use platform_call"* && $(gw56) == 2 ]]' "$t"
+pc56 "mia~1700000000.sandbox.56" '{"tool":"listDeployments"}'
+check "56 a maintainer whose role does not list the tool is refused" '[[ $MCPC_ISERR == true && $t == *"may not use platform_call"* && $(gw56) == 2 ]]' "$t"
+v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"max":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","platform_call"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+pc56 "max~1700000000.sandbox.57" '{"tool":"listDeployments"}'
+check "56 a maintainer key of a plan job is refused: work jobs only" '[[ $MCPC_ISERR == true && $t == *"work job only"* && $(gw56) == 2 ]]' "$t"
+pc56 "max~1700000000.chat.9" '{"tool":"listDeployments"}'
+check "56 a maintainer key of a chat job is refused" '[[ $MCPC_ISERR == true && $t == *"work job only"* && $(gw56) == 2 ]]' "$t"
+pc56 "max~1700000000.sandbox.58" '{"tool":"listDeployments"}'
+check "56 a key for a job that is not held is refused" '[[ $MCPC_ISERR == true && $t == *"work job only"* && $(gw56) == 2 ]]' "$t"
+pc56 "max~1700000000.sandbox.56" '{"tool":"getSystemLogs","arguments":"{\"leak\":\"leak\"}"}'
+check "56 a gateway answer that holds the login is scrubbed" '[[ $MCPC_ISERR == false && $t == "log: the login is [login]" ]]' "$t"
+rl=""
+for f in "$T/mcp.log" "$T/jobs/metrics.log" "$T/dispatch.log" "$T/runner.log" "$T/gateway.log"; do [[ -e $f ]] && contains "$f" "platform-login-s3cret" && rl="$rl $f"; done
+check "56 the login is in no log or metric file" '[[ -z $rl ]]' "$rl"
+check "56 each call is logged with its job, tool and arguments, and counted by project and tool; a refused one is not counted" 'contains "$T/mcp.log" "platform_call 1700000000.sandbox.56 getDeployment " && contains "$T/jobs/metrics.log" "agent_platform_calls{project=\"sandbox\",tool=\"listDeployments\"} 1" && ! contains "$T/jobs/metrics.log" "tool=\"getContainer\"" && ! contains "$T/jobs/metrics.log" "tool=\"deleteDeployment\""'
+rm -f "$T/jobs/taken/1700000000.sandbox.56@1.json" "$T/jobs/taken/1700000000.sandbox.57@1.json" "$T/k56"
+copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
 # ---- 52. the board in numbers: agent_tickets by state, moves, owner-waiting (the stand-in forge keeps the last body pushed to the metrics store) ----
 # tickets set by mallory are never acted on, so the dispatcher only counts them
