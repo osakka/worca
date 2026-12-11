@@ -119,6 +119,15 @@ Every job kind also has the outcome `failed`, which always goes to `blocked` (no
 | waiting | none needed | the answer: back to the state that asked |
 | blocked | `agent:ready`: back to the state it blocked in | nothing (as today) |
 
+## Waiting tickets
+The project manager runs the flow, not the owner (the owner, on the backlog ticket, 2026-12-11).
+- A ticket that waits (`agent:question`, `agent:owner`, `agent:blocked`) holds no place: it does not count against `per_project`.
+- The project manager answers a waiting question with `question_answer` and `number`, or writes that an answer already on the ticket (a
+  member's, IT's or a manager's) is enough. The ticket goes on at once. The owner's reply works as before.
+- The project manager releases a ticket that carries only `agent:blocked` with `ticket_ready`: the note says why it was blocked and what is
+  different now, and `agent:blocked` is taken off. A ticket is released once: blocked again, it is split or asked about, and `ticket_ready`
+  refuses a second release.
+
 ## Who lands (proposed; the owner decides per product)
 The owner asked that the project manager merge, not the owner. Proposed: a product's `lands` gains a value, `project-manager`: after
 QA approves, the product's project manager decides in a `merge` job (the change does what the spec asks, the review is done) and the

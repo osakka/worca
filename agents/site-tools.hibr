@@ -195,12 +195,12 @@ fn st_ticket_view() {
 	st_pm ticket_view || { mcp_error "$ST_ERR"; return 0; }
 	st_show "${MCP_ARGS["number"]}"
 }
-mcp_tool ticket_ready st_ticket_ready --description "Start the next ticket: assigns the engineer, posts your note on the ticket (its acceptance criteria and what the engineer must know) and marks it agent:ready, which starts the engineer. Refused when the project already has per_project tickets in the flow (default 1; ready, working, review, changes, question, approved; see docs/delegation.md), and for a ticket that already carries an agent label." --role member
+mcp_tool ticket_ready st_ticket_ready --description "Start the next ticket: assigns the engineer, posts your note on the ticket (its acceptance criteria and what the engineer must know) and marks it agent:ready, which starts the engineer. Refused when the project already has per_project tickets in the flow (default 1; ready, working, review, changes, approved: a ticket that waits, with agent:question, agent:owner or agent:blocked, does not count; see docs/delegation.md), and for a ticket that already carries an agent label. A ticket that carries only agent:blocked is released: the note says why and what is different now, and agent:blocked is taken off. It is released once: blocked again, it is split or asked about." --role member
 mcp_arg ticket_ready number integer --required --min 1 --description "The ticket"
 mcp_arg ticket_ready engineer string --required --pattern '^[a-z][a-z0-9-]*$' --description "The engineer's handle: an engineer of this project"
 mcp_arg ticket_ready note string --required --description "For the engineer: the acceptance criteria and anything it must know, Markdown"
 fn st_ticket_ready() {
-	local num=${MCP_ARGS["number"]} eng=${MCP_ARGS["engineer"]} note=${MCP_ARGS["note"]} n i k nl lb found=0 id nf=0 inflow=""
+	local num=${MCP_ARGS["number"]} eng=${MCP_ARGS["engineer"]} note=${MCP_ARGS["note"]} n i k nl lb found=0 id nf=0 inflow="" blocked=0 bid head="" login
 	st_pm ticket_ready || { mcp_error "$ST_ERR"; return 0; }
 	[[ $num != "$ST_BL" ]] || { mcp_error "the backlog ticket is never marked ready"; return 0; }
 	[[ -n ${note//[[:space:]]/} ]] || { mcp_error "the note is empty: write the acceptance criteria"; return 0; }
@@ -217,27 +217,48 @@ fn st_ticket_ready() {
 		for ((k = 0; k < nl; k++)); do lb="$lb${JB_J[$i]["labels"][$k]["name"]} "; done
 		if [[ ${JB_J[$i]["number"]} == "$num" ]]; then
 			found=1
+			# a ticket that only carries agent:blocked may be released (docs/workflows.md, "Waiting tickets"); any other agent label refuses
+			if [[ $lb == *" agent:blocked "* ]]; then blocked=1; lb=${lb/" agent:blocked "/" "}; fi
 			[[ $lb != *" agent:"* ]] || { mcp_error "#$num already carries an agent label:$lb"; return 0; }
 			continue
 		fi
+		# a ticket that waits (agent:question, agent:owner, agent:blocked) holds no engineer: it does not count
+		[[ $lb == *" agent:question "* || $lb == *" agent:owner "* || $lb == *" agent:blocked "* ]] && continue
 		case $lb in
-			*" agent:ready "*|*" agent:working "*|*" agent:review "*|*" agent:changes "*|*" agent:question "*|*" agent:approved "*)
-				# a ticket waiting on the owner (agent:owner, with or without a question) holds no engineer: it does not count
-				[[ $lb == *" agent:owner "* ]] && continue
+			*" agent:ready "*|*" agent:working "*|*" agent:review "*|*" agent:changes "*|*" agent:approved "*)
 				inflow="$inflow #${JB_J[$i]["number"]}"; nf=$((nf + 1)) ;;
 		esac
 	done
 	(( nf < ${JB_CFG["per_project"]-1} )) || { mcp_error "the project already has $nf in the flow (per_project ${JB_CFG["per_project"]-1}):$inflow"; return 0; }
 	(( found )) || { mcp_error "#$num is not an open ticket of $ST_REPO"; return 0; }
 	id=$(jb_labelid "$ST_REPO" "${JB_CFG["ready_label"]}") || { mcp_error "$ST_REPO has no label ${JB_CFG["ready_label"]}"; return 0; }
+	if (( blocked )); then
+		bid=$(jb_labelid "$ST_REPO" agent:blocked) || { mcp_error "$ST_REPO has no label agent:blocked"; return 0; }
+		# a ticket is released once: blocked again after a release (the same reason) is split or asked about. The earlier releases are the project managers' own notes.
+		jb_api GET "/repos/$ST_REPO/issues/$num/comments?limit=100"
+		[[ $JB_RS == 200 ]] || { mcp_error "the forge answered $JB_RS reading #$num"; return 0; }
+		json parse JB_J "${JB_RB:-[]}"
+		n := json len JB_J .
+		for ((i = 0; i < n; i++)); do
+			login=${JB_J[$i]["user"]["login"]-}
+			if [[ ${JB_J[$i]["body"]-} == "Ready for "*"Released from agent:blocked"* ]] && jb_may "$login" ticket_ready && jb_works_on "$login" "$ST_REPO"; then
+				mcp_error "#$num was released from agent:blocked before and is blocked again: split it or ask the owner, do not release it a third time"; return 0
+			fi
+		done
+		head=" Released from agent:blocked: the note says why and what is different now."
+	fi
 	# as the project manager: the forge shows it as the author, and the label as its (the dispatcher accepts agent:ready from it)
 	jb_as "$ST_WHO" || { jb_as_none; mcp_error "no forge token for $ST_WHO"; return 0; }
 	jb_api PATCH "/repos/$ST_REPO/issues/$num" "{\"assignees\":[\"$eng\"]}"
 	[[ $JB_RS == 200 || $JB_RS == 201 ]] || { jb_as_none; mcp_error "the forge answered $JB_RS assigning $eng"; return 0; }
-	jb_comment "$ST_REPO" "$num" "Ready for $eng (the project manager, $ST_WHO).
+	jb_comment "$ST_REPO" "$num" "Ready for $eng (the project manager, $ST_WHO).$head
 
 $note"
 	[[ $JB_RS == 201 ]] || { jb_as_none; mcp_error "the forge answered $JB_RS for the note"; return 0; }
+	if (( blocked )); then
+		jb_api DELETE "/repos/$ST_REPO/issues/$num/labels/$bid"
+		[[ $JB_RS == 200 || $JB_RS == 204 ]] || { jb_as_none; mcp_error "the forge answered $JB_RS taking agent:blocked off"; return 0; }
+	fi
 	jb_api POST "/repos/$ST_REPO/issues/$num/labels" "{\"labels\":[$id]}"
 	jb_as_none
 	[[ $JB_RS == 200 ]] || { mcp_error "the forge answered $JB_RS for the label"; return 0; }
@@ -370,8 +391,15 @@ fn st_decide(str tool, str text) {
 	local lb nl k
 	st_own "$tool" || return 1
 	[[ -n ${text//[[:space:]]/} ]] || { ST_ERR="the text is empty"; return 1; }
-	[[ ! -e $SITE_JOBS/decided/$MCP_TOKEN_NAME ]] || { ST_ERR="this job has decided already: one answer or one escalation per job"; return 1; }
-	jb_api GET "/repos/$ST_REPO/issues/$ST_NUM"
+	ST_TGT=${MCP_ARGS["number"]-0}
+	if (( ST_TGT > 0 && ST_TGT != ST_NUM )); then
+		# the project manager's plan job (its key names the backlog ticket) answers a waiting ticket of its project; a decide job answers only its own
+		st_pm "$tool" || return 1
+	else
+		ST_TGT=$ST_NUM
+		[[ ! -e $SITE_JOBS/decided/$MCP_TOKEN_NAME ]] || { ST_ERR="this job has decided already: one answer or one escalation per job"; return 1; }
+	fi
+	jb_api GET "/repos/$ST_REPO/issues/$ST_TGT"
 	[[ $JB_RS == 200 ]] || { ST_ERR="the forge answered $JB_RS"; return 1; }
 	json parse JB_J "$JB_RB"
 	lb=" "
@@ -383,22 +411,25 @@ fn st_decide(str tool, str text) {
 fn st_post(str marker, str heading, str text) {
 	jb_as "$ST_WHO" || { jb_as_none; mcp_error "no forge token for $ST_WHO"; return 1; }
 	text=$(st_defang "$text")
-	jb_comment "$ST_REPO" "$ST_NUM" "<!-- agent-$marker -->
+	jb_comment "$ST_REPO" "$ST_TGT" "<!-- agent-$marker -->
 **$heading**
 
 $text"
 	jb_as_none
 	[[ $JB_RS == 201 ]] || { mcp_error "the forge answered $JB_RS"; return 1; }
+	[[ $ST_TGT == "$ST_NUM" ]] || return 0
 	mkdir -p "$SITE_JOBS/decided"
 	printf '%s\n' "$ST_NUM" > "$SITE_JOBS/decided/$MCP_TOKEN_NAME"
 }
-mcp_tool question_answer st_question_answer --description "Decide the engineer's question on your ticket: your answer goes on the ticket as you, and the engineer goes on with it. Once per job; refused when the ticket is not waiting on a question." --role member
+declare -g ST_TGT=""
+mcp_tool question_answer st_question_answer --description "Decide the engineer's question on your ticket: your answer goes on the ticket as you, and the engineer goes on with it. Once per job; refused when the ticket is not waiting on a question. The project manager, started on the backlog ticket, names a waiting ticket of its project with number (agent:question, also one waiting on the owner): write that an answer already on it is enough, or give the answer, and the ticket goes on at once." --role member
 mcp_arg question_answer text string --required --description "The decision, clear enough for the engineer to act on, Markdown"
+mcp_arg question_answer number integer --default 0 --min 0 --description "The project manager only: the waiting ticket to answer (default: the ticket of your key)"
 fn st_question_answer() {
 	local text=${MCP_ARGS["text"]}
 	st_decide question_answer "$text" || { mcp_error "$ST_ERR"; return 0; }
 	st_post answer "$ST_WHO ($(jb_role "$ST_WHO")) decides:" "$text" || return 0
-	mcp_text "answered on #$ST_NUM: the engineer goes on with it"
+	mcp_text "answered on #$ST_TGT: the engineer goes on with it"
 }
 mcp_tool question_escalate st_question_escalate --description "Pass the question on your ticket one level up (to whom you report) when it is not yours to decide or the managers differ: write both positions and what you recommend. Once per job." --role member
 mcp_arg question_escalate text string --required --description "Why it goes up, each position, and your recommendation, Markdown"

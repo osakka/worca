@@ -697,6 +697,48 @@ v=$(< "$T/forge/issue-331.json") f='"labels":[]' r='"labels":[{"name":"agent:blo
 dispatch
 check "72 a new wait (blocked for the owner) wakes it again" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "#331 waits on the owner"'
 runner work
+# ---- 93. waiting tickets (docs/workflows.md, "Waiting tickets"): a ticket that waits holds no place; the project manager releases a blocked ticket and answers a waiting question ----
+v=$(< "$T/table.json") f='"ticket_open"]},"pia"' r='"ticket_open","question_answer"]},"pia"'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+mkey "lena~1700000000.sandbox.330"
+# per_project is 1: one ticket that waits on a question, one on the owner and one blocked (331 too) hold no place
+issue 931 'x' agent:question owner
+issue 932 'x' agent:blocked owner
+issue 933 'x' agent:owner owner
+ticket 934 'x' mallory
+ticket 935 'x' mallory
+call19 ticket_ready '{"number":934,"engineer":"ada","note":"free"}'
+check "93 tickets that wait (question, owner, blocked) do not count against per_project" '[[ $MCPC_ISERR == false ]] && has_label 934 agent:ready' "$t"
+call19 ticket_ready '{"number":935,"engineer":"ada","note":"next"}'
+check "93 a ticket in the flow still counts, and the waiting ones are not named" '[[ $MCPC_ISERR == true && $t == *"in the flow"*"#934"* && $t != *"#931"* && $t != *"#932"* && $t != *"#933"* ]] && ! has_label 935 agent:ready' "$t"
+for v in 931 932 933 934 935; do done_with $v; done
+# a ticket that carries only agent:blocked is released, with the note; blocked is taken off
+call19 ticket_ready '{"number":331,"engineer":"ada","note":"It was blocked for no engineer. Ada works here now."}'
+check "93 a blocked ticket is released: ready, no longer blocked, and the comment says it was released" '[[ $MCPC_ISERR == false ]] && has_label 331 agent:ready && ! has_label 331 agent:blocked && [[ $(author_of 331 "Ready for ada") == lena && $(comments 331) == *"Released from agent:blocked"*"Ada works here now"* ]]' "$t"
+done_with 331
+# blocked again after a release: refused, split or ask
+issue 936 'x' agent:blocked owner
+printf '[{"id":9361,"body":"Ready for ada (the project manager, lena). Released from agent:blocked: the note says why and what is different now.\\n\\nTried again.","user":{"login":"lena"}}]' > "$T/forge/comments-936.json"
+call19 ticket_ready '{"number":936,"engineer":"ada","note":"again"}'
+check "93 a ticket blocked again after a release is not released a second time" '[[ $MCPC_ISERR == true && $t == *"split it or ask the owner"* ]] && has_label 936 agent:blocked && ! has_label 936 agent:ready' "$t"
+# a blocked ticket that carries another agent label is still refused
+issue 937 'x' agent:blocked owner
+printf '[{"type":"label","label":{"name":"agent:blocked"},"user":{"login":"owner"}}]' > "$T/forge/timeline-937.json"
+v=$(< "$T/forge/issue-937.json") f='[{"name":"agent:blocked"}]' r='[{"name":"agent:blocked"},{"name":"agent:review"}]'; printf '%s\n' "${v/"$f"/"$r"}" > "$T/forge/issue-937.json"
+call19 ticket_ready '{"number":937,"engineer":"ada","note":"x"}'
+check "93 a ticket with agent:blocked and another agent label is refused" '[[ $MCPC_ISERR == true && $t == *"already carries an agent label"* ]] && ! has_label 937 agent:ready' "$t"
+done_with 936; done_with 937
+# the project manager answers a waiting question on another ticket: the engineer goes on at once
+issue 938 'x' agent:question owner
+printf '[{"id":9381,"body":"<!-- agent-question -->\\nWhich file?","user":{"login":"ada"}}]' > "$T/forge/comments-938.json"
+call19 question_answer '{"text":"The answer IT gave above is enough: use test.txt.","number":938}'
+check "93 the project manager answers a waiting question on another ticket, as itself" '[[ $MCPC_ISERR == false && $(author_of 938 "<!-- agent-answer -->") == lena ]]' "$t"
+call19 question_answer '{"text":"nope","number":936}'
+check "93 a ticket that is not waiting on a question is refused" '[[ $MCPC_ISERR == true && $t == *"not waiting on a question"* ]]' "$t"
+dispatch
+check "93 the answer starts the engineer at once, with it as feedback" 'contains "$(echo "$T"/jobs/queued/*.sandbox.938.json)" "is enough: use test.txt" && has_label 938 agent:working && ! has_label 938 agent:question' "$(comments 938)"
+done_with 938
+rm -f "$T/tokens/member.lena~1700000000.sandbox.330"
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 for v in 330 331 333; do done_with $v; done
 

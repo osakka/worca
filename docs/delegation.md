@@ -59,8 +59,9 @@ organisation, the manifesto or a member's notes, and approving a milestone.
   owner opened; and a ticket that starts waiting on the owner (`agent:owner` or `agent:blocked`), once per wait. The handbook (roles/project-manager.md)
   says what it does then. The dispatcher wakes it once per wait and decides nothing else: the project manager decides what is free (it
   skips tickets the order puts after the waiting one, and tickets on the same files), and if none is, it starts nothing and says why in
-  its one-line reply on the backlog ticket. The tests prove the wake, not the choice. A ticket waiting on the owner (`agent:owner`) does
-  not count toward `per_project`.
+  its one-line reply on the backlog ticket. The tests prove the wake, not the choice. A ticket that waits (`agent:question`, `agent:owner`, `agent:blocked`)
+  does not count toward `per_project`. The project manager may answer a waiting `agent:question` ticket of its project with
+  `question_answer` and `number`, or say that an answer already on it is enough; the ticket goes on at once. The owner's reply works as before.
 - **All five project managers and product managers switched on**, each team with its backlog ticket.
 - **Test step in the same batch**, so engineers and QA run the tests: without it most tickets still end stuck.
 
