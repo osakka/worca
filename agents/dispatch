@@ -230,7 +230,9 @@ setter() {
 # said to the worker since it last spoke (review text, owner's words)
 # CSPEC: every word of the owner and of the project's project manager on the ticket, oldest first; build and review are both given it with the
 # description (spec), so the reviewer judges against exactly what the engineer was told (#4: it saw the description only)
-declare -g CSTALE CTOTAL CBASE CTIN CTOUT CPATCH CREDONE CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CQN
+# CUNF: 1 when CPATCH is UNFINISHED work (a job stopped at its limit): it goes to the next work job as prev_patch like any earlier patch, but it is never reviewed or landed;
+# CUNFN: how many such stops in a row (a new patch, a pick-up note or a manager's answer starts the count again)
+declare -g CUNF CUNFN CSTALE CTOTAL CBASE CTIN CTOUT CPATCH CREDONE CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CQN
 # add_tokens COMMENT: the tokens a patch note or a review comment reports ("Tokens: N in, R cache read, W cache write, M out") join CTIN and CTOUT
 add_tokens() {
 	local tk tin tout
@@ -254,18 +256,18 @@ scan_comments() {
 	jb_api GET "/repos/$repo/issues/$num/comments?limit=100"
 	json parse CM "$JB_RB"
 	n := json len CM .
-	CSTALE=0 CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CREDONE=0 CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CQN=0
+	CUNF=0 CUNFN=0 CSTALE=0 CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CREDONE=0 CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CQN=0
 	for ((i = 0; i < n; i++)); do
 		cb=${CM[$i]["body"]}
 		login=${CM[$i]["user"]["login"]-}
 		# the dispatcher's own pick-up note: the review rounds and the questions count from here
-		if [[ $login == "$worker" && $cb == "Picked up by the dispatcher"* ]]; then CBASE=$CTOTAL CQN=0; continue; fi
+		if [[ $login == "$worker" && $cb == "Picked up by the dispatcher"* ]]; then CBASE=$CTOTAL CQN=0 CUNFN=0; continue; fi
 		# delegation (docs/delegation.md): the dispatcher's own notes, who it asked to decide (<!-- agent-asked:HANDLE -->), and a review that ran out of
 		# rounds (<!-- agent-stuck -->: a question for the project manager); a manager's answer or escalation, as that member, from site-tools' tools
 		if [[ $login == "$worker" && $cb == "<!-- agent-asked:"* ]]; then cb=${cb#<!-- agent-asked:}; CASKED+="${cb%% *} "; continue; fi
 		if [[ $login == "$worker" && $cb == "<!-- agent-stuck -->"* ]]; then CANSWERED=0 CQABOUT=stuck_review CQTEXT=${cb#<!-- agent-stuck -->} CESC="" CESCTEXT="" CASKED=" "; continue; fi
 		if [[ $cb == "<!-- agent-answer -->"* ]] && jb_may "$login" question_answer && jb_works_on "$login" "$repo"; then
-			CANSWERED=1 CBASE=$CTOTAL
+			CANSWERED=1 CBASE=$CTOTAL CUNFN=0
 			CFEED="$CFEED
 --- $login ($(jb_role "$login")) decided:
 ${cb#*<!-- agent-answer -->}
@@ -293,11 +295,15 @@ $cb
 		fi
 		# a marker counts only at the very start of a comment and only from a member whose role writes it, on this repo (site-tools writes it there, as that
 		# member; its note tool and job_done refuse text carrying one): anywhere else, or from anyone else, it is plain text
-		if [[ $cb == "<!-- agent-patch -->"* ]] && jb_works_on "$login" "$repo" "$(jb_worker "$repo")"; then
+		if [[ $cb == "<!-- agent-patch -->"* || $cb == "<!-- agent-unfinished -->"* ]] && jb_works_on "$login" "$repo" "$(jb_worker "$repo")"; then
 			CPATCH=$(jb_patch_of "$cb"); CFEED=""; CANSWERED=0
 			# a patch the engineer redid from main because the one before no longer applied (site-tools writes the line before the diff)
 			# (only the text before the diff counts: a diff carrying the line is not the marker)
 			cbhead=${cb%%\`\`\`\`diff*}
+			# unfinished work: its text (why it stopped, what the tests last said) is what the next job is told; a patch of its own ends the count
+			if [[ $cb == "<!-- agent-unfinished -->"* ]]; then CUNF=1 CUNFN=$((CUNFN + 1)) CFEED="--- the job before stopped at its limit; its work is unfinished and is in the files:${cbhead#"<!-- agent-unfinished -->"}
+"
+			else CUNF=0 CUNFN=0; fi
 			if [[ $cbhead == *$'\n'"$JB_REDONE_LINE"$'\n\n'* ]]; then CREDONE=1; else CREDONE=0; fi
 			add_tokens "$cb"
 			continue
@@ -366,6 +372,7 @@ queue_job() {
 	json set JB_O .patch "$patch" -s
 	json set JB_O .rounds "$rounds" -n
 	json set JB_O .stale_before "${CREDONE:-0}" -n
+	json set JB_O .unfinished "$([[ $kind == work ]] && echo "${CUNF:-0}" || echo 0)" -n
 	json set JB_O .rounds_total "${CTOTAL:-0}" -n
 	json set JB_O .tokens_in "${CTIN:-0}" -n
 	json set JB_O .tokens_out "${CTOUT:-0}" -n
@@ -876,12 +883,23 @@ pass() {
 			[[ -n ${JB_BUSY["$proj.$num"]-} ]] && continue
 			if [[ $live == 0 ]]; then echo "  $proj #$num \"$title\": $act -> WOULD act"; continue; fi
 			case $act in
-				agent:approved) scan_comments "$repo" "$num"; [[ -n $CPATCH ]] && land "$repo" "$num" "$title" ;;
-				agent:review) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; queue_job review "$proj" "$repo" "$num" "$title" "$(spec "$body")" "" "" "$CPATCH" "$CROUNDS" ;;
+				# unfinished work (CUNF) is never landed and never reviewed
+				agent:approved) scan_comments "$repo" "$num"; [[ -n $CPATCH && $CUNF == 0 ]] && land "$repo" "$num" "$title" ;;
+				agent:review) scan_comments "$repo" "$num"; [[ $CUNF == 0 ]] || { echo "  $proj #$num: the last patch is unfinished work: not reviewed"; continue; }; jb_project_busy "$proj" && continue; queue_job review "$proj" "$repo" "$num" "$title" "$(spec "$body")" "" "" "$CPATCH" "$CROUNDS" ;;
 				agent:changes) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:changes agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				agent:question) scan_comments "$repo" "$num"; [[ $CANSWERED == 1 ]] || { jb_delegates "$proj" && route_question "$proj" "$repo" "$num" "$title" "$body"; continue; }; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				# working but no job queued or taken (a restart lost it): rebuild the work job from the ticket
-				agent:working) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; echo "  $proj #$num: working without a job, recovered"; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
+				# (the first stop of a job at its limit starts the next job by itself, from the unfinished patch; the second in a row goes to the project manager, as a stuck review does)
+				agent:working) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue
+				   if (( CUNFN >= 2 )); then
+					   if jb_delegates "$proj"; then
+						   jb_comment "$repo" "$num" "<!-- agent-stuck -->
+The engineer stopped at its time or turn limit $CUNFN times in a row; the unfinished work is on the ticket. The project manager decides how this goes on: split the ticket, rewrite it, or what the engineer does next."
+						   jb_setlabel "$repo" "$num" agent:working agent:question
+					   else jb_comment "$repo" "$num" "The engineer stopped at its time or turn limit $CUNFN times in a row. Marking this blocked for the owner."; jb_setlabel "$repo" "$num" agent:working agent:blocked; fi
+					   continue
+				   fi
+				   echo "  $proj #$num: working without a job, recovered"; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				*) jb_project_busy "$proj" && continue
 				   if ! who=$(jb_pick "$(jb_worker "$repo")" "$repo" "$ASSIGNEE"); then
 					   jb_comment "$repo" "$num" "No $(jb_worker "$repo") works on $repo in the organisation (the table). Marking this blocked for the owner."

@@ -657,18 +657,18 @@ fn st_job_snapshot() {
 	mcp_text "$(bytes b64 -f "$b")"
 	rm -f "$b"
 }
-mcp_tool job_done st_job_done --description "Hand back the result of a job you took. work: outcome committed (patch = git format-patch, one commit), question (text = one question for the owner), no-change or failed (text = why). review: outcome approve or changes (text = the review)." --role runner --role reviewer
+mcp_tool job_done st_job_done --description "Hand back the result of a job you took. work: outcome committed (patch = git format-patch, one commit), unfinished (the job was stopped at its limit: patch = what the files held then, text = why and what the tests last said; kept on the ticket, never reviewed or landed), question (text = one question for the owner), no-change or failed (text = why). review: outcome approve or changes (text = the review)." --role runner --role reviewer
 mcp_arg job_done id string --required --pattern '^[0-9]+[.][a-z0-9-]+[.][0-9]+$' --description "The job id"
 mcp_arg job_done secret string --required --pattern '^[0-9a-f]{32}$' --description "The job's secret, from job_next"
-mcp_arg job_done outcome string --required --enum committed,question,no-change,failed,approve,changes,planned,decided,answered --description "What came out (plan: planned or failed; decide: decided or failed; chat: answered or failed)"
+mcp_arg job_done outcome string --required --enum committed,unfinished,question,no-change,failed,approve,changes,planned,decided,answered --description "What came out (plan: planned or failed; decide: decided or failed; chat: answered or failed)"
 mcp_arg job_done about string --default other --enum what,other --description "work/question: what (the need or how to tell it is done: the product manager decides) or other (the project manager)"
 mcp_arg job_done text string --default "" --description "The question, the review, or why it failed"
-mcp_arg job_done patch string --default "" --description "work/committed: the patch"
+mcp_arg job_done patch string --default "" --description "work/committed or work/unfinished: the patch"
 mcp_arg job_done input_tokens integer --default 0 --min 0 --description "Tokens in (the part that was neither read from nor written to the cache)"
 mcp_arg job_done cache_read_input_tokens integer --default 0 --min 0 --description "Tokens in that were read from the cache"
 mcp_arg job_done cache_creation_input_tokens integer --default 0 --min 0 --description "Tokens in that were written to the cache"
 mcp_arg job_done output_tokens integer --default 0 --min 0 --description "Tokens out"
-mcp_arg job_done redone integer --default 0 --min 0 --max 1 --description "work/committed: 1 when the earlier patch no longer applied to main and the work was redone from main"
+mcp_arg job_done redone integer --default 0 --min 0 --max 1 --description "work/committed or work/unfinished: 1 when the earlier patch no longer applied to main and the work was redone from main"
 mcp_arg job_done turns integer --default 0 --min 0 --description "Turns"
 # a comment by the job's member, with its own token (the forge shows it as the author); the dispatcher's own notes and every label stay with its token
 st_say() { jb_as "${ST_JOB["member"]-}" || { jb_as_none; JB_RS=0; JB_RB=""; return 1; }; jb_comment "$@"; jb_as_none; }
@@ -687,13 +687,22 @@ fn st_job_done() {
 	# (not for chat: a chat answer is shown to the owner as written)
 	[[ $kind == chat ]] || text=$(st_defang "$text")
 	case "$kind:$out" in
-		work:committed)
-			[[ -n $patch ]] || { mcp_error "committed needs the patch"; return 0; }
+		work:committed|work:unfinished)
+			[[ -n $patch ]] || { mcp_error "$out needs the patch"; return 0; }
 			# the line the dispatcher reads back (scan_comments, CREDONE): this patch was a redo from main, so a second stale rework in a row blocks
 			redo=""
 			[[ ${MCP_ARGS["redone"]-0} == 1 ]] && redo=$'\n'$JB_REDONE_LINE
-			c="<!-- agent-patch -->
-Proposed change from the worker (a patch for main; nothing was pushed). Tokens: $tokens, ${MCP_ARGS["turns"]} turns. Waiting for the reviewer.$redo
+			if [[ $out == unfinished ]]; then
+				# unfinished work (the job hit its limit): kept like a patch, with the marker the dispatcher reads (scan_comments), and never sent to review: the label stays agent:working
+				c="<!-- agent-unfinished -->
+Unfinished work from the worker (stopped at its limit; not a proposed change: it is never reviewed or landed, the next job goes on from it). Tokens: $tokens, ${MCP_ARGS["turns"]} turns.
+
+$text$redo"
+			else
+				c="<!-- agent-patch -->
+Proposed change from the worker (a patch for main; nothing was pushed). Tokens: $tokens, ${MCP_ARGS["turns"]} turns. Waiting for the reviewer.$redo"
+			fi
+			c+="
 
 \`\`\`\`diff
 $patch
@@ -707,7 +716,7 @@ $patch
 				jb_api GET "/repos/$repo/issues/comments/${JB_J["id"]}"
 				[[ -n $JB_RB ]] || JB_RB="{}"
 				json parse JB_J "$JB_RB"
-				if [[ ${JB_J["body"]-} == "$c" && $(jb_patch_of "${JB_J["body"]-}") == "$patch" ]]; then jb_setlabel "$repo" "$num" agent:working agent:review
+				if [[ ${JB_J["body"]-} == "$c" && $(jb_patch_of "${JB_J["body"]-}") == "$patch" ]]; then [[ $out == unfinished ]] || jb_setlabel "$repo" "$num" agent:working agent:review
 				else jb_comment "$repo" "$num" "The change posted above does not read back exactly as the worker made it (damaged on the way). Marking this blocked; nothing will be landed from it."; jb_setlabel "$repo" "$num" agent:working agent:blocked; out=damaged; fi
 			fi ;;
 		work:question)

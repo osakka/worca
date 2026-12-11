@@ -945,6 +945,35 @@ dispatch
 json parse I < "$(qfile 364)"
 check "36 IT's findings reach the engineer with the answer" '[[ ${I["feedback"]} == *"IT (odin) wrote:"*"Bind EVP_PKEY_Q_keygen."*"lena (project-manager) decided:"* ]]' "${I["feedback"]-}"
 done_with 364
+
+# ---- 99. a job stopped at its limit keeps its work (docs/design.md, "A job that stops at its limit") ----
+# the turn limit and the time limit take the same path (stopped in agents/runner); the stand-in marker [[turns]] stops at the turn limit with a numbered line in test.txt
+issue 990 '[[turns]]' agent:ready owner
+dispatch; runner work
+check "99 the turn limit: the files are kept on the ticket as an unfinished patch, with why and what the tests last said" '[[ $(comments 990) == *"agent-unfinished"*"stopped at the turn limit of 5 turns"*"What the tests last said: the tests were not run"*"+turn 1"* ]]' "$(comments 990)"
+check "99 it is not a proposed change: no patch marker, not sent to review, not blocked, nothing landed" '[[ $(comments 990) != *"agent-patch"* ]] && has_label 990 agent:working && ! has_label 990 agent:review && ! has_label 990 agent:blocked && [[ $(state 990) == open && $(git -C "$T/forge/o/r.git" show main:test.txt) != *turn* ]]' "$(labels 990)"
+: > "$T/prompts.log"
+dispatch; runner work
+check "99 the first stop starts the next job by itself, told: unfinished work, and what the tests last said" '[[ $(< "$T/prompts.log") == *"THIS IS UNFINISHED WORK"*"the job before stopped at its limit"*"What the tests last said"* ]]' "$(< "$T/prompts.log")"
+check "99 the next job started from the unfinished files (the same path as a rework): its own patch holds line 2 after line 1" '[[ $(comments 990) == *"+turn 2"* ]]' "$(comments 990)"
+dispatch
+check "99 the second stop in a row goes to the project manager as a stuck question, not blocked, not to the owner, and no work job is queued" 'has_label 990 agent:question && ! has_label 990 agent:blocked && ! has_label 990 agent:owner && [[ $(comments 990) == *"agent-stuck"*"2 times in a row"* && -z $(qfile 990) ]]' "$(labels 990)"
+dispatch
+check "99 the project manager is asked to split or decide" '[[ $(djob 990) == lena ]]' "$(comments 990)"
+check "99 the unfinished work was never reviewed or landed" '[[ $(comments 990) != *"agent-review"* && $(state 990) == open && $(git -C "$T/forge/o/r.git" show main:test.txt) != *turn* ]]'
+rm -f "$T"/jobs/queued/*.sandbox.990.json
+done_with 990
+# no changed files: as before (failed, blocked)
+issue 991 '[[turns]] [[nochange]]' agent:ready owner
+dispatch; runner work
+check "99 no changed files at the turn limit: blocked as before, no unfinished patch" 'has_label 991 agent:blocked && [[ $(comments 991) == *"turn limit"* && $(comments 991) != *"agent-unfinished"* ]]' "$(comments 991)"
+done_with 991
+if [[ $quick == 0 ]]; then
+	issue 993 '[[sleepwrite]]' agent:ready owner
+	dispatch; runner work
+	check "99 the time limit: the files are kept as an unfinished patch, the ticket still working" '[[ $(comments 993) == *"agent-unfinished"*"stopped at the time limit of 1 minutes"*"+partial"* ]] && has_label 993 agent:working && ! has_label 993 agent:blocked' "$(comments 993)"
+	done_with 993
+fi
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
 # ---- 37. a product worked by a maintainer (the site's own repository): the maintainer builds, QA reviews; its jobs run only on a
@@ -1609,6 +1638,11 @@ check "73 the review job was given ticket_open" 'contains "$T/calls.log" "mcp__s
 issue 393 '[[delete]]' agent:ready owner
 rounds 1
 check "70 a tracked file deleted in the checkout: the patch carries the deletion and main no longer has the file" '[[ $(state 393) == closed ]] && ! git -C "$T/forge/o/r.git" cat-file -e main:README.md 2> /dev/null' "$(comments 393)"
+# (#99) the time left: in the last 5 minutes (here always: the limit is 1 minute) the test box answer to a work job says so, and the unfinished patch says what the tests last said
+issue 992 '[[turns]] [[boxwarn]]' agent:ready owner
+dispatch; runner work
+check "99 the engineer is told that time is nearly up in the box answer, and the unfinished patch carries what the tests last said" '[[ $(comments 992) == *"What the tests last said: echo hi"*"TIME IS NEARLY UP"* ]]' "$(comments 992)"
+done_with 992
 copy "$T/projects.keep" "$T/projects.json"
 
 # ---- 40. test pools (#30): a run goes to a free box of its project's own pool, never another pool's; all busy: it waits, up to a limit ----

@@ -1,6 +1,6 @@
 #!/usr/bin/hibr
 # stand-in-claude: answers like `claude -p ... --output-format json` for the agents' tests, without a model. What it does is chosen by a marker in the prompt
-# (the ticket body): [[change]] writes test.txt, [[delete]] deletes README.md, any prompt with FEEDBACK writes test.txt (an answer or a rework), [[nochange]] changes nothing, [[question]] asks, [[sleep]] runs past any limit,
+# (the ticket body): [[change]] writes test.txt, [[delete]] deletes README.md, any prompt with FEEDBACK writes test.txt (an answer or a rework), [[nochange]] changes nothing, [[question]] asks, [[sleep]] runs past any limit ([[sleepwrite]]: after writing test.txt), [[turns]] stops at the turn limit (see its case),
 # a chat prompt (docs/design.md, "Talking with the assistant") is answered from the facts in it. [[hook]] tries every way to make git run a program (hooks, the git data beside the folder, the user's git config): the runner must never run it. [[bytes]] writes files a lander may alter. A review prompt with [[review-smuggle]] approves with a patch marker and a patch hidden in its text. [[question-marker]] asks a question that quotes an answer marker; [[change-marker]] writes a line that quotes one. [[crash]] exits 3 with only an error message.
 # unless the prompt holds [[review-changes]].
 strict
@@ -56,6 +56,16 @@ if [[ $prompt == *"VERDICT: APPROVE"* && $prompt == *"or"*"VERDICT: CHANGES"* ]]
 	elif [[ $prompt == *"[[review-changes]]"* ]]; then res=$'The change needs a test.\n\nVERDICT: CHANGES'; else res=$'Checked.\n\nVERDICT: APPROVE'; fi
 else
 	case $prompt in
+		*"[[turns]]"*)
+			# stopped at the turn limit (below, the result says so as the real claude does): with a numbered line in test.txt, so a job that started from the earlier work shows it;
+			# [[nochange]] writes nothing; [[boxwarn]] also runs a command in the test box and writes its answer into test.txt
+			if [[ $prompt != *"[[nochange]]"* ]]; then
+				bn=0
+				if [[ -r test.txt ]]; then while IFS= read -r la; do if [[ $la == "turn "* ]]; then bn=$((bn + 1)); fi; done < test.txt; fi
+				printf 'turn %s\n' $((bn + 1)) >> test.txt
+			fi
+			if [[ $prompt == *"[[boxwarn]]"* ]]; then printf 'box: %s\n' "$(box_run 'echo hi')" >> test.txt; fi ;;
+		*"[[sleepwrite]]"*) printf 'partial\n' >> test.txt; sleepms 600000 ;;
 		*"[[sleep]]"*) sleepms 600000 ;;
 		*"[[crash]]"*) echo "stand-in: crashed on purpose" >&2; exit 3 ;;
 		*"YOU ARE ANSWERING THE OWNER IN CHAT"*)
@@ -106,4 +116,5 @@ declare -gA J
 if [[ $prompt == *"[[cache]]"* ]]; then json parse J '{"type":"result","session_id":"stand-in","num_turns":1,"usage":{"input_tokens":1,"cache_read_input_tokens":30,"cache_creation_input_tokens":400,"output_tokens":2}}'
 else json parse J '{"type":"result","session_id":"stand-in","num_turns":1,"usage":{"input_tokens":1,"output_tokens":2}}'; fi
 json set J .result "$res" -s
+[[ $prompt != *"[[turns]]"* ]] || json set J .subtype error_max_turns -s
 json emit J

@@ -164,6 +164,23 @@ handed back within its time limit plus 10 minutes, `requeue_stale` in the dispat
 - A job that is not held (it was already handed in, or lost and queued again) is not an error for `job_release`: the answer says "nothing to release".
 - Counted in `agent_job_outcome` as `outcome=released`.
 
+## A job that stops at its limit
+A work job that Claude does not finish, at the job's time limit (`job_minutes`, 45) or at its turn limit (`max_turns`), never loses its work. In `agents/runner`
+(`workjob`, then `stopped`) the files as they are become one patch, like a committed one, and go back through the one `hand_back` and `job_done` path with the
+outcome `unfinished` and the text: why it stopped, and what the tests last said (the last test box run of the job).
+- **Kept, never used as a change.** site-tools posts it on the ticket under the marker `<!-- agent-unfinished -->`, as the engineer. The label stays `agent:working`: it
+  is never sent to review, and the dispatcher never lands it (`CUNF` in `scan_comments`; a review or a landing is refused while the last patch is unfinished). A
+  patch from a later job replaces it.
+- **The next job goes on from it.** The dispatcher gives it to the next work job as `prev_patch`, the same field and the same path as a rework, with the stop text as
+  feedback and `unfinished: 1`; the runner tells the engineer it is unfinished work and what the tests last said.
+- **The first stop starts the next job by itself** (the ticket is `agent:working` with no job, which the dispatcher already recovers). **The second stop in a row**
+  (`CUNFN`) is a stuck question for the project manager (`<!-- agent-stuck -->`, as for review rounds that ran out: split, rewrite or decide), never the owner; without
+  delegation it is blocked. A new patch, a pick-up note or a manager's answer starts the count again.
+- **No changed files:** as before, the job fails ("stopped at the time limit") and the ticket is blocked. A secret in the patch is handled as for any patch, by the same
+  `job_done` path (it has no second one).
+- **A warning.** In the last 5 minutes of a work job, the answer of its test box run (the run tool) ends with "TIME IS NEARLY UP": leave the files in a good state and
+  post a note on the ticket saying what is left. The job prompt also states its limits. A job without the test box has no such channel and is only told in the prompt.
+
 ## Talking with a member in chat
 The owner writes to any member (Mira, Leif, ...) in any room the members are in, by naming the member, or in a direct room with that member
 by writing anything. The member answers there, from its own chat account: in a direct room as an ordinary message (in the thread only when the owner
