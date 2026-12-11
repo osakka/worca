@@ -308,7 +308,8 @@ while true; do
 	if ! call job_next "{\"tier\":\"${RUNNER_TIER-product}\"}" 30 || [[ $out == none ]]; then
 		[[ $out == none ]] || echo "runner: $out"
 		[[ $once == 1 ]] && break
-		sleepms 20000
+		# asks again every 2 seconds: a chat message is taken within 5 seconds by the runner kept free for it (docs/design.md, "How runners are shared")
+		sleepms 2000
 		continue
 	fi
 	json parse JOB "$out"

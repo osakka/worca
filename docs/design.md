@@ -121,6 +121,18 @@ sits in every room (the owner can also start any member there by name, see "Talk
 The owner also talks with staff directly: a private room with each member, rooms with a few members the owner picks, and one room
 with everyone. What a member should take from such a talk becomes a written change, never something it quietly remembers (see Memory).
 
+## How runners are shared
+Chat and ticket work use the same runners and the same queue; `st_job_next` in `agents/site-tools.hibr` is the one place that chooses (no second queue).
+- **Chat first.** A runner asked for a job takes a waiting chat job before any other job, oldest first. A member answers one chat job at a time, but two members
+  can answer at once when a runner is free for each.
+- **One runner kept for chat.** `chat_runners` in `projects.json` (default 1) is how many runners are never taken by ticket work. A runner takes a work, plan or decide
+  job only while fewer than `max_concurrent` − `chat_runners` − (the `maintainer_runners`) of those jobs are running, so with every other runner busy one
+  runner is still free for chat. The maintainer runner is not counted and not held back; it takes no chat job. A runner key is one runner, so the number of
+  runner keys must be `max_concurrent`; the check is made when a runner asks, by counting the taken jobs.
+- **Within 5 seconds.** An idle runner asks again every 2 seconds, and the chat loop queues a message within 2 seconds, so the free runner has it within 5.
+- **A late message is counted.** A chat job taken more than 30 seconds after it was queued is counted in `worca_chat_waited{member}` (shown on the board, the
+  Grafana dashboard, as "Chat that waited over 30 s, in all, by member").
+
 ## When a runner stops
 A release restarts the runners. A job a runner holds is never lost by that, and it never costs a try (a try is counted only when a job is lost: taken and not
 handed back within its time limit plus 10 minutes, `requeue_stale` in the dispatcher). This holds for every kind of job: work, review, plan, decide and chat.
@@ -336,6 +348,7 @@ Chat:
 
 - `worca_chat_events{room_kind,addressed}` (counter; series `worca_chat_events_total`): each event chat pushed to the receiver (agents/chat-receiver) with the right token, by the kind of room (direct or shared) and whether it was addressed to a member (true or false); a repeated transaction is not counted again
 - `worca_chat_read_failures{part}` (counter; series `worca_chat_read_failures_total`): each read of a room as a member that failed (agents/dispatch), by part (state, messages or event); the log line says which room and the status
+- `worca_chat_waited{member}` (counter; series `worca_chat_waited_total`): each chat message that waited more than 30 seconds in the queue for a runner (docs/design.md, "How runners are shared")
 <!-- metrics:end -->
 
 ## Every system through MCP

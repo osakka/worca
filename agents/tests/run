@@ -882,7 +882,10 @@ copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
 v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"max":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 (umask 077; printf 'member-token-max\n' > "$T/members/max.forge.token"; bytes rand 16 > "$T/tokens/runner.ops")
-v=$(< "$T/projects.keep") f='{"forge":' r='{"maintainer_runners":["ops"],"forge":'
+# the maintainer runner is one of max_concurrent, and one runner is kept for chat (#82): 3 runners leave one for the engineer's jobs
+v=$(< "$T/projects.keep") f='"max_concurrent":2' r='"max_concurrent":3'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.ops"
+v=$(< "$T/projects.ops") f='{"forge":' r='{"maintainer_runners":["ops"],"forge":'
 v=${v/"$f"/"$r"} f='"owner_lands":false}' r='"owner_lands":false,"worker":"maintainer"}'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 opsrunner() { RUNNER_TIER=maintainer RUNNER_GUIDES=${GUIDES_OVERRIDE:-$T/guides.json} RUNNER_KEY_FILE=$T/tokens/runner.ops RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$T/work-o CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1; }
@@ -899,7 +902,7 @@ dispatch; runner review; dispatch
 check "37 the maintainer posts the patch as itself, QA reviews it, and it lands" '[[ $(author_of 370 "<!-- agent-patch -->") == max && $(author_of 370 "<!-- agent-review -->") == greta && $(state 370) == closed ]]' "$(comments 370)"
 check "37 the extra MCP config is not left behind" '! nonempty "$T/work-o" || [[ -z $(for f in "$T"/work-o/*.mcp.json; do [[ -e $f ]] && echo "$f"; done) ]]'
 # an engineer's job never goes to the maintainer runner
-v=$(< "$T/projects.keep") f='{"forge":' r='{"maintainer_runners":["ops"],"forge":'
+v=$(< "$T/projects.ops") f='{"forge":' r='{"maintainer_runners":["ops"],"forge":'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"max":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
@@ -924,7 +927,7 @@ for f in "$T"/guides/roles/*.md; do v=$(< "$f"); printf '%s\n' "$v" > "$T/gdraft
 v=$(< "$T/guides/roles/maintainer.md"); printf '%s\n' "<!-- DRAFT: not yet" "$v" > "$T/gdraft/roles/maintainer.md"
 printf '%s\n' "MANIFESTO-MARK: tickets are the work." > "$T/gdraft/manifesto.md"
 "$HIBR" "$here/../org/guides" "$here/../org/example.json" "$T/notes" "$T/gdraft" > "$T/guides-draft.json"
-v=$(< "$T/projects.keep") f='{"forge":' r='{"maintainer_runners":["ops"],"forge":'
+v=$(< "$T/projects.ops") f='{"forge":' r='{"maintainer_runners":["ops"],"forge":'
 v=${v/"$f"/"$r"} f='"owner_lands":false}' r='"owner_lands":false,"worker":"maintainer"}'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 issue 373 '[[change]]' agent:ready owner
@@ -1691,6 +1694,97 @@ P78=1
 done_with 784
 copy "$T/projects.keep78" "$T/projects.json"
 copy "$T/table.keep78" "$T/table.json"
+
+# ---- 82. chat never waits behind ticket work: a waiting chat job goes first, one runner is kept for chat (projects.json chat_runners, default 1; max_concurrent here is 2), two members answer at once ----
+declare -g now82 k1 k2 k3 m82 l82 t82
+copy "$T/table.json" "$T/table.keep82"; copy "$T/projects.json" "$T/projects.keep82"
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"mira":{"role":"assistant","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"leif":{"role":"project-manager","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+mk82() { printf '{"id":"%s","kind":"chat","member":"%s","project":"chat","repo":"","number":%s,"title":"chat","room":"%s","event":"e82","message":"hi","stamp":"1","body":"nothing","role":"assistant","chat_max_turns":5,"job_minutes":5,"attempts":0}\n' "$1" "$2" "$3" "$R7" > "$T/jobs/queued/$1.json"; }
+free82() { local g; for g in "$T"/jobs/taken/*.json "$T"/tokens/member.*~*; do [[ -e $g ]] && rm -f "$g"; done; }
+# chat first: the chat job is newer than the work job, and is still taken before it
+issue 821 '[[change]]' agent:ready owner
+dispatch
+now82=${EPOCHREALTIME%.*}
+mk82 "$(( now82 + 5 )).chat.8201" mira 8201
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" job_next '{}'
+json parse JOB "$t"
+k1=${JOB["kind"]}
+t := mcpc_text "$h" job_next '{}'
+json parse JOB "$t"
+k2=${JOB["kind"]}
+mcpc_close "$h"
+check "82 2 a waiting chat job is taken before an older work job, and the work job is taken after it" '[[ $k1 == chat && $k2 == work ]]' "$k1 $k2"
+free82
+done_with 821
+# two members answer at the same time, and a message that waited over 30 seconds is counted
+now82=${EPOCHREALTIME%.*}
+mk82 "$(( now82 - 60 )).chat.8202" mira 8202
+mk82 "$now82.chat.8203" leif 8203
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" job_next '{}'
+json parse JOB "$t"
+m82=${JOB["member"]}
+t := mcpc_text "$h" job_next '{}'
+json parse JOB "$t"
+l82=${JOB["member"]}
+mcpc_close "$h"
+check "82 3 two members are taken at once, each with its own chat job" '[[ $m82 == mira && $l82 == leif && $(cjobs) == 2 ]]' "$m82 $l82"
+check "82 4 the message that waited 60 seconds is counted for its member, the fresh one is not" 'contains "$T/jobs/metrics.log" "worca_chat_waited{member=\"mira\"} 1" && ! contains "$T/jobs/metrics.log" "worca_chat_waited{member=\"leif\"}"'
+free82
+# every runner but the kept one is busy (chat_runners 2 of 2 leaves none for tickets): ticket work waits, chat is taken at once
+v=$(< "$T/projects.keep82") f='{"forge":' r='{"chat_runners":2,"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+issue 822 '[[change]]' agent:ready owner
+dispatch
+mk82 "${EPOCHREALTIME%.*}.chat.8204" mira 8204
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" job_next '{}'
+json parse JOB "$t"
+k3=${JOB["kind"]}
+t82=none
+t := mcpc_text "$h" job_next '{}'
+t82=$t
+mcpc_close "$h"
+check "82 1 with no runner left for tickets the chat job is taken and the work job stays queued" '[[ $k3 == chat && $t82 == none && -n $(qfile 822) ]]' "$k3 $t82"
+free82
+done_with 822
+copy "$T/projects.keep82" "$T/projects.json"
+# the cap itself: 3 runners, one for the maintainer (ops), one kept for chat (the default), so one is left for ticket work.
+# Taken chat, review and maintainer jobs are not counted; a taken work job fills the one slot.
+v=$(< "$T/projects.keep82") f='"max_concurrent":2' r='"max_concurrent":3'
+v=${v/"$f"/"$r"}
+f='{"forge":' r='{"maintainer_runners":["ops"],"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+tk82() { printf '{"id":"%s","kind":"%s","taker":"%s","secret":"s"}\n' "$1" "$2" "$3" > "$T/jobs/taken/$1@1.json"; }
+issue 823 '[[change]]' agent:ready owner
+dispatch
+now82=${EPOCHREALTIME%.*}
+copy "$(qfile 823)" "$T/jobs/stash82.json"
+tk82 "$now82.noise.8301" chat runner.r1
+tk82 "$now82.noise.8302" review reviewer.rv
+tk82 "$now82.noise.8303" work runner.ops
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" job_next '{}'
+json parse JOB "$t"
+k1=${JOB["kind"]}
+check "82 5 taken chat, review and maintainer jobs are not counted: the work job is taken" '[[ $k1 == work ]]' "$k1"
+# the work job just taken fills the one slot: the next work job waits, and a chat job is still taken at once
+copy "$T/jobs/stash82.json" "$T/jobs/queued/$now82.sandbox.8304.json"
+mk82 "$now82.chat.8305" mira 8305
+t := mcpc_text "$h" job_next '{}'
+json parse JOB "$t"
+k2=${JOB["kind"]}
+t := mcpc_text "$h" job_next '{}'
+t82=$t
+mcpc_close "$h"
+check "82 6 with the ticket slot taken a new work job stays queued and a chat job is still taken" '[[ $k2 == chat && $t82 == none && -e $T/jobs/queued/$now82.sandbox.8304.json ]]' "$k2 $t82"
+free82
+rm -f "$T/jobs/queued/$now82.sandbox.8304.json" "$T/jobs/stash82.json"
+done_with 823
+copy "$T/projects.keep82" "$T/projects.json"
+copy "$T/table.keep82" "$T/table.json"
 
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'

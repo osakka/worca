@@ -93,7 +93,10 @@
       {"name": "worca_chat_events", "type": "counter", "labels": ["room_kind", "addressed"],
        "meaning": "each event chat pushed to the receiver (agents/chat-receiver) with the right token, by the kind of room (direct or shared) and whether it was addressed to a member (true or false); a repeated transaction is not counted again"},
       {"name": "worca_chat_read_failures", "type": "counter", "labels": ["part"],
-       "meaning": "each read of a room as a member that failed (agents/dispatch), by part (state, messages or event); the log line says which room and the status"}
+       "meaning": "each read of a room as a member that failed (agents/dispatch), by part (state, messages or event); the log line says which room and the status"},
+      {"name": "worca_chat_waited", "type": "counter", "labels": ["member"],
+       "meaning": "each chat message that waited more than 30 seconds in the queue for a runner (docs/design.md, \"How runners are shared\")",
+       "summaries": [{"title": "Chat that waited over 30 s, in all, by member", "show": "total", "by": "member"}]}
     ]}
   ]
 }
