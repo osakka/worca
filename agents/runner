@@ -14,7 +14,7 @@
 strict
 need sys
 need bytes
-declare -g jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind proj num title dir gd secret mins raw rc crc=0 out snap held="" cpid="" stopping=0 deadline=0 LASTTEST="" PATCH=""
+declare -g hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind proj num title dir gd secret mins raw rc crc=0 out snap held="" cpid="" stopping=0 deadline=0 LASTTEST="" PATCH=""
 # Claude's MCP options, as an ARRAY (hibr does not split an unquoted string into arguments)
 declare -ga MCPA
 declare -gA JOB J A G RA
@@ -72,6 +72,7 @@ release() {
 	json parse RA '{}'
 	json set RA .reason stopped -s
 	[[ -z ${1-} ]] || { json set RA .id "$1" -s; json set RA .secret "$secret" -s; }
+	[[ ${2-0} == 1 ]] && json set RA .files_lost 1 -n
 	until call job_release "$(json emit RA)" 30; do echo "runner: job_release: $out"; sleepms 2000; done
 	echo "runner: handed back ${1:-the jobs held from before}: $out"
 }
@@ -79,9 +80,24 @@ release() {
 on_term() {
 	(( stopping )) && return
 	stopping=1
+	local mr=1 lost=0 stopdl=$((${EPOCHREALTIME%.*} + ${RUNNER_STOP_SECONDS:-8} )) left
 	echo "runner: stopped${held:+: handing back $held}"
 	[[ -z $cpid ]] || { kill -TERM -"$cpid" 2> /dev/null; sleepms 300; kill -KILL -"$cpid" 2> /dev/null; }
-	[[ -z $held ]] || release "$held"
+	# a work job first hands in its changed files as an unfinished patch (the same hand_back and job_done as a stop at the limit), within the time the platform
+	# gives a stopping container (RUNNER_STOP_SECONDS, default 8: under the 10 seconds of a default container stop), tried again every second while site-tools
+	# may be restarting. Not handed in in time: the job is given back without the files, and site-tools says so on the ticket (files_lost).
+	if [[ -n $held && $kind == work && -n $snap && -d $dir ]]; then
+		make_patch; mr=$?
+		if (( mr == 0 )); then
+			while [[ -n $held ]] && (( (left = stopdl -${EPOCHREALTIME%.*}) > 0 )); do
+				hbwait=$left
+				hand_back unfinished "the runner was restarted"$'\n\n'"What the tests last said: ${LASTTEST:-the tests were not run}" "$PATCH"
+				[[ -z $held ]] || sleepms 1000
+			done
+		fi
+		(( mr == 1 )) || lost=1
+	fi
+	[[ -z $held ]] || release "$held" "$lost"
 	exit 0
 }
 trap on_term TERM
@@ -175,8 +191,10 @@ hand_back() {
 	json set A .turns "${J["num_turns"]-0}" -n
 	[[ $1 == question ]] && json set A .about "$ABOUT" -s
 	[[ ($1 == committed || $1 == unfinished) && $REDONE == 1 ]] && json set A .redone 1 -n
+	# a work job handed in by a stopping runner (on_term): not a stop at the limit
+	[[ $1 == unfinished && $stopping == 1 ]] && json set A .restarted 1 -n
 	# handed in: the job is no longer held (when the call fails, a stop or the next start hands it back)
-	if call job_done "$(json emit A)" 120; then held=""; else echo "runner: job_done for $id: $out"; fi
+	if call job_done "$(json emit A)" "$hbwait"; then held=""; else echo "runner: job_done for $id: $out"; fi
 	echo "runner: $id $kind -> $1"
 }
 review() {
@@ -340,7 +358,7 @@ workjob() {
 		else stale=1 REDONE=1; fi
 	fi
 	repo_down
-	if [[ $stale == 0 && $amend == 1 && ${JOB["unfinished"]-0} == 1 ]]; then extra=$'\n\nTHIS IS UNFINISHED WORK: the job before you was stopped at its limit, and what it had done is already in the files here. Go on from there and finish the ticket. What it left and what the tests last said is in the text below. Keep the files in a good state as you go.'
+	if [[ $stale == 0 && $amend == 1 && ${JOB["unfinished"]-0} == 1 ]]; then extra=$'\n\nTHIS IS UNFINISHED WORK: the job before you was stopped (at its limit, or its runner was restarted), and what it had done is already in the files here. Go on from there and finish the ticket. What it left and what the tests last said is in the text below. Keep the files in a good state as you go.'
 	elif [[ $stale == 1 ]]; then extra=$'\n\nTHIS IS A REWORK, BUT main has moved on: your earlier change no longer applies, so it is not in the files here. Do the ticket again from the files as they are now, and address the feedback below (if any). The earlier patch is given after the feedback as reference only: what was done before.'
 	elif [[ -n ${JOB["feedback"]-} ]]; then
 		if [[ $amend == 1 ]]; then extra=$'\n\nTHIS IS A REWORK. Your earlier change is already in the files here. The feedback on it is below: change the files to address it.'

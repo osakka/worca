@@ -158,6 +158,14 @@ handed back within its time limit plus 10 minutes, `requeue_stale` in the dispat
 - **SIGTERM** (the platform's stop): the runner stops Claude and everything it started, then calls site-tools `job_release` for its job (reason `stopped`) and leaves.
   The job goes back to `queued/` at once, as it was (a chat job with its message): its secret and member key are revoked, nothing is posted, `attempts` is not
   raised, and the ticket's label stays. The next dispatcher pass sees it queued, and a runner takes it again. A chat message is answered once, after that.
+- **A work job with changed files hands them in first** (#114). Before `job_release`, `on_term` makes the patch as for a stop at the limit (`make_patch`) and hands it
+  in through the same `hand_back` and `job_done` (outcome `unfinished`, `restarted` 1, text "the runner was restarted"): the next job goes on from it and is told the
+  runner was restarted. This is not a stop at the limit: site-tools writes `JB_RESTART_LINE` before the diff and the dispatcher does not count such a comment in `CUNFN`
+  (no stuck question). It is not a try either (`attempts` is raised only by a lost job). No changed files, or a review, plan, decide or chat job: as before, only `job_release`.
+- **The time for it.** The platform's stop time is not set in this repository (no container configuration here); the runner assumes the usual 10 seconds and spends at
+  most `RUNNER_STOP_SECONDS` (default 8) on it, trying `job_done` again every second while site-tools may be restarting. When that is not enough, the job is given back
+  without the files (`job_release` with `files_lost`), as before, and site-tools says on the ticket that the work was lost: never silent. If the platform kills the
+  runner before even that is answered, nothing can be said; the next start gives the job back without a note.
 - **site-tools away** (it restarts in the same release): the runner tries `job_release` again every 2 seconds until it is answered or the platform kills it.
 - **SIGKILL, or a runner that could not hand back**: the job stays taken. When a runner starts, before it takes any job, it calls `job_release` with no job named,
   which hands back every job its own key still holds. A runner key is one runner, so this is only ever its own earlier job.

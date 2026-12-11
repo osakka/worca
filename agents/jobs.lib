@@ -176,6 +176,9 @@ jb_comment() {
 jb_patch_of() { local s=${1#*\`\`\`\`diff$'\n'}; echo "${s%$'\n'\`\`\`\`*}"; }
 # the one line a redone patch carries (site-tools writes it before the diff; dispatch reads it back, scan_comments: a second stale rework in a row blocks)
 JB_REDONE_LINE="Redone from the new main: the earlier patch no longer applied."
+# the one line an unfinished patch carries when the runner was restarted (not stopped at its limit): site-tools writes it before the diff; dispatch reads it back
+# (scan_comments: such a stop is not counted towards the second stop in a row)
+JB_RESTART_LINE="The runner was restarted (a release), not stopped at its limit."
 
 # enqueue: writes queued/<id>.json from the fields in the assoc JB_O (built by the caller)
 jb_enqueue() {

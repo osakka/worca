@@ -304,7 +304,9 @@ $cb
 			# (only the text before the diff counts: a diff carrying the line is not the marker)
 			cbhead=${cb%%\`\`\`\`diff*}
 			# unfinished work: its text (why it stopped, what the tests last said) is what the next job is told; a patch of its own ends the count
-			if [[ $cb == "<!-- agent-unfinished -->"* ]]; then CUNF=1 CUNFN=$((CUNFN + 1)) CFEED="--- the job before stopped at its limit; its work is unfinished and is in the files:${cbhead#"<!-- agent-unfinished -->"}
+			if [[ $cb == "<!-- agent-unfinished -->"* && $cbhead == *$'\n'"$JB_RESTART_LINE"* ]]; then CUNF=1 CFEED="--- the runner was restarted during the job before; its work is unfinished and is in the files:${cbhead#"<!-- agent-unfinished -->"}
+"
+				elif [[ $cb == "<!-- agent-unfinished -->"* ]]; then CUNF=1 CUNFN=$((CUNFN + 1)) CFEED="--- the job before stopped at its limit; its work is unfinished and is in the files:${cbhead#"<!-- agent-unfinished -->"}
 "
 			else CUNF=0 CUNFN=0; fi
 			if [[ $cbhead == *$'\n'"$JB_REDONE_LINE"$'\n\n'* ]]; then CREDONE=1; else CREDONE=0; fi

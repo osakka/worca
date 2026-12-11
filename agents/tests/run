@@ -2069,7 +2069,7 @@ rounds 3
 tfile() { local f; for f in "$T"/jobs/taken/*.sandbox.$1@*.json; do [[ -e $f ]] && echo "$f"; done; }
 declare -g RP n0 t0 t1 ok78 w78
 # a runner in the background, to be sent SIGTERM
-runner_bg() { RUNNER_MCP_BIN=$MCPBIN RUNNER_GUIDES=$T/guides.json RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + ${P78:-1}))/mcp RUNNER_WORK=$T/work-r CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1 & RP=$!; }
+runner_bg() { RUNNER_MCP_BIN=$MCPBIN RUNNER_GUIDES=$T/guides.json RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + ${P78:-1}))/mcp RUNNER_WORK=$T/work-r CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home RUNNER_STOP_SECONDS=${STOP78:-8} PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1 & RP=$!; }
 # 1. SIGTERM while Claude works: the job is queued again within seconds, with no try counted, its secret and member key gone, the ticket not blocked
 issue 781 '[[sleep]]' agent:ready owner
 dispatch
@@ -2164,6 +2164,45 @@ check "78 site-tools back: the runner handed the job back and ended, no try coun
 kill "$S78"; wait "$S78" 2> /dev/null
 P78=1
 done_with 784
+# 5. (#114) SIGTERM in a work job with changed files: the files go back as an unfinished patch (the same job_done path), then the job; it is not a stop at the limit, so two in a row are no stuck question
+term78() {
+	n0=$(wc_lines "$T/calls.log")
+	runner_bg
+	for ((i = 0; i < 100; i++)); do (( $(wc_lines "$T/calls.log") > n0 )) && break; sleepms 200; done
+	sleepms 1500
+	kill -TERM "$RP"
+	for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+}
+issue 785 '[[sleepwrite]]' agent:ready owner
+dispatch
+term78
+check "114 SIGTERM with changed files: the files are on the ticket as unfinished work, the runner was restarted, not blocked" '[[ $(comments 785) == *"agent-unfinished"*"the runner was restarted"*"+partial"* && $(comments 785) != *"agent-patch"* ]] && has_label 785 agent:working && ! has_label 785 agent:blocked && [[ -z $(tfile 785) ]]' "$(comments 785)"
+check "114 it was not a try" '[[ $(comments 785) != *"could not hand in"* ]] && contains "$T/runner.log" "runner: stopped: handing back"'
+dispatch
+term78
+dispatch
+json parse I < "$(qfile 785)"
+check "114 two restarts in a row are no stop at the limit: no stuck question, the next job starts from the files and is told the runner was restarted" '[[ $(comments 785) != *"agent-stuck"* && ${I["unfinished"]} == 1 && ${I["attempts"]} == 0 && ${I["feedback"]} == *"the runner was restarted"* && -n ${I["prev_patch"]-} ]] && ! has_label 785 agent:question' "$(comments 785)"
+done_with 785
+# no changed files ([[sleep]] writes nothing): as before, handed back and nothing posted (case 1 above)
+# 6. site-tools is away for longer than the stop time: the job is handed back without the files, and the ticket says so
+issue 786 '[[sleepwrite]]' agent:ready owner
+dispatch
+P78=15 STOP78=3
+srv78
+runner_bg
+for ((i = 0; i < 100; i++)); do [[ -n $(tfile 786) ]] && break; sleepms 200; done
+sleepms 1500
+kill "$S78"; wait "$S78" 2> /dev/null
+kill -TERM "$RP"
+sleepms 6000
+srv78
+for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
+check "114 site-tools away past the stop time: the job is back without the files, and the ticket says the work was lost" '[[ $alive78 == 0 && -z $(tfile 786) && -n $(qfile 786) && $(comments 786) == *"could not hand in the unfinished files"* && $(comments 786) != *"agent-unfinished"* ]]' "$(comments 786)"
+kill "$S78"; wait "$S78" 2> /dev/null
+P78=1 STOP78=8
+done_with 786
 copy "$T/projects.keep78" "$T/projects.json"
 copy "$T/table.keep78" "$T/table.json"
 
