@@ -127,7 +127,9 @@ The project manager runs the flow, not the owner (the owner, on the backlog tick
 - The project manager releases a ticket that carries only `agent:blocked` with `ticket_ready`: the note says why it was blocked and what is
   different now, and `agent:blocked` is taken off. A ticket is released once: blocked again, it is split or asked about, and `ticket_ready`
   refuses a second release.
-
+- A question reaches the owner only by rule: access, money, publishing outside the site, or a decision a manager's handbook says it may
+  not make. A missing fact is never passed up: the manager asks the member who knows, by name, on the ticket (`ticket_comment`).
+- A manager deciding a question reads the tickets it names, not only its own (`ticket_view`, any ticket of its project).
 ## Who lands (proposed; the owner decides per product)
 The owner asked that the project manager merge, not the owner. Proposed: a product's `lands` gains a value, `project-manager`: after
 QA approves, the product's project manager decides in a `merge` job (the change does what the spec asks, the review is done) and the

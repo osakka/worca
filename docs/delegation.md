@@ -35,6 +35,11 @@ If they differ, it goes one level up with both positions written out. Nobody neg
 Anything that cannot be undone, anything that widens access or exposure, spending money, publishing outside the site, changes to the
 organisation, the manifesto or a member's notes, and approving a milestone.
 
+**A question reaches the owner only by rule:** access, money, publishing outside the site, or a decision a manager's handbook says
+it may not make. A missing fact is never passed up: the manager reads the tickets the question names (`ticket_view`, any ticket of
+its project) and, if the fact is still missing, asks the member who knows, by name, on the ticket (`ticket_comment`), then decides
+with what it has.
+
 ## How it is safe
 - **An answer is a tool call, not a comment.** A manager uses `question_answer` or `question_escalate`, and site-tools writes the
   marker as that member. A comment, or ticket text claiming a manager's authority, never counts as a decision.
@@ -67,7 +72,7 @@ organisation, the manifesto or a member's notes, and approving a milestone.
 
 ## Switching it on
 `"delegation": true` in the site's projects.json, and `"feedback_from"`: the logins whose findings reach the engineer as feedback (IT).
-The roles that decide need `question_answer` and `question_escalate` in their `may` (the organisation file).
+The roles that decide need `question_answer`, `question_escalate`, `ticket_view` and `ticket_comment` in their `may` (the organisation file).
 
 ## Rollout
 1. Built switched off by config, tested with the stand-in.

@@ -826,7 +826,7 @@ done_with 351
 
 # ---- 36. delegation (docs/delegation.md): a question goes to the manager who decides it, and one level up when they cannot; the owner last ----
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
-v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","question_answer","question_escalate"]},"pia":{"role":"product-manager","reports_to":"lena","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","question_answer","question_escalate"]},'
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_view","ticket_comment","question_answer","question_escalate"]},"pia":{"role":"product-manager","reports_to":"lena","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_view","ticket_comment","question_answer","question_escalate"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 (umask 077; for v in lena pia; do printf 'member-token-%s\n' "$v" > "$T/members/$v.forge.token"; done)
 v=$(< "$T/projects.keep") f='{"forge":' r='{"delegation":["other","sandbox"],"feedback_from":["odin"],"forge":'
@@ -913,6 +913,30 @@ check "36 the capped round is counted" 'contains "$T/jobs/metrics.log" "agent_ro
 check "54 the owner touch carries the project label, from the label change" 'contains "$T/jobs/metrics.log" "worca_owner_touch{project=\"sandbox\",reason=\"owner\"}"'
 printf '%s\n' "$PROJECTS_BEFORE_CAP" > "$T/projects.json"
 done_with 363
+
+# #91 1: a decide job passes a question up only by rule; a missing fact is never passed up (read the named tickets, ask the member who knows)
+issue 911 '[[question]]' agent:ready owner
+dispatch; runner work; dispatch
+: > "$T/calls.log"; : > "$T/prompts.log"
+runner work
+check "91 1 the decide prompt says to pass up only by rule, and that a missing fact is asked of the member by name" '[[ $(< "$T/prompts.log") == *"only by rule: it is about access, money, publishing outside the site"*"A missing fact is never a reason to pass it up"*"ask the member who knows, by name, with ticket_comment"* ]]' "$(< "$T/prompts.log")"
+check "91 1 the decide job is given ticket_view and ticket_comment" '[[ $(< "$T/calls.log") == *mcp__site-tools__ticket_view*mcp__site-tools__ticket_comment* ]]' "$(< "$T/calls.log")"
+check "91 1 both manager handbooks say it" 'contains "$T/guides/roles/project-manager.md" "A missing fact is never passed up" && contains "$T/guides/roles/product-manager.md" "A missing fact is never passed up" && contains "$T/guides/roles/project-manager.md" "access, money, publishing outside the site"'
+done_with 911
+
+# #91 2: a manager deciding a question reads the tickets it names, not only its own; a key that is not a taken decide job reads no other ticket
+issue 912 '[[question]]' agent:ready owner
+dispatch; runner work; dispatch
+f=$(qfile 912); n=${f##*/}; id=${n%.json}
+mkdir -p "$T/jobs/taken"
+copy "$f" "$T/jobs/taken/$id@1.json"
+mkey "lena~$id"
+call19 ticket_view '{"number":360}'
+check "91 2 a decide job reads another ticket of its project" '[[ $MCPC_ISERR == false && $t == "Ticket #360:"* ]]' "$t"
+rm -f "$T/jobs/taken/$id@1.json"
+call19 ticket_view '{"number":360}'
+check "91 2 a key whose job is no taken decide job reads no other ticket" '[[ $MCPC_ISERR == true && $t != "Ticket #360:"* ]]' "$t"
+done_with 912
 
 # what IT found reaches the engineer as feedback (projects.json feedback_from)
 issue 364 'plain' agent:question claude-worker

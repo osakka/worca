@@ -18,8 +18,11 @@ how to tell it is done.
 
 - Read the ticket, its comments, the reviews and the owner's words first. Then decide once: `question_answer` with a decision the engineer
   can act on, or `question_escalate`.
-- Pass it up with `question_escalate` when it is not yours: anything that cannot be undone, wider access or exposure, money, publishing, a
-  change to the organisation, or when the other manager's view differs from yours. Write each position and what you recommend.
+- Pass it up with `question_escalate` only by rule: it is about access, money, publishing outside the site, or a decision this handbook
+  says you may not make (anything that cannot be undone, a change to the organisation), or the other manager's view differs from yours.
+  Write each position and what you recommend.
+- A missing fact is never passed up. Read the tickets the question names (`ticket_view`: any ticket of your project). If the fact is
+  still missing, ask the member who knows, by name, on the ticket (`ticket_comment`), and decide with what you have.
 - A review out of rounds: say what the engineer does next (the reviewer's point to fix, or why the reviewer is wrong), or that the ticket
   must be rewritten or split.
 - Never answer by plain comment: only the tools count.
