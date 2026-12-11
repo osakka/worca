@@ -5,7 +5,8 @@
 # createRoom as !rN:chat.test. /sync returns every message after `since` (a line number in events.tsv) at once (no long poll). Flags a test sets: $MX_STATE/down (every call 503), $MX_STATE/expire (the next message call finds the token
 # expired, once). Every message lands as one JSON line in $MX_STATE/messages, and as "ROOM BODY-JSON" in $MX_STATE/by-room.
 # events.tsv lines: ROOM SENDER EVENT CONTENT-JSON [TYPE (default m.room.message)] [UNSIGNED-JSON]. For the approvals room:
-# $MX_STATE/state-rN is what GET /rooms/!rN/state returns; /context/EVENT and /messages?dir=f&from=LINE page through events.tsv, at
+# $MX_STATE/state-rN is what GET /rooms/!rN/state returns (with $MX_STATE/strict-members, state and /messages answer 403 to a user who has no m.room.member in it;
+# GET /rooms/!rN/event/EVENT returns one event of events.tsv); /context/EVENT and /messages?dir=f&from=LINE page through events.tsv, at
 # most $MX_STATE/page events a page (default 100); /messages?dir=b&limit=N gives the last N events of the room, newest first. Tokens are line numbers in events.tsv.
 # usage: stand-in-matrix PORT
 strict
@@ -54,7 +55,9 @@ handle() {
 	if [[ -s $ST/astoken && $auth == "Bearer $(< "$ST/astoken")" ]]; then
 		# the application service: the request is made as the ?user_id= given, with no login
 		a=${p#*user_id=}; a=${a%%&*}; a=${a//%40/@}; a=${a//%3A/:}; user=${a#@}; user=${user%%:*}
-		p=${p%%\?*}
+		# the query goes, except for a room's (its /messages has limit and dir); user_id is always the last parameter
+		p=${p%%"&user_id="*}; p=${p%%"?user_id="*}
+		[[ $p == /rooms/* ]] || p=${p%%\?*}
 	elif [[ -n $tok && $auth == "Bearer $tok" ]]; then :
 	else reply "401 Unauthorized" '{"errcode":"M_UNKNOWN_TOKEN"}'; return; fi
 	case "$m $p" in
@@ -109,12 +112,25 @@ handle() {
 			reply "200 OK" "{\"next_batch\":\"$k\",\"rooms\":{\"join\":{$out}}}" ;;
 		"GET /rooms/%21r"*"%3Achat.test/state")
 			a=${p#/rooms/%21}; a=${a%%%3A*}
+			if [[ -e $ST/strict-members && ( ! -s $ST/state-$a || $(< "$ST/state-$a") != *"\"state_key\":\"@$user:chat.test\""* ) ]]; then reply "403 Forbidden" '{"errcode":"M_FORBIDDEN","error":"not in the room"}'; return; fi
 			if [[ -s $ST/state-$a ]]; then reply "200 OK" "$(< "$ST/state-$a")"; else reply "403 Forbidden" '{"errcode":"M_FORBIDDEN"}'; fi ;;
+		"GET /rooms/%21r"*"%3Achat.test/event/"*)
+			# one event of the room, from events.tsv
+			local want r s e b t u room
+			a=${p#/rooms/%21}; a=${a%%%3A*}; room="!$a:chat.test"
+			want=${p#*/event/}; want=${want//%24/\$}
+			if [[ -e $ST/events.tsv ]]; then
+				while IFS=$'\t' read -r r s e b t u; do
+					[[ $r == "$room" && $e == "$want" ]] && { reply "200 OK" "$(evjson "$s" "$e" "$b" "$t" "$u")"; return; }
+				done < "$ST/events.tsv"
+			fi
+			reply "404 Not Found" '{"errcode":"M_NOT_FOUND"}' ;;
 		"GET /rooms/%21r"*"%3Achat.test/context/"*|"GET /rooms/%21r"*"%3Achat.test/messages?"*)
 			# one page of the room's events after an event (context) or after a line (messages)
 			local room want="" from=-1 q kv k=0 r s e b t u got=0 page=100 out="" ev="" last
 			a=${p#/rooms/%21}; a=${a%%%3A*}; room="!$a:chat.test"
 			[[ -s $ST/page ]] && read -r page < "$ST/page"
+				if [[ -e $ST/strict-members && ( ! -s $ST/state-$a || $(< "$ST/state-$a") != *"\"state_key\":\"@$user:chat.test\""* ) ]]; then reply "403 Forbidden" '{"errcode":"M_FORBIDDEN","error":"not in the room"}'; return; fi
 			if [[ $p == *"dir=b"* ]]; then
 				# backwards: the last `limit` events of the room, newest first (the end of the room's history)
 				local lim=10 j

@@ -9,7 +9,7 @@
 #   agent:approved (set by the reviewer step)    -> land the reviewed patch on main with git, exactly as written (no branch)
 # The project manager (a project in projects.json "pm"): a plan job on the project's backlog ticket; when it wakes: docs/delegation.md (Dispatcher).
 # One at a time per project: an idle pass starts nothing, and nothing the project manager does wakes it again.
-# The owner's talk to a member in chat (projects.json chat.talk, off unless true): a chat job for each member a message of the owner's is for, answered in the room by that member (talk, send_replies below).
+# The owner's talk to a member in chat (projects.json chat.talk, off unless true): a chat job for each member a message of the owner's is for, answered in the room by that member (talk, send_replies below), by a chat loop beside the pass (chat_loop below), not by the pass.
 # Chat is not read here: agents/chat-receiver takes the events chat pushes and leaves one file per member addressed in $SITE_JOBS/chat-in.
 # per_project jobs per project at a time (default 1); a job taken but not handed back within its job_minutes + 10 is queued again, and blocked after 2 tries. Runners (claude container) take jobs through site-tools' job tools.
 # Each job names the member who does it (the table, SITE_TABLE, read again every pass): an engineer of the ticket's repo for work, its QA for review: the
@@ -522,12 +522,18 @@ declare -g CR_TEXT=""
 declare -ga CR_PROJS
 declare -g RS_NAME="" RS_TOPIC="" RS_ALIAS=""
 declare -ga RS_USERS
-# room_state ROOMID: read the room's state once. Returns 1 when it cannot be read. Otherwise RS_NAME, RS_TOPIC, RS_ALIAS hold its name, topic
-# and canonical alias, and RS_USERS the user ids (@handle:server) of everyone who has joined, the dispatcher's own account too.
+# member_id MEMBER: the member's chat id (@handle:server, on the owner's server)
+member_id() {
+	local srv=${JB_CFG["chat"]["owner"]-}
+	printf '@%s:%s' "$1" "${srv#*:}"
+}
+# room_state ROOMID MEMBER: read the room's state once, as the member (the application service, ?user_id=): the dispatcher's own account is not in a
+# direct chat. Returns 1 when it cannot be read. Otherwise RS_NAME, RS_TOPIC, RS_ALIAS hold its name, topic
+# and canonical alias, and RS_USERS the user ids (@handle:server) of everyone who has joined.
 room_state() {
 	local i n st
 	RS_NAME="" RS_TOPIC="" RS_ALIAS="" RS_USERS=()
-	mx_call get "/_matrix/client/v3/rooms/$(mx_pe "$1")/state"
+	mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$1")/state" "$(member_id "$2")" || return 1
 	[[ $MX_RS == 200 ]] || return 1
 	CR=(); json parse CR "$MX_BODY"
 	n := json len CR .
@@ -540,14 +546,16 @@ room_state() {
 		fi
 	done
 }
-# chat_room ROOMID EVENT: the room as text for the member, in CR_TEXT: its name and topic, private or group, who is in it (name, role, owner),
-# and the last CHAT_RECENT_MAX messages before EVENT, each cut to CHAT_RECENT_LEN. CR_PROJS holds every project whose room it is (its canonical
+# chat_room ROOMID EVENT MEMBER: the room as text for the member, in CR_TEXT: its name and topic, private or group, who is in it (name, role, owner),
+# and the last CHAT_RECENT_MAX messages before EVENT (the member's own earlier answers among them), each cut to CHAT_RECENT_LEN. Both are read as the member.
+# CR_PROJS holds every project whose room it is (its canonical
 # alias is the project's room; a shared room has several), empty when it is no project's room. The dispatcher's own account is left out: it is only the plumbing.
+# A read that fails is a log line (stderr: this runs inside a command substitution) and a metric; the text says only that it could not be read, never a status code.
 # Names, topics and messages were written by others; the member is told they are data.
 chat_room() {
 	local rid=$1 i n u h p nm tp al cnt=0 shown=0 who="" msgs="" b s kind
 	CR_TEXT="ROOM"$'\n' CR_PROJS=()
-	if room_state "$rid"; then
+	if room_state "$rid" "$3"; then
 		nm=$RS_NAME tp=$RS_TOPIC al=$RS_ALIAS
 		for u in "${RS_USERS[@]}"; do
 			h=${u#@}; h=${h%%:*}
@@ -568,8 +576,12 @@ chat_room() {
 		kind=group
 		(( cnt <= 2 )) && kind="private (two people)"
 		CR_TEXT+="  name: ${nm:-none}"$'\n'"  topic: ${tp:-none}"$'\n'"  kind: $kind"$'\n'"  products of the room: ${CR_PROJS[*]:-none}"$'\n'"  people:"$'\n'"${who:-  nobody}"$'\n'
-	else CR_TEXT+="  not readable (the chat server answered $MX_RS)"$'\n'; fi
-	mx_call get "/_matrix/client/v3/rooms/$(mx_pe "$rid")/messages?dir=b&limit=$((CHAT_RECENT_MAX + 1))"
+	else
+		echo "  chat: the state of $rid was not read as $3 (HTTP $MX_RS)" >&2
+		jb_metric worca_chat_read_failures part=state
+		CR_TEXT+="  not readable just now"$'\n'
+	fi
+	mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$rid")/messages?dir=b&limit=$((CHAT_RECENT_MAX + 1))" "$(member_id "$3")" || true
 	CR_TEXT+="RECENT MESSAGES (oldest first)"$'\n'
 	if [[ $MX_RS == 200 ]]; then
 		CR=(); json parse CR "$MX_BODY"
@@ -586,7 +598,11 @@ chat_room() {
 			(( ++shown >= CHAT_RECENT_MAX )) && break
 		done
 		CR_TEXT+="${msgs:-  none}"$'\n'
-	else CR_TEXT+="  not readable (the chat server answered $MX_RS)"$'\n'; fi
+	else
+		echo "  chat: the messages of $rid were not read as $3 (HTTP $MX_RS)" >&2
+		jb_metric worca_chat_read_failures part=messages
+		CR_TEXT+="  not readable just now"$'\n'
+	fi
 }
 # chat_facts MEMBER ROOMID EVENT: what Worca can see, as text for the member: the room (chat_room), then the open tickets (number, title,
 # labels, assignee) and open milestones of the member's own products first (where the member is spoken to does not matter), then of every
@@ -595,7 +611,7 @@ chat_room() {
 chat_facts() {
 	local proj repo i n k nl lbl out="" f tag pass is_mine
 	local -a order=() mine=()
-	chat_room "$2" "$3"
+	chat_room "$2" "$3" "$1"
 	out=$CR_TEXT
 	for proj in "${pa[@]}"; do jb_works_on "$1" "${PI[$proj]}" && mine+=("$proj"); done
 	order=("${mine[@]}")
@@ -638,7 +654,7 @@ chat_facts() {
 	(( ${#out} > CHAT_FACTS_MAX )) && out="${out:0:CHAT_FACTS_MAX} [cut]"
 	printf '%s' "$out"
 }
-# queue_chat MEMBER ROOM EVENT MESSAGE STAMP (STAMP: when the first message came; EVENT: the last one, the answer goes in its thread)
+# queue_chat MEMBER ROOM EVENT MESSAGE STAMP (STAMP: when the first message came; EVENT: the last one, a shared room's answer goes in its thread)
 queue_chat() {
 	local num=$((10#${EPOCHREALTIME#*.}))
 	json parse JB_O '{}'
@@ -686,11 +702,28 @@ talk() {
 	done
 	for h in "${!CT_ROOM[@]}"; do queue_chat "$h" "${CT_ROOM[$h]}" "${CT_EVENT[$h]}" "${CT_MSG[$h]}" "${CT_STAMP[$h]}"; done
 }
-# member_say MEMBER ROOM TEXT EVENT: the member says it itself, through the application service (mx_say_as; docs/design.md, "From its own account").
-# MX_RS holds the status of the post.
+# member_say MEMBER ROOM TEXT ROOT: the member says it itself, through the application service (mx_say_as; docs/design.md, "From its own account"),
+# in ROOT's thread when ROOT is given. MX_RS holds the status of the post.
 member_say() {
-	local srv=${JB_CFG["chat"]["owner"]-}
-	mx_say_as "@$1:${srv#*:}" "$2" "$3" "$4"
+	mx_say_as "$(member_id "$1")" "$2" "$3" "$4"
+}
+# reply_root ROOM EVENT MEMBER: where the answer goes, in REPLY_ROOT: the owner's event (its thread) in a shared room; in a direct room (a file of the
+# receiver's, $SITE_JOBS/chat-direct) nothing, an ordinary message, unless the owner wrote in a thread: then that thread's root.
+declare -g REPLY_ROOT=""
+reply_root() {
+	REPLY_ROOT=$2
+	[[ -s $SITE_JOBS/chat-direct/$(mx_pe "$1") ]] || return 0
+	REPLY_ROOT=""
+	[[ -n $2 ]] || return 0
+	mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$1")/event/$(mx_pe "$2")" "$(member_id "$3")" || true
+	if [[ $MX_RS == 200 ]]; then
+		MX_J=(); json parse MX_J "$MX_BODY"
+		[[ ${MX_J["content"]["m.relates_to"]["rel_type"]-} == m.thread ]] && REPLY_ROOT=${MX_J["content"]["m.relates_to"]["event_id"]-}
+	else
+		echo "  chat: the event $2 was not read as $3 (HTTP $MX_RS): the answer goes in the room, not in a thread"
+		jb_metric worca_chat_read_failures part=event
+	fi
+	return 0
 }
 # chat_sorry REASON: what the room is told when a job failed, in plain words (REASON is for the log: it may hold raw text and is never posted)
 chat_sorry() {
@@ -712,12 +745,12 @@ send_replies() {
 		json parse JB_K < "$f"
 		h=${JB_K["member"]-} rid=${JB_K["room"]-} ev=${JB_K["event"]-} msg=${JB_K["message"]-} stamp=${JB_K["stamp"]-} t=${JB_K["text"]-}
 		(( ${#t} > CHAT_REPLY_MAX )) && t="${t:0:CHAT_REPLY_MAX} [cut]"
-		if [[ ${JB_K["outcome"]-} == answered ]]; then t="${h^}: $t"
-		else echo "  chat: $h could not answer: $t"; t=$(chat_sorry "$t"); fi
-		if member_say "$h" "$rid" "$t" "$ev"; then
+		[[ ${JB_K["outcome"]-} == answered ]] || { echo "  chat: $h could not answer: $t"; t=$(chat_sorry "$t"); }
+		reply_root "$rid" "$ev" "$h"
+		if member_say "$h" "$rid" "$t" "$REPLY_ROOT"; then
 			[[ ${JB_K["outcome"]-} == answered || -z $msg ]] || jb_chat_in "$SITE_JOBS/chat-in" "${stamp:-${EPOCHREALTIME/./}}.retry.$h.json" "$rid" "$ev" "$h" "$msg" $(( ${EPOCHREALTIME%.*} + CHAT_RETRY_SECONDS ))
 			rm -f "$f"
-		else echo "  chat: reply not posted (HTTP $MX_RS), trying next pass"; fi
+		else echo "  chat: reply not posted (HTTP $MX_RS), trying again"; fi
 	done
 }
 pass() {
@@ -832,10 +865,22 @@ pushmetrics() {
 	[[ $live == 1 && -n ${VM_URL-} ]] || return 0
 	JB_R := fetch post "$VM_URL/api/v1/import/prometheus" -d "$body" -t 10
 }
+# ---- chat does not wait for the ticket pass (docs/design.md, "Messages wait, none is lost"): one chat loop, a process beside the pass, takes the owner's messages
+# and posts the answers every CHAT_EVERY second, so a message is queued, and an answer posted, within 2 seconds. It reads the table again at every step (the pass
+# does it in its own process) and ends when the dispatcher does. With --once (the tests, one round) the same step runs before and after the pass.
+declare -gr CHAT_EVERY=1
+chat_step() { jb_table; projects; talk; send_replies; }
+chat_loop() {
+	while kill -0 "$1" 2> /dev/null; do
+		chat_step
+		sleepms $((CHAT_EVERY * 1000))
+	done
+}
+if (( chat && live && ! once )); then ( chat_loop "$$" ) & fi
 while true; do
-	talk
+	(( once )) && chat_step
 	pass
-	send_replies
+	(( once )) && chat_step
 	(( live )) && { save_seen; save_pm; save_board; }
 	pushmetrics
 	[[ $once == 1 ]] && break

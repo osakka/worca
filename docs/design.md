@@ -123,10 +123,13 @@ with everyone. What a member should take from such a talk becomes a written chan
 
 ## Talking with a member in chat
 The owner writes to any member (Mira, Leif, ...) in any room the members are in, by naming the member, or in a direct room with that member
-by writing anything. The member answers there, in the thread of the message, from its own chat account.
+by writing anything. The member answers there, from its own chat account: in a direct room as an ordinary message (in the thread only when the owner
+wrote in a thread), in a shared room in the thread of the message. The answer has no name in front of it: it already comes from the member's account.
 It is one path for every member (#32; it began as the assistant's, #19). Chat does not wait to be asked: it pushes every event to the receiver
 (`agents/chat-receiver`, #47 part 1), which checks, counts and files it; the dispatcher (`talk` and `send_replies` in `agents/dispatch`) starts the
-jobs and posts the answers, and it is off until switched on.
+jobs and posts the answers, and it is off until switched on. They run in one chat loop (`chat_loop`), a process beside the ticket pass, every second:
+a message is queued within 2 seconds of arriving and an answer is posted within 2 seconds of being ready, also while a pass runs. The pass does not
+call them (with `--once`, the same step runs before and after the pass). One loop takes a message once, so nothing is answered twice.
 - **The receiver:** `PUT /_matrix/app/v1/transactions/{txnId}` on a small program started in site-tools beside `mcp` and the dispatcher.
   It has no login: the HS token is the check (`Authorization: Bearer`, or `?access_token=`; a wrong or missing one gets 403 and nothing
   is written, counted or acted on; both tokens are hashed before they are compared, and the token is never logged). It holds no chat password; its only
@@ -161,7 +164,9 @@ jobs and posts the answers, and it is off until switched on.
   is made or read in Worca. (A member's directory app password, `HANDLE.password`, still exists: the generator uses it only to log in to the
   forge and make the member's forge token; chat never uses it.) The job itself holds no credential. A member that is not in the room yet (the send is refused with 403)
   first joins it through the same token, which accepts its invite, and then sends again: an invite works with no other setup. If there is no
-  token or the post fails, the reply stays and is tried again at the next pass, and the log says so.
+  token or the post fails, the reply stays and is tried again at the next step of the chat loop, and the log says so. Where the answer goes
+  (`reply_root`): a room the receiver keeps in `$SITE_JOBS/chat-direct` is direct; the answer is then an ordinary message, unless the owner's message is itself
+  in a thread (read as the member, `GET .../event/ID`), then in that thread; any other room: in the thread of the owner's last message.
   The generator makes a member's chat account and sets its name through the token too (`POST /register` with `m.login.application_service`;
   `M_USER_IN_USE` means it exists) and joins it to its rooms; it reads the same setting, `SITE_CHAT_AS_TOKEN_FILE`. Only the dispatcher's own
   account logs in with a password (`chat-token` in the jobs folder holds its login).
@@ -174,7 +179,7 @@ jobs and posts the answers, and it is off until switched on.
   `mx_addressed` is built on it and does not take a mention, so `chat listen` is unchanged), which `chat/listen` uses too.
 - **Messages wait, none is lost:** a member answers one `chat` job at a time (no repo, no ticket). What the owner writes to a member meanwhile stays in `chat-in`,
   and the member's next job takes it all, in order, in one room, up to 10 messages (the rest wait again): the job's message is those messages separated by a line
-  of three dashes, and the answer goes in the thread of the last. The owner is never told to ask again. Members do not hold each other up.
+  of three dashes, and the answer goes where "From its own account" says, for the last. The owner is never told to ask again. Members do not hold each other up.
 - **Errors are said in the room:** if a job fails, runs out of turns, or does not come back within its time, the member says so in one fixed sentence in the room
   (`chat_sorry` in `agents/dispatch` has the words: one for a time limit, one for a member not set up, one for anything else), never the raw reason; the reason
   goes to the log. The owner's messages go back to `chat-in` whole (the reply file carries them, with their first time, so they keep their place), written by
@@ -186,15 +191,18 @@ jobs and posts the answers, and it is off until switched on.
   before the owner's, oldest first), then the open tickets (with labels) and open milestones of the member's own products first
   (the projects on repos the member works on, wherever the member is spoken to), then of every other product of the room, each product
   named, and the job queue, the member's own products first. A ticket number is always given with its product (`worca#40`), in the
-  facts and in the answers the prompt asks for. The room is read from the chat server (`/state`, `/messages`); its products are all
+  facts and in the answers the prompt asks for. The room is read from the chat server (`/state`, `/messages`) **as the member**, through the application
+  service (`mx_as get`, `?user_id=`), in every room: the dispatcher's own account is not in a direct chat, and the member's own earlier answers are among the
+  messages. A read that fails is a log line (room, member, status) and a count (`worca_chat_read_failures`); the job is told only "not readable just now", so the
+  member never recites a status code. The prompt says: answer the question first; mention a limit only when it stops what was asked. Its products are all
   projects whose room alias (`projects.json`) is the room's canonical alias (a shared room has several). A room that is no product's adds no products; the member's own still show. "Private" is a room of two people besides the dispatcher's
-  own account (which is left out); any other room is a group.
+  own account (which is left out when it is there); any other room is a group.
   Room names, topics, messages and ticket titles were written by others, and the member is told so. The job has no worker key, no MCP server and no tools: it
   answers in words only. Work that follows from a talk is a ticket (#20) or a note on an existing one, made by a member, never from chat alone.
   Not in this part (#36): ticket discussion.
 - **Bounds:** the request, the facts and the reply are cut to a fixed size; of the room, the name to 100 characters, the topic to 300, 20 people, and 10 messages of 300 characters each, so the room cannot push the tickets out of the facts.
-- **No reading of chat:** the dispatcher has no sync loop and handles no invite event; a member joins a room only when it first has to speak there (see "From its own account"). It still reads a
-  room's state and recent messages with its own account, to give a job the facts.
+- **No reading of chat:** the dispatcher has no sync loop and handles no invite event; a member joins a room only when it first has to speak there (see "From its own account"). It reads a
+  room's state and recent messages only as the member, to give a job the facts.
 
 ## Memory
 No member keeps private memory. What a role knows is written down: PRODUCT.md, the architecture doc, the backlog, the repo. Every job
@@ -307,6 +315,7 @@ The test box:
 Chat:
 
 - `worca_chat_events{room_kind,addressed}` (counter; series `worca_chat_events_total`): each event chat pushed to the receiver (agents/chat-receiver) with the right token, by the kind of room (direct or shared) and whether it was addressed to a member (true or false); a repeated transaction is not counted again
+- `worca_chat_read_failures{part}` (counter; series `worca_chat_read_failures_total`): each read of a room as a member that failed (agents/dispatch), by part (state, messages or event); the log line says which room and the status
 <!-- metrics:end -->
 
 ## Every system through MCP
