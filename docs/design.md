@@ -42,7 +42,7 @@ complete small organisation).
   only the owner change. The generator leaves them alone.
 - A personality is one sentence that changes how the member works. The manifesto wins over it.
 - A member may also have a `model`, an `effort` and a `job_description` (at most 600 characters). All three are optional and are
-  only shown for now (the member page); no job reads them yet. `org/check` holds the known models and efforts. The text fields
+  only shown for now (the member page); only chat reads `model` (one model per conversation, see "One Claude session per member and room"); no job reads the others yet. `org/check` holds the known models and efforts. The text fields
   (personality, job description) are plain text: `org/check` refuses `<`, `>`, `&` and backticks.
 - A member may also have a `title` (plain text, at most 60 characters) and a `portrait` (an https URL or a path under
   `/static/portraits/`). Both are optional and only shown on the chart: the title replaces the role's title (one table,
@@ -252,8 +252,8 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   member's newer messages wait behind them. A message that keeps failing is tried again every `CHAT_RETRY_SECONDS`, and the room hears one sentence each time. A member who is no longer in
   the table says so and is not tried again.
 - **What it knows:** the dispatcher puts what Worca sees into the job as data (`chat_room` and `chat_facts` in `agents/dispatch`):
-  the room (its name and topic, private or group, its products, who is in it with name and role or "the owner", and the last 10 messages
-  before the owner's, oldest first), then the open tickets (with labels) and open milestones of the member's own products first
+  the room (its name and topic, private or group, its products, who is in it with name and role or "the owner", and the last 30 messages
+  before the owner's, oldest first; the runner uses the room and these 30 only for a new session, see "One Claude session per member and room"), then the open tickets (with labels) and open milestones of the member's own products first
   (the projects on repos the member works on, wherever the member is spoken to), then of every other product of the room, each product
   named, and the job queue, the member's own products first. A ticket number is always given with its product (`worca#40`), in the
   facts and in the answers the prompt asks for. The room is read from the chat server (`/state`, `/messages`) **as the member**, through the application
@@ -289,13 +289,32 @@ call them (with `--once`, the same step runs before and after the pass). One loo
     message with `> ` before every line. The dispatcher counts that marker as the owner's word only at the start of a comment and only from a member whose role may call `owner_word`
     (`is_owner_word` in `agents/dispatch`: `scan_comments` for the answer and the feedback, `pm_comments` for the wake); the note tools neutralise the marker in any other text, so no other comment carries it.
   A role must hold `owner_word` in its `may` (the organisation file) to use it; who may is the owner's to set.
-- **Bounds:** the request, the facts and the reply are cut to a fixed size; of the room, the name to 100 characters, the topic to 300, 20 people, and 10 messages of 300 characters each, so the room cannot push the tickets out of the facts.
+- **Bounds:** the request, the facts and the reply are cut to a fixed size; of the room, the name to 100 characters, the topic to 300, 20 people, and 30 messages of 300 characters each, so the room cannot push the tickets out of the facts.
 - **No reading of chat:** the dispatcher has no sync loop and handles no invite event; a member joins a room only when it first has to speak there (see "From its own account"). It reads a
   room's state and recent messages only as the member, to give a job the facts.
 
+## One Claude session per member and room
+Chat is the one job that goes on from its own earlier turns (#89, part A of #68; the same chat path, no second one). `chatjob` in `agents/runner` keeps one Claude
+session per member and room, so the handbook and the room are cached and not sent again at every turn.
+- **Where.** In the runner's own folder `RUNNER_CHAT` (default `$HOME/chat`; it must outlive the runner): the folder `MEMBER/ROOM` is where Claude runs (a fixed one, never removed;
+  `ROOM` is the room id with every character but letters, digits, `.`, `_`, `-` turned into `_`), and `MEMBER/ROOM.state` beside it holds four lines: the session id, the model,
+  the time of the last answer (epoch seconds) and the size of its context (input, cache read and cache written tokens of the last turn). It is on the runner, not in `$SITE_JOBS`,
+  because Claude keeps the session itself in the runner's home: an id is of no use anywhere else. (`chat-direct` is gone since #86; nothing here recreates it.)
+- **The system prompt never changes per turn.** The role's handbook, the manifesto, the member's notes and the chat rules go in `--append-system-prompt`, the same text at every turn.
+  The user turn holds only what is new: the time; the owner's messages (the job's message); the messages of others in the room since the member's last answer (`since`, read by the dispatcher
+  from the room: the messages after the member's own last one, not the owner's and not the member's); and what Worca sees (`body`: the tickets, the milestones and the queue).
+- **Resumed.** The next turn runs `claude --resume SESSION` in the same folder. If Claude cannot resume it (the files are on another runner, or gone), the runner starts one new session
+  at once, as for a room never seen, and says so in its log.
+- **A new session** starts when: the room has none (the first one: the room, `room_info`, and the last 30 messages of it, `history`, each cut to 300 characters, once); the job's model is not the
+  session's (`model` of the member in the table; with none, Claude's own default; `--model` is passed when it is set; one model per conversation); the last answer was more than 12 hours ago
+  (`CHAT_IDLE`); or the context passed `CHAT_CONTEXT_MAX` (150000 tokens), which is how the runner leaves before Claude Code compacts: it does not read Claude's own compact marker. These start
+  with a short summary, built by a fixed rule in code with no extra Claude call: the room, the time of the last answer, and the last 6 messages of the room (`CHAT_SUMMARY_N`), each cut to 120 characters (`CHAT_SUMMARY_LEN`).
+- **Cache.** The runner hands in the cache reads and writes of every chat job as of any job (`hand_back`), and site-tools counts them with kind `chat` (`agent_tokens_cache_read`, `agent_tokens_cache_write`).
+- **Not here (part B, #90).** Other limits on what a turn holds, and anything else of #68 items 10 to 16.
+
 ## Memory
 No member keeps private memory. What a role knows is written down: PRODUCT.md, the architecture doc, the backlog, the repo. Every job
-starts fresh from them, so any member, or any model, can pick it up.
+starts fresh from them, so any member, or any model, can pick it up. (Chat is the one exception: a member goes on in one Claude session per room, which holds only what was said in the room, see "One Claude session per member and room".)
 
 Lessons from talks with the owner are written down the same way. Who a member is (its personality and skills) lives in its entry in
 the organisation file; what a role knows lives in its role's handbook and the product's docs; what one member has learned (from a

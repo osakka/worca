@@ -1098,8 +1098,8 @@ dispatch
 json parse I < "$(cfile)"
 check "38 the owner's message makes one chat job for mira: the room, the event, the words, no ticket, the limits" '[[ $(cjobs) == 1 && ${I["kind"]} == chat && ${I["member"]} == mira && ${I["room"]} == "$R7" && ${I["event"]} == "\$m1" && ${I["message"]} == "what is in the queue?" && -z ${I["repo"]-} && ${I["chat_max_turns"]} == 5 && ${I["job_minutes"]} == 5 ]]' "$(< "$T/dispatch.log")"
 check "38 the job carries what Worca sees: the open ticket, the milestone, the queue" '[[ ${I["body"]} == *"open ticket sandbox#380 case 380"* && ${I["body"]} == *"open milestone First release: 2 open, 1 closed"* && ${I["body"]} == *"waiting: work job on sandbox#380 for ada"* ]]'
-check "38 the job carries the room: name, topic, group, product, who is in it (name, role, owner), the earlier message" '[[ ${I["body"]} == *"name: Agents"* && ${I["body"]} == *"topic: ${lt:0:300} [cut]${nl}"* && ${I["body"]} != *"${lt:0:301}"* && ${I["body"]} == *"kind: group"* && ${I["body"]} == *"products of the room: sandbox"* && ${I["body"]} == *"  owner: the owner"* && ${I["body"]} == *"  mira: role assistant"* && ${I["body"]} == *"  leif: role project-manager"* && ${I["body"]} == *"  zoe: not a member"* && ${I["body"]} != *"claude-worker"* && ${I["body"]} == *"RECENT MESSAGES"*"  owner: mira: a request from before the talk was switched on"* && ${I["body"]} != *"owner: mira: what is in the queue?"* ]]' "${I["body"]}"
-check "38 a long topic and many people are cut: 20 people listed, the rest counted, and the tickets and the queue still arrive" '[[ ${I["body"]} == *"  and 4 more${nl}"* && ${I["body"]} != *"extra20"* && ${I["body"]} == *"open ticket sandbox#380"* && ${I["body"]} == *"JOB QUEUE"* ]]' "${I["body"]}"
+check "38 the job carries the room: name, topic, group, product, who is in it (name, role, owner), the earlier message" '[[ ${I["room_info"]} == *"name: Agents"* && ${I["room_info"]} == *"topic: ${lt:0:300} [cut]${nl}"* && ${I["room_info"]} != *"${lt:0:301}"* && ${I["room_info"]} == *"kind: group"* && ${I["room_info"]} == *"products of the room: sandbox"* && ${I["room_info"]} == *"  owner: the owner"* && ${I["room_info"]} == *"  mira: role assistant"* && ${I["room_info"]} == *"  leif: role project-manager"* && ${I["room_info"]} == *"  zoe: not a member"* && ${I["room_info"]} != *"claude-worker"* && ${I["history"]} == *"  owner: mira: a request from before the talk was switched on"* && ${I["history"]} != *"owner: mira: what is in the queue?"* ]]' "${I["room_info"]}"
+check "38 a long topic and many people are cut: 20 people listed, the rest counted, and the tickets and the queue still arrive" '[[ ${I["room_info"]} == *"  and 4 more${nl}"* && ${I["room_info"]} != *"extra20"* && ${I["body"]} == *"open ticket sandbox#380"* && ${I["body"]} == *"JOB QUEUE"* ]]' "${I["room_info"]}"
 # the work job waits aside, so the runner takes the chat job
 mv "$(qfile 380)" "$T/aside-380.json"
 done_with 380
@@ -1117,7 +1117,7 @@ check "38 leif: the owner's message makes one chat job for leif, with his role" 
 : > "$T/prompts.log"
 runner work
 dispatch
-check "38 leif's job runs on his role's handbook" '[[ $(< "$T/prompts.log") == "You are the project manager of ONE project"* && $(< "$T/prompts.log") == *"what is in the queue?"* ]]' "$(< "$T/prompts.log")"
+check "38 leif's job runs on his role's handbook, as the system prompt" '[[ $(< "$T/system.log") == "You are the project manager of ONE project"* && $(< "$T/prompts.log") == *"what is in the queue?"* ]]' "$(< "$T/system.log")"
 check "38 leif answers once, in the thread of the message, from his own chat account" '[[ $(posts_by "@leif:chat.test" "Message: what is in the queue?") == 1 && $(posts_by "@mira:chat.test" "Message: what is in the queue?") == 1 && $(posts_by "@claude-worker:chat.test" "Message:") == 0 ]] && contains "$T/mx/by-room" "\"event_id\":\"\$f1\"" && [[ $(cjobs) == 0 ]]' "$(< "$T/mx/by-room")"
 # an unknown name, a word that is not a name, and another sender: nothing started
 chat_says "$R7" @owner:chat.test '$u1' "zed: do something"
@@ -1199,7 +1199,7 @@ check "45 the owner asking leif makes one chat job for leif with the owner's wor
 : > "$T/calls.log"; : > "$T/prompts.log"
 runner work
 dispatch
-check "45 the job had the ticket tools and a key, and its prompt says: quote the owner, no label, say the result with the link, or say it failed" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word | "*"\"Authorization\":\"Bearer "* && $(< "$T/prompts.log") == *"WHEN THE OWNER ASKS YOU TO DO SOMETHING ON THE TICKETS"*"Quote the owner"*"Never set a label"*"with the link the tool gave"*"say plainly that it failed"* && $(< "$T/prompts.log") == *"propose as a comment in #7"* ]]' "$(< "$T/calls.log")"
+check "45 the job had the ticket tools and a key, and its prompt says: quote the owner, no label, say the result with the link, or say it failed" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word | "*"\"Authorization\":\"Bearer "* && $(< "$T/system.log") == *"WHEN THE OWNER ASKS YOU TO DO SOMETHING ON THE TICKETS"*"Quote the owner"*"Never set a label"*"with the link the tool gave"*"say plainly that it failed"* && $(< "$T/prompts.log") == *"propose as a comment in #7"* ]]' "$(< "$T/calls.log")"
 ks=""; for f in "$T"/tokens/member.leif~*; do [[ -e $f ]] && ks=$f; done
 check "45 it ran once: one answer from leif in the room, no job left, no key left" '[[ $(posts_by "@leif:chat.test" "Message: propose as a comment in #7") == 1 && $(cjobs) == 0 && -z $ks ]]' "$ks"
 n0=$(ncomments 380)
@@ -1475,8 +1475,9 @@ chat_says "$R8" @eve:chat.test '$nlong' "$lx"
 chat_says "$R8" @owner:chat.test '$p1' "mira: [[crash]] please"
 dispatch
 json parse I < "$(cfile)"
-check "38 a private room with no product: it says private, has no products, and gets no tickets or milestones" '[[ ${I["body"]} == *"name: Mira and the owner"* && ${I["body"]} == *"kind: private"* && ${I["body"]} == *"products of the room: none"* && ${I["body"]} != *"PRODUCT "* && ${I["body"]} != *"open ticket"* && ${I["body"]} != *"open milestone"* && ${I["body"]} == *"JOB QUEUE"* ]]' "${I["body"]}"
-check "38 the recent messages are the last 10 before the question, oldest first, each cut to 300 characters" '[[ ${I["body"]} == *"  eve: note 6${nl}"* && ${I["body"]} != *"  eve: note 5${nl}"* && ${I["body"]} == *"  eve: note 14${nl}  eve: ${lx:0:300} [cut]${nl}"* && ${I["body"]} != *"${lx:0:301}"* && ${I["body"]} != *"mira: [[crash]] please"* ]]' "${I["body"]}"
+check "38 a private room with no product: it says private, has no products, and gets no tickets or milestones" '[[ ${I["room_info"]} == *"name: Mira and the owner"* && ${I["room_info"]} == *"kind: private"* && ${I["room_info"]} == *"products of the room: none"* && ${I["body"]} != *"PRODUCT "* && ${I["body"]} != *"open ticket"* && ${I["body"]} != *"open milestone"* && ${I["body"]} == *"JOB QUEUE"* ]]' "${I["body"]}"
+check "38 the history is the last 30 messages before the question, oldest first, each cut to 300 characters" '[[ ${I["history"]} == *"  eve: note 1${nl}"* && ${I["history"]} == *"  eve: note 14${nl}  eve: ${lx:0:300} [cut]${nl}"* && ${I["history"]} != *"${lx:0:301}"* && ${I["history"]} != *"mira: [[crash]] please"* ]]' "${I["history"]}"
+check "89 since holds the messages of others after the member last answered: eve is in it, the question of the owner is not" '[[ ${I["since"]} == *"  eve: note 1${nl}"* && ${I["since"]} == *"  eve: ${lx:0:300} [cut]${nl}" && ${I["since"]} != *"owner:"* ]]' "${I["since"]}"
 chat_says "$R8" @owner:chat.test '$p2' "mira: a second question while the first is not answered"
 chat_says "$R8" @owner:chat.test '$p3' "mira: and a third"
 dispatch
@@ -1547,14 +1548,14 @@ moons=$(( (${#body} - ${#moons}) / 12 ))
 queue=${body#*"JOB QUEUE"}
 check "38 the job queue lists the own product of the member first, marked, and every job as product#N" '[[ $queue == *"job on sandbox#902 for ada (own product of the member)"*"job on orbit#901 for zed" && $queue != *"orbit#901 for zed (own"* ]]' "$queue"
 check "38 a product both of the member and of the room is listed once, as own" '[[ $moons == 1 && $body == *"PRODUCT moon (o/moon; own product of the member)"* ]]' "$body"
-check "38 a room of three products lists all three by name" '[[ $(cjobs) == 1 && ${I["member"]} == leif && ${I["body"]} == *"products of the room: "* && ${I["body"]} == *"PRODUCT orbit (o/orbit; in this room)"* && ${I["body"]} == *"PRODUCT comet (o/comet; in this room)"* && ${I["body"]} == *"PRODUCT nova (o/nova; in this room)"* ]]' "${I["body"]}"
+check "38 a room of three products lists all three by name" '[[ $(cjobs) == 1 && ${I["member"]} == leif && ${I["room_info"]} == *"products of the room: "* && ${I["body"]} == *"PRODUCT orbit (o/orbit; in this room)"* && ${I["body"]} == *"PRODUCT comet (o/comet; in this room)"* && ${I["body"]} == *"PRODUCT nova (o/nova; in this room)"* ]]' "${I["body"]}"
 check "38 leif in a room of another teams products sees his own tickets, with labels, before the room products" '[[ ${I["body"]} == *"PRODUCT sandbox (o/r; own product of the member)"*"open ticket sandbox#381 case 381 [labels: triage;"*"PRODUCT "[ocn]* ]]' "${I["body"]}"
 check "38 a ticket number is given with its product, never alone" '[[ ${I["body"]} != *"ticket #"* && ${I["body"]} != *" #381"* ]]' "${I["body"]}"
 : > "$T/prompts.log"
 runner work
 dispatch
-check "38 the prompt asks for the product with every ticket number" '[[ $(< "$T/prompts.log") == *"always write a ticket number with its product, like worca#40, never a bare #40"* && $(cjobs) == 0 ]]' "$(< "$T/prompts.log")"
-check "77 5 the prompt says: answer the question first, and mention a limit only when it stops what was asked" '[[ $(< "$T/prompts.log") == *"Answer the question first."* && $(< "$T/prompts.log") == *"Mention a limit"*"only when it stops what was asked"* ]]' "$(< "$T/prompts.log")"
+check "38 the prompt asks for the product with every ticket number" '[[ $(< "$T/system.log") == *"always write a ticket number with its product, like worca#40, never a bare #40"* && $(cjobs) == 0 ]]' "$(< "$T/system.log")"
+check "77 5 the prompt says: answer the question first, and mention a limit only when it stops what was asked" '[[ $(< "$T/system.log") == *"Answer the question first."* && $(< "$T/system.log") == *"Mention a limit"*"only when it stops what was asked"* ]]' "$(< "$T/system.log")"
 # ---- 77. a direct chat: the room is read as the member, the answer is an ordinary message with no name in front, and chat does not wait for the ticket pass ----
 # R20 and R21 are direct rooms of the owner and leif; the dispatcher's own account is in neither (the stand-in then answers it 403, as chat does)
 R20='!r20:chat.test' R21='!r21:chat.test'
@@ -1570,7 +1571,7 @@ chat_says "$R20" @leif:chat.test '$x1' "an earlier answer of leif"
 chat_says "$R20" @owner:chat.test '$x2' "what is open?"
 dispatch
 json parse I < "$(cfile)"
-check "77 1 a direct chat is read as the member: its state and messages, the member's own earlier answer among them" '[[ ${I["member"]} == leif && ${I["body"]} == *"name: Leif and the owner"* && ${I["body"]} == *"kind: private"* && ${I["body"]} == *"  leif: an earlier answer of leif"* && ${I["body"]} != *"not readable just now"* ]] && contains "$T/mx/requests" "/rooms/%21r20%3Achat.test/state?user_id=%40leif%3Achat.test" && contains "$T/mx/requests" "/rooms/%21r20%3Achat.test/messages?dir=b&limit=11&user_id=%40leif%3Achat.test"' "${I["body"]}"
+check "77 1 a direct chat is read as the member: its state and messages, the member's own earlier answer among them" '[[ ${I["member"]} == leif && ${I["room_info"]} == *"name: Leif and the owner"* && ${I["room_info"]} == *"kind: private"* && ${I["history"]} == *"  leif: an earlier answer of leif"* && ${I["history"]} != *"not readable just now"* && -z ${I["since"]} ]] && contains "$T/mx/requests" "/rooms/%21r20%3Achat.test/state?user_id=%40leif%3Achat.test" && contains "$T/mx/requests" "/rooms/%21r20%3Achat.test/messages?dir=b&limit=31&user_id=%40leif%3Achat.test"' "${I["history"]}"
 runner work
 dispatch
 a=$(post_of "@leif:chat.test" "Message: what is open?")
@@ -1586,7 +1587,7 @@ chat_says "$R21" @owner:chat.test '$x4' "can you see this room?"
 : > "$T/dispatch.log"
 dispatch
 json parse I < "$(cfile)"
-check "77 1 a room that cannot be read: a log line and a metric, and the job holds no status code" '[[ ${I["body"]} == *"not readable just now"* && ${I["body"]} != *"403"* && ${I["body"]} != *"HTTP"* ]] && contains "$T/dispatch.log" "chat: the state of !r21:chat.test was not read as leif (HTTP 403)" && contains "$T/jobs/metrics.log" "worca_chat_read_failures{part=\"state\"}" && contains "$T/jobs/metrics.log" "worca_chat_read_failures{part=\"messages\"}"' "$(< "$T/dispatch.log")"
+check "77 1 a room that cannot be read: a log line and a metric, and the job holds no status code" '[[ ${I["room_info"]} == *"not readable just now"* && ${I["history"]} == *"not readable just now"* && ${I["room_info"]}${I["history"]}${I["body"]} != *"403"* && ${I["room_info"]}${I["history"]}${I["body"]} != *"HTTP"* ]] && contains "$T/dispatch.log" "chat: the state of !r21:chat.test was not read as leif (HTTP 403)" && contains "$T/jobs/metrics.log" "worca_chat_read_failures{part=\"state\"}" && contains "$T/jobs/metrics.log" "worca_chat_read_failures{part=\"messages\"}"' "$(< "$T/dispatch.log")"
 rm -f "$(cfile)"
 # chat does not wait for the ticket pass: the dispatcher runs as a loop whose pass then sleeps a minute; a message is queued, and its answer posted, within 2 seconds
 SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_CHAT_PASSWORD_FILE=$T/chat.password SITE_CHAT_AS_TOKEN_FILE=$T/chat-as.token SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_FORGE=$forge SITE_FORGE_GIT=$T/forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens VM_URL=$forge AGENT_POLL=60 PATH=$T/bin "$HIBR" "$here/dispatch" --live >> "$T/dispatch-loop.log" 2>&1 &
@@ -2120,6 +2121,69 @@ rm -f "$T/jobs/queued/$now82.sandbox.8304.json" "$T/jobs/stash82.json"
 done_with 823
 copy "$T/projects.keep82" "$T/projects.json"
 copy "$T/table.keep82" "$T/table.json"
+
+# ---- 89. one Claude session per member and room (docs/design.md, "One Claude session per member and room") ----
+declare -g room89='!r89:chat.test' s89 h89 a89 b89 now89
+declare -ga SL PL
+st89=$T/home/chat/mira/_r89_chat.test.state
+# the chat job the dispatcher makes for mira in the room (queue_chat): room_info, history and since are what the runner chooses from
+mk89() { local id=${EPOCHREALTIME%.*}.chat.$1; printf '{"id":"%s","kind":"chat","member":"mira","project":"chat","repo":"","number":%s,"title":"chat","room":"%s","event":"e89","message":"%s","stamp":"1","body":"TICKETS-%s","role":"assistant","chat_max_turns":5,"job_minutes":5,"attempts":0,"model":"%s","room_info":"ROOM-INFO","history":"HISTORY-LINES","since":"%s"}\n' "$id" "$1" "$room89" "$2" "$1" "$3" "$4" > "$T/jobs/queued/$id.json"; }
+# the runs the stand-in saw: SL one line each (session, resumed, model, system prompt hash), PL the prompt of each run
+read89() {
+	local l cur=""
+	SL=() PL=()
+	while IFS= read -r l; do SL+=("$l"); done < "$T/sessions.log"
+	while IFS= read -r l; do if [[ $l == "===END===" ]]; then PL+=("$cur"); cur=""; else cur+="$l"$'\n'; fi; done < "$T/prompts.log"
+}
+for f in "$T"/jobs/queued/*.chat.*.json; do [[ -e $f ]] && rm -f "$f"; done
+: > "$T/sessions.log"; : > "$T/prompts.log"; rm -f "$st89"
+# mira is in the table for these jobs, and out of it again after
+copy "$T/table.json" "$T/table.keep89"
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"mira":{"role":"assistant","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+mk89 8901 "first question [[cache]]" "" ""
+runner work
+read89
+s89=${SL[0]#session=}; s89=${s89%% *}; h89=${SL[0]##*sys=}
+check "89 1 the first turn of a room starts a new session with the room and its last 30 messages, once" '[[ ${#SL[@]} == 1 && ${SL[0]} == *"resumed=no"* && ${PL[0]} == *"ROOM-INFO"* && ${PL[0]} == *"THE LAST 30 MESSAGES OF THE ROOM"*"HISTORY-LINES"* && ${PL[0]} == *"THE TIME NOW"* ]]' "${SL[0]-} ${PL[0]-}"
+check "89 2 chat jobs record cache reads and writes, as work jobs do" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"chat\",kind=\"chat\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"chat\",kind=\"chat\"} 400"'
+mk89 8902 "second question" "" "eve: hello again"
+runner work
+read89
+check "89 3 turn 2 continues turn 1 session (--resume) and adds only the new turn" '[[ ${#SL[@]} == 2 && ${SL[1]} == "session=$s89 resumed=$s89 "* && ${PL[1]} == *"second question"* && ${PL[1]} == *"eve: hello again"* && ${PL[1]} == *"TICKETS-8902"* && ${PL[1]} == *"THE TIME NOW"* && ${PL[1]} != *"first question"* && ${PL[1]} != *"HISTORY-LINES"* && ${PL[1]} != *"ROOM-INFO"* && ${PL[1]} != *"TICKETS-8901"* && ${PL[1]} != *"YOU ARE ANSWERING"* && ${PL[1]} != *"HOW THIS ORGANISATION WORKS"* ]]' "${SL[1]-} ${PL[1]-}"
+check "89 4 the handbook and the rules are the system prompt, the same at every turn" '[[ ${SL[1]##*sys=} == "$h89" && -n $h89 ]]' "${SL[*]}"
+check "89 5 the session is kept in the fixed folder of the member and room, with its id, model and time" '[[ -d $T/home/chat/mira/_r89_chat.test && -r $st89 ]] && { read -r a89; read -r b89; } < "$st89" && [[ $a89 == "$s89" ]]' "$a89"
+# another model: a new session, with a summary
+mk89 8903 "third question" "claude-test-b" ""
+runner work
+read89
+s89=${SL[2]#session=}; s89=${s89%% *}
+check "89 6 another model starts a new session, with a short summary and no second copy of the messages" '[[ ${#SL[@]} == 3 && ${SL[2]} == *"resumed=no model=claude-test-b"* && ${PL[2]} == *"SUMMARY OF THE TALK SO FAR"*"HISTORY-LINES"* && ${PL[2]} != *"THE LAST 30 MESSAGES"* ]]' "${SL[2]-} ${PL[2]-}"
+mk89 8904 "fourth question" "claude-test-b" ""
+runner work
+read89
+check "89 7 the same model goes on in the same session" '[[ ${SL[3]} == "session=$s89 resumed=$s89 model=claude-test-b "* ]]' "${SL[3]-}"
+# 12 hours idle: a new session with a summary
+now89=${EPOCHREALTIME%.*}
+printf '%s\n%s\n%s\n%s\n' "$s89" "claude-test-b" "$((now89 - 50000))" 10 > "$st89"
+mk89 8905 "fifth question" "claude-test-b" ""
+runner work
+read89
+check "89 8 after 12 hours idle a new session starts with a summary that says when the last answer was" '[[ ${#SL[@]} == 5 && ${SL[4]} == *"resumed=no"* && ${PL[4]} == *"SUMMARY OF THE TALK SO FAR (a new session starts; you answered here last at "* ]]' "${SL[4]-} ${PL[4]-}"
+# a context near what Claude Code compacts: a new session with a summary
+s89=${SL[4]#session=}; s89=${s89%% *}
+printf '%s\n%s\n%s\n%s\n' "$s89" "claude-test-b" "${EPOCHREALTIME%.*}" 200000 > "$st89"
+mk89 8906 "sixth question" "claude-test-b" ""
+runner work
+read89
+check "89 9 a context too large (near compaction) starts a new session with a summary" '[[ ${#SL[@]} == 6 && ${SL[5]} == *"resumed=no"* && ${PL[5]} == *"SUMMARY OF THE TALK SO FAR"* ]]' "${SL[5]-} ${PL[5]-}"
+# a session that cannot be resumed (its files are on another runner or gone): one new session, the answer still comes
+printf '%s\n%s\n%s\n%s\n' "sess-gone" "claude-test-b" "${EPOCHREALTIME%.*}" 10 > "$st89"
+mk89 8907 "seventh question" "claude-test-b" ""
+runner work
+read89
+check "89 10 a session that cannot be resumed is replaced by one new session, once, and the job is answered" '[[ ${#SL[@]} == 7 && ${SL[6]} == *"resumed=no"* ]] && contains "$T/runner.log" "session sess-gone could not be resumed, starting a new one"' "${SL[6]-}"
+copy "$T/table.keep89" "$T/table.json"
 
 # ---- metrics ----
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'

@@ -5,14 +5,18 @@
 # unless the prompt holds [[review-changes]].
 strict
 need sys
+need bytes
 declare -g prompt="" a res g cfg fa ma qa la bn ra rb
 declare -gA BC BR
 # the options the runner may pass, checked as the real claude checks them: an unknown one is an error (exit 1), each option a separate argument
-declare -g want="" mcpcfg="" tools=0 tl=""
+declare -g want="" mcpcfg="" tools=0 tl="" sysp="" resumed="" model="" sid sn
 for a in "$@"; do
 	if [[ -n $want ]]; then
 		[[ $want == p ]] && prompt=$a
 		[[ $want == mcp ]] && mcpcfg=$a
+		[[ $want == sys ]] && sysp=$a
+		[[ $want == resume ]] && resumed=$a
+		[[ $want == model ]] && model=$a
 		want=""
 		continue
 	fi
@@ -20,6 +24,9 @@ for a in "$@"; do
 	case $a in
 		-p) want=p ;;
 		--output-format|--max-turns|--permission-mode|--tools) want=skip ;;
+		--append-system-prompt) want=sys ;;
+		--resume) want=resume ;;
+		--model) want=model ;;
 		--mcp-config) want=mcp ;;
 		--strict-mcp-config) ;;
 		--allowedTools) tools=1 ;;
@@ -28,6 +35,24 @@ for a in "$@"; do
 done
 # every prompt is kept for the tests (TEST_DIR/prompts.log, one after another, each ended by a line ===END===)
 [[ -z ${TEST_DIR-} ]] || printf '%s\n===END===\n' "$prompt" >> "$TEST_DIR/prompts.log"
+# a chat job gives its handbook and rules as the system prompt (--append-system-prompt): the stand-in answers from both. It keeps sessions like Claude: a new one gets an id (sess-N) and a file
+# TEST_DIR/sess.ID; --resume of an id with no file fails as Claude's does. TEST_DIR/sessions.log has one line per run: the session, whether it was resumed, the model, and a hash of the system prompt.
+if [[ -n $sysp ]]; then
+	[[ -n ${TEST_DIR-} ]] || { echo "stand-in-claude: a chat run needs TEST_DIR" >&2; exit 1; }
+	if [[ -n $resumed && ! -e $TEST_DIR/sess.$resumed ]]; then echo "No conversation found with session ID: $resumed" >&2; exit 1; fi
+	sid=$resumed
+	if [[ -z $sid ]]; then
+		sn=0
+		[[ -r $TEST_DIR/sess.n ]] && sn=$(< "$TEST_DIR/sess.n")
+		sn=$((sn + 1))
+		printf '%s' "$sn" > "$TEST_DIR/sess.n"
+		sid=sess-$sn
+		: > "$TEST_DIR/sess.$sid"
+	fi
+	printf '%s' "$sysp" > "$TEST_DIR/system.log"
+	g := bytes sha256 "$sysp"
+	printf 'session=%s resumed=%s model=%s sys=%s\n' "$sid" "${resumed:-no}" "${model:-none}" "$g" >> "$TEST_DIR/sessions.log"
+fi
 # and the MCP servers and tools it was given (TEST_DIR/calls.log, one line each: TOOLS | MCP-CONFIG)
 [[ -z ${TEST_DIR-} ]] || { g=""; [[ -n $mcpcfg && -r $mcpcfg ]] && g=$(< "$mcpcfg"); printf '%s | %s\n' "$tl" "$g" >> "$TEST_DIR/calls.log"; }
 # a worker gets its per-job MCP config with its key; a reviewer gets none
@@ -35,6 +60,7 @@ if [[ $prompt == "You are a worker agent"* ]]; then
 	[[ -n $mcpcfg && -r $mcpcfg && $(< "$mcpcfg") == *'"Authorization":"Bearer '* ]] || { echo "stand-in: a worker started without its MCP config" >&2; exit 1; }
 fi
 res="done"
+[[ -z $sysp ]] || prompt="$sysp"$'\n'"$prompt"
 # box_run CMD: what the run tool does for a job: a request in the folder the MCP config names, then the runner's answer
 box_run() {
 	local d n i
@@ -116,5 +142,6 @@ declare -gA J
 if [[ $prompt == *"[[cache]]"* ]]; then json parse J '{"type":"result","session_id":"stand-in","num_turns":1,"usage":{"input_tokens":1,"cache_read_input_tokens":30,"cache_creation_input_tokens":400,"output_tokens":2}}'
 else json parse J '{"type":"result","session_id":"stand-in","num_turns":1,"usage":{"input_tokens":1,"output_tokens":2}}'; fi
 json set J .result "$res" -s
+[[ -z $sysp ]] || json set J .session_id "$sid" -s
 [[ $prompt != *"[[turns]]"* ]] || json set J .subtype error_max_turns -s
 json emit J

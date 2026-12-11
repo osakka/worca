@@ -590,10 +590,10 @@ requeue_stale() {
 # so one message or answer cannot fill a prompt or a room:
 declare -gr CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=4000 CHAT_RETRY_SECONDS=60   # the facts given to the job, a reply posted, the wait before a failed message is tried again
 declare -gr CHAT_BATCH_MAX=10   # the owner's messages one job takes together (talk); the rest wait for the next
-declare -gr CHAT_RECENT_MAX=10 CHAT_RECENT_LEN=300   # the room's recent messages given to the job: how many, and characters of each
+declare -gr CHAT_HISTORY_MAX=30 CHAT_RECENT_LEN=300   # the room's last messages given to the job (the runner uses them once, for a new session): how many, and characters of each
 declare -gr CHAT_NAME_MAX=100 CHAT_TOPIC_MAX=300 CHAT_PEOPLE_MAX=20   # the room's name and topic (characters) and people listed, so the room cannot push the tickets out
 declare -gA CF CR
-declare -g CR_TEXT=""
+declare -g CR_HEAD="" CR_HIST="" CR_SINCE=""
 declare -ga CR_PROJS
 declare -g RS_NAME="" RS_TOPIC="" RS_ALIAS=""
 declare -ga RS_USERS
@@ -621,15 +621,17 @@ room_state() {
 		fi
 	done
 }
-# chat_room ROOMID EVENT MEMBER: the room as text for the member, in CR_TEXT: its name and topic, private or group, who is in it (name, role, owner),
-# and the last CHAT_RECENT_MAX messages before EVENT (the member's own earlier answers among them), each cut to CHAT_RECENT_LEN. Both are read as the member.
+# chat_room ROOMID EVENT MEMBER: the room as text for the member: in CR_HEAD its name and topic, private or group, who is in it (name, role, owner); in CR_HIST
+# the last CHAT_HISTORY_MAX messages before EVENT (the member's own earlier answers among them), oldest first; in CR_SINCE the messages of others (not the owner, whose
+# words are the job's message, and not the member) since the member's last answer. Each message is cut to CHAT_RECENT_LEN. All are read as the member.
 # CR_PROJS holds every project whose room it is (its canonical
 # alias is the project's room; a shared room has several), empty when it is no project's room. The dispatcher's own account is left out: it is only the plumbing.
 # A read that fails is a log line (stderr: this runs inside a command substitution) and a metric; the text says only that it could not be read, never a status code.
 # Names, topics and messages were written by others; the member is told they are data.
 chat_room() {
-	local rid=$1 i n u h p nm tp al cnt=0 shown=0 who="" msgs="" b s kind
-	CR_TEXT="ROOM"$'\n' CR_PROJS=()
+	local rid=$1 i n u h p nm tp al cnt=0 shown=0 who="" msgs="" since="" past=0 b s kind oh=${JB_CFG["chat"]["owner"]-}
+	oh=${oh#@}; oh=${oh%%:*}
+	CR_HEAD="ROOM"$'\n' CR_HIST="" CR_SINCE="" CR_PROJS=()
 	if room_state "$rid" "$3"; then
 		nm=$RS_NAME tp=$RS_TOPIC al=$RS_ALIAS
 		for u in "${RS_USERS[@]}"; do
@@ -650,14 +652,13 @@ chat_room() {
 		(( ${#tp} > CHAT_TOPIC_MAX )) && tp="${tp:0:CHAT_TOPIC_MAX} [cut]"
 		kind=group
 		(( cnt <= 2 )) && kind="private (two people)"
-		CR_TEXT+="  name: ${nm:-none}"$'\n'"  topic: ${tp:-none}"$'\n'"  kind: $kind"$'\n'"  products of the room: ${CR_PROJS[*]:-none}"$'\n'"  people:"$'\n'"${who:-  nobody}"$'\n'
+		CR_HEAD+="  name: ${nm:-none}"$'\n'"  topic: ${tp:-none}"$'\n'"  kind: $kind"$'\n'"  products of the room: ${CR_PROJS[*]:-none}"$'\n'"  people:"$'\n'"${who:-  nobody}"$'\n'
 	else
 		echo "  chat: the state of $rid was not read as $3 (HTTP $MX_RS)" >&2
 		jb_metric worca_chat_read_failures part=state
-		CR_TEXT+="  not readable just now"$'\n'
+		CR_HEAD+="  not readable just now"$'\n'
 	fi
-	mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$rid")/messages?dir=b&limit=$((CHAT_RECENT_MAX + 1))" "$(member_id "$3")" || true
-	CR_TEXT+="RECENT MESSAGES (oldest first)"$'\n'
+	mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$rid")/messages?dir=b&limit=$((CHAT_HISTORY_MAX + 1))" "$(member_id "$3")" || true
 	if [[ $MX_RS == 200 ]]; then
 		CR=(); json parse CR "$MX_BODY"
 		n := json len CR .chunk
@@ -670,24 +671,25 @@ chat_room() {
 			s=${CR["chunk"][$i]["sender"]-}; s=${s#@}; s=${s%%:*}
 			# the newest comes first from the server: each one goes in front
 			msgs="  $s: $b"$'\n'"$msgs"
-			(( ++shown >= CHAT_RECENT_MAX )) && break
+			# the newest comes first: what is older than the member's own last message is not new
+			if [[ $s == "$3" ]]; then past=1
+			elif (( ! past )) && [[ $s != "$oh" ]]; then since="  $s: $b"$'\n'"$since"; fi
+			(( ++shown >= CHAT_HISTORY_MAX )) && break
 		done
-		CR_TEXT+="${msgs:-  none}"$'\n'
+		CR_HIST=${msgs:-  none}$'\n' CR_SINCE=$since
 	else
 		echo "  chat: the messages of $rid were not read as $3 (HTTP $MX_RS)" >&2
 		jb_metric worca_chat_read_failures part=messages
-		CR_TEXT+="  not readable just now"$'\n'
+		CR_HIST="  not readable just now"$'\n'
 	fi
 }
-# chat_facts MEMBER ROOMID EVENT: what Worca can see, as text for the member: the room (chat_room), then the open tickets (number, title,
+# chat_facts MEMBER: what Worca can see, as text for the member: the open tickets (number, title,
 # labels, assignee) and open milestones of the member's own products first (where the member is spoken to does not matter), then of every
 # other product of the room; then the queue of jobs, the member's own products first. Every ticket is given with its product (worca#40).
 # Ticket titles were written by others; the member is told they are data.
 chat_facts() {
 	local proj repo i n k nl lbl out="" f tag pass is_mine
 	local -a order=() mine=()
-	chat_room "$2" "$3" "$1"
-	out=$CR_TEXT
 	for proj in "${pa[@]}"; do jb_works_on "$1" "${PI[$proj]}" && mine+=("$proj"); done
 	order=("${mine[@]}")
 	for proj in "${CR_PROJS[@]}"; do [[ " ${mine[*]} " == *" $proj "* ]] || order+=("$proj"); done
@@ -743,7 +745,14 @@ queue_chat() {
 	json set JB_O .event "$3" -s
 	json set JB_O .message "$4" -s
 	json set JB_O .stamp "$5" -s
-	json set JB_O .body "$(chat_facts "$1" "$2" "$3")" -s
+	# the room is read here, not in the facts' command substitution: its products (CR_PROJS) decide which tickets the facts hold.
+	# room_info, history and since are what the runner uses for a new session or a resumed one (docs/design.md, "One Claude session per member and room")
+	chat_room "$2" "$3" "$1"
+	json set JB_O .room_info "$CR_HEAD" -s
+	json set JB_O .history "$CR_HIST" -s
+	json set JB_O .since "$CR_SINCE" -s
+	json set JB_O .model "${JB_TB[members][$1][model]-}" -s
+	json set JB_O .body "$(chat_facts "$1")" -s
 	json set JB_O .role "$(jb_role "$1")" -s
 	json set JB_O .chat_max_turns "${JB_CFG["chat_max_turns"]-5}" -n
 	json set JB_O .job_minutes "${JB_CFG["chat_minutes"]-5}" -n
