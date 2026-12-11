@@ -17,6 +17,7 @@
 # usage: dispatch [--live] [--once]   env: SITE_CHAT_PASSWORD_FILE (the dispatcher's own chat account), SITE_CHAT_AS_TOKEN_FILE (members speak through the application service) and SITE_MATRIX_LIB (chat, optional), SITE_FORGE, SITE_FORGE_GIT (git remote base, default SITE_FORGE), SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_JOBS, SITE_TABLE, SITE_MEMBERS (each member's forge token HANDLE.forge.token), HIBR_TLS_CAFILE, VM_URL (metrics), AGENT_POLL (s, default 30)
 strict
 need fetch
+need bytes
 need sys
 declare -g live=0 once=0 interval JB_TOKEN SITE_FORGE owner worker pk now
 declare -ga pa
@@ -459,8 +460,71 @@ $(< "$LD.err")
 	jb_metric agent_job_outcome "project=$proj" kind=land outcome=landed
 	echo "  #$num: landed as ${commit:0:7}"
 	note "$proj" "$proj #$num: landed on main as ${commit:0:7}  $SITE_FORGE/$repo/issues/$num"
+	release "$repo" "$num" "$commit"
 	jb_pm "$proj" > /dev/null && pm_wake "$proj" "#$num landed"
-	rm -rf "$LD" "$LD.index" "$LD.patch" "$LD.err"
+	rm -rf "$LD" "$LD.index" "$LD.patch" "$LD.err" "$LD.ls" "$LD.old" "$LD.recipe" "$LD.tgz"
+}
+# ---- the release (docs/design.md, "Releasing Worca"): the only way a landing reaches the running site. A project whose product has a "release" entry
+# (the table: {"recipes": DIR, "package": NAME}) gets, after each landing, one more commit on main: DIR/NAME@0.2.N-1.cbs, the last recipe in DIR with
+# only the version, the commit (in the url and in the metadata), the sha256 of that commit's forge archive, and the changelog text changed. The last recipe
+# is the template, so there is no second copy of it here. It is pushed as the landing's own identity, to the same main. Nothing reads main pushes, so the
+# commit starts no plan, no deploy and no further recipe: this runs only from land(), never from a recipe commit.
+# A failure is said on the ticket and nothing is undone: the landing stands, and the next landing writes the next version.
+# release REPO NUM COMMIT (in land(): LD is the bare clone with the landing pushed, lg works in it; proj is the project)
+rel_fail() {
+	echo "  #$2: no release recipe: $3"
+	jb_comment "$1" "$2" "Landed, but the release recipe was not written: $3. The landing stands and nothing was undone. The next landing writes the next version."
+}
+release() {
+	local repo=$1 num=$2 commit=$3 rdir pkg pre f n best=-1 ver ind l out="" nv=0 nu=0 ns=0 nc=0 nl=0 sha url path line tree blob rc
+	rdir=${JB_CFG[projects][$proj][release][recipes]-}
+	pkg=${JB_CFG[projects][$proj][release][package]-}
+	[[ -n $rdir && -n $pkg ]] || return 0
+	pre=$rdir/$pkg@0.2.
+	# the next version: one more than the highest 0.2.N recipe in the folder (as the landing left it)
+	if ! lg ls-tree --name-only "$commit" -- "$rdir/" > "$LD.ls" 2> "$LD.err"; then rel_fail "$repo" "$num" "the recipe folder cannot be read: $(< "$LD.err")"; return 0; fi
+	while IFS= read -r f; do
+		[[ $f == "$pre"*-1.cbs ]] || continue
+		n=${f#"$pre"}
+		n=${n%-1.cbs}
+		[[ $n =~ ^[0-9]+$ ]] || continue
+		n=$((10#$n))
+		if (( n > best )); then best=$n; fi
+	done < "$LD.ls"
+	if (( best < 0 )); then rel_fail "$repo" "$num" "there is no recipe $pre*-1.cbs to count from"; return 0; fi
+	ver=0.2.$((best + 1))
+	# the archive of the landed commit, fetched as a package source would (no token), and measured
+	rm -f "$LD.tgz"
+	JB_R := fetch get "$SITE_FORGE/$repo/archive/$commit.tar.gz" -t 120 -o "$LD.tgz"
+	if [[ ${JB_R["status"]-0} != 200 ]]; then rel_fail "$repo" "$num" "the forge answered ${JB_R["status"]-0} for the archive of ${commit:0:7}"; return 0; fi
+	sha := bytes sha256 -f "$LD.tgz"
+	if (( ${#sha} != 64 )) || [[ $sha == *[!0-9a-f]* ]]; then rel_fail "$repo" "$num" "the archive could not be measured"; return 0; fi
+	# the template: the last recipe, line by line; each of the five lines that change is found by its start
+	if ! lg cat-file blob "$commit:$pre$best-1.cbs" > "$LD.old" 2> "$LD.err"; then rel_fail "$repo" "$num" "the last recipe cannot be read: $(< "$LD.err")"; return 0; fi
+	while IFS= read -r line; do
+		ind=${line%%[![:space:]]*}
+		l=${line:${#ind}}
+		case $l in
+			'version "'*) out+="${ind}version \"$ver\""$'\n'; nv=$((nv + 1)) ;;
+			'url "'*archive/*) url=${l%%archive/*}; out+="$ind${url}archive/$commit.tar.gz\""$'\n'; nu=$((nu + 1)) ;;
+			'sha256 "'*) out+="${ind}sha256 \"$sha\""$'\n'; ns=$((ns + 1)) ;;
+			'"worca_commit" "'*) out+="$ind\"worca_commit\" \"$commit\""$'\n'; nc=$((nc + 1)) ;;
+			'"changelog" "'*) out+="$ind\"changelog\" \"$ver-1: commit ${commit:0:7} (ticket #$num), written by the dispatcher when the ticket landed (worca#49).\""$'\n'; nl=$((nl + 1)) ;;
+			*) out+="$line"$'\n' ;;
+		esac
+	done < "$LD.old"
+	if (( nv != 1 || nu != 1 || ns != 1 || nc != 1 || nl != 1 )); then rel_fail "$repo" "$num" "the last recipe is not in the template's shape (version, url, sha256, worca_commit and changelog once each)"; return 0; fi
+	printf '%s' "$out" > "$LD.recipe"
+	# one commit on top of the landing: only the new recipe added
+	path=$pre$((best + 1))-1.cbs
+	lg read-tree "$commit"
+	if ! blob=$(lg hash-object -w "$LD.recipe" 2> "$LD.err") || ! lg update-index --add --cacheinfo "100644,$blob,$path" 2>> "$LD.err"; then rel_fail "$repo" "$num" "the recipe could not be written to git: $(< "$LD.err")"; return 0; fi
+	tree=$(lg write-tree)
+	rc=$(lg commit-tree "$tree" -p "$commit" -m "release: $pkg $ver-1 (ticket #$num landed as ${commit:0:7})" -m "Written by the dispatcher after the landing. The recipe is the last one with the new version, commit and sha256 of the archive.")
+	if ! lg push -q origin "$rc:refs/heads/main" 2> "$LD.err"; then rel_fail "$repo" "$num" "the recipe commit was refused (main moved, or protection): $(< "$LD.err")"; return 0; fi
+	jb_comment "$repo" "$num" "Released as $pkg $ver-1: the recipe $path is on main as ${rc:0:7}, for the archive of ${commit:0:7} (sha256 $sha)."
+	jb_metric agent_releases "project=$proj"
+	echo "  #$num: released $pkg $ver-1 as ${rc:0:7}"
 }
 # a job taken longer ago than its time limit plus 10 minutes was lost (the runner stops Claude at the limit): revoke its secret and worker key, and queue it again;
 # after 2 attempts the ticket is blocked for the owner

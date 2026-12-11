@@ -131,6 +131,17 @@ handle() {
 			r=$(bytes b64 -f "$ST/out.bundle")
 			printf 'HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n'
 			bytes unb64 "$r" ;;
+		"GET /o/r/archive/"*".tar.gz")
+			# the forge's archive of one commit (the web path, no token): a plain tar, as git makes it, the same bytes every time; the file archive-broken makes the forge fail
+			if [[ -e $ST/archive-broken ]]; then reply 500 '{"message":"archive broken on purpose"}'
+			else
+				n=${p##*/}; n=${n%.tar.gz}
+				if git -C "$ST/o/r.git" archive --format=tar -o "$ST/out.tar" "$n" 2> /dev/null; then
+					r=$(bytes b64 -f "$ST/out.tar")
+					printf 'HTTP/1.1 200 OK\r\nContent-Type: application/gzip\r\nConnection: close\r\n\r\n'
+					bytes unb64 "$r"
+				else reply 404 '{"message":"no such commit"}'; fi
+			fi ;;
 		*) reply 404 '{"message":"not in the stand-in"}' ;;
 	esac
 }

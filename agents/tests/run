@@ -1612,6 +1612,76 @@ check "56 each call is logged with its job, tool and arguments, and counted by p
 rm -f "$T/jobs/taken/1700000000.sandbox.56@1.json" "$T/jobs/taken/1700000000.sandbox.57@1.json" "$T/k56"
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
+# ---- 61. the release: each landing of a project with a release entry writes the next package recipe (docs/design.md, "Releasing Worca") ----
+# (before case 52 and 54: the catalogue test needs agent_releases to have been pushed). main already holds the last recipe (the template, as IT
+# published it by hand); the project gets a release entry in projects.json
+rb=$T/forge/o/r.git
+rd=recipes/package
+rpath() { echo "$rd/worca@0.2.$1-1.cbs"; }
+# the recipe of version 0.2.N on main (nothing when there is none)
+recipe() { git -C "$rb" show "main:$(rpath "$1")" 2> /dev/null; }
+# how many files the recipe folder holds on main
+rcount() { local f c=0; while IFS= read -r f; do [[ -n $f ]] && c=$((c + 1)); done <<< "$(git -C "$rb" ls-tree --name-only main "$rd/")"; echo "$c"; }
+# the sha256 of the archive of commit $1, measured from the repository itself (the stand-in forge serves the same bytes)
+archive_sha() { local s; git -C "$rb" archive --format=tar -o "$T/exp.tar" "$1" || return 1; s := bytes sha256 -f "$T/exp.tar"; echo "$s"; }
+# how many recipes the dispatcher counted for the project
+released() { local l c=0; while IFS= read -r l; do [[ $l == 'agent_releases{project="sandbox"} 1' ]] && c=$((c + 1)); done < "$T/jobs/metrics.log"; echo "$c"; }
+# has_values TEXT VERSION COMMIT SHA: the four values that change are in the recipe text
+has_values() { [[ $1 == *"version \"$2\""* && $1 == *"archive/$3.tar.gz"* && $1 == *"sha256 \"$4\""* && $1 == *"\"worca_commit\" \"$3\""* ]]; }
+# earlier cases leave work in the queue: let it land first, with no release entry yet, so the first landing below is ticket 610's
+rounds 3
+git -C "$T/seed" fetch -q origin main
+git -C "$T/seed" reset -q --hard FETCH_HEAD
+mkdir -p "$T/seed/$rd"
+copy "$here/../recipes/package/worca@0.2.16-1.cbs" "$T/seed/$(rpath 16)"
+git -C "$T/seed" add .
+git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "the last recipe"
+git -C "$T/seed" push -q origin HEAD:main
+copy "$T/projects.json" "$T/projects.rel0"
+v=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":false,"release":{"recipes":"recipes/package","package":"worca"}'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+head0=$(git -C "$rb" rev-parse main)
+issue 610 '[[change]]' agent:ready owner
+rounds 1
+head1=$(git -C "$rb" rev-parse main)
+land1=$(git -C "$rb" rev-parse main~1)
+old61=$(< "$here/../recipes/package/worca@0.2.16-1.cbs")
+new61=$(recipe 17)
+sha61=$(archive_sha "$land1")
+oc=3c33ef866c176975ce1a1cd6108641d26aea94a2 os=c91d3cb55ba2098ed66493ac55c63835f4f90e1bf51a67e1bbe60aa294cab8de
+vo='version "0.2.16"' vn='version "0.2.17"'
+co='"changelog" "0.2.16-1: commit 3c33ef8 (ticket #82), published by IT by hand until worca#49 lands."'
+cn="\"changelog\" \"0.2.17-1: commit ${land1:0:7} (ticket #610), written by the dispatcher when the ticket landed (worca#49).\""
+exp61=${old61//"$oc"/"$land1"}
+exp61=${exp61/"$os"/"$sha61"}
+exp61=${exp61/"$vo"/"$vn"}
+exp61=${exp61/"$co"/"$cn"}
+check "61 a landing writes one recipe at the next version: the last recipe with only the version, the commit (twice), the sha256 and the changelog changed" '[[ $(state 610) == closed && -n $new61 && ${#sha61} == 64 && $new61 == "$exp61" ]]' "$new61"
+check "61 the recipe's sha256 is the archive of the landed commit, and the recipe commit sits right on the landing" '[[ $new61 == *"sha256 \"$sha61\""* && $(git -C "$rb" rev-parse main~2) == "$head0" && $(git -C "$rb" log -1 --format=%an main) == claude-worker && $(git -C "$rb" log -1 --format=%an main~1) == claude-worker ]]'
+check "61 the version is said on the ticket and counted" '[[ $(comments 610) == *"Released as worca 0.2.17-1"* && $(released) == 1 ]]'
+dispatch
+dispatch
+check "61 the recipe commit starts nothing: two more passes leave main as it was, with no further recipe" '[[ $(git -C "$rb" rev-parse main) == "$head1" && $(rcount) == 2 && $(released) == 1 ]]'
+issue 611 '[[change]]' agent:ready owner
+rounds 1
+land2=$(git -C "$rb" rev-parse main~1)
+new61b=$(recipe 18)
+sha61b=$(archive_sha "$land2")
+check "61 a second landing writes the version after it, for its own commit, and the first recipe stays" '[[ $(state 611) == closed && -n $new61b && $land2 != "$land1" && $(rcount) == 3 ]] && has_values "$new61b" 0.2.18 "$land2" "$sha61b" && [[ $(recipe 17) == "$new61" && $(released) == 2 ]]'
+: > "$T/forge/archive-broken"
+issue 612 '[[change]]' agent:ready owner
+rounds 1
+rm -f "$T/forge/archive-broken"
+check "61 a failed recipe write is said on the ticket, and the landing stands" '[[ $(state 612) == closed && $(comments 612) == *"Landed on main"* && $(comments 612) == *"release recipe was not written"* && $(comments 612) == *"nothing was undone"* && $(rcount) == 3 && $(released) == 2 ]]'
+issue 613 '[[change]]' agent:ready owner
+rounds 1
+land3=$(git -C "$rb" rev-parse main~1)
+check "61 the next landing after a failure writes the next version" '[[ $(state 613) == closed && $(rcount) == 4 && $(released) == 3 ]] && has_values "$(recipe 19)" 0.2.19 "$land3" "$(archive_sha "$land3")"'
+copy "$T/projects.rel0" "$T/projects.json"
+issue 614 '[[change]]' agent:ready owner
+rounds 1
+check "61 a project without a release entry gets no recipe" '[[ $(state 614) == closed && $(comments 614) == *"Landed on main"* && $(comments 614) != *"Released as"* && $(comments 614) != *"release recipe"* && $(rcount) == 4 && $(released) == 3 ]]'
+
 # ---- 52. the board in numbers: agent_tickets by state, moves, owner-waiting (the stand-in forge keeps the last body pushed to the metrics store) ----
 # tickets set by mallory are never acted on, so the dispatcher only counts them
 vmval() { local l; while IFS= read -r l; do [[ $l == "$1 "* ]] && { echo "${l##* }"; return; }; done < "$T/forge/vm.body"; echo none; }

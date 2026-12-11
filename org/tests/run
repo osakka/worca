@@ -52,6 +52,12 @@ run "$(with '"deploys": true' '"deploys": true, "test_pool": "c-python"')"
 if [[ $rc == 0 ]]; then ok "a test pool the site declares passes"; else bad "a declared test pool passes" "rc=$rc $out"; fi
 out=$(PATH=/nonexistent SITE_PROJECTS=$T/none.json "$HIBR" "$here/org/check" "$T/org.json" 2>&1); rc=$?
 if [[ $rc != 0 && $out == *"test_pool c-python is not declared by the site"* ]]; then ok "without the site's projects.json no test pool is declared"; else bad "no projects.json, no pool" "rc=$rc $out"; fi
+refuses "a release that is not an object" "$(with '"deploys": true' '"deploys": true, "release": "worca"')" "product recipes: release must be an object"
+refuses "a release with an unknown key" "$(with '"deploys": true' '"deploys": true, "release": {"recipes": "recipes/package", "package": "worca", "x": 1}')" "product recipes: release: unknown key x"
+refuses "a release folder that leaves the repository" "$(with '"deploys": true' '"deploys": true, "release": {"recipes": "../x", "package": "worca"}')" "product recipes: release: recipes must be a folder path"
+refuses "a release without a package" "$(with '"deploys": true' '"deploys": true, "release": {"recipes": "recipes/package"}')" "product recipes: release: package must be a package name"
+run "$(with '"deploys": true' '"deploys": true, "release": {"recipes": "recipes/package", "package": "worca"}')"
+if [[ $rc == 0 ]]; then ok "a release with a folder and a package passes"; else bad "a release passes" "rc=$rc $out"; fi
 
 # roles
 refuses "a role without a name" "$(with '{ "name": "qa", ' '{ ')" "role 6: no name"
@@ -157,6 +163,13 @@ TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/pool.jso
 if [[ ${TP[projects][shell][test_pool]-} == c-python && ${TP[projects][shell-apps][test_pool]-} == c-python && $(json type TP .projects.shell.test_pool) == string ]]; then ok "table: a project names its product's test pool"; else bad "table test pool" "$(json emit TP)"; fi
 TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"
 if [[ $(json type TP .projects.shell.test_pool 2> /dev/null) != string ]]; then ok "table: a product without a test pool has none in its project"; else bad "table default pool" "$(json emit TP)"; fi
+# a product's release goes into the table's project as it is; a product without one leaves it out (the dispatcher writes no recipe for it)
+f='"room": "#shell", "deploys": false' r='"room": "#shell", "deploys": false, "release": {"recipes": "recipes/package", "package": "worca"}'
+printf '%s\n' "${ex/"$f"/"$r"}" > "$T/rel.json"
+TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/rel.json")"
+if [[ ${TP[projects][shell][release][recipes]-} == recipes/package && ${TP[projects][shell-apps][release][package]-} == worca ]]; then ok "table: a project names its product's release"; else bad "table release" "$(json emit TP)"; fi
+TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"
+if [[ $(json type TP .projects.shell.release 2> /dev/null) != object ]]; then ok "table: a product without a release has none in its project"; else bad "table no release" "$(json emit TP)"; fi
 # a product worked by a maintainer (the site's own repository): needs a maintainer and a QA only; the maintainer has repos in the table for
 # those products only, and the project names its worker; a file without worked_by gives the table it gave before
 mx=${ex/'"room": "#shell", "deploys": true'/'"room": "#shell", "deploys": true}, {"name": "site", "repos": ["acme/site"], "room": "#it", "deploys": false, "lands": "qa", "worked_by": "maintainer"'}

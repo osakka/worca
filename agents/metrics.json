@@ -67,7 +67,9 @@
          {"title": "Tokens out per hour, by project", "show": "per hour", "by": "project"},
          {"title": "Tokens out in all, by project", "show": "total", "by": "project"}]},
       {"name": "agent_rounds_capped", "type": "counter", "labels": ["project"],
-       "meaning": "a ticket stopped because it used up its review rounds (docs/delegation.md)"}
+       "meaning": "a ticket stopped because it used up its review rounds (docs/delegation.md)"},
+      {"name": "agent_releases", "type": "counter", "labels": ["project"],
+       "meaning": "each package recipe the dispatcher committed to main after a landing (docs/design.md, \"Releasing Worca\")"}
     ]},
     {"title": "The queue", "metrics": [
       {"name": "agent_queue_depth", "type": "gauge", "labels": [],

@@ -28,6 +28,7 @@ complete small organisation).
 - `owner` is the directory user whose word starts work and approves; never a member.
 - `deploys` marks a product whose landing reaches running systems: it lands only after the owner approves that exact change.
 - A product may say `"test_pool"`: its test box pool (see "Running tests").
+- A product may say `"release"`: where the dispatcher writes the package recipe after each landing (see "Releasing Worca").
 - A role is one of Worca's roles; its `may` lists tools Worca's MCP server offers. A member's `products` may be `["*"]` (all).
 - Every product must have a product manager, an architect, a project manager, a QA and an engineer, or work could not flow in it.
 - **Reporting lines.** The project manager is each team's single-threaded lead and people manager. Every member has `reports_to`:
@@ -120,6 +121,24 @@ sits in every room (the owner can also start any member there by name, see "Talk
 
 The owner also talks with staff directly: a private room with each member, rooms with a few members the owner picks, and one room
 with everyone. What a member should take from such a talk becomes a written change, never something it quietly remembers (see Memory).
+
+## Releasing Worca (the only release path)
+Worca ships as one package. Its recipes live in Worca's own repository, in `recipes/package/`, one file per version
+(`worca@0.2.N-1.cbs`), and the newest recipe is the template for the next. A product opts in with a `release` entry in the
+organisation file: `"release": {"recipes": "recipes/package", "package": "worca"}`; `org/table` passes it on to the project, and a
+product without one gets no recipe.
+
+After each landing of such a project (`land()` in `agents/dispatch`, right after "landed as COMMIT"), the dispatcher:
+1. takes the next version: 0.2.N, one more than the highest recipe in the folder;
+2. fetches the forge's archive of the landed commit (`FORGE/REPO/archive/COMMIT.tar.gz`, no token, as the package source does) and
+   measures its sha256;
+3. commits `recipes/package/worca@0.2.N-1.cbs` to main as the landing identity: the last recipe with only the version, the commit
+   (in the url and in the metadata), the sha256 and the changelog text changed;
+4. says the version on the ticket and counts it (`agent_releases{project}`).
+
+The recipe commit is not a landing: nothing reads pushes to main, so it starts no plan, no deploy and no further recipe. If any
+step fails, the ticket gets a comment saying why; the landing stands, and the next landing writes the next version. This is the
+only release path: no one writes a recipe by hand, and no other job publishes. The package source on the platform reads the folder.
 
 ## How runners are shared
 Chat and ticket work use the same runners and the same queue; `st_job_next` in `agents/site-tools.hibr` is the one place that chooses (no second queue).
@@ -335,6 +354,7 @@ Jobs:
 - `agent_tokens_cache_write{project,kind}` (counter; series `agent_tokens_cache_write_total`): input tokens the jobs wrote to the cache
 - `agent_tokens_out{project,kind}` (counter; series `agent_tokens_out_total`): output tokens the jobs reported
 - `agent_rounds_capped{project}` (counter; series `agent_rounds_capped_total`): a ticket stopped because it used up its review rounds (docs/delegation.md)
+- `agent_releases{project}` (counter; series `agent_releases_total`): each package recipe the dispatcher committed to main after a landing (docs/design.md, "Releasing Worca")
 
 The queue:
 
