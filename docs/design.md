@@ -37,6 +37,8 @@ complete small organisation).
   has one project manager, and no member is named `owner`. org/check refuses anything else; the table carries `reports_to`.
 - A member has ONE role; its permissions come from that role and its products. One member may cover several products.
 - A role's tier is fixed by the role (assistant, maintainer, or product for every other role).
+- A role may have a `title` (the words the owner calls it in chat, "project manager"; plain words, at most 60 characters; without one, the role's name with `-` as a blank)
+  and `aliases` (a list of such words, "PM", "IT"). Chat takes them as names of the role's members ("Talking with a member in chat", #94).
 - An engineer counts for a product only where it names it; `"*"` makes a helper (a writer) available everywhere.
 - Maintainers are not generated: their accounts hold platform permissions (identity, system or config write), which the platform lets
   only the owner change. The generator leaves them alone.
@@ -223,11 +225,22 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   the member the text starts with (a leading `@handle:server`, on the owner's server too; a leading display name whose first word is a member's handle,
   followed by a colon or a comma, `Ines Kovač: …`; or one plain word and a colon or comma, any case; the name is then taken out of the request), and every member
   named anywhere in the first sentence (`mx_sentence_names`: a word that is a handle in any case, `@handle`, or `@handle:server`; the first sentence ends at a
-  newline or at `.`, `!` or `?` followed by a blank, or after 300 characters; "hi Mira, …", "Mira and Leif, …"; the whole text is then the request). A reply or a thread is for the
+  newline or at `.`, `!` or `?` followed by a blank, or after 300 characters; "hi Mira, …", "Mira and Leif, …"; the whole text is then the request). **A role and a full name are names too (#94):**
+  the same two places count them, at the start of the text (`[the] NAME: …` or `NAME, …`, any case, the name taken out of the request) and as words of the first
+  sentence. The names are the members' full names and, for each role, its `title` ("project manager"; without one, the role's name with the `-` as a blank), the title
+  plus `s` ("the engineers") and its `aliases` ("PM"), all from the organisation file (`org/check`), which `org/table` puts in each member's `name` and `titles`; the
+  receiver loads them at every request (`names_load`, `mx_title_add`). A role names the members who hold it and work on a product of the room (a room is of the products of the projects whose room alias chat
+  resolves to it, `room_products` in the receiver, asked of chat each time; in a room of no product a role names every holder; a full name always names its member). **The host (#94):**
+  an owner's message that names nobody by all of this is for the room's host: the first project manager who works on every product of the room, otherwise the first assistant
+  (so a room of no product, or of products nobody manages together, is the assistant's); only the owner's messages, never a member's or a site account's (`mx_recipients` HOST, `host_pick`).
+  With no assistant either it is for nobody and only logged. A request is cut at 16000 characters (`MX_REQ_MAX`, `mx_cut`) and then ends with a note that tells the member to say so in its answer.
+  The dispatcher takes a member's messages only when the newest has waited the quiet time (`chat.quiet` in projects.json, 5 seconds), so messages sent one after the other (a pasted text the client
+  split) are one request (`talk`). Not yet: "team", "everyone", "all" answered by the project manager once, and the host leaving a member the owner is in an exchange with, are not built yet (to do, a new ticket after #94).
+  In the first sentence a name written all in capitals (IT, PM) counts only as written, because "it" is a word; at the start any case counts. A reply or a thread is for the
   members its target was for or from: the receiver keeps, per event, the members it addressed and the members who wrote it, in `$SITE_JOBS/chat-ref`
   (`mx_ref_*`, kept for `REF_DAYS` days). That answers "which member was this event for?"; it is a different fact from "is this room a DM?" (asked of chat), and the two do not share
   a file. Each word is looked up as a handle in the
-  table (`mx_mention`, `mx_first_name`). A message naming nobody starts nothing and is not answered: it is only logged and counted. The receiver writes one
+  table (`mx_mention`, `mx_first_name`). A message naming nobody that has no host starts nothing and is not answered: it is only logged and counted. The receiver writes one
   file per member addressed to `$SITE_JOBS/chat-in`, its name starting with the time (digits), so messages are taken in the order they came; each starts a chat job on its role's handbook. There is no exception: every member of the table,
   a maintainer too (Odin, with `roles/maintainer.md`), is joined, addressed, queued, answered and posted by this one path (#66). A maintainer is in the table with no repos
   unless a product is worked by a maintainer, so it talks in chat and gets no ticket work.

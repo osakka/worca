@@ -16,7 +16,6 @@ SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 . "${SITE_MATRIX_LIB:-$here/matrix.lib}"
 [[ -r $HS ]] || { echo "chat-receiver: cannot read the HS token file" >&2; exit 1; }
 declare -g IN=$SITE_JOBS/chat-in TXN=$SITE_JOBS/chat-txn REF=$SITE_JOBS/chat-ref JOIN=$SITE_JOBS/chat-join
-declare -gr REQ_MAX=2000   # the longest request written for a member; more is cut
 declare -gr REF_DAYS=7  # see docs/design.md (chat)
 declare -gr JOIN_EVERY=3   # seconds between two passes of join_loop: a first join is made within 10 s, a failed one tried again
 mkdir -p "$IN" "$TXN" "$REF" "$JOIN"
@@ -88,6 +87,74 @@ join_loop() {
 		sleepms $((JOIN_EVERY * 1000))
 	done
 }
+# 0 when member $1 works on product $2 (a member with the product "*" works on every product)
+works_on() {
+	local j n=0 v
+	if [[ $(json type JB_TB ".members.$1.products" 2> /dev/null) == array ]]; then n=$(json len JB_TB ".members.$1.products"); fi
+	for ((j = 0; j < n; j++)); do
+		v=${JB_TB[members][$1][products][$j]}
+		[[ $v == "*" || $v == "$2" ]] && return 0
+	done
+	return 1
+}
+# the products of the room $1, in RP: those of every project whose room alias chat resolves to this room. Asked of chat each time, never remembered
+# (docs/design.md, "Who"). Returns 1 when chat could not be asked.
+declare -ga RP=()
+declare -g HOST=""
+room_products() {
+	local p al pr srv=${JB_CFG["chat"]["owner"]-}
+	local -a ps
+	RP=()
+	srv=${srv#*:}
+	read -r -a ps <<< "$(json keys JB_CFG .projects 2> /dev/null || true)"
+	for p in "${ps[@]}"; do
+		al=${JB_CFG["projects"][$p]["room"]-}
+		[[ -n $al ]] || continue
+		[[ $al == *:* ]] || al+=":$srv"
+		mx_as get "/_matrix/client/v3/directory/room/$(mx_pe "$al")" "@${MEMB[0]}:$srv" || return 1
+		if [[ $MX_RS == 200 ]]; then
+			MX_J=(); json parse MX_J "$MX_BODY"
+			[[ ${MX_J["room_id"]-} == "$1" ]] || continue
+			pr=${JB_CFG["projects"][$p]["product"]-$p}
+			mx_is_member "$pr" "${RP[@]}" || RP+=("$pr")
+		else
+			! mx_retryable "$MX_RS" || return 1
+		fi
+	done
+	return 0
+}
+# the host of the room whose products are RP, in HOST: the first project manager who works on every one of them, else the first assistant, else nobody.
+# A room with no product has no project manager: the assistant.
+host_pick() {
+	local m p ok
+	HOST=""
+	if (( ${#RP[@]} )); then
+		for m in "${MEMB[@]}"; do
+			[[ ${JB_TB[members][$m][role]-} == project-manager ]] || continue
+			ok=1
+			for p in "${RP[@]}"; do works_on "$m" "$p" || ok=0; done
+			if (( ok )); then HOST=$m; return 0; fi
+		done
+	fi
+	for m in "${MEMB[@]}"; do
+		if [[ ${JB_TB[members][$m][role]-} == assistant ]]; then HOST=$m; return 0; fi
+	done
+	return 0
+}
+# the names a message may use besides a handle, from the table (org/table): each member's full name, and the words for its role (MX_TITLES, chat/matrix.lib)
+# for the members who work on a product of the room RP (any member in a room with no product)
+names_load() {
+	local m j ok
+	MX_TITLES=()
+	for m in "${MEMB[@]}"; do
+		mx_title_add "${JB_TB[members][$m][name]-}" "$m"
+		[[ $(json type JB_TB ".members.$m.titles" 2> /dev/null) == array ]] || continue
+		ok=0
+		if (( ! ${#RP[@]} )); then ok=1; else for j in "${RP[@]}"; do works_on "$m" "$j" && ok=1; done; fi
+		(( ok )) || continue
+		for ((j = 0; j < $(json len JB_TB ".members.$m.titles"); j++)); do mx_title_add "${JB_TB[members][$m][titles][$j]}" "$m"; done
+	done
+}
 # event I of the transaction: log it, count it, and leave a file for each member it is for. Returns 1 when chat could not be asked who is in the room
 # (the transaction is then answered 500 and chat sends it again).
 declare -ga MEMB=()
@@ -127,10 +194,20 @@ event() {
 		done
 		# a reply or a thread: for the members its target was for or from
 		mx_ref_members "$REF" "${EV["events"][$i]["content"]["m.relates_to"]["m.in_reply_to"]["event_id"]-}" "${EV["events"][$i]["content"]["m.relates_to"]["event_id"]-}"
-		if mx_recipients "$dm" "${oid#*:}" "$body" "$ids" "$MX_REFS" "${MEMB[@]}"; then
+		# the room's products name its host and narrow a role to its holders there (a direct room has neither); chat is asked, never guessed
+		RP=() HOST=""
+		if [[ -z $dm ]]; then
+			if ! room_products "$room"; then
+				echo "chat: cannot ask which products $room is of (HTTP $MX_RS), the transaction will be sent again" >&2
+				return 1
+			fi
+			host_pick
+		fi
+		names_load
+		if mx_recipients "$dm" "${oid#*:}" "$body" "$ids" "$MX_REFS" "$HOST" "${MEMB[@]}"; then
 			addr=true
-			req=$MX_REQ
-			(( ${#req} > REQ_MAX )) && req="${req:0:REQ_MAX} [cut]"
+			mx_cut "$MX_REQ"
+			req=$MX_CUT
 			# the file name starts with the time (digits only), so the dispatcher takes messages in the order they came
 			for m in "${MX_TO[@]}"; do
 				fn=${EPOCHREALTIME/./}.$txn.$i.$m.json

@@ -3,7 +3,7 @@
 # that says, for each generated member: its role, who it reports to, the products and repos it works on, and the tools it may call (its role's "may").
 # Every member is in it, a maintainer too (chat takes its members from here); a maintainer has repos only for the products worked by a maintainer, so with none it gets no ticket work (org/plan leaves its accounts alone). The output is the same for the same file, so the generator can
 # compare it with the copy in place and write it only when it differs.
-#   org/table ORG-FILE   -> {"members":{"HANDLE":{"role":R,"reports_to":M,"products":[..],"repos":[..],"may":[..]}, ..},
+#   org/table ORG-FILE   -> {"members":{"HANDLE":{"name":FULL NAME,"role":R,"titles":[the words chat takes for the role: its title, the title plus s, its aliases],"reports_to":M,"products":[..],"repos":[..],"may":[..]}, ..},
 #                           "projects":{"NAME":{"repo":"org/NAME","product":P,"room":"#room","owner_lands":B[,"worker":ROLE][,"test_pool":POOL][,"release":{"recipes":DIR,"package":NAME}]}, ..}}  (one line)
 # projects: one per repo of every product whose landing does not deploy (deploys: those are not the dispatcher's until a release gate
 # exists); owner_lands is true unless the product says "lands": "qa"; worker is the role that does its work jobs (the product's worked_by),
@@ -13,8 +13,8 @@
 # A member whose products are "*" works on every product.
 app worca-org-table 1.0.0
 strict
-declare -g org=${1:?usage: org/table ORG-FILE} here out="" m i j k r p h w prods repos may
-declare -gA O MAY
+declare -g org=${1:?usage: org/table ORG-FILE} here out="" m i j k r p h w t n prods repos may q='"' bs='\'
+declare -gA O MAY CALLS
 here=${0%/*}/..
 "$here/org/check" "$org" > /dev/null 2>&1 || { echo "org/table: $org does not pass org/check" >&2; exit 1; }
 json parse O < "$org"
@@ -22,6 +22,13 @@ for ((i = 0; i < $(json len O .roles); i++)); do
 	may=""
 	for ((j = 0; j < $(json len O ".roles[$i].may"); j++)); do may+="${may:+,}\"${O[roles][$i][may][$j]}\""; done
 	MAY[${O[roles][$i][name]}]=$may
+	# the words chat takes for the role: its title (the name with - as a blank when the file gives none), the title in the plural ("the engineers"), and the aliases
+	t=${O[roles][$i][title]-}
+	[[ -n $t ]] || { t=${O[roles][$i][name]}; t=${t//-/ }; }
+	CALLS[${O[roles][$i][name]}]="\"$t\",\"${t}s\""
+	if [[ $(json type O ".roles[$i].aliases" 2> /dev/null) == array ]]; then
+		for ((j = 0; j < $(json len O ".roles[$i].aliases"); j++)); do CALLS[${O[roles][$i][name]}]+=",\"${O[roles][$i][aliases][$j]}\""; done
+	fi
 done
 for ((m = 0; m < $(json len O .members); m++)); do
 	r=${O[members][$m][role]}
@@ -38,7 +45,10 @@ for ((m = 0; m < $(json len O .members); m++)); do
 		prods+="${prods:+,}\"$p\""
 		for ((j = 0; j < $(json len O ".products[$i].repos"); j++)); do repos+="${repos:+,}\"${O[products][$i][repos][$j]}\""; done
 	done
-	out+="${out:+,}\"$h\":{\"role\":\"$r\",\"reports_to\":\"${O[members][$m][reports_to]}\",\"products\":[$prods],\"repos\":[$repos],\"may\":[${MAY[$r]}]}"
+	n=${O[members][$m][name]}
+	n=${n//"$bs"/"$bs$bs"}
+	n=${n//"$q"/"$bs$q"}
+	out+="${out:+,}\"$h\":{\"name\":\"$n\",\"role\":\"$r\",\"titles\":[${CALLS[$r]}],\"reports_to\":\"${O[members][$m][reports_to]}\",\"products\":[$prods],\"repos\":[$repos],\"may\":[${MAY[$r]}]}"
 done
 # the dispatcher's projects
 declare -g pr=""

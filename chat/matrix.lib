@@ -9,7 +9,9 @@
 #   mx_first_name TEXT SERVER [HANDLE...]     0 when TEXT starts with a name: the name lands in MX_NAME (lower case), the words after it in MX_REQ.
 #                                             The one home of this rule; docs/design.md ("Talking with a member in chat") says which forms count
 #   mx_addressed NAME TEXT                    0 when TEXT starts with NAME: or NAME, (any case) and not a mention; the words after it land in MX_REQ
-#   mx_recipients DIRECT SERVER BODY MENTIONS REFS MEMBER...   who a message is for: the members in MX_TO, the request in MX_REQ (the one rule, below)
+#   mx_recipients DIRECT SERVER BODY MENTIONS REFS HOST MEMBER...   who a message is for: the members in MX_TO, the request in MX_REQ (the one rule, below)
+#   mx_cut TEXT                               TEXT cut at MX_REQ_MAX characters, in MX_CUT; a cut text ends with a note that says so (the member tells it in the answer)
+#   mx_title_add PHRASE HANDLE                a role's title or alias, or a member's full name, is a name of HANDLE (into MX_TITLES; a role names all its holders)
 #   mx_sentence_names TEXT SERVER MEMBER...   the members named anywhere in TEXT's first sentence, into MX_TO
 #   mx_ref_add / mx_ref_members / mx_ref_prune   who an event was for or from, so a reply or a thread needs no name (below)
 #   mx_post ROOM TEXT [ROOT]                  a plain-text message, in ROOT's thread when given; its event id lands in MX_EVENT
@@ -21,9 +23,16 @@
 # Every call logs in on the first use and again once when the token has expired; MX_RS holds the last HTTP status (0 = unreachable).
 # Needs: need fetch, need sys.
 declare -g MX_URL="" MX_USER="" MX_PWFILE="" MX_TIMEOUT=30 MX_TOKEN="" MX_TOKFILE="" MX_ROOM="" MX_EVENT="" MX_RS=0 MX_BODY="" MX_TXN=0
-declare -gA MX_R MX_J MX_X
+declare -gA MX_R MX_J MX_X MX_TITLES=()
 declare -ga MX_TO=()
 MX_HANDLE_RE='[A-Za-z0-9_-]+'
+declare -g MX_REQ_MAX=16000   # the longest request written for a member
+# TEXT, or its first MX_REQ_MAX characters and a note, in MX_CUT
+mx_cut() {
+	MX_CUT=$1
+	(( ${#MX_CUT} > MX_REQ_MAX )) || return 0
+	MX_CUT="${MX_CUT:0:MX_REQ_MAX} [cut: the message was longer than $MX_REQ_MAX characters; the rest was not read. Say so in your answer.]"
+}
 declare -g MX_ASFILE="" MX_PATH="" MX_CONTENT="" MX_REFS=""
 
 mx_init() {
@@ -110,13 +119,14 @@ mx_addressed() {
 	mx_first_name "$2" "" && [[ $MX_NAME == "${1,,}" ]]
 }
 # who a message is for: the one rule is in docs/design.md ("Talking with a member in chat"); used by agents/chat-receiver.
-# mx_recipients DIRECT SERVER BODY MENTIONS REFS MEMBER...   (DIRECT: the member of a direct room, empty in a shared room; MENTIONS: m.mentions user ids,
-# space-separated; REFS: the members the event replied to, or its thread, was for or from, space-separated: mx_ref_members)
+# mx_recipients DIRECT SERVER BODY MENTIONS REFS HOST MEMBER...   (DIRECT: the member of a direct room, empty in a shared room; MENTIONS: m.mentions user ids,
+# space-separated; REFS: the members the event replied to, or its thread, was for or from, space-separated: mx_ref_members; HOST: the member a shared room's
+# message that names nobody is for, empty for none)
 # The handles land in MX_TO (in the order named, none twice), the request in MX_REQ. Returns 1 when nobody is addressed or the request is empty.
 mx_recipients() {
-	local direct=$1 srv=$2 body=$3 ment=$4 refs=$5 u req
+	local direct=$1 srv=$2 body=$3 ment=$4 refs=$5 host=$6 u req
 	local -a ids
-	shift 5
+	shift 6
 	MX_TO=() MX_REQ=""
 	mx_own_words "$body"
 	req=$MX_TEXT
@@ -128,27 +138,97 @@ mx_recipients() {
 			mx_mention "$u" "$srv" && mx_is_member "$MX_NAME" "$@" && mx_to_add "$MX_NAME"
 		done
 		# a name that starts the text is taken out of the request; a name anywhere in the first sentence leaves the text whole
+		# a role or a full name (mx_title_add) is a name too, by the same rule
 		if mx_first_name "$MX_TEXT" "$srv" "$@" && mx_is_member "$MX_NAME" "$@"; then
 			mx_to_add "$MX_NAME"
+			req=$MX_REQ
+		elif mx_title_start "$MX_TEXT"; then
+			read -r -a ids <<< "$MX_HOLD"
+			for u in "${ids[@]}"; do mx_to_add "$u"; done
 			req=$MX_REQ
 		fi
 		mx_sentence_names "$MX_TEXT" "$srv" "$@"
 		read -r -a ids <<< "$refs"
 		for u in "${ids[@]}"; do mx_is_member "$u" "$@" && mx_to_add "$u"; done
+		# a message that names nobody is for the room's host, when it has one (the receiver says who)
+		if (( ! ${#MX_TO[@]} )) && [[ -n $host ]] && mx_is_member "$host" "$@"; then
+			MX_TO=("$host")
+			req=$MX_TEXT
+		fi
 	fi
 	MX_REQ=$req
 	(( ${#MX_TO[@]} )) && [[ -n $MX_REQ ]] || { MX_TO=(); return 1; }
 }
-# the members TEXT names in its first sentence, into MX_TO; the one rule is in docs/design.md ("Talking with a member in chat")
-mx_sentence_names() {
-	local s=${1:0:300} srv=$2 w i c nx
-	local -a ws
-	shift 2
+# the first sentence of TEXT into MX_SENT: it ends at a newline, at ".", "!" or "?" followed by a blank, or after 300 characters
+mx_first_sentence() {
+	local s=${1:0:300} i c nx
 	s=${s%%$'\n'*}
 	for ((i = 0; i < ${#s}; i++)); do
 		c=${s:i:1}; nx=${s:i+1:1}
 		if [[ $c == [.!?] && ( -z $nx || $nx == [[:space:]] ) ]]; then s=${s:0:i}; break; fi
 	done
+	MX_SENT=$s
+}
+# TEXT as words in MX_WORDS: single blanks, no punctuation around a word, no "'s" after it; the case is kept
+mx_words() {
+	local w
+	local -a ws
+	MX_WORDS=""
+	read -r -a ws <<< "$1"
+	for w in "${ws[@]}"; do
+		while [[ $w == *[[:punct:]] ]]; do w=${w%?}; done
+		while [[ $w == [[:punct:]]* ]]; do w=${w#?}; done
+		w=${w%"'s"}
+		if [[ -n $w ]]; then MX_WORDS+="${MX_WORDS:+ }$w"; fi
+	done
+}
+# mx_title_add PHRASE HANDLE: PHRASE (a role's title or alias, or a member's full name) is a name of the member HANDLE; several members may share one (a role)
+mx_title_add() {
+	mx_words "$1"
+	[[ -n $MX_WORDS ]] || return 0
+	[[ " ${MX_TITLES[$MX_WORDS]-} " == *" $2 "* ]] || MX_TITLES[$MX_WORDS]+="${MX_TITLES[$MX_WORDS]:+ }$2"
+}
+# the handles of the names a text starts with, in MX_HOLD, and the words after it in MX_REQ: "[the] NAME: ..." or "[the] NAME, ...", NAME a phrase of mx_title_add in any case.
+# Returns 1 when the text starts with none.
+mx_title_start() {
+	local t=$1 l k
+	MX_HOLD="" MX_REQ=""
+	[[ $t == *[:,]* ]] || return 1
+	l=${t%%[:,]*}
+	[[ $l != *$'\n'* ]] || return 1
+	mx_words "$l"
+	l=${MX_WORDS,,}
+	[[ $l == "the "* ]] && l=${l:4}
+	for k in "${!MX_TITLES[@]}"; do
+		[[ $l == "${k,,}" ]] && MX_HOLD+="${MX_HOLD:+ }${MX_TITLES[$k]}"
+	done
+	[[ -n $MX_HOLD ]] || return 1
+	l=${t%%[:,]*}
+	MX_REQ=${t:${#l}+1}
+	MX_REQ=${MX_REQ#"${MX_REQ%%[![:space:]]*}"}
+}
+# the members whose names are words of the sentence S, into MX_TO. A name written all in capitals (IT, PM) counts only as written: "it" is a word.
+mx_title_in() {
+	local s lo k h
+	local -a hs
+	mx_words "$1"
+	s=" $MX_WORDS " lo=" ${MX_WORDS,,} "
+	for k in "${!MX_TITLES[@]}"; do
+		if [[ $k == *[[:lower:]]* ]]; then [[ $lo == *" ${k,,} "* ]] || continue
+		else [[ $s == *" $k "* ]] || continue; fi
+		read -r -a hs <<< "${MX_TITLES[$k]}"
+		for h in "${hs[@]}"; do mx_to_add "$h"; done
+	done
+	return 0
+}
+# the members TEXT names in its first sentence, into MX_TO; the one rule is in docs/design.md ("Talking with a member in chat")
+mx_sentence_names() {
+	local s srv=$2 w
+	local -a ws
+	mx_first_sentence "$1"
+	s=$MX_SENT
+	shift 2
+	mx_title_in "$s"
 	read -r -a ws <<< "$s"
 	for w in "${ws[@]}"; do
 		while [[ $w == *[[:punct:]] ]]; do w=${w%?}; done

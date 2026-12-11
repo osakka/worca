@@ -710,7 +710,8 @@ requeue_stale() {
 # The limits (chat_max_turns, chat_minutes and their defaults) are set in queue_chat; the sizes below are in characters,
 # so one message or answer cannot fill a prompt or a room:
 declare -gr CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=4000 CHAT_RETRY_SECONDS=60 CHAT_REPLY_PAUSE=5 CHAT_REPLY_PAUSE_MAX=120 CHAT_REPLY_GIVE_UP=600   # the facts given to the job, a reply posted, the wait before a failed message is tried again; a reply chat did not take: the first pause, the longest pause, and when it is given up (seconds)
-declare -gr CHAT_BATCH_MAX=10   # the owner's messages one job takes together (talk); the rest wait for the next
+declare -gr CHAT_BATCH_MAX=50   # the owner's messages one job takes together (talk); the rest wait for the next
+declare -gr CHAT_QUIET=5   # seconds a member's newest message must be old before talk takes any of them: messages sent one after the other are one request (projects.json chat.quiet overrides)
 declare -gr CHAT_HISTORY_MAX=30 CHAT_RECENT_LEN=300   # the room's last messages given to the job (the runner uses them once, for a new session): how many, and characters of each
 declare -gr CHAT_NAME_MAX=100 CHAT_TOPIC_MAX=300 CHAT_PEOPLE_MAX=20   # the room's name and topic (characters) and people listed, so the room cannot push the tickets out
 declare -gA CF CR
@@ -927,15 +928,25 @@ queue_chat() {
 # messages, the last event and the first stamp taken.
 declare -gA CT_ROOM CT_MSG CT_EVENT CT_STAMP CT_N CT_SKIP
 talk() {
-	local f n rid ev h req
+	local f n rid ev h req now=${EPOCHREALTIME/./} q=$(( ${JB_CFG["chat"]["quiet"]-$CHAT_QUIET} * 1000000 ))
+	local -A newest=()
 	(( chat && live )) || return 0
 	CT_ROOM=() CT_MSG=() CT_EVENT=() CT_STAMP=() CT_N=() CT_SKIP=()
+	# the time of each member's newest message: the file name starts with it in microseconds (digits)
+	for f in "$SITE_JOBS"/chat-in/*.json; do
+		[[ -e $f ]] || continue
+		json parse JB_K < "$f"
+		h=${JB_K["member"]-} n=${f##*/}
+		(( ${n%%.*} > ${newest[$h]-0} )) && newest[$h]=${n%%.*}
+	done
 	for f in "$SITE_JOBS"/chat-in/*.json; do
 		[[ -e $f ]] || continue
 		json parse JB_K < "$f"
 		rid=${JB_K["room"]-} ev=${JB_K["event"]-} h=${JB_K["member"]-} req=${JB_K["message"]-}
 		if [[ ${JB_CFG["chat"]["talk"]-} != true || -z $rid || -z $h || -z $req ]]; then rm -f "$f"; continue; fi
 		[[ -z ${CT_SKIP[$h]-} ]] || continue
+		# a member's messages wait until the newest has been alone for the quiet time
+		if (( now - ${newest[$h]-0} < q )); then CT_SKIP[$h]=1; continue; fi
 		# a message put back waits for its time; the member's newer messages wait behind it, to keep the order
 		if (( ${JB_K["after"]-0} > ${EPOCHREALTIME%.*} )); then [[ -n ${CT_ROOM[$h]-} ]] || CT_SKIP[$h]=1; continue; fi
 		if [[ -z ${CT_ROOM[$h]-} ]] && jb_chat_busy "$h"; then CT_SKIP[$h]=1; continue; fi

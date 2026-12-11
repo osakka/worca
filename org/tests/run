@@ -195,6 +195,12 @@ a='"members": [' b='"members": [{"handle": "max", "name": "Max Ops", "role": "ma
 printf '%s\n' "${v/"$a"/"$b"}" > "$T/m0.json"
 TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/m0.json")"
 if [[ $(json type TP .members.max 2> /dev/null) == object && $(json len TP .members.max.repos) == 0 && $(json len TP .members.max.products) == 0 && $(json type TP .members.ada) == object ]]; then ok "table: a maintainer with no product worked by a maintainer is in it, with no repos"; else bad "maintainer without maintainer product" "$(json emit TP)"; fi
+# a role's title and aliases are the words chat takes for the role (#94): checked, and put in the table with the member's full name
+refuses "a role title with a quote in it" "$(with '"title": "project manager"' '"title": "project \"manager\""')" "role project-manager: the title must be plain words"
+refuses "a role alias that is not plain words" "$(with '"aliases": ["PM"]' '"aliases": ["P:M"]')" "role project-manager: an alias must be plain words"
+refuses "role aliases that are not a list" "$(with '"aliases": ["PM"]' '"aliases": "PM"')" "role project-manager: aliases must be a list"
+TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"
+if [[ ${TP[members][tomas][name]-} == "Tomas Reyne" && ${TP[members][tomas][titles][0]-} == "project manager" && ${TP[members][tomas][titles][1]-} == "project managers" && ${TP[members][tomas][titles][2]-} == PM && ${TP[members][ada][titles][0]-} == engineer && ${TP[members][ada][titles][1]-} == engineers && ${TP[members][greta][titles][2]-} == tester ]]; then ok "table: each member has its full name and its role words (title, title plus s, aliases; the title is the role name without - when the file gives none)"; else bad "table names and titles" "$(json emit TP)"; fi
 # org/guides: the bundle the runner reads. This repository's handbooks, with a draft manifesto and a draft engineer handbook: the
 # handbooks word for word, drafts left out, no member text until the manifesto is approved
 declare -gA GU

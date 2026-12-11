@@ -8,9 +8,9 @@
     { "name": "assistant", "may": ["ticket_read", "ticket_comment"], "tier": "assistant" },
     { "name": "product-manager", "may": ["ticket_read", "ticket_comment"], "tier": "product" },
     { "name": "architect", "may": ["ticket_read", "ticket_comment"], "tier": "product" },
-    { "name": "project-manager", "may": ["ticket_read", "ticket_comment"], "tier": "product" },
+    { "name": "project-manager", "may": ["ticket_read", "ticket_comment"], "tier": "product", "title": "project manager", "aliases": ["PM"] },
     { "name": "engineer", "may": ["ticket_read", "ticket_comment"], "tier": "product" },
-    { "name": "qa", "may": ["ticket_read", "ticket_comment", "ticket_open"], "tier": "product" }
+    { "name": "qa", "may": ["ticket_read", "ticket_comment", "ticket_open"], "tier": "product", "aliases": ["tester"] }
   ],
   "members": [
     { "handle": "mira", "name": "Mira Hale", "role": "assistant", "reports_to": "owner", "products": ["*"], "skills": ["planning", "triage"],

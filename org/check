@@ -11,7 +11,8 @@
 #               writes the package recipe; see docs/design.md, "Releasing Worca"); a repo's name after the org is lower case
 #               letters, digits and -, and no two repos share it; a product's repos are all in one forge organisation (its team lives there),
 #               and products may be in different organisations
-#   roles       name (unique, one of Worca's roles), may (MCP tools that exist on Worca's server), tier (fixed by the role: assistant ->
+#   roles       title and aliases (both optional: the words the owner calls the role in chat, "project manager", "PM"; the title is the
+#               role's name with - as a blank when absent), name (unique, one of Worca's roles), may (MCP tools that exist on Worca's server), tier (fixed by the role: assistant ->
 #               assistant, maintainer -> maintainer, every other role -> product; a different tier is refused)
 #   members     handle (unique, a valid user name, not the owner user), name, role (exists), reports_to, products (exist, or ["*"]), skills (at least
 #               one), personality (one sentence, at most 200 characters), engine (one Worca runs); optional: model, effort, job_description,
@@ -33,6 +34,8 @@ declare -ga MODELS=(claude-fable-5-2 claude-opus-5-5 claude-sonnet-5-5 claude-ha
 MARKUP='[<>&`]'
 POOL_NAME='^[a-z0-9][a-z0-9-]*$'
 # a portrait is safe to put in an img src: no spaces, quotes, < > & or backslash
+# a role's title or alias: what the owner types in chat (org/table puts it in the table; a quote or a backslash would break the JSON there)
+CALL="^[[:alnum:]][[:alnum:] '-]{0,59}\$"
 PORTRAIT_URL='^https://[A-Za-z0-9._~%/?#:@+=,;-]+$'
 PORTRAIT_PATH='^/static/portraits/[A-Za-z0-9._-]+$'
 here=${0%/*}/..
@@ -148,8 +151,25 @@ for ((i = 0; i < n; i++)); do
 	else
 		bad "role $r: may must be a list of MCP tools"
 	fi
+	# title (optional, default: the role's name with - as a blank) and aliases (optional): the words the owner calls the role in chat
+	t=$(json type D ".roles[$i].title" 2> /dev/null)
+	if [[ -n $t ]]; then
+		v=$(json get D ".roles[$i].title" 2> /dev/null) || v=""
+		[[ $t == string && $v =~ $CALL ]] || bad "role $r: the title must be plain words (letters, digits, blanks, - and an apostrophe), at most 60 characters"
+	fi
+	t=$(json type D ".roles[$i].aliases" 2> /dev/null)
+	if [[ -n $t ]]; then
+		if [[ $t == array ]]; then
+			for ((j = 0; j < $(json len D ".roles[$i].aliases"); j++)); do
+				v=$(json get D ".roles[$i].aliases[$j]" 2> /dev/null) || v=""
+				[[ $(json type D ".roles[$i].aliases[$j]") == string && $v =~ $CALL ]] || bad "role $r: an alias must be plain words (letters, digits, blanks, - and an apostrophe), at most 60 characters"
+			done
+		else
+			bad "role $r: aliases must be a list"
+		fi
+	fi
 	read -r -a k <<< "$(json keys D ".roles[$i]")"
-	for v in "${k[@]}"; do isin "$v" name may tier || bad "role $r: unknown key $v"; done
+	for v in "${k[@]}"; do isin "$v" name may tier title aliases || bad "role $r: unknown key $v"; done
 done
 
 # members

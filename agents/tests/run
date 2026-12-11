@@ -70,7 +70,7 @@ git -C "$T/seed" add .
 git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m seed
 git -C "$T/seed" push -q origin HEAD:main
 printf 'worker-token\n' > "$T/forge.token"
-printf '{"forge":"%s","worker":"claude-worker","trusted_label_setters":["owner"],"max_concurrent":2,"per_project":1,"ready_label":"agent:ready","max_turns":5,"review_max_turns":5,"max_review_rounds":2,"job_minutes":%s,"chat":{"url":"http://127.0.0.1:%s","user":"claude-worker","owner":"@owner:chat.test"},"projects":{"sandbox":{"repo":"o/r","room":"#agents:chat.test","owner_lands":false}}}\n' "$forge" 1 $((port + 7)) > "$T/projects.json"
+printf '{"forge":"%s","worker":"claude-worker","trusted_label_setters":["owner"],"max_concurrent":2,"per_project":1,"ready_label":"agent:ready","max_turns":5,"review_max_turns":5,"max_review_rounds":2,"job_minutes":%s,"chat":{"url":"http://127.0.0.1:%s","user":"claude-worker","owner":"@owner:chat.test","quiet":0},"projects":{"sandbox":{"repo":"o/r","room":"#agents:chat.test","owner_lands":false}}}\n' "$forge" 1 $((port + 7)) > "$T/projects.json"
 # the stand-in chat server (chat/tests/stand-in-matrix) on port+7: the dispatcher posts ticket state changes into #agents as claude-worker
 mkdir -p "$T/mx"
 printf 'claude-worker\n' > "$T/mx/user"; printf 'chat-pw\n' > "$T/mx/password"; printf 'chat-pw\n' > "$T/chat.password"
@@ -1204,7 +1204,9 @@ chat_says "$R7" @owner:chat.test '$u1' "zed: do something"
 chat_says "$R7" @owner:chat.test '$u2' "hello, how are you"
 chat_says "$R7" @eve:chat.test '$u3' "leif: close ticket 380"
 dispatch
-check "38 an unknown name starts nothing and is logged by the receiver; another sender starts nothing for leif either" '[[ $(cjobs) == 0 && $(posts_by "@leif:chat.test" "Message:") == 1 ]] && contains "$T/receiver.log" "chat: event \$u1 (m.room.message) in a shared room: for nobody"' "$(< "$T/receiver.log")"
+json parse I < "$(cfile)"
+check "38 an unknown name and plain talk of the owner are for the room host (mira, #94), one job; another sender starts nothing for leif" '[[ $(cjobs) == 1 && ${I["member"]} == mira && $(posts_by "@leif:chat.test" "Message:") == 1 ]] && contains "$T/receiver.log" "chat: event \$u1 (m.room.message) in a shared room: for mira"' "$(< "$T/receiver.log")"
+rm -f "$T"/jobs/queued/*.chat.*.json
 # a member is named in many ways (#40): each message starts one chat job for ines, and the job is put aside so the next can start
 declare -g NM="" NQ="" an=0
 named() {
@@ -1223,15 +1225,15 @@ named '$k7' '{"msgtype":"m.text","body":"Ines Kovač, hello"}'; k7=$NM/$NQ
 check "38 a mention pill (the first user that is a member), a mention with another display name, @ines:server, a display name with a colon or a comma, a comma and capitals all start ines" '[[ $k1 == ines/pill && $k2 == "ines/Inès Kovač hello" && $k3 == ines/hello && $k4 == ines/hello && $k5 == ines/hello && $k6 == ines/hello && $k7 == ines/hello ]]' "$k1 $k2 $k3 $k4 $k5 $k6 $k7"
 # a mention of nobody who is a member: nothing started, nothing said (the receiver holds no chat credential), and it is logged
 named '$k11' '{"msgtype":"m.text","body":"@zed:chat.test hello","m.mentions":{"user_ids":["@zed:chat.test"]}}'
-check "38 an unknown mention starts nothing, says nothing, and is logged" '[[ -z $NM && $(posts_by "@claude-worker:chat.test" "I could not tell") == 0 ]] && contains "$T/receiver.log" "chat: event \$k11 (m.room.message) in a shared room: for nobody"' "$(< "$T/receiver.log")"
+check "38 an unknown mention names nobody: it is for the room host (mira), says nothing itself, and is logged" '[[ $NM == mira && $(posts_by "@claude-worker:chat.test" "I could not tell") == 0 ]] && contains "$T/receiver.log" "chat: event \$k11 (m.room.message) in a shared room: for mira"' "$(< "$T/receiver.log")"
 # an @handle:server of another server names nobody: the same rule as for m.mentions
 named '$k10' '{"msgtype":"m.text","body":"@ines:evil.example hello"}'
-check "38 an @handle:server of another server starts nothing" '[[ -z $NM ]]' "$NM"
+check "38 an @handle:server of another server names nobody: it is for the host, not for ines" '[[ $NM == mira ]]' "$NM"
 # (#63) a member named anywhere in the first sentence, and a reply or a thread: no leading name needed
 named '$n1' '{"msgtype":"m.text","body":"hi Mira, what is open?"}'; n1=$NM/$NQ
 named '$n2' '{"msgtype":"m.text","body":"can you look at this, @ines?"}'; n2=$NM/$NQ
 named '$n3' '{"msgtype":"m.text","body":"Please look at this. Ask Ines later."}'; n3=$NM/$NQ
-check "63 a member named anywhere in the first sentence is addressed, with the whole text as the request; one named only after the first sentence is not" '[[ $n1 == "mira/hi Mira, what is open?" && $n2 == "ines/can you look at this, @ines?" && $n3 == "/" ]]' "$n1 | $n2 | $n3"
+check "63 a member named anywhere in the first sentence is addressed, with the whole text as the request; one named only after the first sentence is not (the host takes it)" '[[ $n1 == "mira/hi Mira, what is open?" && $n2 == "ines/can you look at this, @ines?" && $n3 == "mira/Please look at this. Ask Ines later." ]]' "$n1 | $n2 | $n3"
 chat_raw "$R7" @owner:chat.test '$n4' '{"msgtype":"m.text","body":"Mira and Leif, what is open? Zed knows."}'
 dispatch
 nj=""; for f in "$T"/jobs/queued/*.chat.*.json; do [[ -e $f ]] && { json parse I < "$f"; nj+=" ${I["member"]}/${I["message"]}"; rm -f "$f"; }; done
@@ -1240,13 +1242,14 @@ named '$n5' '{"msgtype":"m.text","body":"and what about the rest?","m.relates_to
 chat_says "$R7" @leif:chat.test '$lm1' "I looked at it"
 named '$n6' '{"msgtype":"m.text","body":"thanks, anything else?","m.relates_to":{"m.in_reply_to":{"event_id":"$lm1"}}}'; n6=$NM/$NQ
 named '$n7' '{"msgtype":"m.text","body":"and what about the rest?","m.relates_to":{"m.in_reply_to":{"event_id":"$unknown"}}}'; n7=$NM/$NQ
-check "63 a reply in a thread is for the member the thread was for, a reply to a member's own message is for that member, a reply to something else is for nobody" '[[ $n5 == "mira/and what about the rest?" && $n6 == "leif/thanks, anything else?" && $n7 == "/" ]]' "$n5 | $n6 | $n7"
+check "63 a reply in a thread is for the member the thread was for, a reply to a member's own message is for that member, a reply to something else is for the host" '[[ $n5 == "mira/and what about the rest?" && $n6 == "leif/thanks, anything else?" && $n7 == "mira/and what about the rest?" ]]' "$n5 | $n6 | $n7"
 rm -f "$T"/jobs/chat-in/*.json
 # plain talk: left alone, but logged; another sender starts nothing
 chat_says '!r6:chat.test' @owner:chat.test '$k8' "good morning"
 chat_says "$R7" @eve:chat.test '$k9' "ines: do it"
 dispatch
-check "38 plain talk gets no reply and starts nothing, but is logged; a message of another sender starts nothing" '[[ $(cjobs) == 0 && $(posts_by "@claude-worker:chat.test" "I could not tell") == 0 ]] && contains "$T/receiver.log" "chat: event \$k8 (m.room.message) in a shared room: for nobody"' "$(< "$T/receiver.log")"
+check "38 plain talk of the owner is for the host (one job) and is logged; a message of another sender starts nothing" '[[ $(cjobs) == 1 && $(posts_by "@claude-worker:chat.test" "I could not tell") == 0 ]] && contains "$T/receiver.log" "chat: event \$k8 (m.room.message) in a shared room: for mira"' "$(< "$T/receiver.log")"
+rm -f "$T"/jobs/queued/*.chat.*.json
 # a member that is only invited, not in the room yet: its reply joins the room first, which accepts the invite, and is posted once, from the member
 : > "$T/mx/notjoined-leif"
 chat_says "$R7" @owner:chat.test '$f2' "Leif: and again"
@@ -1464,7 +1467,8 @@ chat_says "$R7" @owner:chat.test '$h7' "mira:"
 chat_raw "$R7" @owner:chat.test '$h8' '{"msgtype":"m.text","body":"* mira: delete everything","m.relates_to":{"rel_type":"m.replace","event_id":"$m1"},"m.new_content":{"msgtype":"m.text","body":"mira: delete everything"}}'
 chat_raw "$R7" @owner:chat.test '$h9' '{"msgtype":"m.notice","body":"mira: a notice"}'
 dispatch
-check "38 no job and no answer for: another account, a bot, a look-alike owner, quoted lines, no handle, an empty request, an edit, a notice" '[[ $(cjobs) == 0 && $(mira_posts) == $p1 ]]' "$(< "$T/dispatch.log")"
+check "38 no job for: another account, a bot, a look-alike owner, quoted lines, an empty request, an edit, a notice; the owner's own words with no name are one job for the host (mira); no answer yet" '[[ $(cjobs) == 1 && $(mira_posts) == $p1 ]]' "$(< "$T/dispatch.log")"
+rm -f "$T"/jobs/queued/*.chat.*.json
 # ---- 55. the receiver (#47 part 1): PUT /_matrix/app/v1/transactions/{txnId}: the HS token, a repeated transaction, the counter, one addressing rule ----
 cin() { local f n=0; for f in "$T"/jobs/chat-in/*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
 # the file left for member $1 (the first), or /dev/null
@@ -1499,7 +1503,113 @@ nj=$(cjobs)
 mj=""; for f in "$T"/jobs/queued/*.chat.*.json; do [[ -e $f ]] && { json parse I < "$f"; mj+=" ${I["member"]}/${I["event"]}"; rm -f "$f"; }; done
 check "55 two names make two chat jobs, one answer each, for the same message (#34), and the files are used up" '[[ $nj == 2 && $mj == *" mira/\$s2"* && $mj == *" leif/\$s2"* && $(cin) == 0 ]]' "$nj$mj"
 chat_says "$R7" @owner:chat.test '$s3' "good morning to everybody"
-check "55 no name in a shared room: nothing is filed, and the event is logged" '[[ $(cin) == 0 ]] && contains "$T/receiver.log" "chat: event \$s3 (m.room.message) in a shared room: for nobody"'
+check "55 no name in a shared room: one file, for the host (mira), and the event is logged" '[[ $(cin) == 1 && -s $(cin_file mira) ]] && contains "$T/receiver.log" "chat: event \$s3 (m.room.message) in a shared room: for mira"'
+rm -f "$T"/jobs/chat-in/*.json
+# ---- #94 part A: a role and a full name are names (org/table puts each member name and its role titles in the table; the receiver reads them at every request)
+copy "$T/table.json" "$T/table.pre94"
+v=$(< "$T/table.json")
+v=${v/'"leif":{"role":'/'"leif":{"name":"Prof Leif Larsen","titles":["project manager","project managers","PM"],"role":'}
+v=${v/'"odin":{"role":'/'"odin":{"name":"Odin Voss","titles":["maintainer","maintainers","IT"],"role":'}
+printf '%s\n' "$v" > "$T/table.json"
+rm -f "$T"/jobs/chat-in/*.json
+chat_says "$R7" @owner:chat.test '$t94a' "the project manager: please plan it"
+n1=$(cin); json parse I < "$(cin_file leif)"; m1=${I["message"]-}
+rm -f "$T"/jobs/chat-in/*.json
+chat_says "$R7" @owner:chat.test '$t94b' "Could the Project Manager take a look at this? It is long."
+n2=$(cin); json parse I < "$(cin_file leif)"; m2=${I["message"]-}
+rm -f "$T"/jobs/chat-in/*.json
+chat_says "$R7" @owner:chat.test '$t94c' "PM, what is open?"
+n3=$(cin); json parse I < "$(cin_file leif)"; m3=${I["message"]-}
+rm -f "$T"/jobs/chat-in/*.json
+chat_says "$R7" @owner:chat.test '$t94d' "Prof Leif Larsen: what is open?"
+n4=$(cin); json parse I < "$(cin_file leif)"; m4=${I["message"]-}
+rm -f "$T"/jobs/chat-in/*.json
+check "94 2 a role at the start, in the first sentence, as an alias, or a full name is a name: one file for the member who holds it, the name taken out only at the start" '[[ $n1 == 1 && $m1 == "please plan it" && $n2 == 1 && $m2 == "Could the Project Manager take a look at this? It is long." && $n3 == 1 && $m3 == "what is open?" && $n4 == 1 && $m4 == "what is open?" ]]' "$n1/$m1 $n2/$m2 $n3/$m3 $n4/$m4"
+chat_says "$R7" @owner:chat.test '$t94e' "Tell IT to look at the box."
+n5=$(cin); [[ -s $(cin_file odin) ]] && o5=odin || o5=""
+rm -f "$T"/jobs/chat-in/*.json
+chat_says "$R7" @owner:chat.test '$t94f' "Is it done? Ask the project manager later."
+n6=$(cin); [[ -s $(cin_file mira) ]] && o6=mira || o6=""
+rm -f "$T"/jobs/chat-in/*.json
+chat_says "$R7" @owner:chat.test '$t94g' "Could the project managers or the architect look?"
+n7=$(cin)
+rm -f "$T"/jobs/chat-in/*.json
+check "94 2 an alias in capitals counts only as written (IT names the maintainer, the word it names nobody), a role in the second sentence names nobody (the host takes it), the plural names the holders" '[[ $n5 == 1 && $o5 == odin && $n6 == 1 && $o6 == mira && $n7 == 1 ]] && contains "$T/receiver.log" "chat: event \$t94f (m.room.message) in a shared room: for mira"' "$n5 $o5 $n6 $o6 $n7"
+rm -f "$T"/jobs/chat-in/*.json
+copy "$T/table.pre94" "$T/table.json"
+# ---- #94 items 1, 2 and 6: the room's host and a role narrowed to the room's product. Four rooms, as chat names them by alias (the stand-in answers GET /directory/room):
+# #hw is two products (worca, wolf), #far is the product far, #sb is the product sandbox, !r33 is in no product. The project managers: pia (worca, wolf), leif (sandbox only); mira is the assistant.
+printf '!r31:chat.test\n' > "$T/mx/room-hw"; printf '!r32:chat.test\n' > "$T/mx/room-far"; printf '!r34:chat.test\n' > "$T/mx/room-sb"
+copy "$T/projects.json" "$T/projects.pre94"
+v=$(< "$T/projects.json") f='"projects":{' r='"projects":{"worca":{"repo":"o/worca","room":"#hw","product":"worca","owner_lands":false},"wolf":{"repo":"o/wolf","room":"#hw","product":"wolf","owner_lands":false},"far":{"repo":"o/far","room":"#far","product":"far","owner_lands":false},"sbx":{"repo":"o/sbx","room":"#sb","product":"sandbox","owner_lands":false},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+v=$(< "$T/table.json") f='"leif":{"role":"project-manager","reports_to":"owner","products":["*"]' r='"leif":{"role":"project-manager","reports_to":"owner","products":["sandbox"]'
+v=${v/"$f"/"$r"}
+f='"ines":{"role":"project-manager","reports_to":"owner","products":["*"]' r='"ines":{"role":"project-manager","reports_to":"owner","products":["sandbox"]'
+v=${v/"$f"/"$r"}
+f='{"members":{' r='{"members":{"pia":{"name":"Pia Holm","titles":["project manager","project managers","PM"],"role":"project-manager","reports_to":"owner","products":["worca","wolf"],"repos":[],"may":["ticket_read"]},"ana":{"name":"Ana Berg","titles":["architect","architects"],"role":"architect","reports_to":"owner","products":["worca"],"repos":[],"may":["ticket_read"]},"bob":{"name":"Bob Dahl","titles":["architect","architects"],"role":"architect","reports_to":"owner","products":["far"],"repos":[],"may":["ticket_read"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+rm -f "$T"/jobs/chat-in/*.json
+# item 1: no name, for the host. A room of two products: the project manager they share (pia); a product nobody manages: the assistant; a product with its own manager (leif); no product: the assistant
+chat_says '!r31:chat.test' $O '$hx1' "Please make this the wow for the team, thanks"
+h1=$(cin); [[ -s $(cin_file pia) ]] && g1=pia || g1=""
+rm -f "$T"/jobs/chat-in/*.json
+chat_says '!r32:chat.test' $O '$hx2' "No name here either"
+h2=$(cin); [[ -s $(cin_file mira) ]] && g2=mira || g2=""
+rm -f "$T"/jobs/chat-in/*.json
+chat_says '!r34:chat.test' $O '$hx3' "Nothing named in this one"
+h3=$(cin); [[ -s $(cin_file leif) ]] && g3=leif || g3=""
+rm -f "$T"/jobs/chat-in/*.json
+chat_says '!r33:chat.test' $O '$hx4' "A room of no product"
+h4=$(cin); [[ -s $(cin_file mira) ]] && g4=mira || g4=""
+rm -f "$T"/jobs/chat-in/*.json
+check "94 1 a message of the owner with no name is for the room project manager (the one both products share), else the assistant (a product nobody manages, or no product)" '[[ $h1 == 1 && $g1 == pia && $h2 == 1 && $g2 == mira && $h3 == 1 && $g3 == leif && $h4 == 1 && $g4 == mira ]]' "$h1/$g1 $h2/$g2 $h3/$g3 $h4/$g4"
+# item 2: a role is narrowed to the room's product: the architect is ana in #hw, bob in #far, and both in a room of no product
+chat_says '!r31:chat.test' $O '$hx5' "architect: look at this"
+a1=$(cin); [[ -s $(cin_file ana) ]] && b1=ana || b1=""
+rm -f "$T"/jobs/chat-in/*.json
+chat_says '!r32:chat.test' $O '$hx6' "architect: look at this"
+a2=$(cin); [[ -s $(cin_file bob) ]] && b2=bob || b2=""
+rm -f "$T"/jobs/chat-in/*.json
+chat_says '!r33:chat.test' $O '$hx7' "architect: look at this"
+a3=$(cin); [[ -s $(cin_file ana) && -s $(cin_file bob) ]] && b3=both || b3=""
+rm -f "$T"/jobs/chat-in/*.json
+check "94 2 a role names only the members who work on the room product; in a room of no product it names every holder" '[[ $a1 == 1 && $b1 == ana && $a2 == 1 && $b2 == bob && $a3 == 2 && $b3 == both ]]' "$a1/$b1 $a2/$b2 $a3/$b3"
+# item 6: a member and a site account never go to the host
+chat_says '!r31:chat.test' @eve:chat.test '$hx8' "no name from a stranger"
+chat_says '!r31:chat.test' @pia:chat.test '$hx9' "no name from a member"
+chat_says '!r31:chat.test' @alerts:chat.test '$hx10' "no name from a site account"
+check "94 6 only the owner's messages go to the host: a stranger, a member and a site account start nothing" '[[ $(cin) == 0 ]]'
+# every kind of room: an owner message with a member in the room is never for nobody (shared, with a third person, direct, no product, a product, two products)
+people 35 $O @ines:chat.test
+chat_says '!r35:chat.test' $O '$hx11' "a direct room, no name"
+people 36 $O @ines:chat.test @eve:chat.test
+chat_says '!r36:chat.test' $O '$hx12' "a room of three, no name"
+rm -f "$T"/jobs/chat-in/*.json
+nobody=0; while IFS= read -r l; do [[ $l == "chat: event \$hx"* && $l == *": for nobody" && $l != *"\$hx8 "* && $l != *"\$hx9 "* && $l != *"\$hx10 "* ]] && nobody=$((nobody + 1)); done < "$T/receiver.log"
+check "94 1 no message of the owner in any kind of room is logged as for nobody" '[[ $nobody == 0 ]] && contains "$T/receiver.log" "chat: event \$hx11 (m.room.message) in a direct room: for ines" && contains "$T/receiver.log" "chat: event \$hx12 (m.room.message) in a shared room: for mira"' "$nobody"
+# item 5: a request of up to 16000 characters arrives whole; a longer one is cut and says so
+s5=x; for ((i = 0; i < 14; i++)); do s5+=$s5; done
+chat_says '!r31:chat.test' $O '$hx13' "pia: ${s5:0:15900}"
+json parse I < "$(cin_file pia)"; l13=${#I["message"]}; c13=${I["message"]}
+rm -f "$T"/jobs/chat-in/*.json
+chat_says '!r31:chat.test' $O '$hx14' "pia: ${s5:0:16300}"
+json parse I < "$(cin_file pia)"; l14=${#I["message"]}; c14=${I["message"]}
+rm -f "$T"/jobs/chat-in/*.json
+check "94 5 a request of 15900 characters arrives whole; one of 16300 is cut at 16000 and ends with a note that says so" '[[ $l13 == 15900 && $c13 != *"[cut"* && $c14 == "${s5:0:16000} [cut: "* && $c14 == *"Say so in your answer.]" ]]' "$l13 $l14"
+copy "$T/table.pre94" "$T/table.json"; copy "$T/projects.pre94" "$T/projects.json"
+# item 5: messages sent one after the other are one request: the dispatcher waits until the newest is 4 seconds old (chat.quiet; 5 by default)
+v=$(< "$T/projects.json"); q0='"quiet":0'; q4='"quiet":4'; printf '%s\n' "${v/"$q0"/"$q4"}" > "$T/projects.json"
+chat_says "$R7" $O '$q1' "mira: first part of a pasted text"
+chat_says "$R7" $O '$q2' "mira: second part"
+dispatch
+w1=$(cjobs)
+sleepms 4500
+dispatch
+w2=$(cjobs); json parse I < "$(cfile)"
+check "94 5 two messages sent in a row wait for the quiet time and then make one request" '[[ $w1 == 0 && $w2 == 1 && ${I["message"]} == "first part of a pasted text${nl}---${nl}second part" ]]' "$w1 $w2 ${I["message"]}"
+rm -f "$T"/jobs/queued/*.chat.*.json
+copy "$T/projects.pre94" "$T/projects.json"
 # a direct room: the owner invites ines with is_direct; then every message is for ines, whatever it says
 R12='!r12:chat.test'
 push d1 '{"type":"m.room.member","room_id":"!r12:chat.test","sender":"@owner:chat.test","state_key":"@ines:chat.test","event_id":"$d1","content":{"membership":"invite","is_direct":true}}'
@@ -1518,7 +1628,8 @@ check "55 a direct room's message of another sender is for nobody" '[[ $(cin) ==
 # an invite from someone else makes no direct room
 push d5 '{"type":"m.room.member","room_id":"!r13:chat.test","sender":"@eve:chat.test","state_key":"@mira:chat.test","event_id":"$d5","content":{"membership":"invite","is_direct":true}}'
 chat_says '!r13:chat.test' @owner:chat.test '$d6' "hello there"
-check "55 an invite to a direct room from someone who is not the owner does not make one" '[[ $(cin) == 0 ]] && contains "$T/receiver.log" "chat: event \$d6 (m.room.message) in a shared room: for nobody"'
+check "55 an invite to a direct room from someone who is not the owner does not make one: the room is shared, the host takes the message" '[[ $(cin) == 1 && -s $(cin_file mira) ]] && contains "$T/receiver.log" "chat: event \$d6 (m.room.message) in a shared room: for mira"'
+rm -f "$T"/jobs/chat-in/*.json
 # ---- #67: a member joins when the owner invites them (the receiver joins through the application service, chat/matrix.lib mx_join_as)
 # wait up to 10 s until file $1 holds $2
 wait_for() { local i; for ((i = 0; i < 40; i++)); do [[ -e $1 ]] && contains "$1" "$2" && return 0; sleepms 250; done; return 1; }
@@ -1558,7 +1669,8 @@ rm -f "$T"/jobs/chat-in/*.json
 push p3 '{"type":"m.room.member","room_id":"!r74a:chat.test","sender":"@eve:chat.test","state_key":"@eve:chat.test","event_id":"$p3","content":{"membership":"join"}}'
 people 74a $O @ines:chat.test @eve:chat.test
 chat_says "$R20" @owner:chat.test '$p4' "no name, a third person is here"
-check "74 1 when a third person joins the room is shared: a message with no name is for nobody" '[[ $(cin) == 0 ]] && contains "$T/receiver.log" "chat: event \$p4 (m.room.message) in a shared room: for nobody"' "$(< "$T/receiver.log")"
+check "74 1 when a third person joins the room is shared: a message with no name is for the host, not for ines" '[[ $(cin) == 1 && -s $(cin_file mira) ]] && contains "$T/receiver.log" "chat: event \$p4 (m.room.message) in a shared room: for mira"' "$(< "$T/receiver.log")"
+rm -f "$T"/jobs/chat-in/*.json
 chat_says "$R20" @owner:chat.test '$p5' "ines: still named works"
 check "74 1 in the shared room a named member is still addressed" '[[ $(cin) == 1 && -s $(cin_file ines) ]]'
 rm -f "$T"/jobs/chat-in/*.json
@@ -1578,7 +1690,8 @@ check "86 2 the same with the receiver folder empty (a new volume): the message 
 # 5: the owner, a member and an account that is not a member: shared
 people 91 $O @ines:chat.test @eve:chat.test
 chat_says '!r91:chat.test' $O '$a2' "no name in a room of three"
-check "86 5 a room with the owner, a member and an account that is no member is shared" '[[ $(cin) == 0 ]] && contains "$T/receiver.log" "chat: event \$a2 (m.room.message) in a shared room: for nobody"' "$(< "$T/receiver.log")"
+check "86 5 a room with the owner, a member and an account that is no member is shared: the host takes a message with no name" '[[ $(cin) == 1 && -s $(cin_file mira) ]] && contains "$T/receiver.log" "chat: event \$a2 (m.room.message) in a shared room: for mira"' "$(< "$T/receiver.log")"
+rm -f "$T"/jobs/chat-in/*.json
 # 4: chat does not answer at first: the transaction is refused (500, chat sends it again), nothing is filed or dropped; when chat answers, each message is filed once, in order
 people 92 $O @ines:chat.test
 ev1='{"type":"m.room.message","room_id":"!r92:chat.test","sender":"@owner:chat.test","event_id":"$b1","content":{"msgtype":"m.text","body":"first"}}'
