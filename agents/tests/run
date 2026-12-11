@@ -722,6 +722,51 @@ dispatch
 check "103 IT's comment on the backlog wakes it" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "IT wrote on the backlog #330"' "$(< "$T/dispatch.log") $(echo "$T"/jobs/queued/*.sandbox.330.json)"
 copy "$T/projects.keep103" "$T/projects.json"
 runner work
+# ---- 102. a goal: the product manager, then the architect, then the project manager, then the owner's one approval; only then a ticket may start ----
+# ava is the architect of o/r (a table entry and a forge token, as the generator keeps them)
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"ava":{"role":"architect","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_view","milestone_list"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+(umask 077; printf 'member-token-ava\n' > "$T/members/ava.forge.token")
+shape_state() { local k v; [[ -e $T/jobs/pm-seen ]] || return 0; while read -r k v; do [[ $k == sandbox.shape ]] && echo "$v"; done < "$T/jobs/pm-seen"; return 0; }
+queued_job() { echo "$T"/jobs/queued/*.sandbox.330.json; }
+ticket 3310 '[[change]]' owner
+dispatch
+member_says ada 330 "goal: an engineer cannot give a goal"
+member_says odin 330 "goal: nor can IT"
+dispatch
+check "102 a goal written by anyone but the owner starts nothing" '[[ -z $(shape_state) ]]'
+runner work; dispatch
+owner_says 330 "Goal: people can export their data."
+dispatch
+check "102 the owner's goal gives one job, for the product manager, first" '[[ $(plans) == 1 && $(shape_state) == product:run ]] && contains "$(queued_job)" "\"member\":\"pia\"" && contains "$(queued_job)" "\"stage\":\"product\""' "$(shape_state) $(queued_job)"
+owner_says 330 "goal: a second goal while the first is in hand"
+dispatch; dispatch
+check "102 a second goal while one is in hand starts nothing" '[[ $(plans) == 1 && $(shape_state) == product:run ]]'
+mkey "lena~1700000000.sandbox.330"
+call19 ticket_ready '{"number":3310,"engineer":"ada","note":"too early"}'
+check "102 no ticket is started while the goal is being shaped" '[[ $MCPC_ISERR == true && $t == *"goal"*"approves"* ]] && ! has_label 3310 agent:ready' "$t"
+runner work; dispatch
+check "102 the product manager's result is on the backlog ticket as pia, then the architect is next" '[[ $(author_of 330 "<!-- agent-shaped:product -->") == pia && $(shape_state) == architect:run && $(plans) == 1 ]] && contains "$(queued_job)" "\"member\":\"ava\"" && contains "$(queued_job)" "\"stage\":\"architect\""' "$(shape_state) $(queued_job)"
+runner work; dispatch
+check "102 the architect's result is on the ticket as ava, then the project manager makes the milestones" '[[ $(author_of 330 "<!-- agent-shaped:architect -->") == ava && $(shape_state) == milestones:run && $(plans) == 1 ]] && contains "$(queued_job)" "\"member\":\"lena\"" && contains "$(queued_job)" "step 3 of 3"' "$(shape_state) $(queued_job)"
+runner work; dispatch
+check "102 the milestones are made as lena, and the goal waits for the owner" '[[ $(author_of 330 "<!-- agent-shaped:milestones -->") == lena && $(shape_state) == approval && $(plans) == 0 ]] && [[ $(comments 330) == *"Nothing of it starts before the owner approves"* ]]' "$(shape_state)"
+call19 ticket_ready '{"number":3310,"engineer":"ada","note":"still too early"}'
+check "102 without the owner's approval no ticket is started" '[[ $MCPC_ISERR == true && $t == *"approves"* ]] && ! has_label 3310 agent:ready' "$t"
+member_says ada 330 "approve"
+dispatch
+check "102 an approval by anyone but the owner changes nothing" '[[ $(shape_state) == approval ]]'
+owner_says 330 "Approved, go."
+dispatch
+check "102 the owner approves once: the goal is released and the project manager is woken to start its tickets" '[[ -z $(shape_state) && $(plans) == 1 ]] && contains "$(queued_job)" "the owner approved the shaped goal"' "$(shape_state) $(queued_job)"
+call19 ticket_ready '{"number":3310,"engineer":"ada","note":"approved"}'
+check "102 after the approval ticket_ready works, the owner is not asked again" '[[ $MCPC_ISERR == false ]] && has_label 3310 agent:ready' "$t"
+rm -f "$T/tokens/member.lena~1700000000.sandbox.330"
+# the ticket the project manager started is closed again, so it holds no place in the cases after this one
+v=$(< "$T/forge/issue-3310.json") f='{"name":"agent:ready"}'; printf '%s\n' "${v/"$f"/}" > "$T/forge/issue-3310.json"
+done_with 3310
+check "102 the handbooks say it: the product manager, the architect and the project manager each have a goal part" 'contains "$T/guides/roles/product-manager.md" "## A goal" && contains "$T/guides/roles/architect.md" "## A goal" && contains "$T/guides/roles/project-manager.md" "## A goal" && contains "$T/guides/roles/project-manager.md" "Start no ticket"'
+runner work
 check "103 the handbook tells it to fill every free place and say why the others wait" 'contains "$T/guides/roles/project-manager.md" "Fill every free place" && contains "$T/guides/roles/project-manager.md" "same files as"'
 # ---- 93. waiting tickets (docs/workflows.md, "Waiting tickets"): a ticket that waits holds no place; the project manager releases a blocked ticket and answers a waiting question ----
 v=$(< "$T/table.json") f='"ticket_open"]},"pia"' r='"ticket_open","question_answer"]},"pia"'

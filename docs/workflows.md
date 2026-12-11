@@ -264,6 +264,9 @@ A general rules language, conditions on ticket text, timers and schedules, job k
 
 **Frozen** until worca #5 and #6 have landed: new ideas go on a ticket, not into this design.
 
+## Built (2026-12-11, #102)
+The first step of `refine` is built for an owner's goal on the backlog ticket: the product manager, then the architect, then the project
+manager, then the owner's one approval (docs/delegation.md, "A goal is shaped before it is built"). The architect has its step there.
+
 ## Still open (the owner's)
 - Where tests run (How the team works).
-- The architect has no step yet: proposed, the product manager asks the architect on the ticket during `refine` (input by rank).

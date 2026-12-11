@@ -23,7 +23,8 @@ declare -g live=0 once=0 interval JB_TOKEN SITE_FORGE owner worker pk now
 declare -ga pa
 declare -gA C T CM LS PI SC BS BO OWS
 # the ticket being handled: its first assignee (jb_pick prefers it)
-declare -g ASSIGNEE="" cbhead=""
+declare -g ASSIGNEE="" cbhead="" STAGE="" QUEUED=0
+declare -gA SR
 for a in "$@"; do case $a in --live) live=1 ;; --once) once=1 ;; esac; done
 JB_TOKEN=$(< "${SITE_FORGE_TOKEN_FILE:?}")
 SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
@@ -190,6 +191,113 @@ save_pm() {
 # owner_word tool (docs/design.md, "The owner's word"): the marker at the very start, from a member whose role may call that tool. site-tools' note tools
 # neutralise the marker in any other text, so no other comment carries it.
 is_owner_word() { [[ $1 == "$owner" ]] || { [[ $2 == "<!-- agent-owner-word -->"* ]] && jb_may "$1" owner_word; }; }
+# ---- a goal is shaped before anything is built (docs/delegation.md, "A goal is shaped before it is built"). The owner's goal on the backlog ticket (a comment whose line
+# starts with the goal word of agents/routing.json) starts three jobs, one at a time and in this order: the product manager, the architect, the project manager (who makes
+# the milestones and tickets, and starts none). Then it waits for the owner's approval (a comment with one of the approve words); only then are tickets started.
+# PMS["PROJ.shape"] says where it is: "" (none), product|architect|milestones (that step's job is to be queued), the same with ":run" (queued; its result comes next),
+# approval (waiting for the owner). PMS["PROJ.goal"]: the id of the goal's comment. A goal comment counts once (pm_comments reads each id once) and none starts while
+# a goal is in hand, so a goal is never shaped twice. Only the owner's own words (is_owner_word) count. site-tools' ticket_ready refuses while a goal is in hand.
+# shape_route KEY: a value of the "goal" part of agents/routing.json
+shape_route() { SR=(); json parse SR < "$SITE_ROUTING" 2> /dev/null; echo "${SR["goal"]["$1"]-}"; }
+# shape_goal BODY: a line of it (leaving out a quote mark) starts with the goal word
+shape_goal() {
+	local b=${1#"<!-- agent-owner-word -->"} w l
+	w=$(shape_route word)
+	[[ -n $w ]] || return 1
+	while IFS= read -r l; do
+		l=${l#"> "}; l=${l#"${l%%[![:space:]]*}"}; l=${l,,}
+		[[ $l == "$w"* ]] && return 0
+	done <<< "$b"
+	return 1
+}
+# shape_approves BODY: one of the approve words, as a whole word
+shape_approves() {
+	local b=${1#"<!-- agent-owner-word -->"} n i w t
+	local -a words
+	SR=(); json parse SR < "$SITE_ROUTING" 2> /dev/null || return 1
+	n=$(json len SR .goal.approve_words 2> /dev/null) || return 1
+	b=${b,,}; b=${b//[^a-z]/ }
+	read -r -a words <<< "$b"
+	for ((i = 0; i < n; i++)); do
+		w=${SR["goal"]["approve_words"][$i]}
+		for t in "${words[@]}"; do [[ $t == "$w" ]] && return 0; done
+	done
+	return 1
+}
+# shape_owner PROJ BODY ID: the owner's comment on the backlog ticket. Returns 0 when the goal chain took it (a goal, its approval, or a word while it runs): nothing else is woken.
+shape_owner() {
+	local proj=$1 st=${PMS["$1.shape"]-}
+	case $st in
+		"")
+			shape_goal "$2" || return 1
+			PMS["$proj.shape"]=product PMS["$proj.goal"]=$3
+			echo "  $proj: the owner gave a goal on the backlog (comment $3): the product manager is next"
+			return 0 ;;
+		approval)
+			shape_approves "$2" || return 1
+			PMS["$proj.shape"]=""; save_pm
+			pm_wake "$proj" "the owner approved the shaped goal: start its tickets in the order written on the backlog ticket"
+			return 0 ;;
+		*) return 0 ;;
+	esac
+}
+# shape_marker PROJ REPO BACKLOG STAGE: the step's result is on the backlog ticket, after the goal, written by a member of the right role. Returns 2 when the forge could not be read.
+declare -gA SH
+shape_marker() {
+	local n i login id
+	jb_api GET "/repos/$2/issues/$3/comments?limit=100"
+	[[ $JB_RS == 200 ]] || return 2
+	json parse SH "$JB_RB"
+	n=$(json len SH .)
+	for ((i = 0; i < n; i++)); do
+		[[ ${SH[$i]["body"]-} == "<!-- agent-shaped:$4 -->"* ]] || continue
+		id=${SH[$i]["id"]-0} login=${SH[$i]["user"]["login"]-}
+		(( id > ${PMS["$1.goal"]-0} )) || continue
+		if [[ $4 == milestones ]]; then jb_may "$login" ticket_ready && jb_works_on "$login" "$2" && return 0
+		else jb_works_on "$login" "$2" "$(shape_route "$4")" && return 0; fi
+	done
+	return 1
+}
+# shape_step PROJ REPO BACKLOG: one move of the chain: read the result of the step that ran, then queue the next step's job
+shape_step() {
+	local proj=$1 repo=$2 bl=$3 st=${PMS["$1.shape"]-} stage why rc
+	[[ -n $st && $st != approval ]] || return 0
+	jb_kind_busy plan "$proj" && return 0
+	stage=${st%:run}
+	if [[ $st == *:run ]]; then
+		rc=0; shape_marker "$proj" "$repo" "$bl" "$stage" || rc=$?
+		(( rc != 2 )) || return 0
+		if (( rc )); then
+			PMS["$proj.shape"]=""; save_pm
+			jb_comment "$repo" "$bl" "The goal stopped at the $stage step: no result of it came back. Nothing of it was started. The owner may give the goal again."
+			echo "  $proj: the goal stopped at the $stage step"
+			return 0
+		fi
+		case $stage in product) stage=architect ;; architect) stage=milestones ;; *) stage=approval ;; esac
+		PMS["$proj.shape"]=$stage; save_pm
+		if [[ $stage == approval ]]; then
+			jb_comment "$repo" "$bl" "The goal is shaped: the milestones and tickets are made, with the order between them. Nothing of it starts before the owner approves it, here or in chat. After that the owner is not asked again."
+			return 0
+		fi
+	fi
+	case $stage in
+		product) why="the owner gave a goal on this backlog ticket (the newest owner comment with a line that starts with the goal word). This is step 1 of 3 in shaping it: the product manager, then the architect, then the project manager. Do your part as your handbook says (A goal)." ;;
+		architect) why="the owner gave a goal on this backlog ticket. This is step 2 of 3 in shaping it: the product manager has written who it is for, what changes and the milestones (read the ticket). Do your part as your handbook says (A goal)." ;;
+		*) why="the owner gave a goal on this backlog ticket. This is step 3 of 3 in shaping it: the product manager and the architect have written their parts (read the ticket). Make the milestones and tickets as your handbook says (A goal). Start no ticket: ticket_ready is refused until the owner approves." ;;
+	esac
+	STAGE=$stage
+	queue_job plan "$proj" "$repo" "$bl" "the backlog" "THE ENGINEERS YOU MAY CHOOSE: $(engineers "$repo")" "$why"
+	STAGE=""
+	if (( QUEUED )); then PMS["$proj.shape"]="$stage:run"
+	elif [[ $stage == milestones ]]; then
+		PMS["$proj.shape"]=""
+		jb_comment "$repo" "$bl" "The goal stopped: no project manager can make its milestones on $repo. The owner may give the goal again."
+	else
+		case $stage in product) PMS["$proj.shape"]=architect ;; *) PMS["$proj.shape"]=milestones ;; esac
+		jb_comment "$repo" "$bl" "No $(shape_route "$stage") works on $repo, so the $stage step of the goal is skipped."
+	fi
+	save_pm
+}
 # pm_comments PROJ REPO BACKLOG: the owner's new comments on the backlog ticket, or on an open ticket not in the flow (on one in it, they are
 # for its engineer). Read since the last read, less two minutes; a comment counts once, by its id. The first read only records.
 pm_comments() {
@@ -211,7 +319,7 @@ pm_comments() {
 		# IT (feedback_from) changes the order on the backlog ticket: that wakes it too
 		if [[ $iss == "$bl" && " ${JB_CFG["feedback_from"][*]-} " == *" ${CM[$i]["user"]["login"]-} "* ]]; then pm_wake "$proj" "IT wrote on the backlog #$bl"; continue; fi
 		is_owner_word "${CM[$i]["user"]["login"]-}" "${CM[$i]["body"]-}" || continue
-		if [[ $iss == "$bl" ]]; then pm_wake "$proj" "the owner wrote on the backlog #$bl"
+		if [[ $iss == "$bl" ]]; then shape_owner "$proj" "${CM[$i]["body"]-}" "$id" || pm_wake "$proj" "the owner wrote on the backlog #$bl"
 		elif [[ -n ${PL[$iss]-} && ${PL[$iss]} != *" agent:"* ]]; then pm_wake "$proj" "the owner wrote on #$iss"; fi
 	done
 	PMS["$proj.t"]=$t
@@ -350,11 +458,15 @@ spec() {
 queue_job() {
 	# queue_job KIND PROJ REPO NUM TITLE BODY [FEEDBACK PREV_PATCH PATCH ROUNDS]
 	local kind=$1 proj=$2 repo=$3 num=$4 title=$5 body=$6 feedback prev patch rounds member role lbl=agent:working
+	QUEUED=0
 	role=$(jb_worker "$repo")
 	shift 6
 	feedback=${1-} prev=${2-} patch=${3-} rounds=${4:-0}
 	[[ $kind == review ]] && { role=qa; lbl=agent:review; }
-	if [[ $kind == plan ]]; then
+	if [[ $kind == plan && ( $STAGE == product || $STAGE == architect ) ]]; then
+		# a goal's first two steps (shape_step): the member of the role agents/routing.json names for the step
+		member=$(jb_pick "$(shape_route "$STAGE")" "$repo") || { echo "  $proj: no $(shape_route "$STAGE") works on $repo: no $STAGE step for the goal"; return 0; }
+	elif [[ $kind == plan ]]; then
 		member=$(jb_pick_may ticket_ready "$repo") || { echo "  $proj: no member may mark tickets ready on $repo: no plan job"; return 0; }
 	elif [[ $kind == decide ]]; then
 		member=$DECIDER
@@ -385,11 +497,13 @@ queue_job() {
 	json set JB_O .review_max_turns "${JB_CFG["review_max_turns"]-20}" -n
 	json set JB_O .plan_max_turns "${JB_CFG["plan_max_turns"]-20}" -n
 	json set JB_O .role "$(jb_role "$member")" -s
+	json set JB_O .stage "$STAGE" -s
 	json set JB_O .effort "${JB_TB[members][$member][effort]-}" -s
 	if [[ $kind == plan || $kind == decide ]]; then json set JB_O .job_minutes "${JB_CFG["plan_minutes"]-15}" -n; else json set JB_O .job_minutes "${JB_CFG["job_minutes"]-45}" -n; fi
 	json set JB_O .attempts 0 -n
 	jb_enqueue "${EPOCHREALTIME%.*}.$proj.$num" "$proj"
-	echo "  $proj #$num: queued a $kind job"
+	QUEUED=1
+	echo "  $proj #$num: queued a $kind job${STAGE:+ ($STAGE step of a goal)}"
 }
 # ---- delegation (docs/delegation.md): an unanswered question goes to the manager who decides it (agents/routing.json), then one level up
 # (the table's reports_to) each time a manager passes it up, and to the owner only at the top, when a manager asked did neither, or after
@@ -1043,6 +1157,9 @@ The engineer stopped at its time or turn limit $CUNFN times in a row; the unfini
 			PMS["$proj.flow"]=${flow:-,}
 		fi
 		pm_comments "$proj" "$repo" "$bl"
+		# a goal in hand: its next step, and no other plan job until it waits for the owner's approval (what woke the project manager is kept)
+		if (( live )); then shape_step "$proj" "$repo" "$bl"; fi
+		case ${PMS["$proj.shape"]-} in ""|approval) ;; *) continue ;; esac
 		[[ -n ${PMS["$proj.pend"]-} ]] || continue
 		jb_kind_busy plan "$proj" && continue
 		if (( live )); then queue_job plan "$proj" "$repo" "$bl" "the backlog" "THE ENGINEERS YOU MAY CHOOSE: $(engineers "$repo")" "${PMS["$proj.pend"]}"; PMS["$proj.pend"]=""

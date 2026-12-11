@@ -226,7 +226,22 @@ $(< "$work/$id.patch")"
 }
 # the project manager: its handbook (roles/project-manager.md), why it was started, the engineers it may choose; ticket tools only. Its summary goes on the backlog ticket.
 planjob() {
-	local prompt
+	local prompt role=${JOB["role"]-project-manager}
+	# a step of a goal for the product manager or the architect (the dispatcher's shape_step): its own handbook; it reads the ticket and the repository and writes nothing but its reply,
+	# which is posted on the backlog ticket as that member
+	if [[ ${JOB["stage"]-} == product || ${JOB["stage"]-} == architect ]]; then
+		repo_down
+		prompt="${G[handbooks][$role]}$(guide "$role" skip)
+
+THE BACKLOG TICKET: #$num
+WHY YOU WERE STARTED: ${JOB["feedback"]-}
+${JOB["body"]-}"
+		J=()
+		run_claude "$prompt" "${JOB["plan_max_turns"]-20}" Read Grep Glob mcp__site-tools__ticket_read mcp__site-tools__ticket_view mcp__site-tools__milestone_list || { hand_back failed "stopped at the time limit of $mins minutes"; return; }
+		json parse J "$raw" 2> /dev/null || { why; J=(); hand_back failed "Claude gave no readable answer (exit $crc)"; return; }
+		hand_back planned "${J["result"]-}"
+		return
+	fi
 	prompt="${G[handbooks][project-manager]}$(guide project-manager skip)
 
 THE BACKLOG TICKET: #$num

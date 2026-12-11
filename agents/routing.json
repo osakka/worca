@@ -2,5 +2,11 @@
   "what": "product-manager",
   "other": "project-manager",
   "stuck_review": "project-manager",
-  "max_questions": 3
+  "max_questions": 3,
+  "goal": {
+    "word": "goal:",
+    "approve_words": ["approve", "approved", "go"],
+    "product": "product-manager",
+    "architect": "architect"
+  }
 }

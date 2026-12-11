@@ -14,6 +14,24 @@ so the dispatcher, the handbooks and the workflow page (#8) all read the same ru
 
 A ticket outside any approved milestone is not made ready by anyone but the owner.
 
+## A goal is shaped before it is built
+This is the first step of `refine` in docs/workflows.md, built in the dispatcher; there is no second design.
+1. The owner writes a goal on the team's backlog ticket: a comment with a line that starts with the goal word (`goal:`, in
+   `agents/routing.json`), or the owner's recorded word from chat with such a line. Text by anyone else starts nothing.
+2. Three jobs follow, one at a time, in this order, each a bounded plan-kind job on the backlog ticket, and each result is posted on
+   that ticket as the member who did it: the **product manager** (who it is for, what changes, how to tell it is reached, milestones that
+   follow from each other), then the **architect** (where each part belongs, the one source of each fact, what is removed, which parts
+   touch the same files), then the **project manager** (the milestones and tickets, with the order written down: each milestone says what
+   it waits for). Their roles are in `agents/routing.json` (`goal`); their handbooks say what each does.
+3. The dispatcher moves on only when the step's result is on the ticket. A step that gives no result stops the goal, said on the
+   ticket; the owner may give it again. A member with no role on the repo skips its step.
+4. Then the goal waits for the owner's approval: a comment of the owner's with one of the approve words (`approve_words`). Until then
+   `ticket_ready` is refused for the whole project (a goal in hand holds every start, not only its own tickets: the owner may
+   still start a ticket with `agent:ready`). After the approval the owner is not asked again.
+5. A goal is shaped once: while a goal is in hand no other goal starts, and each comment counts once.
+
+Not built here: a goal passed on by the project manager, and a goal on a ticket other than the backlog ticket.
+
 ## Routing
 
 | event | decides first | if they cannot decide |
@@ -75,6 +93,7 @@ with what it has.
 ## Switching it on
 `"delegation": true` in the site's projects.json, and `"feedback_from"`: the logins whose findings reach the engineer as feedback (IT).
 The roles that decide need `question_answer`, `question_escalate`, `ticket_view` and `ticket_comment` in their `may` (the organisation file).
+The product manager and the architect also need `ticket_read`, `ticket_view` and `milestone_list` for a goal (the owner approves that change of the file).
 
 ## Rollout
 1. Built switched off by config, tested with the stand-in.

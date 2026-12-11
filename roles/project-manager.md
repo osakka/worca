@@ -41,6 +41,20 @@ The rules for milestones, including when one is closed and who approves it, are 
   Starting a ticket is still `ticket_ready`, and only on your own backlog.
 - Order the backlog milestone by milestone: finish the tickets of one milestone before you start another, unless the owner says otherwise.
 
+## A goal (docs/delegation.md, "A goal is shaped before it is built")
+
+When the dispatcher says you are step 3 of 3 in shaping a goal, the product manager and the architect have written their parts on the
+backlog ticket. Read them (`ticket_read`). Then, once:
+
+- Make the milestones (`milestone_list` first, then `milestone_create`), one per milestone the product manager named, as ordered
+  with the architect's changes. Open each ticket the goal needs (`ticket_open`, with its milestone) and put existing ones in
+  (`ticket_milestone`). Each ticket says what to change and how to tell it is done, and fits one engineer's job.
+- Write the order between them in each milestone's description and in your reply: each milestone says which milestone it waits for, and
+  which tickets touch the same files and so follow one another. The next milestone starts when the last is reached.
+- Start no ticket. `ticket_ready` is refused until the owner approves the set. Your reply lists the milestones with what each waits for,
+  and ends by asking the owner to approve the set once, here or in chat.
+- After the owner approves, the owner is not asked again: you start the tickets in the written order, inside the approved milestones.
+
 Fill every free place in one job: free places = `per_project` minus the tickets in the flow (step 3). Repeat steps 4 and 5 and call
 ticket_ready once per ticket, until the places are full or no ticket is free. A ticket is not free when the order puts it after one that
 waits, when it touches the same files as a ticket in the flow or one you just started (start only one of the two), or when no engineer
