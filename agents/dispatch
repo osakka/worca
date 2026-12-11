@@ -185,6 +185,10 @@ save_pm() {
 	for k in "${!PMS[@]}"; do [[ -n ${PMS[$k]} ]] && out+="$k ${PMS[$k]}"$'\n'; done
 	printf '%s' "$out" > "$SITE_JOBS/pm-seen.new" && mv "$SITE_JOBS/pm-seen.new" "$SITE_JOBS/pm-seen"
 }
+# is_owner_word LOGIN BODY: the comment is the owner's word: written by the owner's own account, or the owner's approval in chat recorded by site-tools'
+# owner_word tool (docs/design.md, "The owner's word"): the marker at the very start, from a member whose role may call that tool. site-tools' note tools
+# neutralise the marker in any other text, so no other comment carries it.
+is_owner_word() { [[ $1 == "$owner" ]] || { [[ $2 == "<!-- agent-owner-word -->"* ]] && jb_may "$1" owner_word; }; }
 # pm_comments PROJ REPO BACKLOG: the owner's new comments on the backlog ticket, or on an open ticket not in the flow (on one in it, they are
 # for its engineer). Read since the last read, less two minutes; a comment counts once, by its id. The first read only records.
 pm_comments() {
@@ -202,7 +206,7 @@ pm_comments() {
 		(( id > cid )) || continue
 		(( id > ${PMS["$proj.cid"]-0} )) && PMS["$proj.cid"]=$id
 		(( first )) && continue
-		[[ ${CM[$i]["user"]["login"]-} == "$owner" ]] || continue
+		is_owner_word "${CM[$i]["user"]["login"]-}" "${CM[$i]["body"]-}" || continue
 		iss=${CM[$i]["issue_url"]-}; iss=${iss##*/}
 		if [[ $iss == "$bl" ]]; then pm_wake "$proj" "the owner wrote on the backlog #$bl"
 		elif [[ -n ${PL[$iss]-} && ${PL[$iss]} != *" agent:"* ]]; then pm_wake "$proj" "the owner wrote on #$iss"; fi
@@ -313,7 +317,7 @@ ${cb#*<!-- agent-review -->}
 "
 			continue
 		fi
-		if [[ $login == "$owner" ]]; then CANSWERED=1; CFEED="$CFEED
+		if is_owner_word "$login" "$cb"; then cb=${cb#"<!-- agent-owner-word -->"}; CANSWERED=1; CFEED="$CFEED
 --- the owner wrote:
 $cb
 "; CSPEC="$CSPEC

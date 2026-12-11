@@ -256,6 +256,22 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   this way ends with "Opened by HANDLE (role). Reason: ...": for Mira, it is marked as hers. A message of anyone but the owner starts nothing (see "Owner only").
   A job that fails is tried again whole (see "Errors are said in the room"), so an ask that failed after the ticket was opened can be done twice (a known limit; the room says each time what was done).
   Not in this part (#36): ticket discussion.
+- **The owner's word (#46, part 4 of #20):** the owner's approval in chat ("#38 go", "approve", "yes, split") is written on the ticket it is about as the owner's quoted words,
+  with a link to the chat message, and the dispatcher acts on it as if the owner had posted there. It is the same chat job and the same path: no second one. The member
+  (who reads that the message approves) calls one more tool, `owner_word(repo, number)` (`agents/site-tools.hibr`); it takes no text, so the words are the job's own message,
+  the owner's as the receiver filed them, never something a member wrote. Only the owner's own account counts because only the owner's message starts a chat job (see "Owner only").
+  The rules are mechanical, in the tool, never judged from the text:
+  - *Which ticket:* the number the owner's message names (`#38`, in the product of the room; `name#38` for another product); a message that names the wrong number, or none, records nothing
+    and the member asks which one: never a guess. (A bare reply to a member's question, with no number, is not read yet: the member asks.) A ticket that waits on the owner
+    (`agent:question`, `agent:owner` or `agent:blocked`) gets the words itself, as the owner's answer; any other ticket's words go on its product's backlog ticket (`pm` in
+    `projects.json`), where they wake the project manager (so "#38 go" in #worca lands on worca#7).
+  - *The platform:* a product with `"deploys": true` has no project in the table, and a product with `"worked_by": "maintainer"` has worker `maintainer`; for either the approval is not recorded.
+    The tool answers with why and the link to the ticket, where the owner gives it, and the member says so in the room. Landing code never changes the live platform by itself (new access becomes real
+    only through settings the owner or IT applies), which is why an ordinary product's ticket, a Worca one like #38 too, may be approved in chat. This does not widen "Chat approvals" under "Control".
+  - *What is written:* a comment by the member's own forge account that starts with `<!-- agent-owner-word -->`, then the header (the ticket, the link `https://matrix.to/#/ROOM/EVENT`), then the owner's
+    message with `> ` before every line. The dispatcher counts that marker as the owner's word only at the start of a comment and only from a member whose role may call `owner_word`
+    (`is_owner_word` in `agents/dispatch`: `scan_comments` for the answer and the feedback, `pm_comments` for the wake); the note tools neutralise the marker in any other text, so no other comment carries it.
+  A role must hold `owner_word` in its `may` (the organisation file) to use it; who may is the owner's to set.
 - **Bounds:** the request, the facts and the reply are cut to a fixed size; of the room, the name to 100 characters, the topic to 300, 20 people, and 10 messages of 300 characters each, so the room cannot push the tickets out of the facts.
 - **No reading of chat:** the dispatcher has no sync loop and handles no invite event; a member joins a room only when it first has to speak there (see "From its own account"). It reads a
   room's state and recent messages only as the member, to give a job the facts.
