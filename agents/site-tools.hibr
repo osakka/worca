@@ -121,7 +121,7 @@ fn st_ticket_view() {
 	st_pm ticket_view || { mcp_error "$ST_ERR"; return 0; }
 	st_show "${MCP_ARGS["number"]}"
 }
-mcp_tool ticket_ready st_ticket_ready --description "Start the next ticket: assigns the engineer, posts your note on the ticket (its acceptance criteria and what the engineer must know) and marks it agent:ready, which starts the engineer. Refused when the project already has per_project tickets in the flow (default 1; ready, working, review, changes, question, waiting for the owner, approved), and for a ticket that already carries an agent label." --role member
+mcp_tool ticket_ready st_ticket_ready --description "Start the next ticket: assigns the engineer, posts your note on the ticket (its acceptance criteria and what the engineer must know) and marks it agent:ready, which starts the engineer. Refused when the project already has per_project tickets in the flow (default 1; ready, working, review, changes, question, approved; see docs/delegation.md), and for a ticket that already carries an agent label." --role member
 mcp_arg ticket_ready number integer --required --min 1 --description "The ticket"
 mcp_arg ticket_ready engineer string --required --pattern '^[a-z][a-z0-9-]*$' --description "The engineer's handle: an engineer of this project"
 mcp_arg ticket_ready note string --required --description "For the engineer: the acceptance criteria and anything it must know, Markdown"
@@ -147,7 +147,9 @@ fn st_ticket_ready() {
 			continue
 		fi
 		case $lb in
-			*" agent:ready "*|*" agent:working "*|*" agent:review "*|*" agent:changes "*|*" agent:question "*|*" agent:owner "*|*" agent:approved "*)
+			*" agent:ready "*|*" agent:working "*|*" agent:review "*|*" agent:changes "*|*" agent:question "*|*" agent:approved "*)
+				# a ticket waiting on the owner (agent:owner, with or without a question) holds no engineer: it does not count
+				[[ $lb == *" agent:owner "* ]] && continue
 				inflow="$inflow #${JB_J[$i]["number"]}"; nf=$((nf + 1)) ;;
 		esac
 	done

@@ -54,7 +54,13 @@ organisation, the manifesto or a member's notes, and approving a milestone.
   `question_escalate`; project managers get the milestone tools (#16) and `review_decide`; engineers' question tool takes a kind.
 - **Manifesto and handbooks (owner approves):** "ask one question and stop" becomes "ask your product or project manager". Each
   manager's handbook says what it decides and when it escalates.
-- **Dispatcher:** routes by `agents/routing.json`; managers wake on questions, escalations, stuck reviews and empty milestones.
+- **Dispatcher:** routes by `agents/routing.json`. Managers wake on questions, escalations, stuck reviews and empty milestones. The
+  project manager also wakes on: a landing; the owner's comment on the backlog ticket or on a ticket not yet in the flow; a ticket the
+  owner opened; and a ticket that starts waiting on the owner (`agent:owner` or `agent:blocked`), once per wait. The handbook (roles/project-manager.md)
+  says what it does then. The dispatcher wakes it once per wait and decides nothing else: the project manager decides what is free (it
+  skips tickets the order puts after the waiting one, and tickets on the same files), and if none is, it starts nothing and says why in
+  its one-line reply on the backlog ticket. The tests prove the wake, not the choice. A ticket waiting on the owner (`agent:owner`) does
+  not count toward `per_project`.
 - **All five project managers and product managers switched on**, each team with its backlog ticket.
 - **Test step in the same batch**, so engineers and QA run the tests: without it most tickets still end stuck.
 

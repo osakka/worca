@@ -7,9 +7,8 @@
 #                  unanswered, with delegation (projects.json "delegation": true, docs/delegation.md) -> a decide job for the manager who decides it
 #   agent:review   (set by the worker step)      -> queue a review job with the patch
 #   agent:approved (set by the reviewer step)    -> land the reviewed patch on main with git, exactly as written (no branch)
-# The project manager (a project in projects.json "pm"): a plan job on the project's backlog ticket when the owner opens a ticket, writes on the
-# backlog ticket or on a ticket not yet in the flow, or a change lands; one at a time per project, and only on those edges: an idle pass starts
-# nothing, and nothing the project manager does wakes it again (it opens no ticket, and its labels and comments are not the owner's).
+# The project manager (a project in projects.json "pm"): a plan job on the project's backlog ticket; when it wakes: docs/delegation.md (Dispatcher).
+# One at a time per project: an idle pass starts nothing, and nothing the project manager does wakes it again.
 # The owner's talk to a member in chat (projects.json chat.talk, off unless true): a chat job for each member a message of the owner's is for, answered in the room by that member (talk, send_replies below).
 # Chat is not read here: agents/chat-receiver takes the events chat pushes and leaves one file per member addressed in $SITE_JOBS/chat-in.
 # per_project jobs per project at a time (default 1); a job taken but not handed back within its job_minutes + 10 is queued again, and blocked after 2 tries. Runners (claude container) take jobs through site-tools' job tools.
@@ -101,7 +100,8 @@ save_seen() {
 }
 
 # ---- the project manager's wake-ups, kept in $SITE_JOBS/pm-seen: PMS["PROJ.num"] the highest ticket number seen, PMS["PROJ.cid"] the
-# highest comment id seen, PMS["PROJ.t"] when comments were last read, PMS["PROJ.pend"] why it should start (kept until a plan job can be queued).
+# highest comment id seen, PMS["PROJ.t"] when comments were last read, PMS["PROJ.pend"] why it should start (kept until a plan job can be queued),
+# PMS["PROJ.wNUM"] 1 while ticket NUM waits on the owner and has already woken it.
 # PL: this pass's open tickets of the project being read, number -> labels.
 declare -gA PMS PL
 if [[ -e $SITE_JOBS/pm-seen ]]; then while read -r k v; do [[ -n $k ]] && PMS[$k]=$v; done < "$SITE_JOBS/pm-seen"; fi
@@ -177,7 +177,8 @@ save_board() {
 	printf '%s' "$out" > "$SITE_JOBS/board-seen.new" && mv "$SITE_JOBS/board-seen.new" "$SITE_JOBS/board-seen"
 	board_seeded=1
 }
-pm_wake() { [[ -n ${PMS["$1.pend"]-} ]] || PMS["$1.pend"]=$2; echo "  $1: wake the project manager: $2"; }
+# pm_wake PROJ WHY: a reason already pending is kept and WHY is added after it, so no wake is lost
+pm_wake() { if [[ -z ${PMS["$1.pend"]-} ]]; then PMS["$1.pend"]=$2; elif [[ ${PMS["$1.pend"]} != *"$2"* ]]; then PMS["$1.pend"]+="; $2"; fi; echo "  $1: wake the project manager: $2"; }
 save_pm() {
 	local k out=""
 	for k in "${!PMS[@]}"; do [[ -n ${PMS[$k]} ]] && out+="$k ${PMS[$k]}"$'\n'; done
@@ -745,6 +746,13 @@ pass() {
 			done
 			PL[$num]=$lbls
 			board_note "$proj" "$num" "$lbls"
+			# a ticket that starts waiting on the owner (agent:owner, or blocked for the owner) wakes the project manager once for that wait; it is marked in PMS["PROJ.wNUM"] until the wait ends
+			if [[ $BST == owner || $lbls == *" agent:blocked "* ]]; then
+				if [[ -z ${PMS["$proj.w$num"]-} ]]; then
+					PMS["$proj.w$num"]=1
+					[[ -n $bl && -n $hw && $num != "$bl" ]] && pm_wake "$proj" "#$num waits on the owner"
+				fi
+			else PMS["$proj.w$num"]=""; fi
 			# the backlog ticket is the project manager's, never in the flow
 			[[ $num == "$bl" ]] && continue
 			# a ticket the owner opened since the last pass, not yet in the flow

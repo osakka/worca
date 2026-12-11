@@ -698,6 +698,31 @@ owner_says 331 "Make it two lines."
 dispatch
 check "33 the owner's comment on a ticket not yet in the flow starts it" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "the owner wrote on #331"'
 runner work
+# 72: a ticket that starts waiting on the owner (agent:owner) wakes the project manager once for that wait
+ticket 331 '[[change]]' owner
+v=$(< "$T/forge/issue-331.json") f='"labels":[]' r='"labels":[{"name":"agent:owner"}]'; printf '%s\n' "${v/"$f"/"$r"}" > "$T/forge/issue-331.json"
+owner_says 333 "Another wake in the same pass."
+dispatch
+check "72 a ticket going to agent:owner wakes the project manager once, and says which ticket waits" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "#331 waits on the owner"'
+check "72 a wake already pending in the same pass does not hide the wait" 'contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "the owner wrote on #333"'
+check "72 the handbook tells it what to do when a ticket waits on the owner (the choice itself is its judgment, not tested here)" 'contains "$T/guides/roles/project-manager.md" "waits on the owner" && contains "$T/guides/roles/project-manager.md" "touch the same files"'
+runner work
+dispatch; dispatch
+check "72 the same wait wakes it no more" '[[ $(plans) == 0 ]]'
+# a ticket waiting on the owner holds no engineer: the next ticket can be made ready
+mkey "lena~1700000000.sandbox.330"
+call19 ticket_ready '{"number":333,"engineer":"ada","note":"free"}'
+check "72 ticket_ready is not refused by a ticket waiting on the owner" '[[ $MCPC_ISERR == false ]] && has_label 333 agent:ready' "$t"
+rm -f "$T/tokens/member.lena~1700000000.sandbox.330"
+done_with 333
+# the owner answers (the label goes), and a later wait wakes it again
+ticket 331 '[[change]]' owner
+dispatch
+check "72 the wait ended: nothing started" '[[ $(plans) == 0 ]]'
+v=$(< "$T/forge/issue-331.json") f='"labels":[]' r='"labels":[{"name":"agent:blocked"}]'; printf '%s\n' "${v/"$f"/"$r"}" > "$T/forge/issue-331.json"
+dispatch
+check "72 a new wait (blocked for the owner) wakes it again" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "#331 waits on the owner"'
+runner work
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 for v in 330 331 333; do done_with $v; done
 
