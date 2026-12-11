@@ -1,7 +1,7 @@
 #!/usr/bin/hibr
 # org/table: the table the MCP server and the dispatcher read, made from an organisation file that passes org/check. It is the one place
 # that says, for each generated member: its role, who it reports to, the products and repos it works on, and the tools it may call (its role's "may").
-# A maintainer is in it only for the products worked by a maintainer (it is never generated: org/plan leaves its accounts alone). The output is the same for the same file, so the generator can
+# Every member is in it, a maintainer too (chat takes its members from here); a maintainer has repos only for the products worked by a maintainer, so with none it gets no ticket work (org/plan leaves its accounts alone). The output is the same for the same file, so the generator can
 # compare it with the copy in place and write it only when it differs.
 #   org/table ORG-FILE   -> {"members":{"HANDLE":{"role":R,"reports_to":M,"products":[..],"repos":[..],"may":[..]}, ..},
 #                           "projects":{"NAME":{"repo":"org/NAME","product":P,"room":"#room","owner_lands":B[,"worker":ROLE][,"test_pool":POOL]}, ..}}  (one line)
@@ -37,7 +37,6 @@ for ((m = 0; m < $(json len O .members); m++)); do
 		prods+="${prods:+,}\"$p\""
 		for ((j = 0; j < $(json len O ".products[$i].repos"); j++)); do repos+="${repos:+,}\"${O[products][$i][repos][$j]}\""; done
 	done
-	[[ $r == maintainer && -z $prods ]] && continue
 	out+="${out:+,}\"$h\":{\"role\":\"$r\",\"reports_to\":\"${O[members][$m][reports_to]}\",\"products\":[$prods],\"repos\":[$repos],\"may\":[${MAY[$r]}]}"
 done
 # the dispatcher's projects

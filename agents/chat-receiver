@@ -15,12 +15,11 @@ SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 . "$here/jobs.lib"
 . "${SITE_MATRIX_LIB:-$here/matrix.lib}"
 [[ -r $HS ]] || { echo "chat-receiver: cannot read the HS token file" >&2; exit 1; }
-declare -g IN=$SITE_JOBS/chat-in INBOX=$SITE_JOBS/it-inbox TXN=$SITE_JOBS/chat-txn DM=$SITE_JOBS/chat-direct REF=$SITE_JOBS/chat-ref JOIN=$SITE_JOBS/chat-join PEOPLE=$SITE_JOBS/chat-room
+declare -g IN=$SITE_JOBS/chat-in TXN=$SITE_JOBS/chat-txn DM=$SITE_JOBS/chat-direct REF=$SITE_JOBS/chat-ref JOIN=$SITE_JOBS/chat-join PEOPLE=$SITE_JOBS/chat-room
 declare -gr REQ_MAX=2000   # the longest request written for a member; more is cut
-declare -gr JOIN_ALERT=60  # seconds after the owner's invite when a member who has not joined is an alert for IT (docs/design.md, "Joining")
 declare -gr REF_DAYS=7  # see docs/design.md (chat)
 declare -gr JOIN_EVERY=3   # seconds between two passes of join_loop: a first join is made within 10 s, a failed one tried again
-mkdir -p "$IN" "$INBOX" "$TXN" "$DM" "$REF" "$JOIN" "$PEOPLE"
+mkdir -p "$IN" "$TXN" "$DM" "$REF" "$JOIN" "$PEOPLE"
 webserve limit body 4194304
 
 reply() { webserve reply "$1" "$2" -t application/json; }
@@ -35,9 +34,8 @@ token_ok() {
 	[[ $ha == "$hb" ]]
 }
 # ---- joining: chat passes a room's messages on only once the member has joined it, so a member invited by the owner joins at once (docs/design.md, "The receiver")
-# the member is to join the room: one file in $JOIN "MEMBER ROOM SECONDS [alerted]", left until the join worked. SECONDS is when the invite was
-# first seen; a second sight of the same invite keeps it
-join_want() { local f=$JOIN/$1.$(mx_pe "$2"); [[ -e $f ]] || printf '%s %s %s\n' "$1" "$2" "${EPOCHREALTIME%.*}" > "$f"; }
+# the member is to join the room: one file in $JOIN "MEMBER ROOM", left until the join worked
+join_want() { printf '%s %s\n' "$1" "$2" > "$JOIN/$1.$(mx_pe "$2")"; }
 # the rooms the owner invited member $1 to before the receiver knew (a sync as the member, through the application service), into JOIN
 join_catch_up() {
 	local m=$1 owner=${JB_CFG["chat"]["owner"]-} room k s
@@ -59,7 +57,7 @@ join_catch_up() {
 }
 # one pass: look once for old invites of each member, then join every member in JOIN; each join or failure is one log line, a failure stays for the next pass
 join_pass() {
-	local owner f m r t a now=${EPOCHREALTIME%.*}
+	local owner f m r
 	local -a mem=()
 	jb_table 2> /dev/null || return 0
 	owner=${JB_CFG["chat"]["owner"]-}
@@ -71,23 +69,14 @@ join_pass() {
 	done
 	for f in "$JOIN"/*; do
 		[[ -e $f ]] || continue
-		m="" r="" t="" a=""
-		read -r m r t a < "$f" || true
+		m="" r=""
+		read -r m r < "$f" || true
 		[[ -n $m && -n $r ]] || continue
 		if mx_join_as "@$m:${owner#*:}" "$r"; then
 			rm -f "$f"
 			echo "chat: joined $m in $r" >&2
 		else
 			echo "chat: cannot join $m in $r (HTTP $MX_RS), will try again" >&2
-			# a file without a time (made before the time was kept) starts its minute now
-			if [[ $t != [0-9]* ]]; then
-				printf '%s %s %s\n' "$m" "$r" "$now" > "$f"
-			elif [[ -z $a ]] && (( now - t >= JOIN_ALERT )); then
-				# only a join that failed can be unjoined for a minute; one alert for IT, once: the file is marked ($t is epoch seconds)
-				jb_chat_in "$INBOX" "${EPOCHREALTIME/./}.alert.$m.$(mx_pe "$r").json" "$r" "alert.$m.$r" odin "alert: $m has not joined $r $JOIN_ALERT s after the invite of the owner" "" alert
-				printf '%s %s %s alerted\n' "$m" "$r" "$t" > "$f"
-				echo "chat: alert for IT: $m has not joined $r" >&2
-			fi
 		fi
 	done
 }
@@ -162,10 +151,8 @@ event() {
 			(( ${#req} > REQ_MAX )) && req="${req:0:REQ_MAX} [cut]"
 			# the file name starts with the time (digits only), so the dispatcher takes messages in the order they came
 			for m in "${MX_TO[@]}"; do
-				# a message for IT (odin) is left in the inbox IT reads, never for a job
-				d=$IN; [[ $m == odin ]] && d=$INBOX
 				fn=${EPOCHREALTIME/./}.$txn.$i.$m.json
-				jb_chat_in "$d" "$fn" "$room" "$ev" "$m" "$req"
+				jb_chat_in "$IN" "$fn" "$room" "$ev" "$m" "$req"
 				n=$((n + 1))
 			done
 			to=${MX_TO[*]}

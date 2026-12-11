@@ -157,7 +157,7 @@ TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/pool.jso
 if [[ ${TP[projects][shell][test_pool]-} == c-python && ${TP[projects][shell-apps][test_pool]-} == c-python && $(json type TP .projects.shell.test_pool) == string ]]; then ok "table: a project names its product's test pool"; else bad "table test pool" "$(json emit TP)"; fi
 TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"
 if [[ $(json type TP .projects.shell.test_pool 2> /dev/null) != string ]]; then ok "table: a product without a test pool has none in its project"; else bad "table default pool" "$(json emit TP)"; fi
-# a product worked by a maintainer (the site's own repository): needs a maintainer and a QA only; the maintainer is in the table for
+# a product worked by a maintainer (the site's own repository): needs a maintainer and a QA only; the maintainer has repos in the table for
 # those products only, and the project names its worker; a file without worked_by gives the table it gave before
 mx=${ex/'"room": "#shell", "deploys": true'/'"room": "#shell", "deploys": true}, {"name": "site", "repos": ["acme/site"], "room": "#it", "deploys": false, "lands": "qa", "worked_by": "maintainer"'}
 mx=${mx/'{ "name": "assistant",'/'{"name": "maintainer", "may": ["ticket_read", "ticket_comment"], "tier": "maintainer"}, { "name": "assistant",'}
@@ -181,7 +181,7 @@ v=${ex/"$a"/"$b"}
 a='"members": [' b='"members": [{"handle": "max", "name": "Max Ops", "role": "maintainer", "reports_to": "owner", "products": ["*"], "skills": ["operations"], "personality": "Careful.", "engine": "claude"}, '
 printf '%s\n' "${v/"$a"/"$b"}" > "$T/m0.json"
 TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/m0.json")"
-if [[ $(json type TP .members.max 2> /dev/null) != object && $(json type TP .members.ada) == object ]]; then ok "table: a maintainer with no product worked by a maintainer is not in it"; else bad "maintainer without maintainer product" "$(json emit TP)"; fi
+if [[ $(json type TP .members.max 2> /dev/null) == object && $(json len TP .members.max.repos) == 0 && $(json len TP .members.max.products) == 0 && $(json type TP .members.ada) == object ]]; then ok "table: a maintainer with no product worked by a maintainer is in it, with no repos"; else bad "maintainer without maintainer product" "$(json emit TP)"; fi
 # org/guides: the bundle the runner reads. This repository's handbooks, with a draft manifesto and a draft engineer handbook: the
 # handbooks word for word, drafts left out, no member text until the manifesto is approved
 declare -gA GU
@@ -213,5 +213,32 @@ printf '%s\n' "$v" > "$T/g/roles/qa.md"
 big=""; for ((i = 0; i < 700; i++)); do big+="$(printf '%099d' 0)"$'\n'; done; printf '%s' "$big" > "$T/g/manifesto.md"
 out=$(PATH=/nonexistent "$HIBR" "$here/org/guides" "$T/ex.json" "$T/notes" "$T/g" 2>&1); rc=$?
 if [[ $rc != 0 && $out == *"over 60000"* ]]; then ok "guides: a bundle too big for a deployment file is refused"; else bad "guides: size" "rc=$rc ${out:0:200}"; fi
+# no name of an organisation file in the code: a member, product or site name belongs in the organisation file, never in a script (tests,
+# examples and comments aside). Words: handles, display names, the organisation part of each repo, and odin (the maintainer of this site).
+# A product name is a common word, so it counts only in quotes.
+declare -gA NM
+declare -ga WORDS=(odin) QUOTED=()
+declare -g n k f l w re hits=""
+json parse NM "$ex"
+for ((n = 0; n < $(json len NM .members); n++)); do WORDS+=("${NM[members][$n][handle]}" "${NM[members][$n][name]}"); done
+for ((n = 0; n < $(json len NM .products); n++)); do
+	QUOTED+=("${NM[products][$n][name]}")
+	for ((k = 0; k < $(json len NM ".products[$n].repos"); k++)); do w=${NM[products][$n][repos][$k]}; WORDS+=("${w%%/*}"); done
+done
+for f in "$here"/org/* "$here"/agents/* "$here"/chat/* "$here"/web/*; do
+	[[ -f $f && $f != */org/example.json ]] || continue
+	while IFS= read -r l || [[ -n $l ]]; do
+		l=${l#"${l%%[![:space:]]*}"}
+		[[ $l == "#"* ]] && continue
+		for w in "${WORDS[@]}"; do
+			re="(^|[^A-Za-z0-9_-])$w([^A-Za-z0-9_-]|\$)"
+			[[ $l =~ $re ]] && hits+=" ${f#"$here"/}:$w"
+		done
+		for w in "${QUOTED[@]}"; do
+			[[ $l == *"\"$w\""* ]] && hits+=" ${f#"$here"/}:$w"
+		done
+	done < "$f"
+done
+if [[ -z $hits ]]; then ok "no member, product or site name of the organisation file is in the code"; else bad "a name of the organisation file is in the code" "$hits"; fi
 echo "$passes passed, $fails failed (files in $T)"
 (( fails == 0 ))

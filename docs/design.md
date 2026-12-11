@@ -155,9 +155,7 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   and a loop beside the server (every `JOIN_EVERY` seconds, so within 10) joins the member with the application service token (`mx_join_as`; `SITE_CHAT_AS_TOKEN_FILE`).
   A join is one log line (`chat: joined MEMBER in ROOM`), a failure too (`chat: cannot join MEMBER in ROOM (HTTP n), will try again`); the file stays until the join works.
   So that an invite from before this existed is not lost, the loop looks once for each member's pending invites (a sync as the member through the same token) and
-  joins the ones the owner sent. Invites from anyone else are ignored. The file keeps the time the invite was first seen. As the owner experiences it: if a member does
-  not join within a minute, IT is told in its inbox (`$SITE_JOBS/it-inbox`, one alert file with `kind` `alert`, once per invite: "alert: MEMBER has not joined ROOM 60 s after the invite of the owner").
-- **Who (the one addressing rule, `mx_recipients` in `chat/matrix.lib`):** in a direct room every message is for that member. A room is direct when
+  joins the ones the owner sent. Invites from anyone else are ignored.- **Who (the one addressing rule, `mx_recipients` in `chat/matrix.lib`):** in a direct room every message is for that member. A room is direct when
   the people in it are exactly the owner and one member, whatever the invite's `is_direct` says: the receiver follows each invite, join and leave in a room
   (`$SITE_JOBS/chat-room`) and keeps the member of a direct room in `$SITE_JOBS/chat-direct`. When a third person joins, the room is shared from then on, and again direct if they leave. In a shared room a
   message is for each member it names, and several names mean several answers (#34): every user in `m.mentions` that is a member (on the owner's server),
@@ -169,9 +167,9 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   (`mx_ref_*`, kept for `REF_DAYS` days). That answers "which member was this event for?"; it is a different fact from `chat-direct` ("is this room a DM?"), and the two do not share
   a file. Each word is looked up as a handle in the
   table (`mx_mention`, `mx_first_name`). A message naming nobody starts nothing and is not answered: it is only logged and counted. The receiver writes one
-  file per member addressed to `$SITE_JOBS/chat-in`, its name starting with the time (digits), so messages are taken in the order they came; each starts a chat job on its role's handbook. The exception is `odin` (IT): a message for
-  IT is written by the receiver to `$SITE_JOBS/it-inbox` instead, one file in the same form, which IT reads. It never starts a job and the dispatcher does not read it.
-  The folder is inside site-tools and IT runs outside it, so IT reads it through the `it` key (#64); the tools and what they give are in `agents/mcp-tools.md`.
+  file per member addressed to `$SITE_JOBS/chat-in`, its name starting with the time (digits), so messages are taken in the order they came; each starts a chat job on its role's handbook. There is no exception: every member of the table,
+  a maintainer too (Odin, with `roles/maintainer.md`), is joined, addressed, queued, answered and posted by this one path (#66). A maintainer is in the table with no repos
+  unless a product is worked by a maintainer, so it talks in chat and gets no ticket work.
 - **From its own account, through the application service (#56):** the dispatcher posts the answer as the member (`@HANDLE` on the owner's
   server) with the application service token (`Authorization: Bearer`, `?user_id=@HANDLE:server`; `SITE_CHAT_AS_TOKEN_FILE`, the same
   secret as chat's `CHAT_AS_TOKEN`; `member_say` in `agents/dispatch`, `mx_say_as` in `chat/matrix.lib`). No member has a chat password and none
@@ -358,8 +356,8 @@ By how much a role could break, not one container per member: product staff (the
 the assistant (the only one that may hold anything of the owner's). Each member is its own user with a private home.
 
 **Maintainers work through Worca too.** A product may say `"worked_by": "maintainer"` (the site's own repository): its work jobs go to
-a maintainer instead of an engineer, and QA still reviews before it lands. Its coverage is a maintainer and a QA. The maintainer is in
-the table for those products only, and the generator still never touches a maintainer's accounts. A maintainer's jobs run only on a
+a maintainer instead of an engineer, and QA still reviews before it lands. Its coverage is a maintainer and a QA. The maintainer has repos in
+the table for those products only (it is in the table either way, for chat), and the generator still never touches a maintainer's accounts. A maintainer's jobs run only on a
 maintainer runner: its key is named in projects.json `"maintainer_runners"` and it runs with `RUNNER_TIER=maintainer`. No job is
 given a credential: what a maintainer may do on the site goes through site-tools (the owner's decision, 2026-12-08: read-only in a work
 job; changes only in an apply step after QA approves and it lands). site-tools never gives a maintainer's job to another runner, nor another job to a maintainer runner, and

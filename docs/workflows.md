@@ -32,7 +32,7 @@ approved changes like anything else in the file.
 - **Event:** what the engine reads: a ticket opened, a comment, a label the owner set, a chat message, a mention, a landing. Each
   names its source, its product (by repo or room), its request, its author and its text. Authors are: the **owner**; a **member**
   (in the organisation file); **staff** named in a start's `by` (people or site accounts the owner trusts to file work, such as
-  `odin`); the **dispatcher** and other site accounts, whose events never start or move anything; anyone else.
+  `ops`); the **dispatcher** and other site accounts, whose events never start or move anything; anyone else.
 - **Step:** a state of a request, who acts in it, and what they do. Each state has one ticket label (table below).
 - **Job:** one member doing one step of one request: a key naming the member and the request, its role's tools only, nothing kept.
 - **The spec:** a ticket's description. It is the one statement of what is wanted. Build and review start from the same spec and the
@@ -42,7 +42,7 @@ approved changes like anything else in the file.
 ```json
 { "name": "change",
   "products": ["worca"],
-  "starts": [ { "on": "ticket_opened", "by": ["owner", "odin"] },
+  "starts": [ { "on": "ticket_opened", "by": ["owner", "ops"] },
               { "on": "label", "label": "agent:ready", "by": ["owner"], "at": "start" } ],
   "steps": [
     { "state": "triage", "role": "project-manager", "does": "spec",   "then": { "specified": "refine", "ask": "waiting", "split": "done" } },

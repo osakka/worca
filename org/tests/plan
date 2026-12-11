@@ -5,18 +5,25 @@
 strict
 need sys
 need bytes
-declare -g k h d g gbad old org n here T ex cv out rc fails=0 passes=0 HIBR TAB=$'\t' line
+declare -g k h d g gbad old org n here T ex cv cv0 out rc fails=0 passes=0 HIBR TAB=$'\t' line
 here=${0%/*}/../..
 [[ $here == /* ]] || here=$PWD/$here
 T=${TMPDIR:-/tmp}/plan-test.$$
 rm -rf "$T"; mkdir -p "$T"
 HIBR=$(command -v hibr)
-ex=$(< "$here/org/example.json") cv=$(< "$here/org/tests/converged.json")
-# the converged snapshot carries the table now in place: org/table's output for the example, as a JSON string
+ex=$(< "$here/org/example.json") cv0=$(< "$here/org/tests/converged.json")
+# the converged snapshot carries the table now in place: org/table's output for the organisation file, as a JSON string
 declare -gA CV
 printf '%s\n' "$ex" > "$T/ex.json"
-json parse CV '{}'; json set CV .t "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")" -s; d=$(json emit CV); d=${d#\{\"t\":}; d=${d%\}}
-cv=${cv/'"TABLE"'/$d}
+# cvfor ORG-TEXT: the converged snapshot with the table of that organisation file in place
+cvfor() {
+	local j s
+	printf '%s\n' "$1" > "$T/cvf.json"
+	json parse CV '{}'; json set CV .t "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/cvf.json")" -s; j=$(json emit CV); j=${j#\{\"t\":}; j=${j%\}}
+	s=${cv0/'"TABLE"'/"$j"}
+	printf '%s' "$s"
+}
+cv=$(cvfor "$ex")
 # the table-write action names the sha256 of the table it writes
 declare -g tsha
 tsha := bytes sha256 "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"
@@ -106,11 +113,16 @@ org=$(sub "$ex" '"members": [' '"members": [
     { "handle": "felix", "name": "Felix Grant", "role": "maintainer", "reports_to": "owner", "products": ["*"], "skills": ["operations"], "personality": "Careful.", "engine": "claude" },')
 org=$(sub "$org" '{ "name": "qa",' '{ "name": "maintainer", "may": ["ticket_read"], "tier": "maintainer" },
     { "name": "qa",')
-plan "$org" "$cv"
+plan "$org" "$(cvfor "$org")"
 expect "5 a maintainer in the file gets no action of any kind" ""
+# from nothing, the plan with a maintainer is the plan without it, except for the table written (the maintainer is in the table now)
+plan "$ex" '{"users":{},"teams":{},"rooms":[],"table":null}'
+old=${out%$'\n'*}
+plan "$org" '{"users":{},"teams":{},"rooms":[],"table":null}'
+if [[ $rc == 0 && ${out%$'\n'*} == "$old" && $out != *felix* ]]; then ok "5a the plan from nothing is the same with a maintainer in the file, but for the table"; else bad "5a the plan with a maintainer"; fi
 # a maintainer who works a product (worked_by maintainer) is in the table, and still gets no action: no user, no team, no room
 mo=$(sub "$org" '"room": "#shell", "deploys": false' '"room": "#shell", "deploys": false, "worked_by": "maintainer"')
-plan "$mo" "$cv"
+plan "$mo" "$(cvfor "$mo")"
 if [[ $rc == 0 && $out != *felix* ]]; then ok "5b a maintainer working a product is still never touched"; else bad "5b a maintainer working a product is still never touched"; echo "       got: rc=$rc ${out:0:400}"; fi
 plan "$org" "$(sub "$cv" '"felix":  { "ours": false' '"felix":  { "ours": true')"
 refuses "6 a maintainer marked as ours stops the plan" "the snapshot marks felix as ours"
@@ -177,8 +189,8 @@ d=$(sub "$ex" '"roles": [' '"roles": [ { "name": "maintainer", "may": ["ticket_r
 d=$(sub "$d" '"members": [' '"members": [ { "handle": "sol", "name": "Sol", "role": "maintainer", "reports_to": "tomas", "products": ["shell"], "skills": ["ops"], "personality": "x", "engine": "claude" },')
 printf '%s\n' "$d" > "$T/exm.json"
 TB=(); json parse TB "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/exm.json" 2>&1)" 2> /dev/null
-if [[ $(json len TB .members 2> /dev/null) == 6 && $(json type TB .members.sol 2> /dev/null) != object ]]; then ok "16e a maintainer is not in the table (not generated, takes no jobs)"
-else bad "16e a maintainer is not in the table"; fi
+if [[ $(json len TB .members 2> /dev/null) == 7 && $(json type TB .members.sol 2> /dev/null) == object && $(json len TB .members.sol.repos 2> /dev/null) == 0 && ${TB[members][sol][role]-} == maintainer ]]; then ok "16e a maintainer is in the table with no repos (chat takes its members from it; no ticket work)"
+else bad "16e a maintainer is in the table with no repos"; fi
 
 # refusals before anything
 plan "$(sub "$ex" '"role": "qa"' '"role": "tester"')" "$cv"
