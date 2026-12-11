@@ -43,7 +43,7 @@
        "headline": [{"title": "Questions to you, last 24 h", "show": "increase 24h", "where": "reason=question"}]}
     ]},
     {"title": "Jobs", "metrics": [
-      {"name": "agent_job_outcome", "type": "counter", "labels": ["project", "kind", "outcome"],
+      {"name": "agent_job_outcome", "type": "counter", "labels": ["project", "kind", "outcome", "member", "role", "team", "model", "effort"],
        "meaning": "how each job ended",
        "headline": [
          {"title": "Landed, last 24 h", "show": "increase 24h", "where": "kind=land,outcome=landed"},
@@ -52,16 +52,16 @@
          {"title": "Landings per hour, by project", "show": "per hour", "by": "project", "where": "kind=land,outcome=landed"},
          {"title": "Work handed in per hour, by project", "show": "per hour", "by": "project", "where": "kind=work,outcome=committed"},
          {"title": "Landed in all, by project", "show": "total", "by": "project", "where": "kind=land,outcome=landed"}]},
-      {"name": "agent_job_seconds", "type": "summary", "labels": ["project", "kind"], "unit": "s",
+      {"name": "agent_job_seconds", "type": "summary", "labels": ["project", "kind", "member", "role", "team", "model", "effort"], "unit": "s",
        "meaning": "how long a job took, from taken to handed back (the panel shows the average)",
        "summaries": [{"title": "Average job length, last 24 h, by kind", "show": "average 24h", "by": "kind"}]},
-      {"name": "agent_tokens_in", "type": "counter", "labels": ["project", "kind"],
+      {"name": "agent_tokens_in", "type": "counter", "labels": ["project", "kind", "member", "role", "team", "model", "effort"],
        "meaning": "input tokens the jobs reported, not counting the cache"},
-      {"name": "agent_tokens_cache_read", "type": "counter", "labels": ["project", "kind"],
+      {"name": "agent_tokens_cache_read", "type": "counter", "labels": ["project", "kind", "member", "role", "team", "model", "effort"],
        "meaning": "input tokens the jobs read from the cache"},
-      {"name": "agent_tokens_cache_write", "type": "counter", "labels": ["project", "kind"],
+      {"name": "agent_tokens_cache_write", "type": "counter", "labels": ["project", "kind", "member", "role", "team", "model", "effort"],
        "meaning": "input tokens the jobs wrote to the cache"},
-      {"name": "agent_tokens_out", "type": "counter", "labels": ["project", "kind"],
+      {"name": "agent_tokens_out", "type": "counter", "labels": ["project", "kind", "member", "role", "team", "model", "effort"],
        "meaning": "output tokens the jobs reported",
        "summaries": [
          {"title": "Tokens out per hour, by project", "show": "per hour", "by": "project"},
@@ -84,7 +84,7 @@
        "headline": [{"title": "Since the dispatcher's last pass", "show": "now"}]}
     ]},
     {"title": "The test box", "metrics": [
-      {"name": "agent_test_runs", "type": "counter", "labels": ["pool", "project", "kind"],
+      {"name": "agent_test_runs", "type": "counter", "labels": ["pool", "project", "kind", "member", "role", "team", "model", "effort"],
        "meaning": "each test run that reached a box"},
       {"name": "agent_test_wait_seconds", "type": "counter", "labels": ["pool"], "unit": "s",
        "meaning": "the seconds runs spent finding a box (not the time the command then ran)"},

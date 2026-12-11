@@ -180,10 +180,15 @@ JB_REDONE_LINE="Redone from the new main: the earlier patch no longer applied."
 # (scan_comments: such a stop is not counted towards the second stop in a row)
 JB_RESTART_LINE="The runner was restarted (a release), not stopped at its limit."
 
-# enqueue: writes queued/<id>.json from the fields in the assoc JB_O (built by the caller)
+# jb_team PROJECT: the handle of the project's project manager in the table (the first by handle with that role on its repo), or nothing
+jb_team() { jb_pick project-manager "${JB_CFG["projects"][$1]["repo"]-}" || true; }
+# enqueue ID METRIC_PROJECT: writes queued/<id>.json from the fields in the assoc JB_O (built by the caller). METRIC_PROJECT is the project the job counts
+# for in the metrics (a work job: its own; a chat job: the product of the room or of the member, or nothing); its team is stored with it.
 jb_enqueue() {
 	local id=$1
 	mkdir -p "$SITE_JOBS/queued" "$SITE_JOBS/taken" "$SITE_JOBS/done"
+	json set JB_O .metric_project "$2" -s
+	json set JB_O .team "$(jb_team "$2")" -s
 	json set JB_O .id "$id" -s
 	json emit JB_O > "$SITE_JOBS/queued/$id.json.tmp"
 	mv "$SITE_JOBS/queued/$id.json.tmp" "$SITE_JOBS/queued/$id.json"
@@ -270,4 +275,14 @@ jb_metric() {
 		lab="$lab${lab:+,}${a%%=*}=\"${a#*=}\""
 	done
 	printf '%s{%s} %s\n' "$name" "$lab" "$v" >> "$SITE_JOBS/metrics.log"
+}
+# jb_jl JOBFILE [MODEL]: who a job's numbers are for, from its file: JB_JP is the project label, JB_JL the labels member, role, team, model and effort.
+# The model is the one the run reported (job_done), the effort the member's own, written into the job file when it is queued (queue_job, queue_chat); each is empty when there is none. Every number of a job takes them, so no board is cut by a label some numbers lack:
+#   jb_jl "$f"; jb_metric NAME "project=$JB_JP" kind=K "${JB_JL[@]}" -- V
+declare -gA JB_JW
+declare -ga JB_JL
+jb_jl() {
+	JB_JW=(); json parse JB_JW < "$1"
+	JB_JP=${JB_JW["metric_project"]-${JB_JW["project"]-}}
+	JB_JL=("member=${JB_JW["member"]-}" "role=${JB_JW["role"]-}" "team=${JB_JW["team"]-}" "model=${2-}" "effort=${JB_JW["effort"]-}")
 }

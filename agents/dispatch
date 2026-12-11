@@ -385,9 +385,10 @@ queue_job() {
 	json set JB_O .review_max_turns "${JB_CFG["review_max_turns"]-20}" -n
 	json set JB_O .plan_max_turns "${JB_CFG["plan_max_turns"]-20}" -n
 	json set JB_O .role "$(jb_role "$member")" -s
+	json set JB_O .effort "${JB_TB[members][$member][effort]-}" -s
 	if [[ $kind == plan || $kind == decide ]]; then json set JB_O .job_minutes "${JB_CFG["plan_minutes"]-15}" -n; else json set JB_O .job_minutes "${JB_CFG["job_minutes"]-45}" -n; fi
 	json set JB_O .attempts 0 -n
-	jb_enqueue "${EPOCHREALTIME%.*}.$proj.$num"
+	jb_enqueue "${EPOCHREALTIME%.*}.$proj.$num" "$proj"
 	echo "  $proj #$num: queued a $kind job"
 }
 # ---- delegation (docs/delegation.md): an unanswered question goes to the manager who decides it (agents/routing.json), then one level up
@@ -561,14 +562,14 @@ requeue_stale() {
 		# a chat job is not queued again as it is: it fails like any chat job (send_replies)
 		if [[ ${T["kind"]} == chat ]]; then
 			jb_reply "$n" "${T["room"]-}" "${T["event"]-}" "${T["member"]-}" failed "no answer came back within ${T["job_minutes"]} minutes" "${T["message"]-}" "${T["stamp"]-}"
-			jb_metric agent_job_outcome "project=${T["project"]}" kind=chat outcome=lost
+			jb_jl "$f"; jb_metric agent_job_outcome "project=$JB_JP" kind=chat outcome=lost "${JB_JL[@]}"
 			mv "$f" "$SITE_JOBS/done/$n.json"
 			echo "  $n: a chat job lost, dropped"
 			continue
 		fi
 		att=$(( ${T["attempts"]-0} + 1 ))
 		if (( att >= 2 )) && [[ ${T["kind"]} == plan ]]; then
-			jb_metric agent_job_outcome "project=${T["project"]}" kind=plan outcome=lost
+			jb_jl "$f"; jb_metric agent_job_outcome "project=$JB_JP" kind=plan outcome=lost "${JB_JL[@]}"
 			mv "$f" "$SITE_JOBS/done/$n.json"
 			echo "  $n: a plan job lost twice, dropped"
 			continue
@@ -576,7 +577,7 @@ requeue_stale() {
 		if (( att >= 2 )); then
 			jb_comment "${T["repo"]}" "${T["number"]}" "A runner took this ${T["kind"]} job twice and never handed it back within ${T["job_minutes"]-45} minutes. Marking this blocked for the owner."
 			jb_setlabel "${T["repo"]}" "${T["number"]}" "$([[ ${T["kind"]} == review ]] && echo agent:review || echo agent:working)" agent:blocked
-			jb_metric agent_job_outcome "project=${T["project"]}" "kind=${T["kind"]}" outcome=lost
+			jb_jl "$f"; jb_metric agent_job_outcome "project=$JB_JP" "kind=${T["kind"]}" outcome=lost "${JB_JL[@]}"
 			mv "$f" "$SITE_JOBS/done/$n.json"
 			echo "  $n: lost twice, blocked"
 			continue
@@ -777,7 +778,7 @@ chat_facts() {
 }
 # queue_chat MEMBER ROOM EVENT MESSAGE STAMP (STAMP: when the first message came; EVENT: the last one, a shared room's answer goes in its thread)
 queue_chat() {
-	local num=$((10#${EPOCHREALTIME#*.}))
+	local num=$((10#${EPOCHREALTIME#*.})) mp p
 	json parse JB_O '{}'
 	json set JB_O .kind chat -s
 	json set JB_O .member "$1" -s
@@ -796,12 +797,16 @@ queue_chat() {
 	json set JB_O .history "$CR_HIST" -s
 	json set JB_O .since "$CR_SINCE" -s
 	json set JB_O .model "${JB_TB[members][$1][model]-}" -s
+	json set JB_O .effort "${JB_TB[members][$1][effort]-}" -s
 	json set JB_O .body "$(chat_facts "$1" "$4")" -s
 	json set JB_O .role "$(jb_role "$1")" -s
 	json set JB_O .chat_max_turns "${JB_CFG["chat_max_turns"]-5}" -n
 	json set JB_O .job_minutes "${JB_CFG["chat_minutes"]-5}" -n
 	json set JB_O .attempts 0 -n
-	jb_enqueue "${EPOCHREALTIME%.*}.chat.$num"
+	# the job counts in the metrics for the product of the room (its first), else of the member (its first); with none, for no project
+	mp=${CR_PROJS[0]-}
+	if [[ -z $mp ]]; then for p in "${pa[@]}"; do jb_works_on "$1" "${PI[$p]}" && { mp=$p; break; }; done; fi
+	jb_enqueue "${EPOCHREALTIME%.*}.chat.$num" "$mp"
 	echo "  chat: the owner's message $3 queued for $1"
 }
 # talk: starts a chat job per member from the files in $SITE_JOBS/chat-in (docs/design.md, "Messages wait, none is lost"). CT_*: per member, the room, the

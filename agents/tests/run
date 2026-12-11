@@ -77,7 +77,7 @@ printf 'claude-worker\n' > "$T/mx/user"; printf 'chat-pw\n' > "$T/mx/password"; 
 echo 0 > "$T/mx/logins"; echo 0 > "$T/mx/events"; echo 0 > "$T/mx/rooms"
 # the organisation's table (org/table's shape): ada builds, greta checks; eve is an engineer whose role may only read (it is never picked: ada
 # comes first); each member's own forge token, as the generator keeps them
-printf '{"members":{"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},"greta":{"role":"qa","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},"eve":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read"]},"otto":{"role":"engineer","products":["other"],"repos":["o/other"],"may":["ticket_read","ticket_comment"]}}}\n' > "$T/table.json"
+printf '{"members":{"ada":{"role":"engineer","effort":"high","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},"greta":{"role":"qa","effort":"medium","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},"eve":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read"]},"otto":{"role":"engineer","products":["other"],"repos":["o/other"],"may":["ticket_read","ticket_comment"]}}}\n' > "$T/table.json"
 umask 077
 for m in ada greta eve otto; do printf 'member-token-%s\n' "$m" > "$T/members/$m.forge.token"; done
 bytes rand 16 > "$T/tokens/runner.r1"
@@ -145,12 +145,12 @@ check "1 the work prompt: the runner's rules first, then the manifesto, the engi
 check "1 the review prompt: the QA handbook word for word, then the manifesto and greta's notes, not ada's" '[[ $rv == "# The review bar"* && $rv == *MANIFESTO-MARK*"You are Greta Holm (greta), qa"*GRETA-LESSON*"TICKET #1"* && $rv != *ADA-LESSON* && $rv != *"YOUR HANDBOOK"* ]]' "$rv"
 # the token numbers (#48): a result without cache fields (ticket 1) shows 0 for both, never an error
 check "48 an older result without cache fields: the notes show 0 cache read and 0 cache write" '[[ $(comments 1) == *"Tokens: 1 in, 0 cache read, 0 cache write, 2 out, 1 turns."* && $(comments 1) == *"Tokens: 1 in, 0 cache read, 0 cache write, 2 out."* ]]' "$(comments 1)"
-check "48 the cache counters are counted as 0 for it" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\"} 0" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"review\"} 0"'
+check "48 the cache counters are counted as 0 for it" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\"} 0" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"\",effort=\"medium\"} 0"'
 # a result with cache fields (30 read, 400 written): four counters and four numbers on the ticket, for the patch and for the review
 issue 480 '[[change]] [[cache]]' agent:ready owner
 rounds 1
 check "48 the patch note and the review note show in, cache read, cache write and out" '[[ $(comments 480) == *"Tokens: 1 in, 30 cache read, 400 cache write, 2 out, 1 turns."*"Tokens: 1 in, 30 cache read, 400 cache write, 2 out."* ]]' "$(comments 480)"
-check "48 the four counters are counted for work and for review" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"work\"} 400" && contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"review\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"review\"} 400" && contains "$T/jobs/metrics.log" "agent_tokens_in{project=\"sandbox\",kind=\"work\"} 1" && contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"review\"} 2"'
+check "48 the four counters are counted for work and for review" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"high\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"high\"} 400" && contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"medium\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"medium\"} 400" && contains "$T/jobs/metrics.log" "agent_tokens_in{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\"} 1" && contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"\",effort=\"medium\"} 2"'
 # ---- 2. ready set by someone untrusted: ignored ----
 issue 2 '[[change]]' agent:ready mallory
 rounds 1
@@ -487,7 +487,7 @@ mcpc_close "$h"
 for v in "$T"/forge/issue-*.json; do v=${v##*issue-}; done_with "${v%.json}"; done
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
-v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","backlog_list","ticket_view","ticket_ready","milestone_list","milestone_create","ticket_milestone","ticket_open"]},"pia":{"role":"product-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","ticket_open"]},"quin":{"role":"product-manager","products":["other"],"repos":["o/other"],"may":["ticket_read","ticket_comment","ticket_open"]},'
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","effort":"low","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","backlog_list","ticket_view","ticket_ready","milestone_list","milestone_create","ticket_milestone","ticket_open"]},"pia":{"role":"product-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","ticket_open"]},"quin":{"role":"product-manager","products":["other"],"repos":["o/other"],"may":["ticket_read","ticket_comment","ticket_open"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 (umask 077; printf 'member-token-lena\n' > "$T/members/lena.forge.token"; printf 'member-token-pia\n' > "$T/members/pia.forge.token"; printf 'member-token-quin\n' > "$T/members/quin.forge.token")
 # a ticket with no label: ticket NUM BODY AUTHOR
@@ -852,7 +852,7 @@ done_with 351
 
 # ---- 36. delegation (docs/delegation.md): a question goes to the manager who decides it, and one level up when they cannot; the owner last ----
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
-v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_view","ticket_comment","question_answer","question_escalate"]},"pia":{"role":"product-manager","reports_to":"lena","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_view","ticket_comment","question_answer","question_escalate"]},'
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","effort":"low","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_view","ticket_comment","question_answer","question_escalate"]},"pia":{"role":"product-manager","reports_to":"lena","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_view","ticket_comment","question_answer","question_escalate"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 (umask 077; for v in lena pia; do printf 'member-token-%s\n' "$v" > "$T/members/$v.forge.token"; done)
 v=$(< "$T/projects.keep") f='{"forge":' r='{"delegation":["other","sandbox"],"feedback_from":["odin"],"forge":'
@@ -1634,7 +1634,7 @@ check "63 a chat job for a member who is no longer in the table is told in the r
 # R11 is the room of four products of another team (orbit, comet, nova, moon; the stand-in forge has no repository for them); leif works on sandbox and on moon,
 # so moon is both his own and in the room.
 R11='!r11:chat.test'
-v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"leif":{"role":"project-manager","reports_to":"owner","products":["sandbox","moon"],"repos":["o/r","o/moon"],"may":["ticket_read","ticket_comment"]},'
+v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"leif":{"role":"project-manager","effort":"high","reports_to":"owner","products":["sandbox","moon"],"repos":["o/r","o/moon"],"may":["ticket_read","ticket_comment"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 v=$(< "$T/projects.json") f='"projects":{' r='"projects":{"orbit":{"repo":"o/orbit","room":"#teamx:chat.test","owner_lands":false},"comet":{"repo":"o/comet","room":"#teamx:chat.test","owner_lands":false},"nova":{"repo":"o/nova","room":"#teamx:chat.test","owner_lands":false},"moon":{"repo":"o/moon","room":"#teamx:chat.test","owner_lands":false},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
@@ -1762,7 +1762,7 @@ check "39 a work job ran a command in the box on its own change: the box read th
 check "39 the work and review jobs had the run tool and the box server; the runner logged each command" 'contains "$T/calls.log" "mcp__box__run" && contains "$T/calls.log" "run-tool.hibr" && contains "$T/runner.log" "test box: echo"'
 check "70 a work job got the delete tool and its server, with its own folder (case 70 below tests the tool itself)" 'contains "$T/calls.log" "mcp__files__file_delete" && contains "$T/calls.log" "file-tool.hibr" && contains "$T/calls.log" "FILES_DIR"'
 check "39 the review quotes what the box returned" '[[ $(comments 391) == *"Ran in the box: exit: 0"* ]]'
-check "39 the box holds nothing after a run, and site-tools counted the runs" '[[ -z $(ls -A "$T/box" 2> /dev/null) ]] && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\"}"'
+check "39 the box holds nothing after a run, and site-tools counted the runs" '[[ -z $(ls -A "$T/box" 2> /dev/null) ]] && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\"}"'
 # a suite that fails on the base too (#50): the review ran it with the change and on the base (an empty patch), said "already failing on main" and gave no CHANGES
 issue 392 '[[box-base]] [[change]]' agent:ready owner
 rounds 2
@@ -1825,7 +1825,7 @@ a1=$(< "$T/p1") a2=$(< "$T/p2") a3=$(< "$T/p3")
 check "40 two runs at once in a pool of two boxes both run, one in each box" '[[ $a1 == *"exit: 0"* && $a2 == *"exit: 0"* && ( ( $a1 == *on-box1* && $a2 == *on-box2* ) || ( $a1 == *on-box2* && $a2 == *on-box1* ) ) ]]' "$a1 / $a2"
 check "40 a third run waits for a free box, then runs in one of the pool" '[[ $a3 == *"exit: 0"* && ( $a3 == *on-box1* || $a3 == *on-box2* ) ]]' "$a3"
 check "40 no run of the pool hibr went to the pool other" '[[ $a1$a2$a3 != *on-box3* ]]'
-check "40 the metrics: the wait was counted, and each run by pool, project and kind" 'contains "$T/jobs/metrics.log" "agent_test_busy{pool=\"hibr\"} 1" && contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\"} 1"'
+check "40 the metrics: the wait was counted, and each run by pool, project and kind" 'contains "$T/jobs/metrics.log" "agent_test_busy{pool=\"hibr\"} 1" && contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\"} 1"'
 # the wait counts the time to find a box, not the time the command ran: a run of 3 seconds on a free box waited 0 or 1 seconds
 runin 3 "$T/p9"
 a9=$(< "$T/p9")
@@ -1864,7 +1864,7 @@ copy "$T/projects.keep" "$T/projects.json"
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
 v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"max":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","platform_call"]},"mia":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
-v=$(< "$T/table.json") f='"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]}' r='"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","platform_call"]}'
+v=$(< "$T/table.json") f='"ada":{"role":"engineer","effort":"high","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]}' r='"ada":{"role":"engineer","effort":"high","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","platform_call"]}'
 [[ $v == *"$f"* ]] || bad "56 test bug: ada is not in the table as expected"
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 v=$(< "$T/projects.keep") f='{"forge":' r='{"platform_gateway":"http://127.0.0.1:'$((port + 16))'/mcp","platform_tools":["listDeployments","getDeployment","getSystemLogs","deleteDeployment"],"forge":'
@@ -2209,7 +2209,7 @@ copy "$T/table.keep78" "$T/table.json"
 # ---- 82. chat never waits behind ticket work: a waiting chat job goes first, one runner is kept for chat (projects.json chat_runners, default 1; max_concurrent here is 2), two members answer at once ----
 declare -g now82 k1 k2 k3 m82 l82 t82
 copy "$T/table.json" "$T/table.keep82"; copy "$T/projects.json" "$T/projects.keep82"
-v=$(< "$T/table.json") f='{"members":{' r='{"members":{"mira":{"role":"assistant","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"leif":{"role":"project-manager","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},'
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"mira":{"role":"assistant","effort":"medium","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"leif":{"role":"project-manager","effort":"high","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 mk82() { printf '{"id":"%s","kind":"chat","member":"%s","project":"chat","repo":"","number":%s,"title":"chat","room":"%s","event":"e82","message":"hi","stamp":"1","body":"nothing","role":"assistant","chat_max_turns":5,"job_minutes":5,"attempts":0}\n' "$1" "$2" "$3" "$R7" > "$T/jobs/queued/$1.json"; }
 free82() { local g; for g in "$T"/jobs/taken/*.json "$T"/tokens/member.*~*; do [[ -e $g ]] && rm -f "$g"; done; }
@@ -2321,7 +2321,7 @@ runner work
 read89
 s89=${SL[0]#session=}; s89=${s89%% *}; h89=${SL[0]##*sys=}
 check "89 1 the first turn of a room starts a new session with the room and its last 30 messages, once" '[[ ${#SL[@]} == 1 && ${SL[0]} == *"resumed=no"* && ${PL[0]} == *"ROOM-INFO"* && ${PL[0]} == *"THE LAST 30 MESSAGES OF THE ROOM"*"HISTORY-LINES"* && ${PL[0]} == *"THE TIME NOW"* ]]' "${SL[0]-} ${PL[0]-}"
-check "89 2 chat jobs record cache reads and writes, as work jobs do" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"chat\",kind=\"chat\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"chat\",kind=\"chat\"} 400"'
+check "89 2 chat jobs record cache reads and writes, as work jobs do" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"chat\",kind=\"chat\",member=\"mira\",role=\"assistant\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"chat\",kind=\"chat\",member=\"mira\",role=\"assistant\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"\"} 400"'
 mk89 8902 "second question" "" "eve: hello again"
 runner work
 read89
@@ -2361,7 +2361,18 @@ check "89 10 a session that cannot be resumed is replaced by one new session, on
 copy "$T/table.keep89" "$T/table.json"
 
 # ---- metrics ----
-check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
+# #112: every job number says who. work (ada) and review (greta) are checked above (no project manager on that table: team empty); plan and decide are lena's,
+# who is the project manager of sandbox, so her handle is the team; a chat job counts for a product, never for a project called chat
+# (the chat jobs of cases 78, 82 and 89 are written by hand, without metric_project: they keep the project they carry)
+check "112 a plan job's series carry member, role, team, model and effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"plan\",outcome=\"planned\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\"} 1"'
+check "112 a decide job's series carry member, role, team, model and effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"decide\",outcome=\"decided\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\"} 1"'
+check "112 a chat job counts for the product of its room, with its member and the team of that product (none on this table)" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"chat\",outcome=\"answered\",member=\"mira\",role=\"assistant\",team=\"\",model=\"\",effort=\"\"} 1"'
+check "112 a chat job in the room of a product with a project manager: that product and that team" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"moon\",kind=\"chat\",outcome=\"answered\",member=\"leif\",role=\"project-manager\",team=\"leif\",model=\"\",effort=\"high\"} 1"'
+check "112 the tokens of a chat job carry the same labels" 'contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"moon\",kind=\"chat\",member=\"leif\",role=\"project-manager\",team=\"leif\",model=\"\",effort=\"high\"} 2"'
+check "112 a chat job of a room with no product counts for no project, not for one called chat" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"\",kind=\"chat\",outcome=\"failed\",member=\"mira\""'
+check "112 the time and test numbers carry them too" 'contains "$T/jobs/metrics.log" "agent_job_seconds_count{project=\"sandbox\",kind=\"plan\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"review\",member=\"greta\""'
+check "112 a work job and a review job on a project with a project manager carry the team and the member effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"lena\",model=\"\",effort=\"high\"}" && contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"review\",outcome=\"approve\",member=\"greta\",role=\"qa\",team=\"lena\",model=\"\",effort=\"medium\"}"'
+check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
 
 # ---- 54. Worca owns its dashboard: agents/metrics.json is the one catalogue; the dashboard (agents/dashboard json) and the metric list of docs/design.md are made from it ----
 declare -gA DJ CJ

@@ -189,6 +189,9 @@ hand_back() {
 	json set A .cache_creation_input_tokens "${J["usage"]["cache_creation_input_tokens"]-0}" -n
 	json set A .output_tokens "${J["usage"]["output_tokens"]-0}" -n
 	json set A .turns "${J["num_turns"]-0}" -n
+	# the model the run reported (the first of its modelUsage), without a context suffix such as [1m], cut to the characters a label takes; none when it reported none
+	local mu
+	mu=$(json keys J .modelUsage 2> /dev/null); mu=${mu%% *}; mu=${mu%%\[*}; json set A .model "${mu//[^A-Za-z0-9._-]/}" -s
 	[[ $1 == question ]] && json set A .about "$ABOUT" -s
 	[[ ($1 == committed || $1 == unfinished) && $REDONE == 1 ]] && json set A .redone 1 -n
 	# a work job handed in by a stopping runner (on_term): not a stop at the limit

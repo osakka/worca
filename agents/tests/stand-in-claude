@@ -138,8 +138,8 @@ else
 	esac
 fi
 declare -gA J
-# [[cache]] in the prompt: the result also carries cache reads (30) and writes (400), as Claude reports them; without it, an older result with neither
-if [[ $prompt == *"[[cache]]"* ]]; then json parse J '{"type":"result","session_id":"stand-in","num_turns":1,"usage":{"input_tokens":1,"cache_read_input_tokens":30,"cache_creation_input_tokens":400,"output_tokens":2}}'
+# [[cache]] in the prompt: the result also carries cache reads (30) and writes (400) and the model it ran (modelUsage), as Claude reports them; without it, an older result with neither
+if [[ $prompt == *"[[cache]]"* ]]; then json parse J '{"type":"result","session_id":"stand-in","num_turns":1,"usage":{"input_tokens":1,"cache_read_input_tokens":30,"cache_creation_input_tokens":400,"output_tokens":2},"modelUsage":{"claude-sonnet-5-5[1m]":{"inputTokens":1}}}'
 else json parse J '{"type":"result","session_id":"stand-in","num_turns":1,"usage":{"input_tokens":1,"output_tokens":2}}'; fi
 json set J .result "$res" -s
 [[ -z $sysp ]] || json set J .session_id "$sid" -s

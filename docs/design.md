@@ -325,7 +325,7 @@ session per member and room, so the handbook and the room are cached and not sen
   session's (`model` of the member in the table; with none, Claude's own default; `--model` is passed when it is set; one model per conversation); the last answer was more than 12 hours ago
   (`CHAT_IDLE`); or the context passed `CHAT_CONTEXT_MAX` (150000 tokens), which is how the runner leaves before Claude Code compacts: it does not read Claude's own compact marker. These start
   with a short summary, built by a fixed rule in code with no extra Claude call: the room, the time of the last answer, and the last 6 messages of the room (`CHAT_SUMMARY_N`), each cut to 120 characters (`CHAT_SUMMARY_LEN`).
-- **Cache.** The runner hands in the cache reads and writes of every chat job as of any job (`hand_back`), and site-tools counts them with kind `chat` (`agent_tokens_cache_read`, `agent_tokens_cache_write`).
+- **Cache.** The runner hands in the cache reads and writes of every chat job as of any job (`hand_back`), and site-tools counts them with kind `chat` (for the room's or the member's product) (`agent_tokens_cache_read`, `agent_tokens_cache_write`).
 - **Not here (part B, #90).** Other limits on what a turn holds, and anything else of #68 items 10 to 16.
 
 ## Memory
@@ -393,6 +393,8 @@ so the board changes with each Worca release and the dispatcher holds no Grafana
 The `project` label of `worca_owner_touch` is the same label every other metric uses, so the dashboard's project variable filters it.
 A name in the catalogue is the name given to `jb_metric`; a counter is exposed with `_total` added.
 
+Every job, token, time and test number says who, with the labels `member`, `role`, `team` (the handle of the project's project manager in the table), `model` (the one the run reported) and `effort` (the member's own, from the table, taken when the job is queued; the table has no product or role default yet); each is empty when there is none. A project with two project managers gets the first by handle as its team. A chat job counts for the first product of its room, else the first of the member (`project` is empty when there is none), not for a project called `chat`. The series stay bounded: a member has one role, a project one team, and a member one effort and one model at a time (a change of either adds a value, so the bound is per model and effort seen), so 37 members and 25 projects give at most 37 × 25 = 925 member-and-project pairs, and 925 × 5 kinds (work, review, plan, decide, chat) = 4,625 series for each token counter, for `agent_job_seconds_sum` and `_count` and for `agent_test_runs` (a pool is fixed by the project); `agent_job_outcome` has that many times the outcomes of a kind.
+
 <!-- metrics:begin (generated from agents/metrics.json by agents/dashboard docs-into: change the catalogue, not this list) -->
 The board states (the label `state` of `agent_tickets`; "in the flow" is a property of the state):
 
@@ -415,12 +417,12 @@ The board:
 
 Jobs:
 
-- `agent_job_outcome{project,kind,outcome}` (counter; series `agent_job_outcome_total`): how each job ended
-- `agent_job_seconds{project,kind}` (summary; series `agent_job_seconds_sum`, `agent_job_seconds_count`): how long a job took, from taken to handed back (the panel shows the average)
-- `agent_tokens_in{project,kind}` (counter; series `agent_tokens_in_total`): input tokens the jobs reported, not counting the cache
-- `agent_tokens_cache_read{project,kind}` (counter; series `agent_tokens_cache_read_total`): input tokens the jobs read from the cache
-- `agent_tokens_cache_write{project,kind}` (counter; series `agent_tokens_cache_write_total`): input tokens the jobs wrote to the cache
-- `agent_tokens_out{project,kind}` (counter; series `agent_tokens_out_total`): output tokens the jobs reported
+- `agent_job_outcome{project,kind,outcome,member,role,team,model,effort}` (counter; series `agent_job_outcome_total`): how each job ended
+- `agent_job_seconds{project,kind,member,role,team,model,effort}` (summary; series `agent_job_seconds_sum`, `agent_job_seconds_count`): how long a job took, from taken to handed back (the panel shows the average)
+- `agent_tokens_in{project,kind,member,role,team,model,effort}` (counter; series `agent_tokens_in_total`): input tokens the jobs reported, not counting the cache
+- `agent_tokens_cache_read{project,kind,member,role,team,model,effort}` (counter; series `agent_tokens_cache_read_total`): input tokens the jobs read from the cache
+- `agent_tokens_cache_write{project,kind,member,role,team,model,effort}` (counter; series `agent_tokens_cache_write_total`): input tokens the jobs wrote to the cache
+- `agent_tokens_out{project,kind,member,role,team,model,effort}` (counter; series `agent_tokens_out_total`): output tokens the jobs reported
 - `agent_rounds_capped{project}` (counter; series `agent_rounds_capped_total`): a ticket stopped because it used up its review rounds (docs/delegation.md)
 - `agent_releases{project}` (counter; series `agent_releases_total`): each package recipe the dispatcher committed to main after a landing (docs/design.md, "Releasing Worca")
 
@@ -433,7 +435,7 @@ The queue:
 
 The test box:
 
-- `agent_test_runs{pool,project,kind}` (counter; series `agent_test_runs_total`): each test run that reached a box
+- `agent_test_runs{pool,project,kind,member,role,team,model,effort}` (counter; series `agent_test_runs_total`): each test run that reached a box
 - `agent_test_wait_seconds{pool}` (counter; series `agent_test_wait_seconds_total`): the seconds runs spent finding a box (not the time the command then ran)
 - `agent_test_busy{pool}` (counter; series `agent_test_busy_total`): once for each run that found every box busy (to alert on waiting and to resize a pool)
 

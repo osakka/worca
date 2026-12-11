@@ -639,7 +639,8 @@ fn st_test_run() {
 	# the wait is the time until the accepting box was asked, not the time the command then ran
 	jb_metric agent_test_wait_seconds "pool=$pool" -- "$(( at - ms ))"
 	echo "site-tools: test_run $id (${ST_JOB["kind"]}): pool $pool, box $b, waited $(( at - ms ))s, ${t%%$'\n'*}" >&2
-	jb_metric agent_test_runs "pool=$pool" "project=${ST_JOB["project"]}" "kind=${ST_JOB["kind"]}"
+	jb_jl "$f"
+	jb_metric agent_test_runs "pool=$pool" "project=$JB_JP" "kind=${ST_JOB["kind"]}" "${JB_JL[@]}"
 	(( rc == 0 )) || { mcp_error "the test box did not answer: $MCPC_ERR"; return 0; }
 	[[ $MCPC_ISERR == false ]] || { mcp_error "$t"; return 0; }
 	mcp_text "$t"
@@ -670,6 +671,7 @@ mcp_arg job_done cache_creation_input_tokens integer --default 0 --min 0 --descr
 mcp_arg job_done output_tokens integer --default 0 --min 0 --description "Tokens out"
 mcp_arg job_done redone integer --default 0 --min 0 --max 1 --description "work/committed or work/unfinished: 1 when the earlier patch no longer applied to main and the work was redone from main"
 mcp_arg job_done restarted integer --default 0 --min 0 --max 1 --description "work/unfinished: 1 when the runner was restarted (SIGTERM) and not stopped at the job's limit: it does not count as a stop at the limit"
+mcp_arg job_done model string --default "" --pattern '^[A-Za-z0-9._-]*$' --description "The model the run reported it used (empty when it reported none)"
 mcp_arg job_done turns integer --default 0 --min 0 --description "Turns"
 # a comment by the job's member, with its own token (the forge shows it as the author); the dispatcher's own notes and every label stay with its token
 st_say() { jb_as "${ST_JOB["member"]-}" || { jb_as_none; JB_RS=0; JB_RB=""; return 1; }; jb_comment "$@"; jb_as_none; }
@@ -779,13 +781,15 @@ The reviewer asked for changes $((rounds + 1)) times, the most a ticket gets. Th
 		*) mcp_error "outcome $out does not fit a $kind job"; return 0 ;;
 	esac
 	took=${f##*@}; took=${took%.json}
-	jb_metric agent_job_outcome "project=$proj" "kind=$kind" "outcome=$out"
-	jb_metric agent_tokens_in "project=$proj" "kind=$kind" -- "${MCP_ARGS["input_tokens"]}"
-	jb_metric agent_tokens_cache_read "project=$proj" "kind=$kind" -- "${MCP_ARGS["cache_read_input_tokens"]}"
-	jb_metric agent_tokens_cache_write "project=$proj" "kind=$kind" -- "${MCP_ARGS["cache_creation_input_tokens"]}"
-	jb_metric agent_tokens_out "project=$proj" "kind=$kind" -- "${MCP_ARGS["output_tokens"]}"
-	jb_metric agent_job_seconds_sum "project=$proj" "kind=$kind" -- "$(( ${EPOCHREALTIME%.*} - took ))"
-	jb_metric agent_job_seconds_count "project=$proj" "kind=$kind"
+	# every number says who (member, role, team, and the model and effort the run reported); a chat job counts for its room's or member's product
+	jb_jl "$f" "${MCP_ARGS["model"]-}"
+	jb_metric agent_job_outcome "project=$JB_JP" "kind=$kind" "outcome=$out" "${JB_JL[@]}"
+	jb_metric agent_tokens_in "project=$JB_JP" "kind=$kind" "${JB_JL[@]}" -- "${MCP_ARGS["input_tokens"]}"
+	jb_metric agent_tokens_cache_read "project=$JB_JP" "kind=$kind" "${JB_JL[@]}" -- "${MCP_ARGS["cache_read_input_tokens"]}"
+	jb_metric agent_tokens_cache_write "project=$JB_JP" "kind=$kind" "${JB_JL[@]}" -- "${MCP_ARGS["cache_creation_input_tokens"]}"
+	jb_metric agent_tokens_out "project=$JB_JP" "kind=$kind" "${JB_JL[@]}" -- "${MCP_ARGS["output_tokens"]}"
+	jb_metric agent_job_seconds_sum "project=$JB_JP" "kind=$kind" "${JB_JL[@]}" -- "$(( ${EPOCHREALTIME%.*} - took ))"
+	jb_metric agent_job_seconds_count "project=$JB_JP" "kind=$kind" "${JB_JL[@]}"
 	rm -f "$SITE_TOKENS/member.${ST_JOB["member"]-}~$id" "$SITE_JOBS/decided/${ST_JOB["member"]-}~$id"
 	mv "$f" "$SITE_JOBS/done/$id.json"
 	if [[ $kind == chat ]]; then mcp_text "job $id: $out recorded"; else mcp_text "job $id: $out recorded on ticket #$num"; fi
@@ -805,7 +809,8 @@ st_release_file() {
 	json set ST_JOB .worker_key "" -s
 	json emit ST_JOB > "$SITE_JOBS/queued/$2.json"
 	rm -f "$1"
-	jb_metric agent_job_outcome "project=${ST_JOB["project"]}" "kind=${ST_JOB["kind"]}" outcome=released
+	jb_jl "$SITE_JOBS/queued/$2.json"
+	jb_metric agent_job_outcome "project=$JB_JP" "kind=${ST_JOB["kind"]}" outcome=released "${JB_JL[@]}"
 }
 fn st_job_release() {
 	local id=${MCP_ARGS["id"]-} f n=0
