@@ -9,7 +9,9 @@
 #   mx_first_name TEXT SERVER [HANDLE...]     0 when TEXT starts with a name: the name lands in MX_NAME (lower case), the words after it in MX_REQ.
 #                                             The one home of this rule; docs/design.md ("Talking with a member in chat") says which forms count
 #   mx_addressed NAME TEXT                    0 when TEXT starts with NAME: or NAME, (any case) and not a mention; the words after it land in MX_REQ
-#   mx_recipients DIRECT SERVER BODY MENTIONS MEMBER...   who a message is for: the members in MX_TO, the request in MX_REQ (the one rule, below)
+#   mx_recipients DIRECT SERVER BODY MENTIONS REFS MEMBER...   who a message is for: the members in MX_TO, the request in MX_REQ (the one rule, below)
+#   mx_sentence_names TEXT SERVER MEMBER...   the members named anywhere in TEXT's first sentence, into MX_TO
+#   mx_ref_add / mx_ref_members / mx_ref_prune   who an event was for or from, so a reply or a thread needs no name (below)
 #   mx_post ROOM TEXT [ROOT]                  a plain-text message, in ROOT's thread when given; its event id lands in MX_EVENT
 #   mx_as_token FILE                          the application service token file (SITE_CHAT_AS_TOKEN_FILE); see docs/design.md
 #   mx_as METHOD PATH USERID [BODY]           one request as USERID (?user_id=); mx_register USERID makes the account; mx_join_as USERID ROOM joins
@@ -20,7 +22,7 @@ declare -g MX_URL="" MX_USER="" MX_PWFILE="" MX_TIMEOUT=30 MX_TOKEN="" MX_TOKFIL
 declare -gA MX_R MX_J MX_X
 declare -ga MX_TO=()
 MX_HANDLE_RE='[A-Za-z0-9_-]+'
-declare -g MX_ASFILE="" MX_PATH="" MX_CONTENT=""
+declare -g MX_ASFILE="" MX_PATH="" MX_CONTENT="" MX_REFS=""
 
 mx_init() {
 	MX_URL=$1 MX_USER=$2 MX_PWFILE=$3 MX_TIMEOUT=${4:-30} MX_TOKEN="" MX_TOKFILE=${5-}
@@ -106,15 +108,16 @@ mx_addressed() {
 	mx_first_name "$2" "" && [[ $MX_NAME == "${1,,}" ]]
 }
 # who a message is for: the one rule is in docs/design.md ("Talking with a member in chat"); used by agents/chat-receiver.
-# mx_recipients DIRECT SERVER BODY MENTIONS MEMBER...   (DIRECT: the member of a direct room, empty in a shared room; MENTIONS: m.mentions user ids, space-separated)
+# mx_recipients DIRECT SERVER BODY MENTIONS REFS MEMBER...   (DIRECT: the member of a direct room, empty in a shared room; MENTIONS: m.mentions user ids,
+# space-separated; REFS: the members the event replied to, or its thread, was for or from, space-separated: mx_ref_members)
 # The handles land in MX_TO (in the order named, none twice), the request in MX_REQ. Returns 1 when nobody is addressed or the request is empty.
 mx_recipients() {
-	local direct=$1 srv=$2 body=$3 ment=$4 u
+	local direct=$1 srv=$2 body=$3 ment=$4 refs=$5 u req
 	local -a ids
-	shift 4
+	shift 5
 	MX_TO=() MX_REQ=""
 	mx_own_words "$body"
-	MX_REQ=$MX_TEXT
+	req=$MX_TEXT
 	if [[ -n $direct ]]; then
 		mx_is_member "$direct" "$@" && MX_TO=("$direct")
 	else
@@ -122,13 +125,73 @@ mx_recipients() {
 		for u in "${ids[@]}"; do
 			mx_mention "$u" "$srv" && mx_is_member "$MX_NAME" "$@" && mx_to_add "$MX_NAME"
 		done
+		# a name that starts the text is taken out of the request; a name anywhere in the first sentence leaves the text whole
 		if mx_first_name "$MX_TEXT" "$srv" "$@" && mx_is_member "$MX_NAME" "$@"; then
 			mx_to_add "$MX_NAME"
-		else
-			MX_REQ=$MX_TEXT
+			req=$MX_REQ
 		fi
+		mx_sentence_names "$MX_TEXT" "$srv" "$@"
+		read -r -a ids <<< "$refs"
+		for u in "${ids[@]}"; do mx_is_member "$u" "$@" && mx_to_add "$u"; done
 	fi
+	MX_REQ=$req
 	(( ${#MX_TO[@]} )) && [[ -n $MX_REQ ]] || { MX_TO=(); return 1; }
+}
+# the members TEXT names in its first sentence, into MX_TO; the one rule is in docs/design.md ("Talking with a member in chat")
+mx_sentence_names() {
+	local s=${1:0:300} srv=$2 w i c nx
+	local -a ws
+	shift 2
+	s=${s%%$'\n'*}
+	for ((i = 0; i < ${#s}; i++)); do
+		c=${s:i:1}; nx=${s:i+1:1}
+		if [[ $c == [.!?] && ( -z $nx || $nx == [[:space:]] ) ]]; then s=${s:0:i}; break; fi
+	done
+	read -r -a ws <<< "$s"
+	for w in "${ws[@]}"; do
+		while [[ $w == *[[:punct:]] ]]; do w=${w%?}; done
+		w=${w,,}
+		if [[ $w == @*:* ]]; then
+			mx_mention "$w" "$srv" && mx_is_member "$MX_NAME" "$@" && mx_to_add "$MX_NAME"
+			continue
+		fi
+		w=${w#@}
+		w=${w%"'s"}
+		[[ $w =~ ^$MX_HANDLE_RE$ ]] && mx_is_member "$w" "$@" && mx_to_add "$w"
+	done
+	return 0
+}
+# ---- who an event was for or from: kept so that a reply or a thread needs no name. One file per event in DIR, DIR/SECONDS.EVENT (mx_pe), holding the handles.
+# See docs/design.md (chat). Pruned by age, so it stays small.
+# mx_ref_add DIR EVENT HANDLE...    mx_ref_members DIR EVENT...  (the handles, space-separated, in MX_REFS)    mx_ref_prune DIR MAX_AGE_SECONDS
+mx_ref_add() {
+	local d=$1 e=$2
+	shift 2
+	[[ -n $e && $# -gt 0 ]] || return 0
+	mkdir -p "$d"
+	printf '%s\n' "$*" > "$d/${EPOCHREALTIME%.*}.$(mx_pe "$e")"
+}
+mx_ref_members() {
+	local d=$1 e f l
+	shift
+	MX_REFS=""
+	for e in "$@"; do
+		[[ -n $e ]] || continue
+		for f in "$d"/*."$(mx_pe "$e")"; do
+			[[ -e $f ]] || continue
+			l=""; read -r l < "$f" || true
+			MX_REFS+="${MX_REFS:+ }$l"
+		done
+	done
+}
+mx_ref_prune() {
+	local f n old=$(( ${EPOCHREALTIME%.*} - $2 ))
+	for f in "$1"/*; do
+		[[ -e $f ]] || continue
+		n=${f##*/}
+		(( ${n%%.*} < old )) && rm -f "$f"
+	done
+	return 0
 }
 # 0 when NAME is one of the handles after it
 mx_is_member() {

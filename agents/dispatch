@@ -476,9 +476,9 @@ requeue_stale() {
 		lim=$(( ${T["job_minutes"]-45} * 60 + 600 ))
 		(( ${EPOCHREALTIME%.*} - took > lim )) || continue
 		rm -f "${SITE_TOKENS:-/var/lib/site-tools/tokens}/member.${T["member"]-}~$n"
-		# a chat job is not tried again (one job per message): the owner is told in the room that no answer came
+		# a chat job is not queued again as it is: it fails like any chat job (send_replies)
 		if [[ ${T["kind"]} == chat ]]; then
-			jb_reply "$n" "${T["room"]-}" "${T["event"]-}" "${T["member"]-}" failed "no answer came back within ${T["job_minutes"]} minutes. Ask again."
+			jb_reply "$n" "${T["room"]-}" "${T["event"]-}" "${T["member"]-}" failed "no answer came back within ${T["job_minutes"]} minutes" "${T["message"]-}" "${T["stamp"]-}"
 			jb_metric agent_job_outcome "project=${T["project"]}" kind=chat outcome=lost
 			mv "$f" "$SITE_JOBS/done/$n.json"
 			echo "  $n: a chat job lost, dropped"
@@ -509,10 +509,11 @@ requeue_stale() {
 	done
 }
 # ---- the owner talks to a member in chat (docs/design.md, "Talking with a member in chat"). Off unless projects.json has "chat": {"talk": true}; only with --live.
-# The rules (who counts, who it is for, quotes, one job at a time) are written once: see docs/design.md, "Talking with a member in chat".
+# The rules (who counts, who it is for, quotes, queued messages, errors) are written once: see docs/design.md, "Talking with a member in chat".
 # The limits (chat_max_turns, chat_minutes and their defaults) are set in queue_chat; the sizes below are in characters,
 # so one message or answer cannot fill a prompt or a room:
-declare -gr CHAT_REQ_MAX=2000 CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=4000   # the owner's request, the facts given to the job, a reply posted
+declare -gr CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=4000 CHAT_RETRY_SECONDS=60   # the facts given to the job, a reply posted, the wait before a failed message is tried again
+declare -gr CHAT_BATCH_MAX=10   # the owner's messages one job takes together (talk); the rest wait for the next
 declare -gr CHAT_RECENT_MAX=10 CHAT_RECENT_LEN=300   # the room's recent messages given to the job: how many, and characters of each
 declare -gr CHAT_NAME_MAX=100 CHAT_TOPIC_MAX=300 CHAT_PEOPLE_MAX=20   # the room's name and topic (characters) and people listed, so the room cannot push the tickets out
 declare -gA CF CR
@@ -636,7 +637,7 @@ chat_facts() {
 	(( ${#out} > CHAT_FACTS_MAX )) && out="${out:0:CHAT_FACTS_MAX} [cut]"
 	printf '%s' "$out"
 }
-# queue_chat MEMBER ROOM EVENT MESSAGE
+# queue_chat MEMBER ROOM EVENT MESSAGE STAMP (STAMP: when the first message came; EVENT: the last one, the answer goes in its thread)
 queue_chat() {
 	local num=$((10#${EPOCHREALTIME#*.}))
 	json parse JB_O '{}'
@@ -649,6 +650,7 @@ queue_chat() {
 	json set JB_O .room "$2" -s
 	json set JB_O .event "$3" -s
 	json set JB_O .message "$4" -s
+	json set JB_O .stamp "$5" -s
 	json set JB_O .body "$(chat_facts "$1" "$2" "$3")" -s
 	json set JB_O .role "$(jb_role "$1")" -s
 	json set JB_O .chat_max_turns "${JB_CFG["chat_max_turns"]-5}" -n
@@ -657,23 +659,31 @@ queue_chat() {
 	jb_enqueue "${EPOCHREALTIME%.*}.chat.$num"
 	echo "  chat: the owner's message $3 queued for $1"
 }
-# talk: the messages agents/chat-receiver left in $SITE_JOBS/chat-in, one file per member a message is for (the one addressing rule is
-# chat/matrix.lib, mx_recipients, used there): queue a chat job, or answer "busy". The dispatcher does not read chat itself. With chat.talk off the files
-# are removed unread, so a message from before it was switched on starts nothing later.
+# talk: starts a chat job per member from the files in $SITE_JOBS/chat-in (docs/design.md, "Messages wait, none is lost"). CT_*: per member, the room, the
+# messages, the last event and the first stamp taken.
+declare -gA CT_ROOM CT_MSG CT_EVENT CT_STAMP CT_N CT_SKIP
 talk() {
-	local f rid ev h req
+	local f n rid ev h req
 	(( chat && live )) || return 0
+	CT_ROOM=() CT_MSG=() CT_EVENT=() CT_STAMP=() CT_N=() CT_SKIP=()
 	for f in "$SITE_JOBS"/chat-in/*.json; do
 		[[ -e $f ]] || continue
 		json parse JB_K < "$f"
 		rid=${JB_K["room"]-} ev=${JB_K["event"]-} h=${JB_K["member"]-} req=${JB_K["message"]-}
+		if [[ ${JB_CFG["chat"]["talk"]-} != true || -z $rid || -z $h || -z $req ]]; then rm -f "$f"; continue; fi
+		[[ -z ${CT_SKIP[$h]-} ]] || continue
+		# a message put back waits for its time; the member's newer messages wait behind it, to keep the order
+		if (( ${JB_K["after"]-0} > ${EPOCHREALTIME%.*} )); then [[ -n ${CT_ROOM[$h]-} ]] || CT_SKIP[$h]=1; continue; fi
+		if [[ -z ${CT_ROOM[$h]-} ]] && jb_chat_busy "$h"; then CT_SKIP[$h]=1; continue; fi
+		[[ -z ${CT_ROOM[$h]-} || ${CT_ROOM[$h]} == "$rid" ]] || continue
+		(( ${CT_N[$h]-0} < CHAT_BATCH_MAX )) || continue
+		n=${f##*/}
+		CT_MSG[$h]="${CT_MSG[$h]-}${CT_MSG[$h]:+$'\n---\n'}$req"
+		CT_ROOM[$h]=$rid CT_EVENT[$h]=$ev CT_N[$h]=$(( ${CT_N[$h]-0} + 1 ))
+		[[ -n ${CT_STAMP[$h]-} ]] || CT_STAMP[$h]=${n%%.*}
 		rm -f "$f"
-		[[ ${JB_CFG["chat"]["talk"]-} == true && -n $rid && -n $h && -n $req ]] || continue
-		(( ${#req} > CHAT_REQ_MAX )) && req="${req:0:CHAT_REQ_MAX} [cut]"
-		if jb_kind_busy chat chat "$ev"; then
-			member_say "$h" "$rid" "${h^} is busy with an earlier message. Ask again in a moment." "$ev" || echo "  chat: busy note not posted (HTTP $MX_RS)"
-		else queue_chat "$h" "$rid" "$ev" "$req"; fi
 	done
+	for h in "${!CT_ROOM[@]}"; do queue_chat "$h" "${CT_ROOM[$h]}" "${CT_EVENT[$h]}" "${CT_MSG[$h]}" "${CT_STAMP[$h]}"; done
 }
 # member_say MEMBER ROOM TEXT EVENT: the member says it itself, through the application service (mx_say_as; docs/design.md, "From its own account").
 # MX_RS holds the status of the post.
@@ -681,18 +691,32 @@ member_say() {
 	local srv=${JB_CFG["chat"]["owner"]-}
 	mx_say_as "@$1:${srv#*:}" "$2" "$3" "$4"
 }
-# send_replies: the answers (or errors) of chat jobs, left in $SITE_JOBS/replies by site-tools, posted in the room in the thread of the owner's message, from the member's own account
+# chat_sorry REASON: what the room is told when a job failed, in plain words (REASON is for the log: it may hold raw text and is never posted)
+chat_sorry() {
+	case $1 in
+		*"time limit"*|*"came back within"*) printf '%s' "I took too long and stopped; I will try again shortly." ;;
+		*"is not in the organisation"*) printf '%s' "I am not set up to answer yet." ;;
+		*"not approved yet"*) printf '%s' "I am not ready to answer yet; I will try again shortly." ;;
+		*) printf '%s' "I couldn't answer just now; I will try again shortly." ;;
+	esac
+}
+# send_replies: posts the answers and errors of chat jobs (left in $SITE_JOBS/replies) as the member; a failed job's message goes back to chat-in to be tried
+# again after CHAT_RETRY_SECONDS (docs/design.md, "Errors are said in the room").
 send_replies() {
-	local f t
+	local f t h rid ev msg stamp
 	# not gated on chat.talk: only chat jobs leave replies, and none exist while talk is off
 	(( chat && live )) || return 0
 	for f in "$SITE_JOBS"/replies/*.json; do
 		[[ -e $f ]] || continue
 		json parse JB_K < "$f"
-		t=${JB_K["text"]-}
+		h=${JB_K["member"]-} rid=${JB_K["room"]-} ev=${JB_K["event"]-} msg=${JB_K["message"]-} stamp=${JB_K["stamp"]-} t=${JB_K["text"]-}
 		(( ${#t} > CHAT_REPLY_MAX )) && t="${t:0:CHAT_REPLY_MAX} [cut]"
-		if [[ ${JB_K["outcome"]-} == answered ]]; then t="${JB_K["member"]^}: $t"; else t="${JB_K["member"]^} could not answer: $t"; fi
-		if member_say "${JB_K["member"]}" "${JB_K["room"]}" "$t" "${JB_K["event"]}"; then rm -f "$f"; else echo "  chat: reply not posted (HTTP $MX_RS), trying next pass"; fi
+		if [[ ${JB_K["outcome"]-} == answered ]]; then t="${h^}: $t"
+		else echo "  chat: $h could not answer: $t"; t=$(chat_sorry "$t"); fi
+		if member_say "$h" "$rid" "$t" "$ev"; then
+			[[ ${JB_K["outcome"]-} == answered || -z $msg ]] || jb_chat_in "$SITE_JOBS/chat-in" "${stamp:-${EPOCHREALTIME/./}}.retry.$h.json" "$rid" "$ev" "$h" "$msg" $(( ${EPOCHREALTIME%.*} + CHAT_RETRY_SECONDS ))
+			rm -f "$f"
+		else echo "  chat: reply not posted (HTTP $MX_RS), trying next pass"; fi
 	done
 }
 pass() {

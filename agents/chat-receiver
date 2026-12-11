@@ -15,8 +15,10 @@ SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 . "$here/jobs.lib"
 . "${SITE_MATRIX_LIB:-$here/matrix.lib}"
 [[ -r $HS ]] || { echo "chat-receiver: cannot read the HS token file" >&2; exit 1; }
-declare -g IN=$SITE_JOBS/chat-in INBOX=$SITE_JOBS/it-inbox TXN=$SITE_JOBS/chat-txn DM=$SITE_JOBS/chat-direct
-mkdir -p "$IN" "$INBOX" "$TXN" "$DM"
+declare -g IN=$SITE_JOBS/chat-in INBOX=$SITE_JOBS/it-inbox TXN=$SITE_JOBS/chat-txn DM=$SITE_JOBS/chat-direct REF=$SITE_JOBS/chat-ref
+declare -gr REQ_MAX=2000   # the longest request written for a member; more is cut
+declare -gr REF_DAYS=7  # see docs/design.md (chat)
+mkdir -p "$IN" "$INBOX" "$TXN" "$DM" "$REF"
 webserve limit body 4194304
 
 reply() { webserve reply "$1" "$2" -t application/json; }
@@ -33,7 +35,7 @@ token_ok() {
 # event I of the transaction: log it, count it, and leave a file for each member it is for
 declare -ga MEMB=()
 event() {
-	local i=$1 txn=$2 t room ev sender oid mt rel body ids="" k u dm="" df kind=shared addr=false m d n=0 to=nobody
+	local req i=$1 txn=$2 t room ev sender oid mt rel body ids="" k u dm="" df kind=shared addr=false m d n=0 to=nobody fn osrv=${JB_CFG["chat"]["owner"]-}
 	t=${EV["events"][$i]["type"]-}
 	room=${EV["events"][$i]["room_id"]-}
 	ev=${EV["events"][$i]["event_id"]-}
@@ -57,22 +59,26 @@ event() {
 			[[ -n $u ]] || break
 			ids+="${ids:+ }$u"
 		done
-		if mx_recipients "$dm" "${oid#*:}" "$body" "$ids" "${MEMB[@]}"; then
+		# a reply or a thread: for the members its target was for or from
+		mx_ref_members "$REF" "${EV["events"][$i]["content"]["m.relates_to"]["m.in_reply_to"]["event_id"]-}" "${EV["events"][$i]["content"]["m.relates_to"]["event_id"]-}"
+		if mx_recipients "$dm" "${oid#*:}" "$body" "$ids" "$MX_REFS" "${MEMB[@]}"; then
 			addr=true
+			req=$MX_REQ
+			(( ${#req} > REQ_MAX )) && req="${req:0:REQ_MAX} [cut]"
+			# the file name starts with the time (digits only), so the dispatcher takes messages in the order they came
 			for m in "${MX_TO[@]}"; do
 				# a message for IT (odin) is left in the inbox IT reads, never for a job
 				d=$IN; [[ $m == odin ]] && d=$INBOX
-				OUT=(); json parse OUT '{}'
-				json set OUT .room "$room" -s
-				json set OUT .event "$ev" -s
-				json set OUT .member "$m" -s
-				json set OUT .message "$MX_REQ" -s
-				json emit OUT > "$d/$txn.$i.$m.json.tmp"
-				mv "$d/$txn.$i.$m.json.tmp" "$d/$txn.$i.$m.json"
+				fn=${EPOCHREALTIME/./}.$txn.$i.$m.json
+				jb_chat_in "$d" "$fn" "$room" "$ev" "$m" "$req"
 				n=$((n + 1))
 			done
 			to=${MX_TO[*]}
+			mx_ref_add "$REF" "$ev" "${MX_TO[@]}"
 		fi
+	# a member's own message: a reply to it is for that member
+	elif [[ $t == m.room.message ]] && mx_mention "$sender" "${osrv#*:}" && mx_is_member "$MX_NAME" "${MEMB[@]}"; then
+		mx_ref_add "$REF" "$ev" "$MX_NAME"
 	fi
 	jb_metric worca_chat_events "room_kind=$kind" "addressed=$addr"
 	# stdout is the connection: the log goes to stderr
@@ -90,6 +96,7 @@ transaction() {
 	# the table and the settings are read again at every request
 	jb_table
 	read -r -a MEMB <<< "$(json keys JB_TB .members)"
+	mx_ref_prune "$REF" $((REF_DAYS * 86400))
 	n=$(json len EV .events 2> /dev/null) || n=0
 	for ((i = 0; i < n; i++)); do event "$i" "$txn"; done
 	reply 200 '{}'

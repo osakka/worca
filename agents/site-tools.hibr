@@ -631,7 +631,7 @@ The reviewer asked for changes $((rounds + 1)) times, the most a ticket gets. Th
 			jb_comment "$repo" "$num" "The project manager's job ended without finishing${text:+: $text}." ;;
 		chat:answered|chat:failed)
 			# no ticket: the dispatcher posts the answer, or the error, in the owner's room. A marker in it means nothing there (chat acts on nothing).
-			jb_reply "$id" "${ST_JOB["room"]-}" "${ST_JOB["event"]-}" "${ST_JOB["member"]-}" "$out" "${text:-no answer}" ;;
+			jb_reply "$id" "${ST_JOB["room"]-}" "${ST_JOB["event"]-}" "${ST_JOB["member"]-}" "$out" "${text:-no answer}" "${ST_JOB["message"]-}" "${ST_JOB["stamp"]-}" ;;
 		*) mcp_error "outcome $out does not fit a $kind job"; return 0 ;;
 	esac
 	took=${f##*@}; took=${took%.json}

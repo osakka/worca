@@ -138,10 +138,15 @@ jobs and posts the answers, and it is off until switched on.
 - **Who (the one addressing rule, `mx_recipients` in `chat/matrix.lib`):** in a direct room every message is for that member. A room is direct when
   the owner invited a member to it with `is_direct` (the receiver sees the invite; it is kept in `$SITE_JOBS/chat-direct`). In a shared room a
   message is for each member it names, and several names mean several answers (#34): every user in `m.mentions` that is a member (on the owner's server),
-  and the member the text starts with: a leading `@handle:server` (on the owner's server too), a leading display name whose first word is a member's handle,
-  followed by a colon or a comma (`Ines Kovač: …`), or one plain word and a colon or comma (any case). Each word is looked up as a handle in the
+  the member the text starts with (a leading `@handle:server`, on the owner's server too; a leading display name whose first word is a member's handle,
+  followed by a colon or a comma, `Ines Kovač: …`; or one plain word and a colon or comma, any case; the name is then taken out of the request), and every member
+  named anywhere in the first sentence (`mx_sentence_names`: a word that is a handle in any case, `@handle`, or `@handle:server`; the first sentence ends at a
+  newline or at `.`, `!` or `?` followed by a blank, or after 300 characters; "hi Mira, …", "Mira and Leif, …"; the whole text is then the request). A reply or a thread is for the
+  members its target was for or from: the receiver keeps, per event, the members it addressed and the members who wrote it, in `$SITE_JOBS/chat-ref`
+  (`mx_ref_*`, kept for `REF_DAYS` days). That answers "which member was this event for?"; it is a different fact from `chat-direct` ("is this room a DM?"), and the two do not share
+  a file. Each word is looked up as a handle in the
   table (`mx_mention`, `mx_first_name`). A message naming nobody starts nothing and is not answered: it is only logged and counted. The receiver writes one
-  file per member addressed to `$SITE_JOBS/chat-in`; each starts a chat job on its role's handbook. The exception is `odin` (IT): a message for
+  file per member addressed to `$SITE_JOBS/chat-in`, its name starting with the time (digits), so messages are taken in the order they came; each starts a chat job on its role's handbook. The exception is `odin` (IT): a message for
   IT is written by the receiver to `$SITE_JOBS/it-inbox` instead, one file in the same form, which IT reads. It never starts a job and the dispatcher does not read it.
   The folder is inside site-tools and IT runs outside it, so IT reads it through the `it` key (#64); the tools and what they give are in `agents/mcp-tools.md`.
 - **From its own account, through the application service (#56):** the dispatcher posts the answer as the member (`@HANDLE` on the owner's
@@ -150,7 +155,7 @@ jobs and posts the answers, and it is off until switched on.
   is made or read in Worca. (A member's directory app password, `HANDLE.password`, still exists: the generator uses it only to log in to the
   forge and make the member's forge token; chat never uses it.) The job itself holds no credential. A member that is not in the room yet (the send is refused with 403)
   first joins it through the same token, which accepts its invite, and then sends again: an invite works with no other setup. If there is no
-  token or the post fails, the reply stays and is tried again at the next pass, and the log says so. The "busy" note is posted the same way.
+  token or the post fails, the reply stays and is tried again at the next pass, and the log says so.
   The generator makes a member's chat account and sets its name through the token too (`POST /register` with `m.login.application_service`;
   `M_USER_IN_USE` means it exists) and joins it to its rooms; it reads the same setting, `SITE_CHAT_AS_TOKEN_FILE`. Only the dispatcher's own
   account logs in with a password (`chat-token` in the jobs folder holds its login).
@@ -158,12 +163,18 @@ jobs and posts the answers, and it is off until switched on.
   from before it was switched on starts anything); `chat.owner` is the owner's full chat id; `chat_max_turns` and `chat_minutes` (both default 5, set in `queue_chat`) bound one answer.
 - **Owner only:** a message starts a member only when its sender is exactly `chat.owner`. Messages from anyone else, from bots
   and from members never do. Edits (`m.replace`) and non-text messages are skipped.
-- **Quoted lines:** lines that start with `>` are never the owner's words. The member's handle must be at the start of the
+- **Quoted lines:** lines that start with `>` are never the owner's words. A member is named only in the
   owner's own text, and only that text is the request. Both rules live in `chat/matrix.lib` (`mx_own_words`, `mx_first_name`;
   `mx_addressed` is built on it and does not take a mention, so `chat listen` is unchanged), which `chat/listen` uses too.
-- **One job per member addressed, one message at a time:** each member a message is for gets one `chat` job (no repo, no ticket), never tried again. If a chat job
-  for another message is already queued or taken (one message at a time for the whole site), the room is told that member is busy and the message is not queued.
-  The jobs of one message do not hold each other up.
+- **Messages wait, none is lost:** a member answers one `chat` job at a time (no repo, no ticket). What the owner writes to a member meanwhile stays in `chat-in`,
+  and the member's next job takes it all, in order, in one room, up to 10 messages (the rest wait again): the job's message is those messages separated by a line
+  of three dashes, and the answer goes in the thread of the last. The owner is never told to ask again. Members do not hold each other up.
+- **Errors are said in the room:** if a job fails, runs out of turns, or does not come back within its time, the member says so in one fixed sentence in the room
+  (`chat_sorry` in `agents/dispatch` has the words: one for a time limit, one for a member not set up, one for anything else), never the raw reason; the reason
+  goes to the log. The owner's messages go back to `chat-in` whole (the reply file carries them, with their first time, so they keep their place), written by
+  the same function as the receiver's files (`jb_chat_in`, `agents/jobs.lib`), marked not to be taken for `CHAT_RETRY_SECONDS`. Until then the
+  member's newer messages wait behind them. A message that keeps failing is tried again every `CHAT_RETRY_SECONDS`, and the room hears one sentence each time. A member who is no longer in
+  the table says so and is not tried again.
 - **What it knows:** the dispatcher puts what Worca sees into the job as data (`chat_room` and `chat_facts` in `agents/dispatch`):
   the room (its name and topic, private or group, its products, who is in it with name and role or "the owner", and the last 10 messages
   before the owner's, oldest first), then the open tickets (with labels) and open milestones of the member's own products first
@@ -175,8 +186,7 @@ jobs and posts the answers, and it is off until switched on.
   Room names, topics, messages and ticket titles were written by others, and the member is told so. The job has no worker key, no MCP server and no tools: it
   answers in words only. Work that follows from a talk is a ticket (#20) or a note on an existing one, made by a member, never from chat alone.
   Not in this part (#36): ticket discussion.
-- **Bounds:** the request, the facts and the reply are cut to a fixed size; of the room, the name to 100 characters, the topic to 300, 20 people, and 10 messages of 300 characters each, so the room cannot push the tickets out of the facts. If the job fails, runs out of turns or does not come
-  back within its time, the room gets a visible "could not answer" message with the reason.
+- **Bounds:** the request, the facts and the reply are cut to a fixed size; of the room, the name to 100 characters, the topic to 300, 20 people, and 10 messages of 300 characters each, so the room cannot push the tickets out of the facts.
 - **No reading of chat:** the dispatcher has no sync loop and handles no invite event; a member joins a room only when it first has to speak there (see "From its own account"). It still reads a
   room's state and recent messages with its own account, to give a job the facts.
 

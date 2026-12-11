@@ -962,7 +962,7 @@ chat_says() { local -A Q; json parse Q '{"msgtype":"m.text"}'; json set Q .body 
 # chat jobs queued or taken
 cjobs() { local f n=0; for f in "$T"/jobs/queued/*.chat.*.json "$T"/jobs/taken/*.chat.*@*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
 cfile() { local f; for f in "$T"/jobs/queued/*.chat.*.json; do [[ -e $f ]] && { echo "$f"; return; }; done; echo /dev/null; }
-# messages the assistant posted in rooms (answers, errors, the busy note)
+# messages the assistant posted in rooms (answers and errors)
 mira_posts() { local l n=0; [[ -e $T/mx/by-room ]] || { echo 0; return; }; while IFS= read -r l; do [[ $l == *'"body":"Mira'* ]] && n=$((n + 1)); done < "$T/mx/by-room"; echo "$n"; }
 # messages in rooms posted by SENDER (a full chat id) whose text starts with TEXT: how many (events.tsv: ROOM SENDER EVENT CONTENT)
 posts_by() { local r s e b n=0; [[ -e $T/mx/events.tsv ]] || { echo 0; return; }; while IFS=$'\t' read -r r s e b; do [[ $s == "$1" && $b == *'"body":"'"$2"* ]] && n=$((n + 1)); done < "$T/mx/events.tsv"; echo "$n"; }
@@ -1044,6 +1044,21 @@ check "38 an unknown mention starts nothing, says nothing, and is logged" '[[ -z
 # an @handle:server of another server names nobody: the same rule as for m.mentions
 named '$k10' '{"msgtype":"m.text","body":"@ines:evil.example hello"}'
 check "38 an @handle:server of another server starts nothing" '[[ -z $NM ]]' "$NM"
+# (#63) a member named anywhere in the first sentence, and a reply or a thread: no leading name needed
+named '$n1' '{"msgtype":"m.text","body":"hi Mira, what is open?"}'; n1=$NM/$NQ
+named '$n2' '{"msgtype":"m.text","body":"can you look at this, @ines?"}'; n2=$NM/$NQ
+named '$n3' '{"msgtype":"m.text","body":"Please look at this. Ask Ines later."}'; n3=$NM/$NQ
+check "63 a member named anywhere in the first sentence is addressed, with the whole text as the request; one named only after the first sentence is not" '[[ $n1 == "mira/hi Mira, what is open?" && $n2 == "ines/can you look at this, @ines?" && $n3 == "/" ]]' "$n1 | $n2 | $n3"
+chat_raw "$R7" @owner:chat.test '$n4' '{"msgtype":"m.text","body":"Mira and Leif, what is open? Zed knows."}'
+dispatch
+nj=""; for f in "$T"/jobs/queued/*.chat.*.json; do [[ -e $f ]] && { json parse I < "$f"; nj+=" ${I["member"]}/${I["message"]}"; rm -f "$f"; }; done
+check "63 two names in the first sentence make two jobs, one for each" '[[ $nj == *" mira/what is open? Zed knows."* && $nj == *" leif/what is open? Zed knows."* ]]' "$nj"
+named '$n5' '{"msgtype":"m.text","body":"and what about the rest?","m.relates_to":{"rel_type":"m.thread","event_id":"$m1"}}'; n5=$NM/$NQ
+chat_says "$R7" @leif:chat.test '$lm1' "I looked at it"
+named '$n6' '{"msgtype":"m.text","body":"thanks, anything else?","m.relates_to":{"m.in_reply_to":{"event_id":"$lm1"}}}'; n6=$NM/$NQ
+named '$n7' '{"msgtype":"m.text","body":"and what about the rest?","m.relates_to":{"m.in_reply_to":{"event_id":"$unknown"}}}'; n7=$NM/$NQ
+check "63 a reply in a thread is for the member the thread was for, a reply to a member's own message is for that member, a reply to something else is for nobody" '[[ $n5 == "mira/and what about the rest?" && $n6 == "leif/thanks, anything else?" && $n7 == "/" ]]' "$n5 | $n6 | $n7"
+rm -f "$T"/jobs/chat-in/*.json
 # plain talk: left alone, but logged; another sender starts nothing
 chat_says '!r6:chat.test' @owner:chat.test '$k8' "good morning"
 chat_says "$R7" @eve:chat.test '$k9' "ines: do it"
@@ -1083,6 +1098,7 @@ check "38 no job and no answer for: another account, a bot, a look-alike owner, 
 # ---- 55. the receiver (#47 part 1): PUT /_matrix/app/v1/transactions/{txnId}: the HS token, a repeated transaction, the counter, one addressing rule ----
 cin() { local f n=0; for f in "$T"/jobs/chat-in/*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
 # the file left for member $1 (the first), or /dev/null
+cin_due() { local f; for f in "$T"/jobs/chat-in/*.json; do [[ -e $f ]] || continue; json parse I < "$f"; json set I .after 0 -n; json emit I > "$f.tmp"; mv "$f.tmp" "$f"; done; }
 cin_file() { local f; for f in "$T"/jobs/chat-in/*."$1".json; do [[ -e $f ]] && { echo "$f"; return; }; done; echo /dev/null; }
 rurl=http://127.0.0.1:$((port + 12))/_matrix/app/v1/transactions
 evj='{"type":"m.room.message","room_id":"!r7:chat.test","sender":"@owner:chat.test","event_id":"$w1","content":{"msgtype":"m.text","body":"mira: please do it"}}'
@@ -1145,7 +1161,7 @@ check "55 every event is counted by room kind and whether it was addressed" 'con
 # the dispatcher no longer reads chat: no sync, no joins, no invite handling
 ds=$(< "$here/dispatch")
 check "55 removed: the dispatcher has no sync loop, no room joins and no invite handling" '[[ $ds != *"client/v3/sync"* && $ds != *"/join/"* && $ds != *"rooms.invite"* && $ds != *"chat-since"* ]]'
-# a private room, a second message while the first is not answered: the busy note, one job
+# a private room, a second message while the first is not answered: one job, no reply
 lx=""; for ((i = 0; i < 600; i++)); do lx+=x; done
 # eve writes the notes, not the owner: since #40 an owner note in a room with an assistant gets a reply, so it would start a job
 for ((i = 1; i <= 14; i++)); do chat_says "$R8" @eve:chat.test "\$n$i" "note $i"; done
@@ -1156,27 +1172,53 @@ json parse I < "$(cfile)"
 check "38 a private room with no product: it says private, has no products, and gets no tickets or milestones" '[[ ${I["body"]} == *"name: Mira and the owner"* && ${I["body"]} == *"kind: private"* && ${I["body"]} == *"products of the room: none"* && ${I["body"]} != *"PRODUCT "* && ${I["body"]} != *"open ticket"* && ${I["body"]} != *"open milestone"* && ${I["body"]} == *"JOB QUEUE"* ]]' "${I["body"]}"
 check "38 the recent messages are the last 10 before the question, oldest first, each cut to 300 characters" '[[ ${I["body"]} == *"  eve: note 6${nl}"* && ${I["body"]} != *"  eve: note 5${nl}"* && ${I["body"]} == *"  eve: note 14${nl}  eve: ${lx:0:300} [cut]${nl}"* && ${I["body"]} != *"${lx:0:301}"* && ${I["body"]} != *"mira: [[crash]] please"* ]]' "${I["body"]}"
 chat_says "$R8" @owner:chat.test '$p2' "mira: a second question while the first is not answered"
+chat_says "$R8" @owner:chat.test '$p3' "mira: and a third"
 dispatch
-check "38 a second message while one is waiting gets the busy note in its thread, and no second job" '[[ $(cjobs) == 1 ]] && contains "$T/mx/by-room" "Mira is busy with an earlier message. Ask again in a moment." && contains "$T/mx/by-room" "\"event_id\":\"\$p2\"" && [[ $(posts_by "@mira:chat.test" "Mira is busy") == 1 && $(posts_by "@claude-worker:chat.test" "Mira is busy") == 0 ]]' "$(< "$T/dispatch.log")"
-# the job fails: a visible error, and it is not tried again
+check "63 messages that come while the member works wait: no second job, no busy note, nothing about asking again" '[[ $(cjobs) == 1 && $(cin) == 2 ]] && ! contains "$T/mx/by-room" "busy" && ! contains "$T/mx/by-room" "Ask again" && ! contains "$T/mx/by-room" "ask me again"' "$(< "$T/dispatch.log")"
+# the job fails: the room is told in one plain sentence (no raw reason), and the message goes back, to be answered with the ones that waited
 runner work
 dispatch
-check "38 a job that fails says so in the room, and is not tried again" 'contains "$T/mx/by-room" "Mira could not answer: Claude gave no readable answer" && [[ $(cjobs) == 0 ]]' "$(< "$T/runner.log")"
-# a job taken and never handed back: the owner is told, and it is not queued again
+check "63 a job that fails says one plain sentence from the member, without the reason" 'contains "$T/mx/by-room" "I will try again shortly." && ! contains "$T/mx/by-room" "Claude gave no readable answer" && [[ $(posts_by "@mira:chat.test" "I couldn") == 1 && $(cjobs) == 0 ]]' "$(< "$T/runner.log")"
+check "63 the reason goes to the log, and the failed message is back with the waiting ones, not lost" 'contains "$T/dispatch.log" "mira could not answer: Claude gave no readable answer" && [[ $(cin) == 3 ]]' "$(cin)"
+dispatch
+check "63 a failed message is not taken again at once: no new job, and no second apology" '[[ $(cjobs) == 0 && $(cin) == 3 && $(posts_by "@mira:chat.test" "I couldn") == 1 ]]' "$(cjobs) $(cin)"
+cin_due
+dispatch
+json parse I < "$(cfile)"
+sep=$'\n---\n'
+check "63 the next pass answers all three together, in the order they came, in one job" '[[ $(cjobs) == 1 && $(cin) == 0 && ${I["message"]} == "[[crash]] please${sep}a second question while the first is not answered${sep}and a third" && ${I["event"]} == "\$p3" && ${I["room"]} == "$R8" ]]' "${I["message"]}"
+rm -f "$(cfile)"
+# a job taken and never handed back: the room is told, and the message is put back for the next pass
 chat_says "$R7" @owner:chat.test '$l1' "mira: this one is lost"
 dispatch
 take
 mcpc_close "$h"
 backdate
 dispatch
-check "38 a lost chat job is told in the room and dropped, not queued again" 'contains "$T/mx/by-room" "Mira could not answer: no answer came back within 5 minutes. Ask again." && [[ $(cjobs) == 0 ]]' "$(< "$T/dispatch.log")"
-# the member is no longer in the table when the runner takes the job: dropped, and the room is told
+check "63 a lost chat job is told in the room in plain words, and its message is back in chat-in" 'contains "$T/mx/by-room" "I took too long and stopped; I will try again shortly." && ! contains "$T/mx/by-room" "Ask again" && [[ $(cjobs) == 0 && $(cin) == 1 ]] && json parse I < "$(cin_file mira)" && [[ ${I["message"]} == "this one is lost" ]]' "$(< "$T/dispatch.log")"
+rm -f "$T"/jobs/chat-in/*.json
+# a batch of three long messages (together over the 2000 character cut) is lost and retried: it comes back whole
+l9=""; for ((i = 0; i < 900; i++)); do l9+=y; done
+chat_says "$R7" @owner:chat.test '$zb1' "mira: A$l9"
+chat_says "$R7" @owner:chat.test '$zb2' "mira: B$l9"
+chat_says "$R7" @owner:chat.test '$zb3' "mira: C$l9"
+dispatch
+take
+mcpc_close "$h"
+backdate
+dispatch
+cin_due
+dispatch
+json parse I < "$(cfile)"
+check "63 a failed batch longer than the cut is retried whole, no message is lost or cut" '[[ ${I["message"]} == "A$l9${sep}B$l9${sep}C$l9" ]]' "${#I["message"]}"
+rm -f "$(cfile)"
+# the member is no longer in the table when the runner takes the job: the room is told, and nothing is retried
 chat_says "$R7" @owner:chat.test '$d1' "mira: and this one finds no member"
 dispatch
 copy "$T/table.keep" "$T/table.json"
 runner work
 dispatch
-check "38 a chat job for a member who is no longer in the table is dropped, and the room is told" 'contains "$T/mx/by-room" "Mira could not answer: mira is not in the organisation" && [[ $(cjobs) == 0 ]]' "$(< "$T/runner.log")"
+check "63 a chat job for a member who is no longer in the table is told in the room, and not retried" 'contains "$T/mx/by-room" "I am not set up to answer yet." && ! contains "$T/mx/by-room" "is not in the organisation" && [[ $(cjobs) == 0 && $(cin) == 0 ]]' "$(< "$T/runner.log")"
 # (#41) a member's own products come first wherever the member is spoken to, then every product of the room, each named, every ticket with its product.
 # R11 is the room of four products of another team (orbit, comet, nova, moon; the stand-in forge has no repository for them); leif works on sandbox and on moon,
 # so moon is both his own and in the room.

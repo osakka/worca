@@ -197,20 +197,42 @@ jb_project_busy() {
 	done
 	(( n >= ${JB_CFG["per_project"]-1} ))
 }
-# jb_kind_busy KIND PROJECT [EVENT]: whether PROJECT has a job of KIND queued or taken (a plan job: one per project; a chat job: one at a time for
-# the whole site). With EVENT, jobs of that chat event are not counted: the members one message names each get their job, so they do not hold each other up.
+# jb_kind_busy KIND PROJECT: whether PROJECT has a job of KIND queued or taken (a plan job: one per project)
 jb_kind_busy() {
 	local f
 	for f in "$SITE_JOBS"/queued/*."$2".*.json "$SITE_JOBS"/taken/*."$2".*@*.json; do
 		[[ -e $f ]] || continue
 		json parse JB_K < "$f"
-		[[ ${JB_K["kind"]-} == "$1" && ( -z ${3-} || ${JB_K["event"]-} != "$3" ) ]] && return 0
+		[[ ${JB_K["kind"]-} == "$1" ]] && return 0
+	done
+	return 1
+}
+# jb_chat_busy MEMBER: whether MEMBER has a chat job queued or taken, or a reply not posted yet (docs/design.md, "Messages wait, none is lost").
+jb_chat_busy() {
+	local f
+	for f in "$SITE_JOBS"/queued/*.chat.*.json "$SITE_JOBS"/taken/*.chat.*@*.json "$SITE_JOBS"/replies/*.json; do
+		[[ -e $f ]] || continue
+		json parse JB_K < "$f"
+		[[ ${JB_K["member"]-} == "$1" ]] && return 0
 	done
 	return 1
 }
 # ---- the owner's talk in chat (docs/design.md, "Talking with a member in chat"; projects.json chat.talk): a chat job has project "chat", no repo and no ticket ----
-# jb_reply ID ROOM EVENT MEMBER OUTCOME TEXT: the answer to a chat job (OUTCOME answered or failed), left in $SITE_JOBS/replies for the dispatcher to post
-# in the room, in the thread of the owner's message: it alone holds chat credentials, and site-tools never talks to chat
+# jb_chat_in DIR NAME ROOM EVENT MEMBER MESSAGE [AFTER]: the one writer of a message file (the receiver's, and a failed job's put back; docs/design.md, "Who").
+# NAME starts with the time in digits, so files are taken in order. AFTER (epoch seconds) is the time before which the dispatcher does not take it.
+jb_chat_in() {
+	mkdir -p "$1"
+	json parse JB_O '{}'
+	json set JB_O .room "$3" -s
+	json set JB_O .event "$4" -s
+	json set JB_O .member "$5" -s
+	json set JB_O .message "$6" -s
+	[[ -z ${7-} ]] || json set JB_O .after "$7" -n
+	json emit JB_O > "$1/$2.tmp"
+	mv "$1/$2.tmp" "$1/$2"
+}
+# jb_reply ID ROOM EVENT MEMBER OUTCOME TEXT [MESSAGE STAMP]: the answer to a chat job (OUTCOME answered or failed), left in $SITE_JOBS/replies for the dispatcher to post.
+# A failed job also carries the owner's MESSAGE and its STAMP, to be put back (agents/dispatch, send_replies).
 jb_reply() {
 	mkdir -p "$SITE_JOBS/replies"
 	json parse JB_O '{}'
@@ -219,6 +241,8 @@ jb_reply() {
 	json set JB_O .member "$4" -s
 	json set JB_O .outcome "$5" -s
 	json set JB_O .text "$6" -s
+	json set JB_O .message "${7-}" -s
+	json set JB_O .stamp "${8-}" -s
 	json emit JB_O > "$SITE_JOBS/replies/$1.json.tmp"
 	mv "$SITE_JOBS/replies/$1.json.tmp" "$SITE_JOBS/replies/$1.json"
 }
