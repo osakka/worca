@@ -25,12 +25,14 @@
 #               where it names the product ("*" makes a writer or helper available everywhere, not an engineer of record); a product
 #               worked by a maintainer needs a maintainer and a QA only
 #   reports_to  see "Reporting lines" in docs/design.md
+#   probe       chat.probe in the site's projects.json (SITE_PROJECTS), when set: its sender and member are members in the file, and its room is a
+#               room alias that no product uses (the probe room is never a working room; docs/design.md, "The probe")
 # usage: org/check FILE   env: WORCA_TOOLS (the MCP server's tool file, default agents/site-tools.hibr next to this)
 app worca-org-check 1.0.0
 strict
 need sys
 declare -g file=${1:?usage: org/check FILE} HAVE_ENGINES heren i j k v t r p h want cov problems=0 line e m f
-declare -gA D TOOL SEEN EMOD EEFF ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN WORKER PORG SP POOLS
+declare -gA D TOOL SEEN EMOD EEFF ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN WORKER PORG SP POOLS PROOM
 declare -ga ROLES=(assistant product-manager architect project-manager engineer qa maintainer) TIERS=(product maintainer assistant)
 declare -ga kk=() PP=() ENGINES=() NEEDED=(product-manager architect project-manager qa engineer)
 MARKUP='[<>&`]'
@@ -142,6 +144,7 @@ for ((i = 0; i < n; i++)); do
 		bad "product $p: repos must be a non-empty list"
 	fi
 	[[ $(json get D ".products[$i].room" 2> /dev/null) == "#"?* ]] || bad "product $p: room must be a room alias starting with #"
+	PROOM[$(json get D ".products[$i].room" 2> /dev/null)]=1
 	t=$(json type D ".products[$i].deploys")
 	[[ $t == boolean ]] || bad "product $p: deploys must be true or false"
 	read -r -a k <<< "$(json keys D ".products[$i]")"
@@ -346,6 +349,17 @@ for h in "${!MGR[@]}"; do
 	fi
 	[[ $v == "$want" ]] || bad "member $h: reports_to is '$v', the rule gives '$want'"
 done
+
+# the probe (chat.probe in the site's projects.json): its sender and member are in this file, and its room is not a product's
+if [[ $(json type SP .chat.probe 2> /dev/null) == object ]]; then
+	for v in sender member; do
+		t=$(json get SP ".chat.probe.$v" 2> /dev/null) || t=""
+		[[ -n $t && -n ${HANDLE[$t]-} ]] || bad "probe: the $v '$t' is not a member in the organisation file"
+	done
+	t=$(json get SP .chat.probe.room 2> /dev/null) || t=""
+	[[ $t == "#"?* ]] || bad "probe: room must be a room alias starting with #"
+	[[ -z ${PROOM[$t]-} ]] || bad "probe: room $t is also a product's room (the probe room is never a working room)"
+fi
 
 # coverage: work cannot flow in a product that lacks one of these
 for p in "${!PROD[@]}"; do

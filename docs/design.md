@@ -319,6 +319,12 @@ call them (with `--once`, the same step runs before and after the pass). One loo
 - **The probe** (#76; the owner's decision, 2026-12-11: "yes, one test room only, go"). Only the owner's messages start a member, so the owner was the first real test of
   every release. `chat.probe` in `projects.json` is `{"room": "#alias", "sender": "odin", "member": "HANDLE", "every": 900}`; absent means off; `every` (seconds,
   default 900) is the setting for the time between two questions. It needs `chat.talk` on, like any message.
+  - **The room comes from `chat.probe` (#122):** the generator reads it, as `org/check` reads `test_pools`, from the site's `projects.json` (`SITE_PROJECTS`; no other
+    setting). With it set, `org/plan` wants the room `chat.probe.room` with the sender and the member in it, and nobody else but the owner and the dispatcher: the
+    existing actions `room-create` (private, the owner invited with full power, as for a product's room), `room-invite` (the generator's own path, so the member joins
+    as in a product's room) for the sender and for the member, `room-remove` for anyone else of ours or named in the organisation file. `org/check` refuses a sender or
+    member that is not in the organisation file, and a probe room that is also a product's room (it is never a working room). With `chat.probe` absent the plan says
+    nothing about the room, and a room made earlier is left as it is (the generator never deletes a room).
   - **The sender rule** (`probe_ok` in `agents/chat-receiver`): a text message of the sender `chat.probe.sender` (on the owner's server) starts a member only in the
     probe's room (its alias asked of chat each time) and only the probe's member, whomever the text names. The same sender in any other room, and anyone else in the probe
     room, start nothing. The owner's rule (`chat.owner`) is the same everywhere, in the probe room too.

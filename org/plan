@@ -16,6 +16,9 @@
 #   chat                a product's room holds its product manager, architect and project manager, and the assistant is in every room;
 #                       the dispatcher (named in the snapshot; not a member, never ours) is invited to every room, so it can post there, and is
 #                       never removed by this generator
+#   probe room          with chat.probe in the site's projects.json (SITE_PROJECTS): its room holds the probe's sender and member, nobody else
+#                       but the owner and the dispatcher: anyone ours or named in the organisation file is removed. Without chat.probe the
+#                       plan says nothing about it, and a room made earlier is left as it is
 # snapshot (JSON):
 #   { "users": { "HANDLE": { "ours": true, "disabled": false, "display": "Ada Lind (AI)", "groups": ["staff", "worca"],
 #                            "secret": true, "forge": "Ada Lind (AI)", "chat": "Ada Lind (AI)", "token": true } },
@@ -86,6 +89,16 @@ for ((i = 0; i < n; i++)); do
 	isroom=0; for v in "${ROOMS[@]}"; do [[ $v == "${O[products][$i][room]}" ]] && isroom=1; done
 	(( isroom )) || ROOMS+=("${O[products][$i][room]}")
 done
+# the probe's room (chat.probe in the site's projects.json, SITE_PROJECTS; org/check has passed it): the sender and the member, nobody else
+# but the owner. Absent: no probe room, and nothing about one.
+declare -g PROBE=""
+declare -gA SP
+if [[ -r ${SITE_PROJECTS-} ]] && json parse SP < "$SITE_PROJECTS" 2> /dev/null && [[ $(json type SP .chat.probe 2> /dev/null) == object ]]; then
+	PROBE=$(json get SP .chat.probe.room)
+	ROOMS+=("$PROBE")
+	WANT_ROOM["$PROBE$TAB$(json get SP .chat.probe.sender)"]=1
+	WANT_ROOM["$PROBE$TAB$(json get SP .chat.probe.member)"]=1
+fi
 n=$(json len O .members)
 for ((i = 0; i < n; i++)); do
 	h=${O[members][$i][handle]} r=${O[members][$i][role]}
@@ -264,7 +277,8 @@ for r in "${ROOMS[@]}"; do
 	[[ -n $disp && -z ${HAVE[$disp]-} ]] && act room-dispatcher "$r" "$disp"
 	for v in "${!HAVE[@]}"; do
 		[[ -n ${WANT_ROOM["$r$TAB$v"]-} ]] && continue
-		[[ $(json get S ".users.$v.ours" 2> /dev/null) == true ]] && act room-remove "$r" "$v"
+		# in the probe room anyone named in the organisation file goes too (not the owner, who is never in the file)
+		[[ $(json get S ".users.$v.ours" 2> /dev/null) == true || ( $r == "$PROBE" && -n ${OF_ROLE[$v]-} ) ]] && act room-remove "$r" "$v"
 	done
 done
 

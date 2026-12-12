@@ -294,5 +294,14 @@ for f in "$here"/org/* "$here"/agents/* "$here"/chat/* "$here"/web/*; do
 	done < "$f"
 done
 if [[ -z $hits ]]; then ok "no member, product or site name of the organisation file is in the code"; else bad "a name of the organisation file is in the code" "$hits"; fi
+# the probe (chat.probe in the site's projects.json): its sender and member are members in the file, its room is no product's room
+probe() { printf '{"chat":{"probe":{"room":"%s","sender":"%s","member":"%s"}}}\n' "$1" "$2" "$3" > "$T/projects.json"; }
+probe "#probe" ada greta; run "$ex"
+if [[ $rc == 0 ]]; then ok "a probe with a sender and a member of the file, in a room of its own, passes"; else bad "a probe passes" "rc=$rc $out"; fi
+probe "#probe" nobody greta; refuses "a probe sender that is not in the organisation file" "$ex" "probe: the sender 'nobody' is not a member"
+probe "#probe" ada nobody; refuses "a probe member that is not in the organisation file" "$ex" "probe: the member 'nobody' is not a member"
+probe "#shell" ada greta; refuses "a probe room that is also a product's room" "$ex" "probe: room #shell is also a product's room"
+probe "probe" ada greta; refuses "a probe room without #" "$ex" "probe: room must be a room alias"
+
 echo "$passes passed, $fails failed (files in $T)"
 (( fails == 0 ))

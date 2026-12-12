@@ -61,6 +61,11 @@ for ((i = 0; i < $(json len O .products 2> /dev/null || echo 0); i++)); do
 	if [[ ${O[products][$i][deploys]} != true ]]; then for ((k = 0; k < $(json len O ".products[$i].repos"); k++)); do PROJREPOS+=("${O[products][$i][repos][$k]}"); done; fi
 	t=${O[products][$i][room]}; f=0; for a in "${ROOMS[@]}"; do [[ $a == "$t" ]] && f=1; done; (( f )) || ROOMS+=("$t")
 done
+# the probe's room (chat.probe in the site's projects.json, as org/plan reads it): its members are in the snapshot too
+declare -gA SP
+if [[ -r ${SITE_PROJECTS-} ]] && json parse SP < "$SITE_PROJECTS" 2> /dev/null && [[ $(json type SP .chat.probe 2> /dev/null) == object ]]; then
+	ROOMS+=("$(json get SP .chat.probe.room)")
+fi
 
 if [[ $mode == apply ]]; then
 	want=${3:?usage: org/generate CONFIG apply SHA256}

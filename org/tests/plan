@@ -222,6 +222,33 @@ hasnt "56d the first organisation's dispatcher team is untouched" "acme worca-di
 plan "$ex" "$(sub "$cv" '"acme/shell":   {' '"shell":   {')"
 refuses "57 a snapshot team not named ORG/TEAM is refused" "is not ORG/TEAM"
 
+# the probe's room (chat.probe in the site's projects.json, read through SITE_PROJECTS): the sender and the member, nobody else but the owner
+printf '{"chat":{"probe":{"room":"#probe","sender":"ada","member":"greta","every":900}}}\n' > "$T/projects.json"
+probe_room='"rooms": [ { "room": "#shell", "members": ["mira", "elena", "viktor", "tomas", "owner"] }, { "room": "#probe", "members": [ROOMMEMBERS] } ]'
+cvp() { sub "$cv" '"rooms": [ { "room": "#shell", "members": ["mira", "elena", "viktor", "tomas", "owner"] } ]' "${probe_room/ROOMMEMBERS/"$1"}"; }
+export SITE_PROJECTS=$T/projects.json
+plan "$ex" "$cv"
+expect "60 chat.probe set, no probe room yet: made, the sender and the member invited" "room-create #probe
+room-invite #probe ada
+room-invite #probe greta"
+plan "$ex" "$(cvp '"owner", "ada", "greta"')"
+expect "61 the probe room as wanted: nothing to do" ""
+plan "$ex" "$(cvp '"owner", "ada", "greta", "mira", "felix"')"
+expect "62 anyone else of ours in the probe room is removed; the owner stays and a stranger is not touched" "room-remove #probe mira"
+plan "$ex" "$(cvp '"owner", "ada"')"
+expect "63 the member missing from the probe room is invited" "room-invite #probe greta"
+unset SITE_PROJECTS
+plan "$ex" "$(cvp '"owner", "ada", "greta", "mira"')"
+expect "64 chat.probe absent: a probe room made earlier is left as it is" ""
+printf '{"chat":{"probe":{"room":"#probe","sender":"ada","member":"nobody"}}}\n' > "$T/projects.json"
+export SITE_PROJECTS=$T/projects.json
+plan "$ex" "$cv"
+refuses "65 a probe member not in the organisation file: the plan refuses" "does not pass org/check"
+printf '{"chat":{"probe":{"room":"#shell","sender":"ada","member":"greta"}}}\n' > "$T/projects.json"
+plan "$ex" "$cv"
+refuses "66 a probe room that is a product's room: the plan refuses" "does not pass org/check"
+unset SITE_PROJECTS
+
 # the site's own file never yields a group other than staff,worca, and never touches the owner or a maintainer
 if [[ -r ${SITE_ORG-} ]]; then
 	printf '%s\n' '{"users":{},"teams":{},"rooms":[],"table":null}' > "$T/empty.json"
