@@ -1061,8 +1061,9 @@ chat_facts() {
 		[[ " ${mine[*]} " == *" $proj "* ]] && tag="own product of the member"
 		hd[$proj]="PRODUCT $proj ($repo; $tag)"$'\n'
 		nopen[$proj]=0 nflow[$proj]=0 nwait[$proj]=0 it[$proj]=""
-		jb_api GET "/repos/$repo/issues?state=open&type=issues&limit=50&sort=oldest"
+		jb_issues "$repo"
 		if [[ $JB_RS == 200 ]]; then
+			[[ -n $JB_CUT_TEXT ]] && hd[$proj]+="  $JB_CUT_TEXT"$'\n'
 			CF=(); json parse CF "$JB_RB"
 			n := json len CF .
 			for ((i = 0; i < n; i++)); do
@@ -1313,9 +1314,34 @@ org_step() {
 		if mx_post "$MX_ROOM" "$txt"; then rm -f "$SITE_JOBS/org/posting.$$"; else echo "  chat: not posted to $room (HTTP $MX_RS)"; mv "$SITE_JOBS/org/posting.$$" "$f"; fi
 	done
 }
+# pass_read REPO: what the pass needs of the open tickets, in JB_RB and JB_RS as after jb_issues, and JB_CUT set when a read was cut. A backlog under 50 is read whole in
+# one request. A longer one is read as two filtered reads of the one reader, so the long backlog costs little on each pass: the tickets with an agent label
+# (every label the board states act on, and agent:blocked) and the tickets the owner opened (the owner-opened wake). The two lists are joined: a ticket in both is
+# listed twice, and the pass skips the second.
+pass_read() {
+	local i l a b cut
+	local -a AL=(agent:blocked)
+	# a short backlog (under 50) is read whole in one request, as before
+	jb_issues "$1" -1
+	(( JB_MORE )) || return 0
+	for ((i = 0; i < ${#RL_STATE[@]}; i++)); do
+		l=${RL_LABEL[$i]}
+		[[ -n ${RL_FROM[$i]} ]] && l=${JB_CFG["${RL_FROM[$i]}"]}
+		[[ $l == agent:* && $l != *"*" && " ${AL[*]} " != *" $l "* ]] && AL+=("$l")
+	done
+	jb_issues "$1" "${AL[@]}"
+	[[ $JB_RS == 200 ]] || return 0
+	a=${JB_RB#\[} a=${a%\]} cut=$JB_CUT
+	jb_issues "$1" -u "$owner"
+	[[ $JB_RS == 200 ]] || return 0
+	b=${JB_RB#\[} b=${b%\]}
+	JB_RB="[${a}${a:+${b:+,}}${b}]"
+	(( JB_CUT )) || JB_CUT=$cut
+}
 pass() {
 	local proj repo n i num title body lbls nl k act who bl top hw flow
 	local -a fl
+	local -A got
 	SC=() BO=() OWS=() LANDED=()
 	org_step
 	projects
@@ -1324,15 +1350,17 @@ pass() {
 	requeue_stale
 	for proj in "${pa[@]}"; do
 		repo=${PI[$proj]}
-		jb_api GET "/repos/$repo/issues?state=open&type=issues&limit=50&sort=oldest"
+		pass_read "$repo"
 		[[ $JB_RS == 200 ]] || { echo "agent_poll_error{project=\"$proj\"} 1  # HTTP $JB_RS"; continue; }
 		json parse C "$JB_RB"
 		n := json len C .
 		bl=$(jb_pm "$proj") || bl=""
-		top=0 PL=() flow="" hw=${PMS["$proj.num"]-}
+		top=0 PL=() flow="" hw=${PMS["$proj.num"]-} got=()
 		for ((bi = 0; bi < DB_nst; bi++)); do SC["$proj|${DB_M[states][$bi][name]}"]=0; done
 		for ((i = 0; i < n; i++)); do
 			num=${C[$i]["number"]} title=${C[$i]["title"]} body=${C[$i]["body"]-} ASSIGNEE=${C[$i]["assignees"][0]["login"]-}
+			[[ -z ${got[$num]-} ]] || continue   # listed by both reads
+			got[$num]=1
 			lbls=" "
 			nl := json len C .[$i].labels
 			for ((k = 0; k < nl; k++)); do
@@ -1410,15 +1438,15 @@ The engineer stopped at its time or turn limit $CUNFN times in a row; the unfini
 				   fi ;;
 			esac
 		done
-		# 50 is the most one read lists: with that many, a ticket not in the list may only be past it, not closed
-		(( n < 50 )) && board_closed "$proj"
+		# when a read stopped at its page limit, a ticket not in the list may only be past it, not closed
+		(( JB_CUT )) || board_closed "$proj"
 		[[ -n $bl ]] || continue
 		# the project manager: the first pass only records where things stand; later passes start it on what changed since
 		if [[ -z ${PMS["$proj.num"]-} ]]; then PMS["$proj.num"]=$top; echo "  $proj: project manager on, backlog #$bl"
 		elif (( top > hw )); then PMS["$proj.num"]=$top; fi
 		# a place comes free in any way (done, blocked, asked, closed by hand, label taken off): a ticket that was in the flow last pass and is not now, and did not land
-		# (a landing woke it already). 50 is the most one read lists, so with that many nothing is concluded.
-		if (( n < 50 )); then
+		# (a landing woke it already). When a read stopped at its page limit, nothing is concluded.
+		if (( ! JB_CUT )); then
 			if [[ -n ${PMS["$proj.flow"]-} ]]; then
 				read -r -a fl <<< "${PMS["$proj.flow"]//,/ }"
 				for k in "${fl[@]}"; do

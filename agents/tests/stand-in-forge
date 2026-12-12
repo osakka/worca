@@ -40,7 +40,8 @@ setlabel() {
 	fi
 }
 handle() {
-	local line hdr cl=0 body="" m p auth="" n user r k cnt f id b q rest
+	local line hdr cl=0 body="" m p auth="" n user r k cnt f id b q rest lim pg lf cb kv i j
+	local -a nums
 	read -r line
 	m=${line%% *}; p=${line#* }; p=${p%% *}
 	while read -r hdr; do
@@ -70,11 +71,37 @@ handle() {
 		"GET /issues?"*)
 			# a test can make something happen just after the list is read (a job finishing mid-pass): $ST/on-list holds "FROM TO", moved once
 			if [[ -e $ST/on-list ]]; then read -r f r < "$ST/on-list"; rm -f "$ST/on-list"; mv "$f" "$r"; fi
-			r="["
+			# newest first and in pages (limit, page; at most 50 a page), as the real forge answers; sort= is ignored. labels= (any of, comma-separated, : as %3A)
+			# and created_by= filter as the forge does. The file "endless" makes every page the first page: a list that never ends (case 110, the page limit).
+			lim=50 pg=1 lf="" cb="" q=${p#*\?}
+			while [[ -n $q ]]; do
+				kv=${q%%&*}
+				case $kv in limit=*) lim=${kv#limit=} ;; page=*) pg=${kv#page=} ;; labels=*) lf=",${kv#labels=}," lf=${lf//%3A/:} ;; created_by=*) cb=${kv#created_by=} ;; esac
+				[[ $q == *"&"* ]] && q=${q#*&} || q=""
+			done
+			(( lim > 50 )) && lim=50
+			[[ -e $ST/endless ]] && pg=1
+			nums=()
 			for f in "$ST"/issue-*.json; do
 				json parse I < "$f"
 				[[ ${I["state"]} == open ]] || continue
-				r="$r$([[ $r == "[" ]] || echo ,)$(< "$f")"
+				[[ -z $cb || ${I["user"]["login"]-} == "$cb" ]] || continue
+				if [[ -n $lf ]]; then
+					b=0; cnt := json len I .labels
+					for ((k = 0; k < cnt; k++)); do [[ $lf == *",${I["labels"][$k]["name"]},"* ]] && b=1; done
+					(( b )) || continue
+				fi
+				k=${f##*issue-}; nums+=("${k%.json}")
+			done
+			# insertion sort, descending by number
+			for ((i = 1; i < ${#nums[@]}; i++)); do
+				k=${nums[$i]}
+				for ((j = i - 1; j >= 0 && nums[j] < k; j--)); do nums[j + 1]=${nums[$j]}; done
+				nums[j + 1]=$k
+			done
+			r="["
+			for ((i = (pg - 1) * lim; i < pg * lim && i < ${#nums[@]}; i++)); do
+				r="$r$([[ $r == "[" ]] || echo ,)$(< "$ST/issue-${nums[$i]}.json")"
 			done
 			reply 200 "$r]" ;;
 		"GET /milestones?"*) if [[ -e $ST/milestones-broken ]]; then reply 500 "{}"

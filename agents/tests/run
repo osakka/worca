@@ -1265,6 +1265,34 @@ check "93 a ticket that is not waiting on a question is refused" '[[ $MCPC_ISERR
 dispatch
 check "93 the answer starts the engineer at once, with it as feedback" 'contains "$(echo "$T"/jobs/queued/*.sandbox.938.json)" "is enough: use test.txt" && has_label 938 agent:working && ! has_label 938 agent:question' "$(comments 938)"
 done_with 938
+# ---- 110. a long backlog: one reader of the open tickets, every page (the forge answers newest first, 50 a page); the pass asks only for the agent-labelled and the owner's tickets; a list cut at the page limit says so ----
+list_reqs() { local l c=0; while IFS= read -r l; do [[ $l == "GET "*"/issues?state=open"* ]] && c=$((c + 1)); done < "$T/forge/requests.log"; echo "$c"; }
+plain_reqs() { local l c=0; while IFS= read -r l; do [[ $l == "GET "*"/issues?state=open"* && $l != *"labels="* && $l != *"created_by="* ]] && c=$((c + 1)); done < "$T/forge/requests.log"; echo "$c"; }
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
+dispatch
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
+printf '' > "$T/forge/requests.log"
+dispatch
+check "110 a pass with fewer than 50 open tickets makes one list request, unfiltered" '[[ $(list_reqs) == 1 && $(plain_reqs) == 1 ]]' "$(list_reqs) $(plain_reqs)"
+issue 5000 'x' agent:ready owner
+for ((i = 5001; i < 5130; i++)); do ticket "$i" 'x' mallory; done
+printf '' > "$T/forge/requests.log"
+dispatch
+check "110 with 130 other open tickets, the oldest one, labelled agent:ready, is started" 'has_label 5000 agent:working && [[ -n $(qfile 5000) ]]' "$(labels 5000)"
+check "110 with a full first page the pass reads two filtered lists, one page each, however long the backlog" '[[ $(list_reqs) == 3 && $(plain_reqs) == 1 ]]' "$(list_reqs) $(plain_reqs)"
+call19 backlog_list '{}'
+check "110 backlog_list reads every page and knows the oldest ticket" '[[ $MCPC_ISERR == false && $t == *"#5000: case 5000"* && $t != *"Only the newest"* ]]' "$t"
+call19 ticket_ready '{"number":5001,"engineer":"ada","note":"next"}'
+check "110 ticket_ready counts the oldest ticket in the flow" '[[ $MCPC_ISERR == true && $t == *"in the flow"*"#5000"* ]] && ! has_label 5001 agent:ready' "$t"
+printf '' > "$T/forge/endless"
+dispatch
+call19 backlog_list '{}'
+rm -f "$T/forge/endless"
+check "110 a list cut at the page limit is said in the log" 'contains "$T/mcp.log" "has more than 2000 open tickets"'
+check "110 a list cut at the page limit is counted" 'contains "$T/jobs/metrics.log" "worca_tickets_cut{project=\"sandbox\"}"'
+check "110 a list cut at the page limit is said in the text the member gets" '[[ $MCPC_ISERR == false && $t == *"Only the newest 2000 open tickets of o/r"* ]]' "$t"
+for ((i = 5000; i < 5130; i++)); do done_with "$i"; done
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
 # ---- 119. a ticket the project manager marks owner_yes: after the review approves, nothing lands until the owner says yes; anything else the owner writes goes back to the engineer ----
 # (in this case because it needs lena, the project manager of sandbox, set up above; the plan jobs the earlier cases left are gone first)
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json

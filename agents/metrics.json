@@ -26,13 +26,13 @@
   "rows": [
     {"title": "The board", "metrics": [
       {"name": "agent_tickets", "type": "gauge", "labels": ["project", "state"], "state_label": "state",
-       "meaning": "how many open tickets are in each state; all states are pushed every pass, zero included. Only the first 50 open tickets a read lists (oldest first) are counted, so with 50 or more open tickets it undercounts",
+       "meaning": "how many open tickets are in each state; all states are pushed every pass, zero included. With fewer than 50 open tickets the pass reads them all; with more it reads only the tickets with an agent label and the owner's tickets (every page, up to 40 pages of 50 each), so state backlog then counts only the owner's tickets with no agent label",
        "summaries": [
          {"title": "Open tickets in the flow, by project", "show": "now", "by": "project", "in_flow": true},
          {"title": "Waiting on you, by project", "show": "now", "by": "project", "where": "state=owner"},
          {"title": "Backlog, by project", "show": "now", "by": "project", "where": "state=backlog"}]},
       {"name": "agent_ticket_moves", "type": "counter", "labels": ["project", "from", "to"],
-       "meaning": "+1 when a ticket's state differs from its last pass; from=new when the ticket was not there before, to=closed when it is no longer open (not counted when the list is full at 50 tickets). The last state of each ticket is kept in $SITE_JOBS/board-seen; the first run with no such file only records, and moves are kept only with --live"},
+       "meaning": "+1 when a ticket's state differs from its last pass; from=new when the ticket was not there before, to=closed when it is no longer open (not counted when a read was cut at the page limit). The last state of each ticket is kept in $SITE_JOBS/board-seen; the first run with no such file only records, and moves are kept only with --live"},
       {"name": "agent_owner_waiting", "type": "gauge", "labels": ["project"],
        "meaning": "the tickets in state owner",
        "headline": [{"title": "Waiting on you now", "show": "now"}]},
@@ -41,7 +41,9 @@
        "headline": [{"title": "Oldest waiting on you", "show": "max now"}]},
       {"name": "worca_owner_touch", "type": "counter", "labels": ["project", "reason"],
        "meaning": "each time the owner is needed, and why (docs/delegation.md)",
-       "headline": [{"title": "Questions to you, last 24 h", "show": "increase 24h", "where": "reason=question"}]}
+       "headline": [{"title": "Questions to you, last 24 h", "show": "increase 24h", "where": "reason=question"}]},
+      {"name": "worca_tickets_cut", "type": "counter", "labels": ["project"],
+       "meaning": "each time a read of open tickets was cut at the page limit (40 pages of 50), so the oldest were not read"}
     ]},
     {"title": "Jobs", "metrics": [
       {"name": "agent_job_outcome", "type": "counter", "labels": ["project", "kind", "outcome", "member", "role", "team", "model", "effort"],

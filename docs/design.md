@@ -540,11 +540,12 @@ The board states (the label `state` of `agent_tickets`; "in the flow" is a prope
 
 The board:
 
-- `agent_tickets{project,state}` (gauge; series `agent_tickets`): how many open tickets are in each state; all states are pushed every pass, zero included. Only the first 50 open tickets a read lists (oldest first) are counted, so with 50 or more open tickets it undercounts
-- `agent_ticket_moves{project,from,to}` (counter; series `agent_ticket_moves_total`): +1 when a ticket's state differs from its last pass; from=new when the ticket was not there before, to=closed when it is no longer open (not counted when the list is full at 50 tickets). The last state of each ticket is kept in $SITE_JOBS/board-seen; the first run with no such file only records, and moves are kept only with --live
+- `agent_tickets{project,state}` (gauge; series `agent_tickets`): how many open tickets are in each state; all states are pushed every pass, zero included. With fewer than 50 open tickets the pass reads them all; with more it reads only the tickets with an agent label and the owner's tickets (every page, up to 40 pages of 50 each), so state backlog then counts only the owner's tickets with no agent label
+- `agent_ticket_moves{project,from,to}` (counter; series `agent_ticket_moves_total`): +1 when a ticket's state differs from its last pass; from=new when the ticket was not there before, to=closed when it is no longer open (not counted when a read was cut at the page limit). The last state of each ticket is kept in $SITE_JOBS/board-seen; the first run with no such file only records, and moves are kept only with --live
 - `agent_owner_waiting{project}` (gauge; series `agent_owner_waiting`): the tickets in state owner
 - `agent_owner_waiting_oldest_seconds{project}` (gauge; series `agent_owner_waiting_oldest_seconds`): the age of the oldest ticket in state owner, counted from the pass where the dispatcher first saw it there (0 when none)
 - `worca_owner_touch{project,reason}` (counter; series `worca_owner_touch_total`): each time the owner is needed, and why (docs/delegation.md)
+- `worca_tickets_cut{project}` (counter; series `worca_tickets_cut_total`): each time a read of open tickets was cut at the page limit (40 pages of 50), so the oldest were not read
 
 Jobs:
 
@@ -591,6 +592,8 @@ Chat:
 - `worca_chat_probe_stopped_at{step}` (gauge; series `worca_chat_probe_stopped_at`): 1 for the step the last missed probe question stopped at (not delivered, not queued, not taken or not posted), 0 for the others
 - `worca_chat_probe_last_run_seconds` (timestamp; series `worca_chat_probe_last_run_seconds`): when the probe check last ran (its age grows when the check itself has stopped; alert when it is over 5 minutes)
 <!-- metrics:end -->
+
+Open tickets are read by one function, `jb_issues REPO [-u LOGIN] [LABEL...]`: every page, 50 a page, capped at 40 pages (2000 tickets) per call. Labels and `-u` (the poster) are filters the forge applies, so a long backlog costs nothing where they are given. The dispatcher's pass filters: it makes two reads, the tickets with an agent label (the work it starts) and the tickets the owner opened (the owner-opened wake), and joins them. Everything that needs every ticket gives no filter: `backlog_list`, `ticket_ready` (the ticket asked for has no label) and the chat's view of the board. Reaching the cap is logged, counted as `worca_tickets_cut` and shown to the member; a pass whose read was cut concludes nothing about tickets that left the list.
 
 ## Every system through MCP
 A member touches the outside world only through MCP tools; the only direct work is in its own job's scratch clone (edit, build, test).

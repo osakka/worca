@@ -290,6 +290,42 @@ jb_api() {
 	JB_RS=${JB_R["status"]-0}
 	JB_RB=${JB_R["body"]-}
 }
+# jb_issues REPO [-1] [-u LOGIN] [LABEL...]: the open tickets of REPO, every page, in JB_RB as one JSON array (the one reader of open tickets; the forge answers newest first,
+# so no order is relied on). With labels, only tickets with any of them; with -u, only those opened by LOGIN. Callers that need every ticket give neither.
+# With -1 only the first page is read, and JB_MORE=1 says there are more (the pass reads one page when the backlog is short).
+# Like jb_api: the status is in JB_RS (not 200 on a failed page). At JB_PAGES_MAX pages it stops: JB_CUT=1, said in the log (stderr), as the metric
+# worca_tickets_cut, and in JB_CUT_TEXT for the member.
+declare -g JB_CUT=0 JB_CUT_TEXT="" JB_PAGES_MAX=40 JB_MORE=0
+declare -gA JB_PG
+jb_issues() {
+	local repo=$1 pg=1 first=0 n b all="" q="state=open&type=issues&limit=50" l ls=""
+	shift
+	if [[ ${1-} == -1 ]]; then first=1; shift; fi
+	if [[ ${1-} == -u ]]; then q+="&created_by=$2"; shift 2; fi
+	for l in "$@"; do ls+="${ls:+,}${l//:/%3A}"; done
+	[[ -z $ls ]] || q+="&labels=$ls"
+	JB_CUT=0 JB_CUT_TEXT="" JB_MORE=0
+	while :; do
+		jb_api GET "/repos/$repo/issues?$q&page=$pg"
+		[[ $JB_RS == 200 ]] || return 0   # the caller reads JB_RS, as after jb_api
+		JB_PG=(); json parse JB_PG "$JB_RB"
+		n := json len JB_PG .
+		b=${JB_RB#*\[}; b=${b%\]*}
+		[[ -z ${b//[[:space:]]/} ]] || all+="${all:+,}$b"
+		(( n < 50 )) && break
+		if (( first )); then JB_MORE=1; break; fi
+		pg=$((pg + 1))
+		if (( pg > JB_PAGES_MAX )); then
+			JB_CUT=1
+			JB_CUT_TEXT="Only the newest $((JB_PAGES_MAX * 50)) open tickets of $repo were read: older ones are not listed here."
+			echo "jb_issues: $repo has more than $((JB_PAGES_MAX * 50)) open tickets, the older ones were not read" >&2
+			# a repo that belongs to no project is not counted: no made-up project label
+			if b=$(jb_project_of "$repo"); then jb_metric worca_tickets_cut "project=$b"; fi
+			break
+		fi
+	done
+	JB_RB="[$all]"
+}
 jb_labelid() {
 	local repo=$1 name=$2 i n
 	jb_api GET "/repos/$repo/labels?limit=100"
