@@ -1,11 +1,22 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="30">
 <title>Worca</title><link rel="stylesheet" href="/static/worca.css"></head><body>
+<a class="skip" href="#main">Skip to the page</a>
 <header><a class="brand" href="/">Worca</a><nav><a href="/">Organisation</a><a href="/chart">Chart</a><a href="/members">Members</a><a href="/projects">Projects</a><a href="/board">Board</a><a href="/queue">Queue</a></nav>
 {{#user}}<form method="post" action="/logout" class="who"><span>{{user}}</span><input type="hidden" name="csrf" value="{{csrf}}"><button>Log out</button></form>{{/user}}</header>
-<main>
+<main id="main">
 <h1>Organisation</h1>
 <p class="lead">Owner <b>{{owner}}</b> · {{members}} members · {{projects}} projects</p>
+<section class="now" aria-labelledby="now-h">
+<h2 id="now-h">What is happening</h2>
+{{#now_errors}}<p class="err" role="alert">Cannot read: {{.}}</p>{{/now_errors}}
+{{^now}}<p class="lead">Nobody is working on a ticket right now.</p>{{/now}}
+<ul class="people">
+{{#now}}<li><a class="box r-{{role}}" href="/members/{{handle}}"><span class="pic">{{#portrait}}<img src="{{portrait}}" alt="">{{/portrait}}{{^portrait}}{{initials}}{{/portrait}}</span><span class="txt"><b>{{name}}</b><span>{{title}}</span></span></a>
+<p class="doing"><a href="{{url}}"><span class="num">#{{number}}</span> {{title}}</a> <span class="n">{{project}}</span> <span class="st st-working">working</span></p></li>
+{{/now}}</ul>
+</section>
 <h2>Products</h2>
 <table><thead><tr><th>Product</th><th>Repositories</th><th>Room</th><th>Who lands</th></tr></thead><tbody>
 {{#products}}<tr><td>{{name}}</td><td><code>{{repo_list}}</code></td><td>{{room}}</td><td>{{landing}}</td></tr>

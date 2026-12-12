@@ -13,7 +13,7 @@
 #       "viewers": "staff",   (the directory group whose members may look; empty: any logged-in user)
 #       "projects": "/path/projects.json" }   (optional: the dispatcher's file; its "pm" backlog tickets are linked on /projects)
 # A name that comes from a URL is checked against org/check's rule for its kind before it is looked up; ticket text is never trusted.
-declare -gA WC WC_O WC_T WC_R WC_L WC_P
+declare -gA WC WC_O WC_T WC_R WC_L WC_P WC_Q
 declare -g WC_ERR=""
 # the Worca states the pages show, in flow order (the one list: the projects page counts them, the board makes them its columns): the
 # agent:STATE labels of org/labels.json except "approved" (a moment between the owner's word and the landing, not a place a ticket
@@ -72,6 +72,35 @@ wc_overview() {
 	for ((i = 0; i < $(json len WC_O .roles); i++)); do r=${WC_O[roles][$i][name]}; c+="${c:+,}{\"name\":$(wc_js "$r"),\"count\":${RC[$r]-0}}"; done
 	m=0; [[ $(json type WC_T .projects 2> /dev/null) == object ]] && m=$(json len WC_T .projects)
 	printf '{"owner":%s,"products":[%s],"roles":[%s],"members":%s,"projects":%s}' "$(wc_js "${WC_O[owner]}")" "$p" "$c" "$n" "$m"
+}
+
+# wc_now: the inside of a JSON object (no braces) for the home page's "What is happening?": "now":[{the person's wc_person fields, project,
+# number, title, url}] (one per open ticket in state "working", read through wc_queue: the queue's own read and state rule, so the page
+# and the queue agree) and "now_errors":[..] (the queue's errors: the source that is down, named). An assignee that is not a member of
+# the organisation file shows by login, with no role. Needs wc_load first.
+wc_now() {
+	local i j n out="" who="" p w
+	WC_Q=()
+	json parse WC_Q "$(wc_queue)" 2> /dev/null || { printf '"now":[],"now_errors":["the queue cannot be read"]'; return 0; }
+	n=$(json len WC_Q .tickets)
+	for ((i = 0; i < n; i++)); do
+		[[ ${WC_Q[tickets][$i][state]} == working ]] || continue
+		w=${WC_Q[tickets][$i][assignee]}
+		p=""
+		for ((j = 0; j < $(json len WC_O .members); j++)); do
+			[[ ${WC_O[members][$j][handle]} == "$w" ]] && { p=$(wc_person "$j"); break; }
+		done
+		[[ -n $p ]] || p="\"handle\":$(wc_js "$w"),\"name\":$(wc_js "${w:-nobody}"),\"role\":\"\",\"title\":\"\",\"portrait\":\"\",\"initials\":$(wc_js "${w:0:1}"),\"product_list\":\"\",\"lead\":\"\""
+		out+="${out:+,}{$p,\"project\":$(wc_js "${WC_Q[tickets][$i][project]}"),\"number\":${WC_Q[tickets][$i][number]},\"title\":$(wc_js "${WC_Q[tickets][$i][title]}"),\"url\":$(wc_js "${WC_Q[tickets][$i][url]}")}"
+	done
+	for ((i = 0; i < $(json len WC_Q .errors); i++)); do who+="${who:+,}$(wc_js "${WC_Q[errors][$i]}")"; done
+	printf '"now":[%s],"now_errors":[%s]' "$out" "$who"
+}
+# wc_home: wc_overview with wc_now's two fields added (the home page; /api/org stays the overview alone)
+wc_home() {
+	local o
+	o=$(wc_overview)
+	printf '%s,%s}' "${o%\}}" "$(wc_now)"
 }
 
 # wc_members: {"members":[{handle, name, role, products:[..] or ["*"], product_list (text), engine}]}
