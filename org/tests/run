@@ -102,6 +102,26 @@ refuses "an effort that is not a string" "$(with '"effort": "high", "job_descrip
 run "$(with ',
       "model": "claude-sonnet-5-5", "effort": "high", "job_description": "Checks each change against its acceptance criteria and sends back what does not meet them."' '')"
 if [[ $rc == 0 ]]; then ok "a member with none of the profile fields passes"; else bad "a member with none of the profile fields passes" "rc=$rc $out"; fi
+
+# engines (#111): the only place that says which engines, models and efforts exist
+refuses "no engines setting" "$(with ',
+  "engines": [' ', "x": [')" "missing top-level key: engines"
+refuses "an engine without models" "$(with '"models": [
+        { "name": "claude-fable-5-2", "efforts": ["low", "medium", "high", "xhigh", "max"] },' '"models": [] ,"spare": [')" "engine claude: models must be a non-empty list"
+refuses "an adapter Worca does not have" "$(with '"adapter": "claude"' '"adapter": "nothing"')" "engine claude: adapter must be one Worca has"
+refuses "an adapter that is a path" "$(with '"adapter": "claude"' '"adapter": "../claude"')" "engine claude: adapter must be one Worca has"
+refuses "a key that is a key and not its name" "$(with '"key": "ANTHROPIC_API_KEY"' '"key": "sk-ant-0123456789abcdef"')" "engine claude: key must be the NAME of a key"
+refuses "an engine named twice" "$(with '"engines": [' '"engines": [{ "name": "claude", "adapter": "claude", "start": "claude", "models": [{ "name": "m", "efforts": ["low"] }] },')" "engine claude: the name is used twice"
+refuses "a model with no efforts" "$(with '"name": "claude-haiku-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"]' '"name": "claude-haiku-5-5", "efforts": []')" "model claude-haiku-5-5: efforts must be a non-empty list"
+refuses "an unknown key of an engine" "$(with '"start": "claude",' '"start": "claude", "token": "x",')" "engine claude: unknown key token"
+refuses "an effort that the model does not know" "$(with '"name": "claude-haiku-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"]' '"name": "claude-haiku-5-5", "efforts": ["medium"]')" "member mira: effort must be one of"
+refuses "an effort without a model" "$(with '"model": "claude-sonnet-5-5", "effort": "high", "job_description": "Checks' '"effort": "high", "job_description": "Checks')" "member greta: effort needs a model"
+# a new model added in the settings can be chosen, with its own efforts and no release
+nm=$(with '"name": "claude-haiku-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"] }' '"name": "claude-haiku-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"] }, { "name": "claude-new-9", "efforts": ["fast", "deep"] }')
+nm=${nm/'"model": "claude-sonnet-5-5", "effort": "high", "job_description": "Checks'/'"model": "claude-new-9", "effort": "deep", "job_description": "Checks'}
+run "$nm"
+if [[ $rc == 0 ]]; then ok "a model added in the settings can be chosen, with its own efforts"; else bad "a model added in the settings can be chosen" "rc=$rc $out"; fi
+refuses "the same model is refused before it is added" "$(with '"model": "claude-sonnet-5-5", "effort": "high", "job_description": "Checks' '"model": "claude-new-9", "effort": "deep", "job_description": "Checks')" "member greta: model must be one of"
 refuses "an empty job description" "$(with '"job_description": "Checks each change against its acceptance criteria and sends back what does not meet them."' '"job_description": ""')" "member greta: the job description must be a non-empty string"
 long=""; for ((i = 0; i < 61; i++)); do long+="ten chars "; done
 refuses "a job description that is too long" "$(with 'Checks each change against its acceptance criteria and sends back what does not meet them.' "$long")" "member greta: the job description is at most 600"

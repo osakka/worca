@@ -2,7 +2,10 @@
 # org/check: checks an organisation file before anything is made from it. Prints one line per problem; exit 0 only when there are none.
 # The file is the only place a product, role or member is defined (docs/design.md), so a mistake here is a mistake everywhere: every
 # rule below has a failing example in org/tests/run.
-#   top level   exactly: owner, products, roles, members
+#   top level   exactly: owner, products, roles, members, engines
+#   engines     name (unique), adapter (one Worca has: a file agents/engines/ADAPTER.lib), start (the program that starts it), key (optional: the NAME of the key it
+#               uses, capital letters, digits and _; never the key), models (a non-empty list of: name, efforts (a non-empty list of words)). The only place that says
+#               which engines, models and efforts exist: a new model is a changed line here (docs/design.md, "Engines")
 #   owner       the directory user whose word starts work and approves (never a member)
 #   products    name (unique), repos (org/name, each in one product only), room (#name), deploys (true when landing there deploys),
 #               lands (optional: "owner", the default, or "qa": who approves a landing), worked_by (optional: "engineer", the default, or
@@ -15,7 +18,7 @@
 #               role's name with - as a blank when absent), name (unique, one of Worca's roles), may (MCP tools that exist on Worca's server), tier (fixed by the role: assistant ->
 #               assistant, maintainer -> maintainer, every other role -> product; a different tier is refused)
 #   members     handle (unique, a valid user name, not the owner user), name, role (exists), reports_to, products (exist, or ["*"]), skills (at least
-#               one), personality (one sentence, at most 200 characters), engine (one Worca runs); optional: model, effort, job_description,
+#               one), personality (one sentence, at most 200 characters), engine (one of the engines); optional: model (one of that engine's), effort (one of that model's; needs a model), job_description,
 #               title (plain text, at most 60: the chart's title instead of the role's), portrait (https URL or /static/portraits/NAME)
 #               (see "The organisation file" in docs/design.md)
 #   coverage    every product has a product manager, an architect, a project manager, a QA and an engineer; an engineer counts only
@@ -26,11 +29,10 @@
 app worca-org-check 1.0.0
 strict
 need sys
-declare -g file=${1:?usage: org/check FILE} here n i j k v t r p h want cov problems=0 line
-declare -gA D TOOL SEEN ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN WORKER PORG SP POOLS
+declare -g file=${1:?usage: org/check FILE} here n i j k v t r p h want cov problems=0 line e m f
+declare -gA D TOOL SEEN EMOD EEFF ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN WORKER PORG SP POOLS
 declare -ga ROLES=(assistant product-manager architect project-manager engineer qa maintainer) TIERS=(product maintainer assistant)
-declare -ga PP=() ENGINES=(claude) NEEDED=(product-manager architect project-manager qa engineer)
-declare -ga MODELS=(claude-fable-5-2 claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5) EFFORTS=(low medium high xhigh max)
+declare -ga kk=() PP=() ENGINES=() NEEDED=(product-manager architect project-manager qa engineer)
 MARKUP='[<>&`]'
 POOL_NAME='^[a-z0-9][a-z0-9-]*$'
 # a portrait is safe to put in an img src: no spaces, quotes, < > & or backslash
@@ -63,13 +65,53 @@ if [[ -r ${SITE_PROJECTS-} ]] && json parse SP < "$SITE_PROJECTS" 2> /dev/null; 
 fi
 
 read -r -a k <<< "$(json keys D .)"
-for v in "${k[@]}"; do isin "$v" owner products roles members || bad "unknown top-level key: $v"; done
-for v in owner products roles members; do [[ -n $(json type D ".$v") ]] || bad "missing top-level key: $v"; done
+for v in "${k[@]}"; do isin "$v" owner products roles members engines || bad "unknown top-level key: $v"; done
+for v in owner products roles members engines; do [[ -n $(json type D ".$v") ]] || bad "missing top-level key: $v"; done
 str .owner || bad "owner must be a non-empty string (the owner's directory user)"
-for v in products roles members; do
+for v in products roles members engines; do
 	[[ $(json type D ".$v") == array ]] || { bad "$v must be a list"; continue; }
 done
 (( problems == 0 )) || exit 1
+
+# engines: what the members' engine, model and effort are checked against
+n=$(json len D .engines)
+for ((i = 0; i < n; i++)); do
+	e=$(json get D ".engines[$i].name" 2> /dev/null)
+	if ! str ".engines[$i].name" || [[ ! $e =~ ^[a-z][a-z0-9-]{0,31}$ ]]; then bad "engine $((i + 1)): the name is lower case letters, digits and -, starting with a letter"; continue; fi
+	[[ -z ${EMOD[$e]-} ]] || bad "engine $e: the name is used twice"
+	EMOD[$e]=" "
+	ENGINES+=("$e")
+	v=$(json get D ".engines[$i].adapter" 2> /dev/null)
+	[[ $(json type D ".engines[$i].adapter" 2> /dev/null) == string && $v =~ ^[a-z0-9-]+$ && -r $here/agents/engines/$v.lib ]] || bad "engine $e: adapter must be one Worca has (a file in agents/engines/)"
+	v=$(json get D ".engines[$i].start" 2> /dev/null)
+	[[ $(json type D ".engines[$i].start" 2> /dev/null) == string && $v =~ ^[A-Za-z0-9._-]+$ ]] || bad "engine $e: start must be a program name"
+	t=$(json type D ".engines[$i].key" 2> /dev/null)
+	if [[ -n $t ]]; then
+		v=$(json get D ".engines[$i].key" 2> /dev/null)
+		[[ $t == string && $v =~ ^[A-Z][A-Z0-9_]{0,63}$ ]] || bad "engine $e: key must be the NAME of a key (capital letters, digits and _), never the key itself"
+	fi
+	if [[ $(json type D ".engines[$i].models" 2> /dev/null) == array ]] && (( $(json len D ".engines[$i].models") > 0 )); then
+		for ((j = 0; j < $(json len D ".engines[$i].models"); j++)); do
+			m=$(json get D ".engines[$i].models[$j].name" 2> /dev/null)
+			if ! str ".engines[$i].models[$j].name" || [[ ! $m =~ ^[A-Za-z0-9._-]+$ ]]; then bad "engine $e: a model needs a name (letters, digits, . _ -)"; continue; fi
+			[[ ${EMOD[$e]} != *" $m "* ]] || bad "engine $e: model $m is listed twice"
+			EMOD[$e]+="$m "
+			EEFF["$e/$m"]=" "
+			if [[ $(json type D ".engines[$i].models[$j].efforts" 2> /dev/null) == array ]] && (( $(json len D ".engines[$i].models[$j].efforts") > 0 )); then
+				for ((k = 0; k < $(json len D ".engines[$i].models[$j].efforts"); k++)); do
+					f=$(json get D ".engines[$i].models[$j].efforts[$k]" 2> /dev/null)
+					if [[ $(json type D ".engines[$i].models[$j].efforts[$k]" 2> /dev/null) == string && $f =~ ^[a-z0-9-]+$ ]]; then EEFF["$e/$m"]+="$f "; else bad "engine $e: model $m: an effort is a word (lower case letters, digits, -)"; fi
+				done
+			else
+				bad "engine $e: model $m: efforts must be a non-empty list"
+			fi
+		done
+	else
+		bad "engine $e: models must be a non-empty list"
+	fi
+	read -r -a kk <<< "$(json keys D ".engines[$i]")"
+	for v in "${kk[@]}"; do isin "$v" name adapter start key models || bad "engine $e: unknown key $v"; done
+done
 
 # products
 n=$(json len D .products)
@@ -212,12 +254,22 @@ for ((i = 0; i < n; i++)); do
 	else
 		bad "member $h: no personality"
 	fi
-	isin "$(json get D ".members[$i].engine" 2> /dev/null)" "${ENGINES[@]}" || bad "member $h: engine must be one of ${ENGINES[*]}"
-	# optional profile fields: absent is fine, present must be valid
+	# engine, model and effort: each is one the engines setting has, and fits the one before it
+	e=$(json get D ".members[$i].engine" 2> /dev/null)
+	if [[ $(json type D ".members[$i].engine" 2> /dev/null) != string ]] || ! isin "$e" "${ENGINES[@]}"; then bad "member $h: engine must be one of ${ENGINES[*]}"; e=""; fi
+	m=""
 	t=$(json type D ".members[$i].model" 2> /dev/null)
-	if [[ -n $t ]]; then isin "$(json get D ".members[$i].model" 2> /dev/null)" "${MODELS[@]}" || bad "member $h: model must be one of ${MODELS[*]}"; fi
+	if [[ -n $t ]]; then
+		m=$(json get D ".members[$i].model" 2> /dev/null)
+		if [[ -z $e ]]; then m=""
+		elif [[ $t != string || -z $m || ${EMOD[$e]} != *" $m "* ]]; then bad "member $h: model must be one of${EMOD[$e]}(the models of engine $e)"; m=""; fi
+	fi
 	t=$(json type D ".members[$i].effort" 2> /dev/null)
-	if [[ -n $t ]]; then isin "$(json get D ".members[$i].effort" 2> /dev/null)" "${EFFORTS[@]}" || bad "member $h: effort must be one of ${EFFORTS[*]}"; fi
+	if [[ -n $t && -n $e ]]; then
+		f=$(json get D ".members[$i].effort" 2> /dev/null)
+		if [[ -z $m ]]; then bad "member $h: effort needs a model of engine $e"
+		elif [[ $t != string || -z $f || ${EEFF["$e/$m"]} != *" $f "* ]]; then bad "member $h: effort must be one of${EEFF["$e/$m"]}(the efforts of model $m)"; fi
+	fi
 	t=$(json type D ".members[$i].job_description" 2> /dev/null)
 	if [[ -n $t ]]; then
 		if str ".members[$i].job_description"; then

@@ -23,7 +23,8 @@ complete small organisation).
   "products": [ { "name": "shell", "repos": ["org/shell", "org/shell-apps"], "room": "#shell", "deploys": false } ],
   "roles":    [ { "name": "engineer", "may": ["ticket_read", "ticket_comment", "patch_submit"], "tier": "product" } ],
   "members":  [ { "handle": "ada", "name": "Ada Lind", "role": "engineer", "reports_to": "tomas", "products": ["shell"],
-                  "skills": ["C", "systems"], "personality": "Smallest change that works; writes the test first.", "engine": "claude" } ] }
+                  "skills": ["C", "systems"], "personality": "Smallest change that works; writes the test first.", "engine": "claude" } ],
+  "engines":  [ { "name": "claude", "adapter": "claude", "start": "claude", "models": [ { "name": "claude-sonnet-5-5", "efforts": ["low", "high"] } ] } ] }   // see "Engines"
 ```
 - `owner` is the directory user whose word starts work and approves; never a member.
 - `deploys` marks a product whose landing reaches running systems: it lands only after the owner approves that exact change.
@@ -43,9 +44,31 @@ complete small organisation).
 - Maintainers are not generated: their accounts hold platform permissions (identity, system or config write), which the platform lets
   only the owner change. The generator leaves them alone.
 - A personality is one sentence that changes how the member works. The manifesto wins over it.
-- A member may also have a `model`, an `effort` and a `job_description` (at most 600 characters). All three are optional and are
-  only shown for now (the member page); only chat reads `model` (one model per conversation, see "One Claude session per member and room"); no job reads the others yet. `org/check` holds the known models and efforts. The text fields
+- A member names its `engine` and may also have a `model`, an `effort` and a `job_description` (at most 600 characters). The last three are optional.
+  `engine`, `model` and `effort` are read by every job of the member (work, review, plan, decide, chat), from its next job on (see "Engines"); in chat one model is kept per conversation
+  (see "One Claude session per member and room"). The text fields
   (personality, job description) are plain text: `org/check` refuses `<`, `>`, `&` and backticks.
+
+## Engines: the engine, model and effort of each member are settings, not code
+The organisation file's `engines` list is the only place that says which engines, models and efforts exist; `org/check` holds no list of its own.
+```json
+"engines": [ { "name": "claude", "adapter": "claude", "start": "claude", "key": "ANTHROPIC_API_KEY",
+               "models": [ { "name": "claude-sonnet-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"] } ] } ]
+```
+- `name` is what a member's `engine` says; `adapter` is the one file `agents/engines/ADAPTER.lib` that runs it; `start` is the program that starts it; `key` is the NAME of the key
+  it uses (capital letters, digits, `_`), never the key: `org/check` refuses anything else, so no key is in the file, a job, a prompt or a log. The key itself stays in the engine's
+  container. A new model is a new line in `models`: no release.
+- A member's `model` must be one of its engine's models, and its `effort` one of that model's efforts (an effort needs a model); `org/check` refuses any other combination.
+- `org/table` puts each member's `engine`, `adapter`, `start`, `model` and `effort` in the table; the dispatcher puts them on every job when it queues it (`job_engine`), so a change counts
+  from the member's next job. A member that leaves out `model` gets the engine's own default, and the result then carries the model the engine says it ran.
+- **One contract.** The runner (agents/runner) never knows which engine runs. It loads the job's adapter, which has two functions (written at the top of agents/engines/claude.lib):
+  `engine_argv` makes the command line from the prompt, the MCP servers file (the job's key is in it), the tools the role allows, the turn limit, the system prompt, the session, the model and the
+  effort; `engine_read` turns the engine's output into the answer, why it stopped (`end` or `turns`), the model that really ran, and the tokens. Claude is the first adapter and the only
+  one so far; its `CLAUDE_BIN` environment variable still overrides `start` (the container's own path to the program).
+- **The same limits for every engine** are the runner's, not an adapter's: only the tools the role allows are on the command line, the folder has no git data, and the engine and
+  everything it started is stopped at the job's time limit. An engine that cannot be held to these is not given an adapter.
+- Not built yet (the next tickets of #111): the three lists on the member page, the engine that does not answer (the job says so and waits; it never changes engine by itself),
+  the Codex and OpenAI-format adapters, and the cost per engine and model. Each further engine needs from the owner an account and key, a cost limit, and a yes to our tickets and code being sent to that company.
 - A member may also have a `title` (plain text, at most 60 characters) and a `portrait` (an https URL or a path under
   `/static/portraits/`). Both are optional and only shown on the chart: the title replaces the role's title (one table,
   `WC_ROLE_TITLES` in `web/core.lib`), and the portrait fills the box's square slot (the initials show when there is none).

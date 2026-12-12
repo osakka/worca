@@ -31,5 +31,14 @@
     { "handle": "greta", "name": "Greta Holm", "role": "qa", "reports_to": "tomas", "products": ["shell", "recipes"], "skills": ["testing"],
       "personality": "Assumes it is broken until shown otherwise; checks the unhappy path first.", "engine": "claude",
       "model": "claude-sonnet-5-5", "effort": "high", "job_description": "Checks each change against its acceptance criteria and sends back what does not meet them." }
+  ],
+  "engines": [
+    { "name": "claude", "adapter": "claude", "start": "claude", "key": "ANTHROPIC_API_KEY",
+      "models": [
+        { "name": "claude-fable-5-2", "efforts": ["low", "medium", "high", "xhigh", "max"] },
+        { "name": "claude-opus-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"] },
+        { "name": "claude-sonnet-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"] },
+        { "name": "claude-haiku-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"] }
+      ] }
   ]
 }

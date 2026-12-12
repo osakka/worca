@@ -7,16 +7,18 @@
 # A stopped runner (SIGTERM) hands its job back with job_release; at start it hands back any job its key still holds (docs/design.md, "When a runner stops").
 # usage: runner [--once]   env: RUNNER_KEY_FILE (0600, one line), RUNNER_MCP_URL (required), RUNNER_COMMIT_MAIL (default claude-worker@noreply.localhost), RUNNER_WORK (default $HOME/work), RUNNER_CHAT (the chat sessions' folders and state, default $HOME/chat: it must outlive the runner),
 #        RUNNER_GUIDES (default guides.json beside the runner: org/guides' bundle of the manifesto, the role handbooks and the members' notes),
-#        HIBR_TLS_CAFILE, CLAUDE_BIN; Claude's login comes from the container.
+#        HIBR_TLS_CAFILE, CLAUDE_BIN (the Claude adapter's program, over the settings' start); an engine's login or key comes from the container.
+#        The engine of a job (engine, model, effort, adapter, start: from the member's entry in the organisation file, put on the job by the dispatcher) is run only through
+#        engines/ADAPTER.lib (docs/design.md, "Engines"): nothing else in this file knows which engine it is.
 #        A maintainer runner (its key named in projects.json "maintainer_runners") has RUNNER_TIER=maintainer and takes only the
 #        maintainer's jobs; every other runner takes none of them. A runner refuses a job of the other tier, whatever site-tools gave it.
 #        No job is ever given a credential: what a maintainer may do on the site goes through site-tools, under its own key.
 strict
 need sys
 need bytes
-declare -g hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind proj num title dir gd secret mins raw rc crc=0 out snap held="" cpid="" kf stopping=0 deadline=0 LASTTEST="" PATCH=""
-# Claude's MCP options, as an ARRAY (hibr does not split an unquoted string into arguments)
-declare -ga MCPA
+declare -g ad hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind proj num title dir gd secret mins rc crc=0 out snap held="" cpid="" kf stopping=0 deadline=0 LASTTEST="" PATCH=""
+# the MCP servers file of the job (with the job's key), or empty
+declare -g MCPF="" er=0
 declare -gA JOB J A G RA
 for a in "$@"; do [[ $a == --once ]] && once=1; done
 here=${0%/*}
@@ -111,29 +113,33 @@ on_term() {
 	exit 0
 }
 trap on_term TERM
-# run Claude once in $dir: run_claude PROMPT MAXTURNS TOOLS...; stopped with everything it started at the job's limit; its JSON in raw
-run_claude() {
-	local prompt=$1 turns=$2 pid
-	shift 2
-	# no tool named: Claude gets no tool at all. CLA: more options for this one run (a chat job's system prompt, model and session), used up here
-	local -a ta=(--allowedTools "$@") ca=("${CLA[@]}")
-	CLA=()
-	(( $# )) || ta=(--tools "")
-	( setpgrp; export MCP_TOOL_TIMEOUT=1300000; cd "$dir" && exec ${CLAUDE_BIN:-claude} -p "$prompt" --output-format json --max-turns "$turns" --permission-mode acceptEdits "${ca[@]}" "${MCPA[@]}" "${ta[@]}" < /dev/null > "$work/$id.out" 2> "$work/$id.err" ) &
+# run the job's engine once in $dir: run_engine PROMPT MAXTURNS TOOLS... (no tool named: the engine gets no tool at all). The same limits for every engine, held here and
+# not in an adapter: the engine's own command line comes from its adapter (engines/NAME.lib, see there), and it is stopped with everything it started at the job's limit.
+# Returns 0 with the answer in J (the adapter's flat keys), 1 at the time limit, 2 when the engine gave no readable answer (see why). ENG_SYSTEM and ENG_RESUME (a chat job's
+# system prompt and session) are for this one run and used up here.
+run_engine() {
+	local pid
+	ENG_PROMPT=$1 ENG_TURNS=$2 ENG_TOOLS=("${@:3}")
+	ENG_START=${JOB["start"]-} ENG_MODEL=${JOB["model"]-} ENG_EFFORT=${JOB["effort"]-} ENG_MCP=$MCPF
+	engine_argv
+	ENG_SYSTEM="" ENG_RESUME=""
+	( setpgrp; export MCP_TOOL_TIMEOUT=1300000; cd "$dir" && exec "${ENG_ARGV[@]}" < /dev/null > "$work/$id.out" 2> "$work/$id.err" ) &
 	pid=$!
 	cpid=$pid
 	deadline=$(( ${EPOCHREALTIME%.*} + mins * 60 ))
 	while kill -0 "$pid" 2> /dev/null; do
-		if (( ${EPOCHREALTIME%.*} > deadline )); then kill -TERM -"$pid" 2> /dev/null; sleepms 3000; kill -KILL -"$pid" 2> /dev/null; raw=""; cpid=""; echo "runner: $id stopped at its limit of $mins minutes"; return 1; fi
+		if (( ${EPOCHREALTIME%.*} > deadline )); then kill -TERM -"$pid" 2> /dev/null; sleepms 3000; kill -KILL -"$pid" 2> /dev/null; cpid=""; echo "runner: $id stopped at its limit of $mins minutes"; return 1; fi
 		[[ ${JOB["test_box"]-} == true ]] && box_serve
 		sleepms 2000
 	done
 	cpid=""
 	wait "$pid" 2> /dev/null
 	crc=$?
-	raw=$(< "$work/$id.out")
+	engine_read "$(< "$work/$id.out")" || return 2
 	return 0
 }
+# the job's answer was not readable: what the engine said into the log, the job failed with one plain sentence
+unreadable() { why; J=(); hand_back failed "the engine gave no readable answer (exit $crc); its error output is in the runner container log (runner lines for job $id)"; }
 # ---- the test box (agents/testbox.hibr via site-tools test_run): the job's run tool (agents/run-tool.hibr, no key, no shell) leaves a
 # request in $work/$id.run; the runner, which holds the key and the job's base, builds the change from the job's folder as it is now and
 # sends both, then leaves the answer beside the request. The git data for the change is made outside $dir and removed after.
@@ -183,7 +189,7 @@ box_serve() {
 why() {
 	local e o
 	e=$(< "$work/$id.err") o=$(< "$work/$id.out")
-	echo "runner: $id: Claude exited $crc; stderr: ${e:0:1500}"
+	echo "runner: $id: the engine exited $crc; stderr: ${e:0:1500}"
 	echo "runner: $id: stdout: ${o:0:500}"
 }
 # build_done OUTCOME TEXT PATCH: the job_done arguments in A, tokens and turns from J (the last Claude run)
@@ -194,14 +200,13 @@ build_done() {
 	json set A .outcome "$1" -s
 	json set A .text "${2-}" -s
 	json set A .patch "${3-}" -s
-	json set A .input_tokens "${J["usage"]["input_tokens"]-0}" -n
-	json set A .cache_read_input_tokens "${J["usage"]["cache_read_input_tokens"]-0}" -n
-	json set A .cache_creation_input_tokens "${J["usage"]["cache_creation_input_tokens"]-0}" -n
-	json set A .output_tokens "${J["usage"]["output_tokens"]-0}" -n
-	json set A .turns "${J["num_turns"]-0}" -n
-	# the model the run reported (the first of its modelUsage), without a context suffix such as [1m], cut to the characters a label takes; none when it reported none
-	local mu
-	mu=$(json keys J .modelUsage 2> /dev/null); mu=${mu%% *}; mu=${mu%%\[*}; json set A .model "${mu//[^A-Za-z0-9._-]/}" -s
+	json set A .input_tokens "${J["input_tokens"]-0}" -n
+	json set A .cache_read_input_tokens "${J["cache_read_input_tokens"]-0}" -n
+	json set A .cache_creation_input_tokens "${J["cache_creation_input_tokens"]-0}" -n
+	json set A .output_tokens "${J["output_tokens"]-0}" -n
+	json set A .turns "${J["turns"]-0}" -n
+	# the model that really ran, as the adapter read it (none when the engine said none)
+	json set A .model "${J["model"]-}" -s
 	[[ $1 == question ]] && json set A .about "$ABOUT" -s
 	[[ ($1 == committed || $1 == unfinished) && $REDONE == 1 ]] && json set A .redone 1 -n
 	# a work job handed in by a stopping runner (on_term): not a stop at the limit
@@ -231,8 +236,9 @@ $(< "$work/$id.patch")"
 	J=()
 	local -a rt=(Read Grep Glob mcp__site-tools__ticket_open)
 	[[ ${JOB["test_box"]-} == true ]] && { rt+=(mcp__box__run); prompt+=$'\n\nTESTS: your run tool (box run) runs a command on a sealed copy of the repository with this change applied. Run the tests the change touches, and say in your review exactly what you ran and what came out.'; }
-	run_claude "$prompt" "${JOB["review_max_turns"]-20}" "${rt[@]}" || { hand_back changes $'The review did not finish within the time limit.\n\nVERDICT: CHANGES'; return; }
-	json parse J "$raw" 2> /dev/null || { why; J=(); hand_back changes $'The review could not be produced (unreadable output).\n\nVERDICT: CHANGES'; return; }
+	run_engine "$prompt" "${JOB["review_max_turns"]-20}" "${rt[@]}"; er=$?
+	(( er == 1 )) && { hand_back changes $'The review did not finish within the time limit.\n\nVERDICT: CHANGES'; return; }
+	(( er == 2 )) && { why; J=(); hand_back changes $'The review could not be produced (unreadable output).\n\nVERDICT: CHANGES'; return; }
 	text=${J["result"]-}
 	verdict=changes
 	[[ $text == *$'\n'"VERDICT: APPROVE" || $text == "VERDICT: APPROVE" ]] && verdict=approve
@@ -251,8 +257,9 @@ THE BACKLOG TICKET: #$num
 WHY YOU WERE STARTED: ${JOB["feedback"]-}
 ${JOB["body"]-}"
 		J=()
-		run_claude "$prompt" "${JOB["plan_max_turns"]-20}" Read Grep Glob mcp__site-tools__ticket_read mcp__site-tools__ticket_view mcp__site-tools__milestone_list || { hand_back failed "stopped at the time limit of $mins minutes"; return; }
-		json parse J "$raw" 2> /dev/null || { why; J=(); hand_back failed "Claude gave no readable answer (exit $crc)"; return; }
+		run_engine "$prompt" "${JOB["plan_max_turns"]-20}" Read Grep Glob mcp__site-tools__ticket_read mcp__site-tools__ticket_view mcp__site-tools__milestone_list; er=$?
+		(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
+		(( er == 2 )) && { unreadable; return; }
 		hand_back planned "${J["result"]-}"
 		return
 	fi
@@ -262,8 +269,9 @@ THE BACKLOG TICKET: #$num
 WHY YOU WERE STARTED: ${JOB["feedback"]-}
 ${JOB["body"]-}"
 	J=()
-	run_claude "$prompt" "${JOB["plan_max_turns"]-20}" mcp__site-tools__ticket_read mcp__site-tools__ticket_comment mcp__site-tools__backlog_list mcp__site-tools__ticket_view mcp__site-tools__ticket_ready mcp__site-tools__milestone_list mcp__site-tools__milestone_create mcp__site-tools__ticket_milestone mcp__site-tools__ticket_open mcp__site-tools__question_answer || { hand_back failed "stopped at the time limit of $mins minutes"; return; }
-	json parse J "$raw" 2> /dev/null || { why; J=(); hand_back failed "Claude gave no readable answer (exit $crc)"; return; }
+	run_engine "$prompt" "${JOB["plan_max_turns"]-20}" mcp__site-tools__ticket_read mcp__site-tools__ticket_comment mcp__site-tools__backlog_list mcp__site-tools__ticket_view mcp__site-tools__ticket_ready mcp__site-tools__milestone_list mcp__site-tools__milestone_create mcp__site-tools__ticket_milestone mcp__site-tools__ticket_open mcp__site-tools__question_answer; er=$?
+	(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
+	(( er == 2 )) && { unreadable; return; }
 	hand_back planned "${J["result"]-}"
 }
 # a manager decides an engineer's question (docs/delegation.md): its handbook, the question (and what was passed up), the ticket; the repository to read
@@ -279,8 +287,9 @@ ${JOB["body"]-}
 
 ${JOB["feedback"]-}"
 	J=()
-	run_claude "$prompt" "${JOB["plan_max_turns"]-20}" Read Grep Glob mcp__site-tools__ticket_read mcp__site-tools__ticket_view mcp__site-tools__ticket_comment mcp__site-tools__question_answer mcp__site-tools__question_escalate mcp__site-tools__ticket_open || { hand_back failed "stopped at the time limit of $mins minutes"; return; }
-	json parse J "$raw" 2> /dev/null || { why; J=(); hand_back failed "Claude gave no readable answer (exit $crc)"; return; }
+	run_engine "$prompt" "${JOB["plan_max_turns"]-20}" Read Grep Glob mcp__site-tools__ticket_read mcp__site-tools__ticket_view mcp__site-tools__ticket_comment mcp__site-tools__question_answer mcp__site-tools__question_escalate mcp__site-tools__ticket_open; er=$?
+	(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
+	(( er == 2 )) && { unreadable; return; }
 	hand_back decided "${J["result"]-}"
 }
 # a member answers the owner in chat (docs/design.md, "Talking with a member in chat"): its role's handbook, what Worca sees (built by the dispatcher, data), and the
@@ -290,7 +299,6 @@ ${JOB["feedback"]-}"
 # turn; a resumed turn holds only what is new. State of the room, beside its folder: $CHATDIR/MEMBER/ROOM.state, four lines: session id, model, time of the last answer, context size.
 declare -g CHATDIR=${RUNNER_CHAT:-$HOME/chat}
 declare -gr CHAT_IDLE=43200 CHAT_CONTEXT_MAX=150000 CHAT_SUMMARY_N=6 CHAT_SUMMARY_LEN=120   # 12 hours idle; tokens in the last turn's context, past which a new session starts before Claude Code would compact; the summary: messages, characters of each
-declare -ga CLA=()
 chatjob() {
 	local prompt sys role=${JOB["role"]-} m=${JOB["member"]-} model=${JOB["model"]-} key st sid="" smodel="" last=0 ctx=0 now=${EPOCHREALTIME%.*} resume=0 start=first stamp l i n
 	local -a hl=()
@@ -315,10 +323,9 @@ WHEN THE OWNER'S MESSAGE APPROVES SOMETHING (for example \"#38 go\", \"approve\"
 		# the new turn: the time, then what is new (all of it data), then the owner's words
 		TZ=UTC printf -v stamp '%(%Y-%m-%d %H:%M:%S UTC)T' "$now"
 		prompt="THE TIME NOW: $stamp"$'\n'
-		CLA=(--append-system-prompt "$sys")
-		[[ -z $model ]] || CLA+=(--model "$model")
+		ENG_SYSTEM=$sys
 		if (( resume )); then
-			CLA+=(--resume "$sid")
+			ENG_RESUME=$sid
 			[[ -z ${JOB["since"]-} ]] || prompt+=$'\n'"MESSAGES OF OTHERS IN THE ROOM SINCE YOUR LAST ANSWER (oldest first)"$'\n'"${JOB["since"]}"
 		else
 			prompt+=$'\n'"${JOB["room_info"]-}"
@@ -344,17 +351,18 @@ END WHAT WORCA SEES
 THE OWNER'S MESSAGE:
 ${JOB["message"]-}"
 		J=()
-		run_claude "$prompt" "${JOB["chat_max_turns"]}" mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word || { hand_back failed "stopped at the time limit of $mins minutes"; return; }
+		run_engine "$prompt" "${JOB["chat_max_turns"]}" mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word; er=$?
+		(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
 		# a session that cannot be resumed (its files are on another runner, or gone) is replaced once by a new one, as for a room never seen
-		# an error from Claude is never an answer: after the one new session, the job fails and why puts the error in the log
-		if json parse J "$raw" 2> /dev/null && [[ ${J["is_error"]-false} != true ]]; then break; fi
+		# an error from the engine is never an answer: after the one new session, the job fails and why puts the error in the log
+		if (( er == 0 )) && [[ ${J["failed"]-false} != true ]]; then break; fi
 		if (( resume )); then echo "runner: $id: session $sid could not be resumed, starting a new one"; resume=0 start=first; continue; fi
-		why; J=(); hand_back failed "Claude gave no readable answer (exit $crc)"; return
+		unreadable; return
 	done
-	[[ -n ${J["result"]-} ]] || { hand_back failed "Claude gave an empty answer"; return; }
+	[[ -n ${J["result"]-} ]] || { hand_back failed "the engine gave an empty answer"; return; }
 	# kept for the next turn: the session, its model, the time of this answer, and how much context it holds now (input, cache read and written)
 	if [[ -n ${J["session_id"]-} ]]; then
-		ctx=$(( ${J["usage"]["input_tokens"]-0} + ${J["usage"]["cache_read_input_tokens"]-0} + ${J["usage"]["cache_creation_input_tokens"]-0} ))
+		ctx=$(( ${J["input_tokens"]-0} + ${J["cache_read_input_tokens"]-0} + ${J["cache_creation_input_tokens"]-0} ))
 		printf '%s\n%s\n%s\n%s\n' "${J["session_id"]}" "$model" "$now" "$ctx" > "$st.tmp" && mv "$st.tmp" "$st"
 	fi
 	hand_back answered "${J["result"]}"
@@ -421,9 +429,10 @@ TICKET #$num: $title
 
 ${JOB["body"]-}$tb"
 	J=()
-	run_claude "$prompt" "${JOB["max_turns"]-30}" "${tools[@]}" || { stopped "stopped at the time limit of $mins minutes"; return; }
-	json parse J "$raw" 2> /dev/null || { why; J=(); hand_back failed "Claude gave no readable answer (exit $crc); its error output is in the claude container log (runner lines for job $id)"; return; }
-	[[ ${J["subtype"]-} == error_max_turns ]] && { stopped "stopped at the turn limit of ${JOB["max_turns"]-30} turns"; return; }
+	run_engine "$prompt" "${JOB["max_turns"]-30}" "${tools[@]}"; er=$?
+	(( er == 1 )) && { stopped "stopped at the time limit of $mins minutes"; return; }
+	(( er == 2 )) && { unreadable; return; }
+	[[ ${J["stop"]-} == turns ]] && { stopped "stopped at the turn limit of ${JOB["max_turns"]-30} turns"; return; }
 	if [[ ${J["result"]-} == *"QUESTION: "* ]]; then
 		q=${J["result"]#*QUESTION: }; q=${q%%$'\n'*}; ABOUT=other
 		[[ $q == "WHAT: "* ]] && { ABOUT=what; q=${q#WHAT: }; }
@@ -477,7 +486,7 @@ while true; do
 	[[ $kind == plan || $kind == chat ]] || g checkout -q -f main -- . 2> /dev/null
 	# the worker's key for the ticket tools (minted for this job, revoked at job_done), in an MCP config outside $dir
 	# a worker gets site-tools, the delete tool and (if on) the run tool; a chat job gets site-tools; a reviewer gets the run tool at most
-	MCPA=(--strict-mcp-config)
+	MCPF=""
 	# a job of the other tier is handed back untouched: a maintainer runner holds the platform's credentials and works for the maintainer only
 	jt=product rt=product
 	[[ ${JOB["role"]-} == maintainer ]] && jt=maintainer
@@ -516,8 +525,14 @@ while true; do
 	fi
 	if [[ -n $(json keys MC .mcpServers) ]]; then
 		json emit MC > "$work/$id.mcp.json"
-		MCPA=(--mcp-config "$work/$id.mcp.json" --strict-mcp-config)
+		MCPF=$work/$id.mcp.json
 	fi
+	# the job's engine: its adapter (the settings' "adapter", one file engines/NAME.lib) is the only code that knows how that engine is started and read. A job that names none is Claude's
+	ad=${JOB["adapter"]:-claude}
+	if [[ ! $ad =~ ^[a-z0-9-]+$ || ! -r $here/engines/$ad.lib ]]; then
+		J=(); hand_back failed "the engine of this job has no adapter here (${ad:0:40})"; job_clean; [[ $once == 1 ]] && break; continue
+	fi
+	. "$here/engines/$ad.lib"
 	case $kind in review) review ;; plan) planjob ;; decide) decidejob ;; chat) chatjob ;; *) workjob ;; esac
 	job_clean
 	[[ $once == 1 ]] && break

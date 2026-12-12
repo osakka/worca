@@ -455,6 +455,12 @@ spec() {
 	if [[ -n $CSPEC ]]; then printf '%s\n\nWHAT THE OWNER AND THE PROJECT MANAGER SAID ON THIS TICKET (oldest first; where it differs from the description above, the newest word wins):\n%s' "$1" "$CSPEC"
 	else printf '%s' "$1"; fi
 }
+# job_engine MEMBER: the member's engine on the job being built (JB_O), from the table (org/table, made from the organisation file's engines): engine, adapter, start, and the model and
+# effort when the member has them. Read when the job is queued, so a change counts from the member's next job. The job never holds a key.
+job_engine() {
+	local f
+	for f in engine adapter start model effort; do json set JB_O ".$f" "${JB_TB[members][$1][$f]-}" -s; done
+}
 queue_job() {
 	# queue_job KIND PROJ REPO NUM TITLE BODY [FEEDBACK PREV_PATCH PATCH ROUNDS]
 	local kind=$1 proj=$2 repo=$3 num=$4 title=$5 body=$6 feedback prev patch rounds member role lbl=agent:working
@@ -498,7 +504,7 @@ queue_job() {
 	json set JB_O .plan_max_turns "${JB_CFG["plan_max_turns"]-20}" -n
 	json set JB_O .role "$(jb_role "$member")" -s
 	json set JB_O .stage "$STAGE" -s
-	json set JB_O .effort "${JB_TB[members][$member][effort]-}" -s
+	job_engine "$member"
 	if [[ $kind == plan || $kind == decide ]]; then json set JB_O .job_minutes "${JB_CFG["plan_minutes"]-15}" -n; else json set JB_O .job_minutes "${JB_CFG["job_minutes"]-45}" -n; fi
 	json set JB_O .attempts 0 -n
 	jb_enqueue "${EPOCHREALTIME%.*}.$proj.$num" "$proj"
@@ -911,8 +917,7 @@ queue_chat() {
 	json set JB_O .room_info "$CR_HEAD" -s
 	json set JB_O .history "$CR_HIST" -s
 	json set JB_O .since "$CR_SINCE" -s
-	json set JB_O .model "${JB_TB[members][$1][model]-}" -s
-	json set JB_O .effort "${JB_TB[members][$1][effort]-}" -s
+	job_engine "$1"
 	json set JB_O .body "$(chat_facts "$1" "$4")" -s
 	json set JB_O .role "$(jb_role "$1")" -s
 	json set JB_O .chat_max_turns "${JB_CFG["chat_max_turns"]-5}" -n

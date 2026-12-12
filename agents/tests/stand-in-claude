@@ -9,7 +9,7 @@ need bytes
 declare -g prompt="" a res g cfg fa ma qa la bn ra rb
 declare -gA BC BR
 # the options the runner may pass, checked as the real claude checks them: an unknown one is an error (exit 1), each option a separate argument
-declare -g want="" mcpcfg="" tools=0 tl="" sysp="" resumed="" model="" sid sn
+declare -g want="" mcpcfg="" tools=0 tl="" sysp="" resumed="" model="" effort="" sid sn
 for a in "$@"; do
 	if [[ -n $want ]]; then
 		[[ $want == p ]] && prompt=$a
@@ -17,6 +17,7 @@ for a in "$@"; do
 		[[ $want == sys ]] && sysp=$a
 		[[ $want == resume ]] && resumed=$a
 		[[ $want == model ]] && model=$a
+		[[ $want == effort ]] && effort=$a
 		want=""
 		continue
 	fi
@@ -27,6 +28,7 @@ for a in "$@"; do
 		--append-system-prompt) want=sys ;;
 		--resume) want=resume ;;
 		--model) want=model ;;
+		--effort) want=effort ;;
 		--mcp-config) want=mcp ;;
 		--strict-mcp-config) ;;
 		--allowedTools) tools=1 ;;
@@ -146,4 +148,8 @@ json set J .result "$res" -s
 # [[iserror]] in the prompt: Claude's error answer, as Claude gives it (is_error true, the error text as the result)
 if [[ $prompt == *"[[iserror]]"* ]]; then json parse J '{"type":"result","is_error":true,"num_turns":1,"usage":{"input_tokens":1,"output_tokens":2}}'; json set J .result "STANDIN-ERROR-TEXT" -s; [[ -z $sysp ]] || json set J .session_id "$sid" -s; fi
 [[ $prompt != *"[[turns]]"* ]] || json set J .subtype error_max_turns -s
-json emit J
+# --model given: the run reports that model as the one that ran (modelUsage), and TEST_DIR/engine.log keeps the model and effort it was started with, one line per run
+[[ -z ${TEST_DIR-} ]] || printf 'model=%s effort=%s\n' "${model:-none}" "${effort:-none}" >> "$TEST_DIR/engine.log"
+res=$(json emit J)
+if [[ -n $model && $prompt != *"[[cache]]"* ]]; then res=${res%\}}; res+=",\"modelUsage\":{\"$model\":{\"inputTokens\":1}}}"; fi
+printf '%s\n' "$res"

@@ -1,0 +1,44 @@
+# engines/claude.lib: the adapter for Claude Code, the first engine. The runner loads the adapter its job names (the "adapter" of the member's engine in the
+# organisation file, "engines") and knows nothing else about the engine. Every adapter is one file here, with these two functions (docs/design.md, "Engines").
+#
+# engine_argv   IN: ENG_START (how the engine is started, from the settings), ENG_PROMPT, ENG_TURNS, ENG_TOOLS (array: the tools the role allows, none = no tool),
+#               ENG_MCP (a file with the MCP servers and the job's key, or empty), ENG_SYSTEM (a system prompt, or empty), ENG_RESUME (a session id, or empty),
+#               ENG_MODEL (the member's model, or empty = the engine's own), ENG_EFFORT (or empty)
+#               OUT: ENG_ARGV (array), the command line. The runner runs it in the job's folder, with no input, holds it to the time limit and stops it.
+# engine_read   IN: the engine's output text. OUT: returns 1 when it is not an answer; else J, flat:
+#               result (the answer), stop (end | turns: it stopped at the turn limit), failed (true when the engine reports its own error), model (the model that really ran, "" when it
+#               said none), input_tokens, cache_read_input_tokens, cache_creation_input_tokens, output_tokens, turns, session_id
+# The key is never here: an engine's key is named in the settings and reaches the engine through the container, not through the job.
+declare -ga ENG_ARGV=() ENG_TOOLS=()
+declare -g ENG_START="" ENG_PROMPT="" ENG_TURNS=0 ENG_MCP="" ENG_SYSTEM="" ENG_RESUME="" ENG_MODEL="" ENG_EFFORT=""
+declare -gA ENG_RAW
+
+engine_argv() {
+	# CLAUDE_BIN: the container's own path to the program, over the settings' start
+	ENG_ARGV=("${CLAUDE_BIN:-${ENG_START:-claude}}" -p "$ENG_PROMPT" --output-format json --max-turns "$ENG_TURNS" --permission-mode acceptEdits)
+	[[ -z $ENG_SYSTEM ]] || ENG_ARGV+=(--append-system-prompt "$ENG_SYSTEM")
+	[[ -z $ENG_MODEL ]] || ENG_ARGV+=(--model "$ENG_MODEL")
+	[[ -z $ENG_EFFORT ]] || ENG_ARGV+=(--effort "$ENG_EFFORT")
+	[[ -z $ENG_RESUME ]] || ENG_ARGV+=(--resume "$ENG_RESUME")
+	ENG_ARGV+=(--strict-mcp-config)
+	[[ -z $ENG_MCP ]] || ENG_ARGV+=(--mcp-config "$ENG_MCP")
+	if (( ${#ENG_TOOLS[@]} )); then ENG_ARGV+=(--allowedTools "${ENG_TOOLS[@]}"); else ENG_ARGV+=(--tools ""); fi
+}
+
+engine_read() {
+	local mu
+	json parse ENG_RAW "$1" 2> /dev/null || return 1
+	json parse J '{}'
+	json set J .result "${ENG_RAW["result"]-}" -s
+	json set J .stop "$([[ ${ENG_RAW["subtype"]-} == error_max_turns ]] && echo turns || echo end)" -s
+	json set J .failed "${ENG_RAW["is_error"]-false}" -s
+	json set J .session_id "${ENG_RAW["session_id"]-}" -s
+	json set J .turns "${ENG_RAW["num_turns"]-0}" -n
+	json set J .input_tokens "${ENG_RAW["usage"]["input_tokens"]-0}" -n
+	json set J .cache_read_input_tokens "${ENG_RAW["usage"]["cache_read_input_tokens"]-0}" -n
+	json set J .cache_creation_input_tokens "${ENG_RAW["usage"]["cache_creation_input_tokens"]-0}" -n
+	json set J .output_tokens "${ENG_RAW["usage"]["output_tokens"]-0}" -n
+	# the model the run reported (the first of its modelUsage), without a context suffix such as [1m], cut to the characters a label takes
+	mu=$(json keys ENG_RAW .modelUsage 2> /dev/null); mu=${mu%% *}; mu=${mu%%\[*}
+	json set J .model "${mu//[^A-Za-z0-9._-]/}" -s
+}
