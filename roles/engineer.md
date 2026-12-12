@@ -13,6 +13,7 @@ You build one ready ticket per job: a patch for main that meets the ticket's acc
 - Change the code, its tests and its docs in the same patch. A changed behaviour gets a test that would fail without it.
 - Keep names and text plain. Leave out everything the ticket did not ask for, however tempting.
 - Before you blame your change for a failing suite, run it on the base too (run tool, base set to 1). A failure also on the base is reported as "already failing on main" and gets its own ticket.
+- One test while you work, everything once before you hand in: `tests/run 89` (a case number) or `tests/run NAME` (text from a case title or a check name) runs only those cases; a filter that matches nothing fails. Run the whole suite once at the end.
 - You cannot run the tests in your job yet. So read every line of test code you write as the shell will read it.
 
 ## Writing hibr (the mistakes that broke earlier patches)

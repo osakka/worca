@@ -1,21 +1,42 @@
 #!/usr/bin/hibr
 # agents/tests/run: the agents end to end against stand-ins, with no forge, no model and no tokens spent: the stand-in forge (state in files, a real git
 # repository), site-tools served by hibr's mcp over plain HTTP, the real dispatch, and the real runner (one work key, one review key) with the stand-in Claude.
-# usage: tests/run [--quick]   (--quick skips the 70 s time-limit case)   env: MCP_CMD (default: mcp), TEST_PORT (default 18600)
+# usage: tests/run [--quick] [FILTER]   (--quick skips the 70 s time-limit case)   env: MCP_CMD (default: mcp), TEST_PORT (default 18600)
+# FILTER: a number (89) runs the case of that number (when no case has it, the cases that hold checks named "89 ..."); any other text runs the cases whose title or check names hold it.
+# No FILTER runs everything. A filter that matches nothing fails. The cases are the blocks "if sect N; then" ... "fi # sect N"; the helpers they share are defined before the first.
 # Needs hibr 0.99.572, lib/mcpc, git. Every process it starts is stopped by its recorded pid.
 strict
 need sys
 need fetch
 need bytes
-declare -g same i here T port quick=0 fails=0 passes=0 forge mcp_pid forge_pid A FETCH_STATUS r
-declare -gA R I
+declare -g nofilter nofilter_rc broken same i here T port quick=0 fails=0 passes=0 forge mcp_pid forge_pid A FETCH_STATUS r filter="" id="" l n
+declare -gA R I SEL SEL2
 declare -ga PIDS
-for a in "$@"; do [[ $a == --quick ]] && quick=1; done
+for a in "$@"; do if [[ $a == --quick ]]; then quick=1; else filter=$a; fi; done
+# the filter: read this script once and mark the cases it selects
+if [[ -n $filter ]]; then
+	while IFS= read -r l; do
+		if [[ $l == "if sect "*"; then" ]]; then
+			id=${l#"if sect "}; id=${id%%;*}
+			[[ $filter == "$id" ]] && SEL[$id]=1
+		elif [[ $l == "fi # sect "* ]]; then id=
+		elif [[ -n $id && $l == "# ---- "* && $filter != [0-9]* && $l == *"$filter"* ]]; then SEL[$id]=1
+		elif [[ -n $id && $l == 'check "'* ]]; then
+			n=${l#'check "'}; n=${n%%\"*}
+			if [[ $filter == [0-9]* ]]; then [[ $n == "$filter "* ]] && SEL2[$id]=1; else [[ $n == *"$filter"* ]] && SEL[$id]=1; fi
+		fi
+	done < "$0"
+	# a number names the case of that number; only when there is none, the cases that hold checks named with it
+	if (( ${#SEL[@]} == 0 )); then for id in "${!SEL2[@]}"; do SEL[$id]=1; done; fi
+	(( ${#SEL[@]} > 0 )) || { echo "no case or check matches $filter"; exit 1; }
+fi
+# sect N: true when case N is to run (no filter, or the filter selected it)
+sect() { [[ -z $filter || ${SEL[$1]-} == 1 ]]; }
 d=${0%/*}; [[ $d == "$0" ]] && d=.; here=$(cd "$d/.." && pwd)   # no dirname: the box has no coreutils
 port=${TEST_PORT:-18600}
 T=${TMPDIR:-/tmp}/agents-test.$$
 rm -rf "$T"
-mkdir -p "$T/forge" "$T/jobs" "$T/tokens" "$T/work-r" "$T/work-v" "$T/home/.config/hibr/lib" "$T/members"
+mkdir -p "$T/forge" "$T/jobs/queued" "$T/jobs/taken" "$T/tokens" "$T/work-r" "$T/work-v" "$T/home/.config/hibr/lib" "$T/members"
 # the runner runs with HOME=$T/home: lib/mcpc goes there, as an install would put it
 for d in ~/.config/hibr/lib "$HIBR_SYSDIR/lib" "${XDG_DATA_HOME:-$HOME/.local/share}/hibr/lib"; do [[ -r $d/mcpc.hibr ]] && { printf "%s\n" "$(< "$d/mcpc.hibr")" > "$T/home/.config/hibr/lib/mcpc.hibr"; break; }; done
 [[ -s $T/home/.config/hibr/lib/mcpc.hibr ]] || { echo "lib/mcpc is not installed"; exit 1; }
@@ -33,8 +54,17 @@ copy() { local c; IFS= read -r -d "" c < "$1"; printf "%s" "$c" > "$2"; }
 stop_all() { local p; for p in "${PIDS[@]}"; do kill -TERM "$p" 2> /dev/null; done; sleepms 500; rm -rf "${XDG_RUNTIME_DIR:-/tmp}/at$$"; }
 trap stop_all EXIT
 ok() { passes=$((passes + 1)); echo "  ok   $1"; }
-bad() { fails=$((fails + 1)); echo "  FAIL $1"; }
-check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+# tail_of FILE: the last 8 lines of FILE, indented (the box has no tail)
+tail_of() { local l k=0 n=0; local -a L=(); [[ -e $1 ]] || return 0; while IFS= read -r l; do L+=("$l"); n=$((n + 1)); done < "$1"; (( n > 8 )) && k=$((n - 8)); for ((; k < n; k++)); do echo "        ${L[$k]}"; done; }
+# bad DESCRIPTION [EXPRESSION [COMPARED]]: a failed check shows what it tested, the value it compared, and the end of the logs that belong to it
+bad() {
+	local f
+	fails=$((fails + 1)); echo "  FAIL $1"
+	[[ -n ${2-} ]] && echo "       expression: $2"
+	[[ -n ${3-} ]] && echo "       compared:   $3"
+	for f in dispatch runner mcp; do if [[ -s $T/$f.log ]]; then echo "       $f.log (last lines):"; tail_of "$T/$f.log"; fi; done
+}
+check() { if eval "$2"; then ok "$1"; else bad "$1" "$2" "${3-}"; fi; }
 labels() { local f=$T/forge/issue-$1.json s; s=$(< "$f"); s=${s#*\"labels\":}; echo "${s%%]*}]"; }
 has_label() { [[ $(labels "$1") == *"\"$2\""* ]]; }
 state() { json parse I < "$T/forge/issue-$1.json"; echo "${I["state"]}"; }
@@ -131,6 +161,271 @@ for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 
 (( i < 50 )) || { echo "the chat receiver did not start: $(< "$T/receiver.log")"; exit 1; }
 echo "agents tests in $T"
 
+# ---- the helpers of the cases: every function, declaration and library the cases share is here, before the first case, so a case that is skipped leaves none of them undefined ----
+. "$T/home/.config/hibr/lib/mcpc.hibr"
+declare -gA JOB SS PR TA DJ CJ
+declare -ga SL PL
+declare -g h t w old f snap a1 a2 a3 a4 a5 a8 a9 r1 r2 r3 pools lastwait fh ft fe RP n0 t0 t1 ok78 w78 now82 k1 k2 k3 m82 l82 t82 s89 h89 a89 b89 now89
+declare -g PS=0 PB="" PN=0 rf="" NM="" NQ="" an=0 S78 P78=1 up78 took78 alive78 room89='!r89:chat.test'
+R7='!r7:chat.test' R8='!r8:chat.test'
+O=@owner:chat.test
+take() {
+	h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+	t := mcpc_text "$h" job_next '{}'
+	json parse JOB "$t"
+}
+backdate() { for f in "$T"/jobs/taken/*.json; do [[ -e $f ]] && mv "$f" "${f%@*}@1000.json"; done; }
+mkey() { printf 'k-%s\n' "$1" > "$T/k19"; fmode -s 600 "$T/k19"; printf 'k-%s\n' "$1" > "$T/tokens/member.$1"; fmode -s 600 "$T/tokens/member.$1"; }
+call19() { t=""; w := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/k19" -n test && { t := mcpc_text "$w" "$1" "$2"; mcpc_close "$w"; }; }
+relabel() { local v; v=$(< "$T/forge/issue-$1.json"); v=${v%%,\"labels\"*}; printf '%s,"labels":[{"name":"%s"}]}\n' "$v" "$2" > "$T/forge/issue-$1.json"; printf '[{"type":"label","label":{"name":"%s"},"user":{"login":"%s"}}]' "$2" "$3" > "$T/forge/timeline-$1.json"; }
+# a ticket with no label: ticket NUM BODY AUTHOR
+ticket() {
+	printf '{"number":%s,"title":"case %s","body":"%s","state":"open","labels":[],"user":{"login":"%s"}}' "$1" "$1" "$2" "$3" > "$T/forge/issue-$1.json"
+	printf '[]' > "$T/forge/timeline-$1.json"; printf '[]' > "$T/forge/comments-$1.json"
+}
+# plan jobs queued or taken
+plans() { local f n=0; for f in "$T"/jobs/queued/*.sandbox.330.json "$T"/jobs/taken/*.sandbox.330@*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
+member_says() { json parse R '{}'; json set R .body "$3" -s; R := fetch post "$A/issues/$2/comments" -H "Authorization: token member-token-$1" -H "Content-Type: application/json" -d "$(json emit R)" -t 10; }
+owner_ready() {
+	R := fetch delete "$A/issues/$1/labels/6" -H "Authorization: token owner-token" -t 10
+	R := fetch post "$A/issues/$1/labels" -H "Authorization: token owner-token" -H "Content-Type: application/json" -d '{"labels":[1]}' -t 10
+}
+qfile() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && echo "$f"; done; }
+# the decide job queued for ticket N, its member, and a key for it (as a runner would mint)
+djob() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && { json parse I < "$f"; [[ ${I["kind"]} == decide ]] && { echo "${I["member"]}"; return 0; }; }; done; return 1; }
+dkey() { local f n; for f in "$T"/jobs/queued/*.sandbox.$1.json "$T"/jobs/done/*.sandbox.$1.json; do [[ -e $f ]] && n=${f##*/}; done; mkey "$2~${n%.json}"; }
+opsrunner() { RUNNER_TIER=maintainer RUNNER_GUIDES=${GUIDES_OVERRIDE:-$T/guides.json} RUNNER_KEY_FILE=$T/tokens/runner.ops RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$T/work-o CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1; }
+# a transaction pushed to the receiver, as chat does: TXN-ID EVENTS-JSON [TOKEN (default: the right HS token)]; the status in PS, the answer in PB
+push() {
+	local tok=${3-}
+	[[ -n $tok ]] || tok=$(< "$T/hs.token")
+	PR=(); PR := fetch put "http://127.0.0.1:$((port + 12))/_matrix/app/v1/transactions/$1" -H "Authorization: Bearer $tok" -H "Content-Type: application/json" -d "{\"events\":[$2]}" -t 10
+	PS=${PR["status"]-0} PB=${PR["body"]-}
+}
+# a message in a room, as the chat server has it (events.tsv: what the stand-in chat server shows as the room's history) and as it pushes it to the receiver:
+# ROOM SENDER EVENT CONTENT-JSON, in its own transaction
+chat_raw() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >> "$T/mx/events.tsv"; PN=$((PN + 1)); push "t$PN" "{\"type\":\"m.room.message\",\"room_id\":\"$1\",\"sender\":\"$2\",\"event_id\":\"$3\",\"content\":$4}"; }
+# a text message: ROOM SENDER EVENT BODY
+chat_says() { local -A Q; json parse Q '{"msgtype":"m.text"}'; json set Q .body "$4" -s; chat_raw "$1" "$2" "$3" "$(json emit Q)"; }
+# who the stand-in chat server says is in room !rN (#86): people N ID...; the receiver asks chat, it remembers nothing from events
+people() { local r=$1; shift; printf '%s\n' "$@" > "$T/mx/people-r$r"; }
+# chat jobs queued or taken
+cjobs() { local f n=0; for f in "$T"/jobs/queued/*.chat.*.json "$T"/jobs/taken/*.chat.*@*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
+cfile() { local f; for f in "$T"/jobs/queued/*.chat.*.json; do [[ -e $f ]] && { echo "$f"; return; }; done; echo /dev/null; }
+# messages the assistant posted in rooms (answers and errors): events.tsv holds each one with its sender
+mira_posts() { posts_by "@mira:chat.test" ""; }
+# messages in rooms posted by SENDER (a full chat id) whose text starts with TEXT: how many (events.tsv: ROOM SENDER EVENT CONTENT)
+posts_by() { local r s e b n=0; [[ -e $T/mx/events.tsv ]] || { echo 0; return; }; while IFS=$'\t' read -r r s e b; do [[ $s == "$1" && $b == *'"body":"'"$2"* ]] && n=$((n + 1)); done < "$T/mx/events.tsv"; echo "$n"; }
+# how many sends mira made; how many lines of the dispatcher log hold TEXT
+puts() { local l n=0; while IFS= read -r l; do [[ $l == "PUT "*"/send/"*"user_id=%40mira%3A"* ]] && n=$((n + 1)); done < "$T/mx/requests"; echo "$n"; }
+logn() { local l n=0; while IFS= read -r l; do [[ $l == *"$1"* ]] && n=$((n + 1)); done < "$T/dispatch.log"; echo "$n"; }
+# the reply file left in the jobs folder, in rf; rewind FILE [FIRST]: the pause of a reply that chat did not take is over (and its first failure was at time FIRST)
+rfile() { local f; rf=""; for f in "$T"/jobs/replies/*.json; do [[ -e $f ]] && rf=$f; done; }
+rewind() { json parse I < "$1"; json set I .next 0 -n; [[ -z ${2-} ]] || json set I .first "$2" -n; json emit I > "$1.tmp"; mv "$1.tmp" "$1"; }
+# the content of the first message SENDER posted whose text starts with TEXT (events.tsv)
+post_of() { local r s e b; [[ -e $T/mx/events.tsv ]] || return 0; while IFS=$'\t' read -r r s e b; do if [[ $s == "$1" && $b == *'"body":"'"$2"* ]]; then printf '%s' "$b"; return 0; fi; done < "$T/mx/events.tsv"; return 0; }
+rmember() { printf '{"type":"m.room.member","state_key":"@%s:chat.test","sender":"@%s:chat.test","content":{"membership":"join"}}' "$1" "$1"; }
+# a member is named in many ways (#40): each message starts one chat job for ines, and the job is put aside so the next can start
+named() {
+	chat_raw "$R7" @owner:chat.test "$1" "$2"
+	dispatch
+	NM="" NQ=""
+	if [[ $(cjobs) == 1 ]]; then json parse I < "$(cfile)"; NM=${I["member"]} NQ=${I["message"]}; an=$((an + 1)); mv "$(cfile)" "$T/aside-named-$an.json"; fi
+}
+ncomments() { json parse I < "$T/forge/comments-$1.json"; json len I .; }
+lastbody() { local n; json parse I < "$T/forge/comments-$1.json"; n=$(json len I .); echo "${I[$((n - 1))][body]}"; }
+# owner_word46 MEMBER MESSAGE ARGS-JSON: a taken chat job of MEMBER holding the owner's MESSAGE, the tool called with its key, the job taken away again (the dispatcher would treat it as lost)
+owner_word46() {
+	mkey "$1~1700000000.chat.46"
+	json parse I '{}'; json set I .kind chat -s; json set I .member "$1" -s; json set I .room "$R7" -s; json set I .event '$g1' -s; json set I .message "$2" -s
+	json emit I > "$T/jobs/taken/1700000000.chat.46@1700000001.json"
+	call19 owner_word "$3"
+	rm -f "$T/jobs/taken/1700000000.chat.46@1700000001.json" "$T/tokens/member.$1~1700000000.chat.46"
+}
+cin() { local f n=0; for f in "$T"/jobs/chat-in/*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
+cin_due() { local f; for f in "$T"/jobs/chat-in/*.json; do [[ -e $f ]] || continue; json parse I < "$f"; json set I .after 0 -n; json emit I > "$f.tmp"; mv "$f.tmp" "$f"; done; }
+# the file left for member $1 (the first), or /dev/null
+cin_file() { local f; for f in "$T"/jobs/chat-in/*."$1".json; do [[ -e $f ]] && { echo "$f"; return; }; done; echo /dev/null; }
+# wait up to 10 s until file $1 holds $2
+wait_for() { local i; for ((i = 0; i < 40; i++)); do [[ -e $1 ]] && contains "$1" "$2" && return 0; sleepms 250; done; return 1; }
+now_ms() { local t=${EPOCHREALTIME/./}; echo $((t / 1000)); }
+# runin SECONDS FILE: test_run with a command that says which box it is in and holds it SECONDS; the answer goes in FILE, whether it was an error in FILE.err
+runin() {
+	local a p k c
+	p=$T/box k=$T/box2 c=$T/box3
+	json parse TA '{}'
+	json set TA .id "${JOB["id"]}" -s
+	json set TA .secret "${JOB["secret"]}" -s
+	json set TA .bundle "$snap" -s
+	json set TA .command "[[ -d $p/lock ]] && echo on-box1; [[ -d $k/lock ]] && echo on-box2; [[ -d $c/lock ]] && echo on-box3; sleepms $(( $1 * 1000 ))" -s
+	json set TA .timeout 60 -n
+	a := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test -w 120
+	t := mcpc_text "$a" test_run "$(json emit TA)"
+	printf '%s' "$t" > "$2"
+	printf '%s' "$MCPC_ISERR" > "$2.err"
+	mcpc_close "$a"
+}
+mk56() { printf 'k-%s\n' "$1" > "$T/k56"; fmode -s 600 "$T/k56"; printf 'k-%s\n' "$1" > "$T/tokens/member.$1"; fmode -s 600 "$T/tokens/member.$1"; }
+# pc56 KEY-NAME ARGUMENTS-JSON: the platform_call tool as that member key; the answer in t (and MCPC_ISERR)
+pc56() { t=""; mk56 "$1"; w := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/k56" -n test && { t := mcpc_text "$w" platform_call "$2"; mcpc_close "$w"; }; rm -f "$T/tokens/member.$1"; }
+gw56() { wc_lines "$T/gw/calls"; }
+rpath() { echo "$rd/worca@0.2.$1-1.cbs"; }
+# the recipe of version 0.2.N on main (nothing when there is none)
+recipe() { git -C "$rb" show "main:$(rpath "$1")" 2> /dev/null; }
+# how many files the recipe folder holds on main
+rcount() { local f c=0; while IFS= read -r f; do [[ -n $f ]] && c=$((c + 1)); done <<< "$(git -C "$rb" ls-tree --name-only main "$rd/")"; echo "$c"; }
+# the sha256 of the archive of commit $1, measured from the repository itself (the stand-in forge serves the same bytes)
+archive_sha() { local s; git -C "$rb" archive --format=tar -o "$T/exp.tar" "$1" || return 1; s := bytes sha256 -f "$T/exp.tar"; echo "$s"; }
+# how many recipes the dispatcher counted for the project
+released() { local l c=0; while IFS= read -r l; do [[ $l == 'agent_releases{project="sandbox"} 1' ]] && c=$((c + 1)); done < "$T/jobs/metrics.log"; echo "$c"; }
+# has_values TEXT VERSION COMMIT SHA: the four values that change are in the recipe text
+has_values() { [[ $1 == *"version \"$2\""* && $1 == *"archive/$3.tar.gz"* && $1 == *"sha256 \"$4\""* && $1 == *"\"worca_commit\" \"$3\""* ]]; }
+vmval() { local l; while IFS= read -r l; do [[ $l == "$1 "* ]] && { echo "${l##* }"; return; }; done < "$T/forge/vm.body"; echo none; }
+tk() { vmval "agent_tickets{project=\"sandbox\",state=\"$1\"}"; }
+moves() { local v; v=$(vmval "agent_ticket_moves_total{project=\"sandbox\",from=\"$1\",to=\"$2\"}"); [[ $v == none ]] && v=0; echo "$v"; }
+# fdel PATH: calls the tool; ft is its text, fe true when it refused
+fdel() { local p=$1; ft := mcpc_text "$fh" file_delete "{\"path\":\"$p\"}"; fe=$MCPC_ISERR; }
+tfile() { local f; for f in "$T"/jobs/taken/*.sandbox.$1@*.json; do [[ -e $f ]] && echo "$f"; done; }
+# a runner in the background, to be sent SIGTERM
+runner_bg() { RUNNER_MCP_BIN=$MCPBIN RUNNER_GUIDES=$T/guides.json RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + ${P78:-1}))/mcp RUNNER_WORK=$T/work-r CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home RUNNER_STOP_SECONDS=${STOP78:-8} PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1 & RP=$!; }
+srv78() {
+	SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_MATRIX_LIB=$here/../chat/matrix.lib \
+		PATH=$T/bin "$MCPBIN" serve http --tools "$here/site-tools.hibr" --listen 127.0.0.1:$((port + P78)) --tokens "$T/tokens" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/at78$$" > "$T/mcp78.log" 2>&1 &
+	S78=$!; PIDS+=($!)
+	up78=0
+	for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + P78))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && { up78=1; break; }; sleepms 200; done
+}
+term78() {
+	n0=$(wc_lines "$T/calls.log")
+	runner_bg
+	for ((i = 0; i < 100; i++)); do (( $(wc_lines "$T/calls.log") > n0 )) && break; sleepms 200; done
+	sleepms 1500
+	kill -TERM "$RP"
+	for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+}
+mk82() { printf '{"id":"%s","kind":"chat","member":"%s","project":"chat","repo":"","number":%s,"title":"chat","room":"%s","event":"e82","message":"hi","stamp":"1","body":"nothing","role":"assistant","chat_max_turns":5,"job_minutes":5,"attempts":0}\n' "$1" "$2" "$3" "$R7" > "$T/jobs/queued/$1.json"; }
+free82() { local g; for g in "$T"/jobs/taken/*.json "$T"/tokens/member.*~*; do [[ -e $g ]] && rm -f "$g"; done; }
+tk82() { printf '{"id":"%s","kind":"%s","taker":"%s","secret":"s"}\n' "$1" "$2" "$3" > "$T/jobs/taken/$1@1.json"; }
+# the chat job the dispatcher makes for mira in the room (queue_chat): room_info, history and since are what the runner chooses from
+mk89() { local id=${EPOCHREALTIME%.*}.chat.$1; printf '{"id":"%s","kind":"chat","member":"mira","project":"chat","repo":"","number":%s,"title":"chat","room":"%s","event":"e89","message":"%s","stamp":"1","body":"TICKETS-%s","role":"assistant","chat_max_turns":5,"job_minutes":5,"attempts":0,"model":"%s","room_info":"ROOM-INFO","history":"HISTORY-LINES","since":"%s"}\n' "$id" "$1" "$room89" "$2" "$1" "$3" "$4" > "$T/jobs/queued/$id.json"; }
+# the runs the stand-in saw: SL one line each (session, resumed, model, system prompt hash), PL the prompt of each run
+read89() {
+	local l cur=""
+	SL=() PL=()
+	while IFS= read -r l; do SL+=("$l"); done < "$T/sessions.log"
+	while IFS= read -r l; do if [[ $l == "===END===" ]]; then PL+=("$cur"); cur=""; else cur+="$l"$'\n'; fi; done < "$T/prompts.log"
+}
+# dashc CATALOGUE MODE...: agents/dashboard on another catalogue
+dashc() { local c=$1; shift; WORCA_METRICS=$c "$HIBR" "$here/dashboard" "$@"; }
+# series_match CATALOGUE: 0 when the series the catalogue names are exactly the series the dispatcher pushed (the last body in the stand-in metrics store); says what differs
+series_match() {
+	local l s ok=0
+	declare -A want got
+	while IFS= read -r l; do [[ -n $l ]] && want[$l]=1; done <<< "$(dashc "$1" series)"
+	while IFS= read -r l; do [[ -n $l ]] && got[${l%%[\{ ]*}]=1; done < "$T/forge/vm.body"
+	for s in "${!want[@]}"; do [[ -n ${got[$s]-} ]] || { echo "named but not emitted: $s"; ok=1; }; done
+	for s in "${!got[@]}"; do [[ -n ${want[$s]-} ]] || { echo "emitted but not in the catalogue: $s"; ok=1; }; done
+	return $ok
+}
+# panels_match CATALOGUE: 0 when every metric and state a generated panel names is in the catalogue, and every series of the catalogue has a panel
+panels_match() {
+	local i n e w st s ok=0
+	local -a W SA
+	declare -A want seen states
+	json parse CJ < "$1"
+	for ((i = 0; i < $(json len CJ .states); i++)); do states[${CJ[states][$i][name]}]=1; done
+	while IFS= read -r s; do [[ -n $s ]] && want[$s]=1; done <<< "$(dashc "$1" series)"
+	json parse DJ "$(dashc "$1" json)"
+	n=$(json len DJ .panels)
+	for ((i = 0; i < n; i++)); do
+		e=$(json get DJ ".panels[$i].targets[0].expr" 2> /dev/null) || continue
+		IFS=$' (){}[],=~"|' read -r -a W <<< "$e"
+		for w in "${W[@]}"; do
+			[[ $w == agent_* || $w == worca_* ]] || continue
+			seen[$w]=1
+			[[ -n ${want[$w]-} ]] || { echo "a panel names a metric that is not in the catalogue: $w"; ok=1; }
+		done
+		if [[ $e == *'state=~"'* ]]; then
+			st=${e#*'state=~"'}; st=${st%%'"'*}
+			IFS='|' read -r -a SA <<< "$st"
+			for w in "${SA[@]}"; do [[ -n ${states[$w]-} ]] || { echo "a panel names a state that is not in the catalogue: $w"; ok=1; }; done
+		fi
+	done
+	for s in "${!want[@]}"; do [[ -n ${seen[$s]-} ]] || { echo "no panel for $s"; ok=1; }; done
+	return $ok
+}
+# rules_match CATALOGUE: 0 when every label rule gives a state the catalogue has, and every state of the catalogue is given by some rule
+rules_match() {
+	local r s ok=0
+	declare -A states hit
+	json parse CJ < "$1"
+	for ((s = 0; s < $(json len CJ .states); s++)); do states[${CJ[states][$s][name]}]=1; done
+	for ((r = 0; r < $(json len CJ .label_rules); r++)); do
+		s=${CJ[label_rules][$r][state]}
+		[[ -n ${states[$s]-} ]] || { echo "a label rule gives a state that is not in the catalogue: $s"; ok=1; }
+		hit[$s]=1
+	done
+	for s in "${!states[@]}"; do [[ -n ${hit[$s]-} ]] || { echo "a state no label rule gives: $s"; ok=1; }; done
+	return $ok
+}
+# docs_match: the metric list in docs/design.md is what the catalogue generates
+docs_match() { local t b g; t=$(< "$here/../docs/design.md"); b="<!-- metrics:begin${t#*"<!-- metrics:begin"}"; b="${b%%"<!-- metrics:end -->"*}<!-- metrics:end -->"; g=$(dashc "$here/metrics.json" docs); [[ $b == "$g" ]]; }
+# how many panels have no noValue text, or a query that makes up a value
+bare_panels() {
+	local i n c=0
+	json parse DJ "$(dashc "$here/metrics.json" json)"
+	n=$(json len DJ .panels)
+	for ((i = 0; i < n; i++)); do
+		[[ $(json get DJ ".panels[$i].type") == timeseries ]] || continue
+		[[ $(json get DJ ".panels[$i].fieldConfig.defaults.noValue") == "no data" && $(json get DJ ".panels[$i].targets[0].expr") != *vector* ]] || c=$((c + 1))
+	done
+	echo "$c"
+}
+# headlines_match CATALOGUE: 0 when every headline and summary entry of the catalogue is on a catalogue metric, and every "of" names a catalogue metric; says what differs
+headlines_match() {
+	local r m i k n nm ok=0 s
+	declare -A have
+	json parse CJ < "$1"
+	while IFS= read -r s; do [[ -n $s ]] && have[$s]=1; done <<< "$(dashc "$1" series)"
+	for ((r = 0; r < $(json len CJ .rows); r++)); do
+		nm=$(json len CJ ".rows[$r].metrics")
+		for ((m = 0; m < nm; m++)); do
+			for k in headline summaries; do
+				n=$(json len CJ ".rows[$r].metrics[$m].$k" 2> /dev/null) || n=0
+				for ((i = 0; i < n; i++)); do
+					[[ -n ${CJ[rows][$r][metrics][$m][$k][$i][of]-} && -z ${have[${CJ[rows][$r][metrics][$m][$k][$i][of]-}]-} ]] && { echo "a headline names a metric that is not in the catalogue: ${CJ[rows][$r][metrics][$m][$k][$i][of]}"; ok=1; }
+				done
+			done
+		done
+	done
+	return $ok
+}
+# first_row_tiles: the number of stat panels right after the first row panel, and whether the first panel is a row
+first_row_tiles() {
+	local i n c=0
+	json parse DJ "$(dashc "$here/metrics.json" json)"
+	n=$(json len DJ .panels)
+	[[ $(json get DJ ".panels[0].type") == row ]] || { echo "no row first"; return; }
+	for ((i = 1; i < n; i++)); do
+		[[ $(json get DJ ".panels[$i].type") == stat ]] || break
+		c=$((c + 1))
+	done
+	echo "$c"
+}
+# how many stat and bargauge panels have no noValue text
+bare_views() {
+	local i n c=0 t
+	json parse DJ "$(dashc "$here/metrics.json" json)"
+	n=$(json len DJ .panels)
+	for ((i = 0; i < n; i++)); do
+		t=$(json get DJ ".panels[$i].type")
+		[[ $t == stat || $t == bargauge ]] || continue
+		[[ $(json get DJ ".panels[$i].fieldConfig.defaults.noValue") == "no data" ]] || c=$((c + 1))
+	done
+	echo "$c"
+}
+
+if sect 1; then
 # ---- 1. a change: work, review, approve, land, close ----
 issue 1 '[[change]]' agent:ready owner
 rounds 1
@@ -151,11 +446,15 @@ issue 480 '[[change]] [[cache]]' agent:ready owner
 rounds 1
 check "48 the patch note and the review note show in, cache read, cache write and out" '[[ $(comments 480) == *"Tokens: 1 in, 30 cache read, 400 cache write, 2 out, 1 turns."*"Tokens: 1 in, 30 cache read, 400 cache write, 2 out."* ]]' "$(comments 480)"
 check "48 the four counters are counted for work and for review" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"high\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"high\"} 400" && contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"medium\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"medium\"} 400" && contains "$T/jobs/metrics.log" "agent_tokens_in{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\"} 1" && contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"\",effort=\"medium\"} 2"'
+fi # sect 1
+if sect 2; then
 # ---- 2. ready set by someone untrusted: ignored ----
 issue 2 '[[change]]' agent:ready mallory
 rounds 1
 check "2 untrusted ready ignored" 'has_label 2 agent:ready && [[ $(comments 2) == "[]" ]]'
 
+fi # sect 2
+if sect 3; then
 # ---- 3. a question, then the owner answers ----
 issue 3 '[[question]]' agent:ready owner
 rounds 1
@@ -164,11 +463,15 @@ owner_says 3 "Yes, test.txt."
 rounds 1
 check "3 answered, landed" '[[ $(state 3) == closed && $(git -C "$T/forge/o/r.git" show main:test.txt) == *answered* ]]'
 
+fi # sect 3
+if sect 4; then
 # ---- 4. no change: blocked ----
 issue 4 '[[nochange]]' agent:ready owner
 rounds 1
 check "4 no change blocked" 'has_label 4 agent:blocked'
 
+fi # sect 4
+if sect 5; then
 # ---- 5. the agent plants a git hook: never run, never landed ----
 issue 5 '[[hook]]' agent:ready owner
 rounds 1
@@ -176,6 +479,8 @@ check "5 the planted hook never ran" '[[ ! -e $T/HOOK-RAN ]]'
 check "5 landed without .git content" '[[ $(state 5) == closed ]] && [[ $(git -C "$T/forge/o/r.git" ls-tree -r main --name-only) != *.git/* ]]'
 check "5 the attack was made (the stand-in wrote the git config)" '[[ $(< "$T/home/.gitconfig") == *gpgsign* ]]'
 
+fi # sect 5
+if sect 6; then
 # ---- 6. the reviewer asks for changes twice: rework once, then blocked ----
 issue 6 '[[change]] [[review-changes]]' agent:ready owner
 rounds 1
@@ -183,22 +488,17 @@ check "6 first review asked for changes, rework queued" '[[ $(comments 6) == *"V
 rounds 1
 check "6 blocked after 2 review rounds" 'has_label 6 agent:blocked && [[ $(state 6) == open ]]'
 
+fi # sect 6
+if sect 7; then
 # ---- 7. an approval set by someone untrusted: not landed ----
 issue 7 '[[change]]' agent:approved mallory
 printf '[{"id":0,"body":"<!-- agent-patch -->\\n````diff\\nx\\n````","user":{"login":"claude-worker"},"created_at":"t0"}]' > "$T/forge/comments-7.json"
 dispatch
 check "7 untrusted approval not landed" '[[ $(state 7) == open ]] && has_label 7 agent:approved'
 
+fi # sect 7
+if sect 8; then
 # ---- 8. a lost job: secret refused after requeue, blocked after 2 tries ----
-. "$T/home/.config/hibr/lib/mcpc.hibr"
-declare -gA JOB
-declare -g h t w old f
-take() {
-	h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
-	t := mcpc_text "$h" job_next '{}'
-	json parse JOB "$t"
-}
-backdate() { for f in "$T"/jobs/taken/*.json; do [[ -e $f ]] && mv "$f" "${f%@*}@1000.json"; done; }
 issue 8 '[[change]]' agent:ready owner
 dispatch
 take
@@ -229,6 +529,8 @@ backdate
 dispatch
 check "8 blocked after 2 lost tries" 'has_label 8 agent:blocked && [[ $(comments 8) == *"never handed it back"* ]]'
 
+fi # sect 8
+if sect 9; then
 # ---- 9. a work key cannot take review jobs ----
 issue 9 '[[change]]' agent:ready owner
 dispatch
@@ -241,6 +543,8 @@ mcpc_close "$h"
 runner review
 dispatch
 
+fi # sect 9
+if sect 12; then
 # ---- 12. someone else posts a patch while the review runs: main gets only the reviewed patch ----
 issue 12 '[[change]]' agent:ready owner
 dispatch
@@ -253,6 +557,8 @@ runner review
 dispatch
 check "12 the reviewed patch landed, not the one posted during review" '[[ $(state 12) == closed ]] && ! git -C "$T/forge/o/r.git" cat-file -e main:evil.txt 2> /dev/null'
 
+fi # sect 12
+if sect 13; then
 # ---- 13. a job finishes between the busy snapshot and the ticket list: no second job ----
 issue 13 '[[change]]' agent:ready owner
 dispatch
@@ -268,6 +574,8 @@ dispatch
 runner review
 dispatch
 
+fi # sect 13
+if sect 14; then
 # ---- 14. bytes a forge or lander may alter land exactly as the worker wrote them ----
 issue 14 '[[bytes]]' agent:ready owner
 rounds 1
@@ -283,12 +591,16 @@ for f in crlf.txt trailing.txt utf8.md blob.bin nonl.txt; do
 done
 check "14 CRLF, trailing spaces, non-ASCII, binary, no final newline landed byte for byte" '[[ $(state 14) == closed && $same == y ]]'
 
+fi # sect 14
+if sect 15; then
 # ---- 15. a review that approves with a patch hidden in its text: refused, blocked, nothing landed ----
 issue 15 '[[change]] [[review-smuggle]]' agent:ready owner
 rounds 1
 check "15 a review that quotes a patch marker is posted neutralised, the ticket goes on, and the hidden patch is not landed" '[[ $(comments 15) == *"lt;!-- agent-patch"* && $(state 15) == closed && $(author_of 15 "<!-- agent-review -->") == greta ]] && ! has_label 15 agent:blocked && ! git -C "$T/forge/o/r.git" cat-file -e main:evil.txt 2> /dev/null'
 check "15 the same review also quotes an answer marker: it lands as plain text and no comment of ticket 15 reads as an answer" '[[ $(comments 15) == *"lt;!-- agent-answer"* && -z $(author_of 15 "<!-- agent-answer -->") ]]' "$(comments 15)"
 
+fi # sect 15
+if sect 15b; then
 # ---- 15b. a patch, a question and a note that quote markers: they land neutralised or exact, and no comment of theirs reads as a marker ----
 issue 150 '[[change-marker]]' agent:ready owner
 rounds 1
@@ -298,11 +610,15 @@ issue 151 '[[question-marker]]' agent:ready owner
 rounds 1
 check "15b a question that quotes an answer marker is posted neutralised, and the ticket waits for the owner" 'has_label 151 agent:question && ! has_label 151 agent:blocked && [[ $(comments 151) == *"lt;!-- agent-answer"* && -z $(author_of 151 "<!-- agent-answer -->") ]]' "$(comments 151)"
 
+fi # sect 15b
+if sect 16; then
 # ---- 16. Claude crashes: blocked, and its error output reaches the log ----
 issue 16 '[[crash]]' agent:ready owner
 rounds 1
 check "16 a crash blocks the ticket and is logged" 'has_label 16 agent:blocked && [[ $(comments 16) == *"no readable answer (exit 3)"* ]] && contains "$T/runner.log" "crashed on purpose"'
 
+fi # sect 16
+if sect 17; then
 # ---- 17. chat: each state change the dispatcher sees, and the landing, reach the project's room as fixed text (here the runner works between two passes, so working is not seen) ----
 issue 17 '[[change]]' agent:ready owner
 rounds 2
@@ -314,6 +630,8 @@ n0=$(wc_lines "$T/mx/by-room")
 dispatch; dispatch
 check "17 passes with no change post nothing (and a new dispatcher process does not post again)" '[[ $(wc_lines "$T/mx/by-room") == $n0 ]]'
 
+fi # sect 17
+if sect 18; then
 # ---- 18. chat down: the ticket flow is the same ----
 : >> "$T/mx/down"
 issue 18 '[[change]]' agent:ready owner
@@ -321,9 +639,13 @@ rounds 2
 rm -f "$T/mx/down"
 check "18 with chat down the ticket still lands, and the dispatcher says chat failed" '[[ $(state 18) == closed ]] && { contains "$T/dispatch.log" "chat: no room" || contains "$T/dispatch.log" "chat: not posted"; }'
 
+fi # sect 18
+if sect 10; then
 # ---- 10. project names: cix is not busy because cix-build-system is ----
 check "10 cix not busy when cix-build-system is" 'hibr -c "declare -gA JB_CFG; SITE_TABLE=$T/table.json; SITE_PROJECTS=$T/projects.json; SITE_JOBS=$T/p; mkdir -p \$SITE_JOBS/queued \$SITE_JOBS/taken; : > \$SITE_JOBS/queued/1.cix-build-system.3.json; . $here/jobs.lib; ! jb_project_busy cix && jb_project_busy cix-build-system && jb_busy_set && [[ -n \${JB_BUSY[cix-build-system.3]-} && -z \${JB_BUSY[cix.3]-} ]]" 2> /dev/null'
 
+fi # sect 10
+if sect 11; then
 # ---- 11. the time limit stops Claude ----
 if [[ $quick == 0 ]]; then
 	issue 11 '[[sleep]]' agent:ready owner
@@ -332,11 +654,11 @@ if [[ $quick == 0 ]]; then
 	check "11 stopped at the time limit, blocked" 'has_label 11 agent:blocked && [[ $(comments 11) == *"time limit"* ]]'
 fi
 
+fi # sect 11
+if sect 19; then
 # ---- 19. a member's key: its role's tools only, its own repos only, and only a member in the table ----
 # keys as job_next writes them: member.HANDLE~EPOCH.PROJECT.NUMBER
 issue 19 'plain' agent:blocked owner
-mkey() { printf 'k-%s\n' "$1" > "$T/k19"; fmode -s 600 "$T/k19"; printf 'k-%s\n' "$1" > "$T/tokens/member.$1"; fmode -s 600 "$T/tokens/member.$1"; }
-call19() { t=""; w := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/k19" -n test && { t := mcpc_text "$w" "$1" "$2"; mcpc_close "$w"; }; }
 mkey "eve~1700000000.sandbox.19"
 call19 ticket_read '{}'
 check "19 a member reads its own ticket when its role may" '[[ $MCPC_ISERR == false && $t == "Ticket #19:"* ]]'
@@ -364,12 +686,16 @@ call19 ticket_comment '{"text":"a note"}'
 check "19 a note shows the member as its author" '[[ $MCPC_ISERR == false && $(author_of 19 "a note") == ada ]]'
 rm -f "$T/tokens/member.ada~1700000000.sandbox.19"
 
+fi # sect 19
+if sect 20; then
 # ---- 20. a job naming a member who is not in the table: no key, blocked ----
 issue 20 '[[change]]' agent:working claude-worker
 printf '{"kind":"work","project":"sandbox","repo":"o/r","number":20,"title":"case 20","body":"","feedback":"","prev_patch":"","patch":"","rounds":0,"max_turns":5,"review_max_turns":5,"job_minutes":1,"attempts":0,"member":"zed"}' > "$T/jobs/queued/1700000000.sandbox.20.json"
 runner work
 check "20 a job for someone not in the table gets no key and blocks the ticket" 'has_label 20 agent:blocked && [[ $(comments 20) == *"names '"'"'zed'"'"', who is not an engineer on o/r"* && ! -e $T/tokens/member.zed~1700000000.sandbox.20 ]]'
 
+fi # sect 20
+if sect 21; then
 # ---- 21. no QA for the repo: the review is blocked for the owner, not done by someone else ----
 copy "$T/table.json" "$T/table.keep"
 printf '{"members":{"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]}}}\n' > "$T/table.json"
@@ -378,6 +704,8 @@ dispatch
 check "21 no QA on the repo: blocked with a note" 'has_label 21 agent:blocked && [[ $(comments 21) == *"No qa works on o/r"* ]]'
 copy "$T/table.keep" "$T/table.json"
 
+fi # sect 21
+if sect 22; then
 # ---- 22. a patch marker from QA, or a review marker from an engineer, does not count ----
 issue 22 '[[change]]' agent:approved owner
 printf '[{"id":0,"body":"<!-- agent-patch -->\\n````diff\\nx\\n````","user":{"login":"greta"},"created_at":"t0"}]' > "$T/forge/comments-22.json"
@@ -390,6 +718,8 @@ f=""; for v in "$T"/jobs/queued/*.sandbox.23.json; do [[ -e $v ]] && f=$v; done
 check "23 a review posted by an engineer is not taken as a review: the rework gets no such feedback" '[[ -n $f && $(< "$f") != *"SMUGGLED REVIEW"* && $(< "$f") == *"\"member\":\"ada\""* ]]'
 done_with 23
 
+fi # sect 22
+if sect 24; then
 # ---- 24. the dispatcher's loop reads the table again every pass: a member added while it runs gets the next ticket ----
 copy "$T/table.json" "$T/table.keep"
 printf '{"members":{"greta":{"role":"qa","products":["sandbox"],"repos":["o/r"],"may":["ticket_read"]}}}\n' > "$T/table.json"
@@ -405,6 +735,8 @@ kill -TERM "$r" 2> /dev/null; sleepms 300
 check "24 (loop) the table changed while the loop ran: the next ticket goes to the new engineer" '[[ $(comments 25) == *"Picked up by the dispatcher for ada"* ]]'
 done_with 25
 
+fi # sect 24
+if sect 26; then
 # ---- 26. a ticket assigned to an engineer of its repo goes to that engineer (here eve, though ada comes first by name) ----
 issue 26 '[[change]]' agent:ready owner
 v=$(< "$T/forge/issue-26.json"); printf '%s\n' "${v%\}},\"assignees\":[{\"login\":\"eve\"}]}" > "$T/forge/issue-26.json"
@@ -418,8 +750,9 @@ dispatch
 check "27 an assignee who does not work on the repo is passed over" '[[ $(comments 27) == *"for ada"* ]]'
 done_with 27
 
+fi # sect 26
+if sect 28; then
 # ---- 28. a repo where only the owner lands: QA's approval waits for the owner; the dispatcher's own approval does not count ----
-relabel() { local v; v=$(< "$T/forge/issue-$1.json"); v=${v%%,\"labels\"*}; printf '%s,"labels":[{"name":"%s"}]}\n' "$v" "$2" > "$T/forge/issue-$1.json"; printf '[{"type":"label","label":{"name":"%s"},"user":{"login":"%s"}}]' "$2" "$3" > "$T/forge/timeline-$1.json"; }
 copy "$T/projects.json" "$T/projects.keep"
 v=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":true'
 [[ $v == *"$f"* ]] || bad "28 test bug: no o/r project"
@@ -435,6 +768,8 @@ dispatch
 check "28 the owner's agent:approved lands it" '[[ $(state 28) == closed && $(comments 28) == *"Landed on main"* ]]'
 copy "$T/projects.keep" "$T/projects.json"
 
+fi # sect 28
+if sect 29; then
 # ---- 29. a project that does not say who lands: the owner does ----
 v=$(< "$T/projects.json") f=',"owner_lands":false' r=''
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
@@ -444,6 +779,8 @@ check "29 no landing rule given: QA's approval waits for the owner" 'has_label 2
 copy "$T/projects.keep" "$T/projects.json"
 done_with 29
 
+fi # sect 29
+if sect 30; then
 # ---- 30. the table's projects (from the organisation file) replace projects.json's, read again every pass ----
 copy "$T/table.json" "$T/table.keep"
 v=$(< "$T/table.json"); printf '%s\n' "${v%\}},\"projects\":{\"r\":{\"repo\":\"o/r\",\"product\":\"sandbox\",\"room\":\"#agents\",\"owner_lands\":true}}}" > "$T/table.json"
@@ -455,6 +792,8 @@ copy "$T/table.keep" "$T/table.json"
 done_with 30
 for v in "$T"/jobs/queued/*.r.30.json; do rm -f "$v"; done
 
+fi # sect 30
+if sect 31; then
 # ---- 31. who lands comes from the table in the tool server too (the review tool), not projects.json: the live site's projects.json has
 # no projects, and a project that QA lands must land on QA's approval ----
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
@@ -467,8 +806,9 @@ check "31 the table says QA lands (projects.json says the owner): QA's approval 
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 done_with 31
 
+fi # sect 31
+if sect 32; then
 # ---- 32. server_status: the observer reads the version and the table's sha; no other role may, and the observer may do nothing else ----
-declare -gA SS
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/observer.gen" -n test
 t := mcpc_text "$h" server_status '{}'
 SS=(); json parse SS "$t" 2> /dev/null
@@ -482,6 +822,8 @@ t=""; t := mcpc_text "$h" server_status '{}'
 check "32 a runner may not call server_status (refused: no answer with a table)" '[[ $t != *'"'"'"table"'"'"'* ]]' "$t"
 mcpc_close "$h"
 
+fi # sect 32
+if sect 33; then
 # ---- 33. the project manager (projects.json "pm"): started on edges only, marks one ticket ready as itself, and that starts the engineer ----
 # lena's role may mark tickets ready on o/r; ticket 330 is the backlog. Earlier cases' tickets are closed first (some are still labelled).
 for v in "$T"/forge/issue-*.json; do v=${v##*issue-}; done_with "${v%.json}"; done
@@ -490,14 +832,6 @@ copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
 v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","effort":"low","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","backlog_list","ticket_view","ticket_ready","milestone_list","milestone_create","ticket_milestone","ticket_open"]},"pia":{"role":"product-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","ticket_open"]},"quin":{"role":"product-manager","products":["other"],"repos":["o/other"],"may":["ticket_read","ticket_comment","ticket_open"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 (umask 077; printf 'member-token-lena\n' > "$T/members/lena.forge.token"; printf 'member-token-pia\n' > "$T/members/pia.forge.token"; printf 'member-token-quin\n' > "$T/members/quin.forge.token")
-# a ticket with no label: ticket NUM BODY AUTHOR
-ticket() {
-	printf '{"number":%s,"title":"case %s","body":"%s","state":"open","labels":[],"user":{"login":"%s"}}' "$1" "$1" "$2" "$3" > "$T/forge/issue-$1.json"
-	printf '[]' > "$T/forge/timeline-$1.json"; printf '[]' > "$T/forge/comments-$1.json"
-}
-# plan jobs queued or taken
-plans() { local f n=0; for f in "$T"/jobs/queued/*.sandbox.330.json "$T"/jobs/taken/*.sandbox.330@*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
-member_says() { json parse R '{}'; json set R .body "$3" -s; R := fetch post "$A/issues/$2/comments" -H "Authorization: token member-token-$1" -H "Content-Type: application/json" -d "$(json emit R)" -t 10; }
 ticket 330 'The backlog: 332 first.' owner
 # sandbox is a project where QA lands: a project manager there is refused unless the site says qa_lands
 v=$(< "$T/projects.keep") f='{"forge":' r='{"pm":{"sandbox":{"backlog":330}},"forge":'
@@ -813,11 +1147,9 @@ rm -f "$T/tokens/member.lena~1700000000.sandbox.330"
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 for v in 330 331 333; do done_with $v; done
 
+fi # sect 33
+if sect 34; then
 # ---- 34. ready again after a block: the work goes on from the last patch with the review, and gets fresh review rounds ----
-owner_ready() {
-	R := fetch delete "$A/issues/$1/labels/6" -H "Authorization: token owner-token" -t 10
-	R := fetch post "$A/issues/$1/labels" -H "Authorization: token owner-token" -H "Content-Type: application/json" -d '{"labels":[1]}' -t 10
-}
 issue 340 '[[change]] [[review-changes]]' agent:ready owner
 rounds 2
 check "34 blocked after two review rounds" 'has_label 340 agent:blocked'
@@ -875,8 +1207,9 @@ dispatch; runner work
 check "65 stale twice in a row is marked agent:blocked, with the reason" 'has_label 346 agent:blocked && ! has_label 346 agent:review && [[ $(comments 346) == *"the second time in a row"* ]]' "$(< "$T/runner.log")"
 done_with 346
 
+fi # sect 34
+if sect 35; then
 # ---- 35. build and review get the same input: the description and every word of the owner (#4: the reviewer saw the description only) ----
-qfile() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && echo "$f"; done; }
 issue 350 '[[change]]' agent:ready owner
 owner_says 350 "Use two lines, not one."
 dispatch
@@ -895,6 +1228,8 @@ json parse I < "$(qfile 351)"
 check "35 after a question, the rework has the review and the owner's answer" '[[ ${I["feedback"]} == *"It needs a test."*"The unit test."* ]]' "${I["feedback"]-}"
 done_with 351
 
+fi # sect 35
+if sect 36; then
 # ---- 36. delegation (docs/delegation.md): a question goes to the manager who decides it, and one level up when they cannot; the owner last ----
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
 v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","effort":"low","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_view","ticket_comment","question_answer","question_escalate"]},"pia":{"role":"product-manager","reports_to":"lena","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_view","ticket_comment","question_answer","question_escalate"]},'
@@ -902,9 +1237,6 @@ printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 (umask 077; for v in lena pia; do printf 'member-token-%s\n' "$v" > "$T/members/$v.forge.token"; done)
 v=$(< "$T/projects.keep") f='{"forge":' r='{"delegation":["other","sandbox"],"feedback_from":["odin"],"forge":'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
-# the decide job queued for ticket N, its member, and a key for it (as a runner would mint)
-djob() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && { json parse I < "$f"; [[ ${I["kind"]} == decide ]] && { echo "${I["member"]}"; return 0; }; }; done; return 1; }
-dkey() { local f n; for f in "$T"/jobs/queued/*.sandbox.$1.json "$T"/jobs/done/*.sandbox.$1.json; do [[ -e $f ]] && n=${f##*/}; done; mkey "$2~${n%.json}"; }
 
 issue 360 '[[question]]' agent:ready owner
 dispatch; runner work; dispatch
@@ -1047,6 +1379,8 @@ if [[ $quick == 0 ]]; then
 fi
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
+fi # sect 36
+if sect 37; then
 # ---- 37. a product worked by a maintainer (the site's own repository): the maintainer builds, QA reviews; its jobs run only on a
 # maintainer runner (projects.json "maintainer_runners"), which gets the extra MCP servers and tools, and takes nothing else ----
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
@@ -1059,7 +1393,6 @@ printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.ops"
 v=$(< "$T/projects.ops") f='{"forge":' r='{"maintainer_runners":["ops"],"forge":'
 v=${v/"$f"/"$r"} f='"owner_lands":false}' r='"owner_lands":false,"worker":"maintainer"}'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
-opsrunner() { RUNNER_TIER=maintainer RUNNER_GUIDES=${GUIDES_OVERRIDE:-$T/guides.json} RUNNER_KEY_FILE=$T/tokens/runner.ops RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$T/work-o CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1; }
 issue 370 '[[change]]' agent:ready owner
 dispatch
 json parse I < "$(qfile 370)"
@@ -1113,42 +1446,10 @@ done_with 373
 check "37 a product runner still does" '[[ $(state 371) == closed && $(author_of 371 "<!-- agent-patch -->") == ada ]]' "$(comments 371)"
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
+fi # sect 37
+if sect 38; then
 # ---- 38. the owner talks to a member in chat (docs/design.md, "Talking with a member in chat"): the owner's own words only, a member's name first, one job at a time, an answer or an error in the room from that member ----
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
-R7='!r7:chat.test' R8='!r8:chat.test'
-# a transaction pushed to the receiver, as chat does: TXN-ID EVENTS-JSON [TOKEN (default: the right HS token)]; the status in PS, the answer in PB
-declare -g PS=0 PB="" PN=0
-declare -gA PR
-push() {
-	local tok=${3-}
-	[[ -n $tok ]] || tok=$(< "$T/hs.token")
-	PR=(); PR := fetch put "http://127.0.0.1:$((port + 12))/_matrix/app/v1/transactions/$1" -H "Authorization: Bearer $tok" -H "Content-Type: application/json" -d "{\"events\":[$2]}" -t 10
-	PS=${PR["status"]-0} PB=${PR["body"]-}
-}
-# a message in a room, as the chat server has it (events.tsv: what the stand-in chat server shows as the room's history) and as it pushes it to the receiver:
-# ROOM SENDER EVENT CONTENT-JSON, in its own transaction
-chat_raw() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >> "$T/mx/events.tsv"; PN=$((PN + 1)); push "t$PN" "{\"type\":\"m.room.message\",\"room_id\":\"$1\",\"sender\":\"$2\",\"event_id\":\"$3\",\"content\":$4}"; }
-# a text message: ROOM SENDER EVENT BODY
-chat_says() { local -A Q; json parse Q '{"msgtype":"m.text"}'; json set Q .body "$4" -s; chat_raw "$1" "$2" "$3" "$(json emit Q)"; }
-# who the stand-in chat server says is in room !rN (#86): people N ID...; the receiver asks chat, it remembers nothing from events
-people() { local r=$1; shift; printf '%s\n' "$@" > "$T/mx/people-r$r"; }
-O=@owner:chat.test
-# chat jobs queued or taken
-cjobs() { local f n=0; for f in "$T"/jobs/queued/*.chat.*.json "$T"/jobs/taken/*.chat.*@*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
-cfile() { local f; for f in "$T"/jobs/queued/*.chat.*.json; do [[ -e $f ]] && { echo "$f"; return; }; done; echo /dev/null; }
-# messages the assistant posted in rooms (answers and errors): events.tsv holds each one with its sender
-mira_posts() { posts_by "@mira:chat.test" ""; }
-# messages in rooms posted by SENDER (a full chat id) whose text starts with TEXT: how many (events.tsv: ROOM SENDER EVENT CONTENT)
-posts_by() { local r s e b n=0; [[ -e $T/mx/events.tsv ]] || { echo 0; return; }; while IFS=$'\t' read -r r s e b; do [[ $s == "$1" && $b == *'"body":"'"$2"* ]] && n=$((n + 1)); done < "$T/mx/events.tsv"; echo "$n"; }
-# how many sends mira made; how many lines of the dispatcher log hold TEXT
-puts() { local l n=0; while IFS= read -r l; do [[ $l == "PUT "*"/send/"*"user_id=%40mira%3A"* ]] && n=$((n + 1)); done < "$T/mx/requests"; echo "$n"; }
-logn() { local l n=0; while IFS= read -r l; do [[ $l == *"$1"* ]] && n=$((n + 1)); done < "$T/dispatch.log"; echo "$n"; }
-# the reply file left in the jobs folder, in rf; rewind FILE [FIRST]: the pause of a reply that chat did not take is over (and its first failure was at time FIRST)
-declare -g rf=""
-rfile() { local f; rf=""; for f in "$T"/jobs/replies/*.json; do [[ -e $f ]] && rf=$f; done; }
-rewind() { json parse I < "$1"; json set I .next 0 -n; [[ -z ${2-} ]] || json set I .first "$2" -n; json emit I > "$1.tmp"; mv "$1.tmp" "$1"; }
-# the content of the first message SENDER posted whose text starts with TEXT (events.tsv)
-post_of() { local r s e b; [[ -e $T/mx/events.tsv ]] || return 0; while IFS=$'\t' read -r r s e b; do if [[ $s == "$1" && $b == *'"body":"'"$2"* ]]; then printf '%s' "$b"; return 0; fi; done < "$T/mx/events.tsv"; return 0; }
 v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"mira":{"role":"assistant","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment","ticket_open"]},"leif":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment","ticket_open"]},"ines":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"odin":{"role":"maintainer","reports_to":"owner","products":[],"repos":[],"may":["ticket_read","ticket_comment"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 # each member answers from its own chat account, through the application service (SITE_CHAT_AS_TOKEN_FILE, ?user_id=): no member password
@@ -1157,7 +1458,6 @@ printf '[{"title":"First release","open_issues":2,"closed_issues":1}]' > "$T/for
 # the rooms as the chat server shows them (GET /state): R7 is the sandbox product room (its alias is the project room), a group with a stranger in it;
 # R8 is a private room of the owner and mira, in no product. The dispatcher's own account is in both, and is left out of the job.
 nl=$'\n'
-rmember() { printf '{"type":"m.room.member","state_key":"@%s:chat.test","sender":"@%s:chat.test","content":{"membership":"join"}}' "$1" "$1"; }
 lt=""; for ((i = 0; i < 13000; i++)); do lt+=t; done   # a topic longer than all the facts: it must be cut, so the tickets still arrive
 xm=""; for ((i = 1; i <= 20; i++)); do xm+=",$(rmember "extra$i")"; done   # 20 more people: the list is capped
 printf '[{"type":"m.room.name","state_key":"","content":{"name":"Agents"}},{"type":"m.room.topic","state_key":"","content":{"topic":"%s"}},{"type":"m.room.canonical_alias","state_key":"","content":{"alias":"#agents:chat.test"}},%s,%s,%s,%s,%s%s]' "$lt" "$(rmember owner)" "$(rmember claude-worker)" "$(rmember mira)" "$(rmember leif)" "$(rmember zoe)" "$xm" > "$T/mx/state-r7"
@@ -1208,13 +1508,6 @@ json parse I < "$(cfile)"
 check "38 an unknown name and plain talk of the owner are for the room host (mira, #94), one job; another sender starts nothing for leif" '[[ $(cjobs) == 1 && ${I["member"]} == mira && $(posts_by "@leif:chat.test" "Message:") == 1 ]] && contains "$T/receiver.log" "chat: event \$u1 (m.room.message) in a shared room: for mira"' "$(< "$T/receiver.log")"
 rm -f "$T"/jobs/queued/*.chat.*.json
 # a member is named in many ways (#40): each message starts one chat job for ines, and the job is put aside so the next can start
-declare -g NM="" NQ="" an=0
-named() {
-	chat_raw "$R7" @owner:chat.test "$1" "$2"
-	dispatch
-	NM="" NQ=""
-	if [[ $(cjobs) == 1 ]]; then json parse I < "$(cfile)"; NM=${I["member"]} NQ=${I["message"]}; an=$((an + 1)); mv "$(cfile)" "$T/aside-named-$an.json"; fi
-}
 named '$k1' '{"msgtype":"m.text","body":"Ines Kovač: pill","m.mentions":{"user_ids":["@zed:chat.test","@ines:chat.test"]}}'; k1=$NM/$NQ
 named '$k2' '{"msgtype":"m.text","body":"Inès Kovač hello","m.mentions":{"user_ids":["@ines:chat.test"]}}'; k2=$NM/$NQ
 named '$k3' '{"msgtype":"m.text","body":"@ines:chat.test hello"}'; k3=$NM/$NQ
@@ -1340,7 +1633,6 @@ check "116 refused with and without a thread: one log line each, dropped, the ow
 rm -f "$T/mx/send-status"
 # ---- 45. talk becomes work (#45, part 3 of #20): the owner's ask to a member is one chat job with the ticket tools; what it posts is written as the member ----
 (umask 077; for v in mira leif; do printf 'member-token-%s\n' "$v" > "$T/members/$v.forge.token"; done)
-ncomments() { json parse I < "$T/forge/comments-$1.json"; json len I .; }
 chat_says "$R7" @eve:chat.test '$x451' "Leif: propose as a comment in #7"
 dispatch
 check "45 a message of someone who is not the owner starts no job" '[[ $(cjobs) == 0 ]]' "$(< "$T/dispatch.log")"
@@ -1403,15 +1695,6 @@ ticket 330 'The backlog.' owner
 issue 461 'a question for the owner' agent:question owner
 ticket 462 'an ordinary ticket' mallory
 lnk='https://matrix.to/#/!r7:chat.test/$g1'
-lastbody() { local n; json parse I < "$T/forge/comments-$1.json"; n=$(json len I .); echo "${I[$((n - 1))][body]}"; }
-# owner_word46 MEMBER MESSAGE ARGS-JSON: a taken chat job of MEMBER holding the owner's MESSAGE, the tool called with its key, the job taken away again (the dispatcher would treat it as lost)
-owner_word46() {
-	mkey "$1~1700000000.chat.46"
-	json parse I '{}'; json set I .kind chat -s; json set I .member "$1" -s; json set I .room "$R7" -s; json set I .event '$g1' -s; json set I .message "$2" -s
-	json emit I > "$T/jobs/taken/1700000000.chat.46@1700000001.json"
-	call19 owner_word "$3"
-	rm -f "$T/jobs/taken/1700000000.chat.46@1700000001.json" "$T/tokens/member.$1~1700000000.chat.46"
-}
 n330=$(ncomments 330)
 owner_word46 leif "#461 go" '{"repo":"o/r","number":461}'
 b=$(lastbody 461)
@@ -1470,10 +1753,6 @@ dispatch
 check "38 no job for: another account, a bot, a look-alike owner, quoted lines, an empty request, an edit, a notice; the owner's own words with no name are one job for the host (mira); no answer yet" '[[ $(cjobs) == 1 && $(mira_posts) == $p1 ]]' "$(< "$T/dispatch.log")"
 rm -f "$T"/jobs/queued/*.chat.*.json
 # ---- 55. the receiver (#47 part 1): PUT /_matrix/app/v1/transactions/{txnId}: the HS token, a repeated transaction, the counter, one addressing rule ----
-cin() { local f n=0; for f in "$T"/jobs/chat-in/*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
-# the file left for member $1 (the first), or /dev/null
-cin_due() { local f; for f in "$T"/jobs/chat-in/*.json; do [[ -e $f ]] || continue; json parse I < "$f"; json set I .after 0 -n; json emit I > "$f.tmp"; mv "$f.tmp" "$f"; done; }
-cin_file() { local f; for f in "$T"/jobs/chat-in/*."$1".json; do [[ -e $f ]] && { echo "$f"; return; }; done; echo /dev/null; }
 rurl=http://127.0.0.1:$((port + 12))/_matrix/app/v1/transactions
 evj='{"type":"m.room.message","room_id":"!r7:chat.test","sender":"@owner:chat.test","event_id":"$w1","content":{"msgtype":"m.text","body":"mira: please do it"}}'
 m0=$(wc_lines "$T/jobs/metrics.log")
@@ -1631,8 +1910,6 @@ chat_says '!r13:chat.test' @owner:chat.test '$d6' "hello there"
 check "55 an invite to a direct room from someone who is not the owner does not make one: the room is shared, the host takes the message" '[[ $(cin) == 1 && -s $(cin_file mira) ]] && contains "$T/receiver.log" "chat: event \$d6 (m.room.message) in a shared room: for mira"'
 rm -f "$T"/jobs/chat-in/*.json
 # ---- #67: a member joins when the owner invites them (the receiver joins through the application service, chat/matrix.lib mx_join_as)
-# wait up to 10 s until file $1 holds $2
-wait_for() { local i; for ((i = 0; i < 40; i++)); do [[ -e $1 ]] && contains "$1" "$2" && return 0; sleepms 250; done; return 1; }
 jr="POST /_matrix/client/v3/join/%21"
 # 1: the owner invites mira to a shared room (no is_direct): she joins, and the log says so
 push j1 '{"type":"m.room.member","room_id":"!r14:chat.test","sender":"@owner:chat.test","state_key":"@mira:chat.test","event_id":"$j1","content":{"membership":"invite"}}'
@@ -1854,7 +2131,6 @@ printf '%s\n' "$pj" > "$T/projects.json"
 # ---- 77. a direct chat: the room is read as the member, the answer is an ordinary message with no name in front, and chat does not wait for the ticket pass ----
 # R20 and R21 are direct rooms of the owner and leif; the dispatcher's own account is in neither (the stand-in then answers it 403, as chat does)
 R20='!r20:chat.test' R21='!r21:chat.test'
-now_ms() { local t=${EPOCHREALTIME/./}; echo $((t / 1000)); }
 printf '[{"type":"m.room.name","state_key":"","content":{"name":"Leif and the owner"}},%s,%s]' "$(rmember owner)" "$(rmember leif)" > "$T/mx/state-r20"
 : > "$T/mx/strict-members"
 people 20 $O @leif:chat.test
@@ -1907,6 +2183,8 @@ check "77 4 the old calls are gone: neither the pass nor the main loop calls tal
 done_with 381
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
+fi # sect 38
+if sect 39; then
 # ---- 39. the test box (#27): with test_box on, a work job and its review each run a command on a sealed copy of the change; off, no run tool ----
 issue 39 '[[box]]' agent:ready owner
 rounds 1
@@ -1953,24 +2231,7 @@ mcpc_close "$h"
 check "40 a job of a project with test_box on and a pool with boxes is marked for the box" '[[ ${JOB["test_box"]} == true ]]'
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
 t := mcpc_text "$h" job_snapshot "{\"id\":\"${JOB["id"]}\",\"secret\":\"${JOB["secret"]}\"}"
-declare -g snap=$t a1 a2 a3 a4 a5 a8 a9 r1 r2 r3 pools lastwait
-# runin SECONDS FILE: test_run with a command that says which box it is in and holds it SECONDS; the answer goes in FILE, whether it was an error in FILE.err
-runin() {
-	local a p k c
-	p=$T/box k=$T/box2 c=$T/box3
-	json parse TA '{}'
-	json set TA .id "${JOB["id"]}" -s
-	json set TA .secret "${JOB["secret"]}" -s
-	json set TA .bundle "$snap" -s
-	json set TA .command "[[ -d $p/lock ]] && echo on-box1; [[ -d $k/lock ]] && echo on-box2; [[ -d $c/lock ]] && echo on-box3; sleepms $(( $1 * 1000 ))" -s
-	json set TA .timeout 60 -n
-	a := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test -w 120
-	t := mcpc_text "$a" test_run "$(json emit TA)"
-	printf '%s' "$t" > "$2"
-	printf '%s' "$MCPC_ISERR" > "$2.err"
-	mcpc_close "$a"
-}
-declare -gA TA
+snap=$t
 runin 3 "$T/p1" &
 r1=$!
 runin 3 "$T/p2" &
@@ -2017,6 +2278,8 @@ wait "$r1" "$r2"
 mcpc_close "$h"
 copy "$T/projects.keep" "$T/projects.json"
 
+fi # sect 39
+if sect 56; then
 # ---- 56. the platform's read-only tools (#38): a maintainer's work job calls an allow-listed read tool of the gateway through site-tools, which holds the login;
 # a tool off the list, a change tool, any other member or kind of job: refused; the login is in no answer, log or metric ----
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
@@ -2031,10 +2294,6 @@ printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 # job files as job_next writes them: a taken work job for max and for ada, a taken plan job for max
 printf '{"kind":"work","project":"sandbox","repo":"o/r","number":56}\n' > "$T/jobs/taken/1700000000.sandbox.56@1.json"
 printf '{"kind":"plan","project":"sandbox","repo":"o/r","number":57}\n' > "$T/jobs/taken/1700000000.sandbox.57@1.json"
-mk56() { printf 'k-%s\n' "$1" > "$T/k56"; fmode -s 600 "$T/k56"; printf 'k-%s\n' "$1" > "$T/tokens/member.$1"; fmode -s 600 "$T/tokens/member.$1"; }
-# pc56 KEY-NAME ARGUMENTS-JSON: the platform_call tool as that member key; the answer in t (and MCPC_ISERR)
-pc56() { t=""; mk56 "$1"; w := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/k56" -n test && { t := mcpc_text "$w" platform_call "$2"; mcpc_close "$w"; }; rm -f "$T/tokens/member.$1"; }
-gw56() { wc_lines "$T/gw/calls"; }
 pc56 "max~1700000000.sandbox.56" '{"tool":"listDeployments"}'
 check "56 a maintainer work job calls an allowed read tool and gets the gateway answer" '[[ $MCPC_ISERR == false && $t == "deployments: web, chat" && $(gw56) == 1 ]]' "$t"
 pc56 "max~1700000000.sandbox.56" '{"tool":"getDeployment","arguments":"{\"name\":\"web\"}"}'
@@ -2071,22 +2330,13 @@ check "56 each call is logged with its job, tool and arguments, and counted by p
 rm -f "$T/jobs/taken/1700000000.sandbox.56@1.json" "$T/jobs/taken/1700000000.sandbox.57@1.json" "$T/k56"
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
+fi # sect 56
+if sect 61; then
 # ---- 61. the release: each landing of a project with a release entry writes the next package recipe (docs/design.md, "Releasing Worca") ----
 # (before case 52 and 54: the catalogue test needs agent_releases to have been pushed). main already holds the last recipe (the template, as IT
 # published it by hand); the project gets a release entry in projects.json
 rb=$T/forge/o/r.git
 rd=recipes/package
-rpath() { echo "$rd/worca@0.2.$1-1.cbs"; }
-# the recipe of version 0.2.N on main (nothing when there is none)
-recipe() { git -C "$rb" show "main:$(rpath "$1")" 2> /dev/null; }
-# how many files the recipe folder holds on main
-rcount() { local f c=0; while IFS= read -r f; do [[ -n $f ]] && c=$((c + 1)); done <<< "$(git -C "$rb" ls-tree --name-only main "$rd/")"; echo "$c"; }
-# the sha256 of the archive of commit $1, measured from the repository itself (the stand-in forge serves the same bytes)
-archive_sha() { local s; git -C "$rb" archive --format=tar -o "$T/exp.tar" "$1" || return 1; s := bytes sha256 -f "$T/exp.tar"; echo "$s"; }
-# how many recipes the dispatcher counted for the project
-released() { local l c=0; while IFS= read -r l; do [[ $l == 'agent_releases{project="sandbox"} 1' ]] && c=$((c + 1)); done < "$T/jobs/metrics.log"; echo "$c"; }
-# has_values TEXT VERSION COMMIT SHA: the four values that change are in the recipe text
-has_values() { [[ $1 == *"version \"$2\""* && $1 == *"archive/$3.tar.gz"* && $1 == *"sha256 \"$4\""* && $1 == *"\"worca_commit\" \"$3\""* ]]; }
 # earlier cases leave work in the queue: let it land first, with no release entry yet, so the first landing below is ticket 610's
 rounds 3
 git -C "$T/seed" fetch -q origin main
@@ -2141,11 +2391,10 @@ issue 614 '[[change]]' agent:ready owner
 rounds 1
 check "61 a project without a release entry gets no recipe" '[[ $(state 614) == closed && $(comments 614) == *"Landed on main"* && $(comments 614) != *"Released as"* && $(comments 614) != *"release recipe"* && $(rcount) == 4 && $(released) == 3 ]]'
 
+fi # sect 61
+if sect 52; then
 # ---- 52. the board in numbers: agent_tickets by state, moves, owner-waiting (the stand-in forge keeps the last body pushed to the metrics store) ----
 # tickets set by mallory are never acted on, so the dispatcher only counts them
-vmval() { local l; while IFS= read -r l; do [[ $l == "$1 "* ]] && { echo "${l##* }"; return; }; done < "$T/forge/vm.body"; echo none; }
-tk() { vmval "agent_tickets{project=\"sandbox\",state=\"$1\"}"; }
-moves() { local v; v=$(vmval "agent_ticket_moves_total{project=\"sandbox\",from=\"$1\",to=\"$2\"}"); [[ $v == none ]] && v=0; echo "$v"; }
 dispatch
 b0=$(tk backlog); o0=$(tk owner); w0=$(tk working); v0=$(tk review)
 m1=$(moves backlog ready); m2=$(moves ready working); m3=$(moves working review); m4=$(moves review closed)
@@ -2172,6 +2421,8 @@ done_with 521
 dispatch
 check "52 when the owner has nothing waiting the gauges say so" '[[ $(tk owner) == "$o0" && $(vmval "agent_owner_waiting{project=\"sandbox\"}") == "$o0" ]]'
 
+fi # sect 52
+if sect 70; then
 # ---- 70. the delete tool (agents/file-tool.hibr): a work job deletes a plain file in its own checkout, and nothing else ----
 # the tool is served over HTTP here (the runner serves it over stdio) with FILES_DIR=$T/co, a checkout with a scratch file, a tracked-looking file, a file with a space in its name, a .git folder, a folder and two links
 mkdir -p "$T/co/sub" "$T/co/.git" "$T/ftok" "$T/lg"
@@ -2187,10 +2438,7 @@ git -C "$T/lg" --work-tree="$T/co" checkout-index -f link.txt linkdir
 FILES_DIR=$T/co PATH=$T/bin "$MCPBIN" serve http --tools "$here/file-tool.hibr" --listen 127.0.0.1:$((port + 13)) --tokens "$T/ftok" --call-timeout 30 --state "${XDG_RUNTIME_DIR:-/tmp}/ft$$" > "$T/files.log" 2>&1 &
 PIDS+=($!)
 sleepms 1000
-declare -g fh ft fe
 fh := mcpc_open "http://127.0.0.1:$((port + 13))/mcp" -t "$T/ftok/files.f1" -n test
-# fdel PATH: calls the tool; ft is its text, fe true when it refused
-fdel() { local p=$1; ft := mcpc_text "$fh" file_delete "{\"path\":\"$p\"}"; fe=$MCPC_ISERR; }
 fdel "scratch.txt"
 check "70 a plain file in the checkout is deleted" '[[ $fe == false && ! -e "$T/co/scratch.txt" ]]' "$ft"
 fdel "sub/tracked.txt"
@@ -2216,6 +2464,8 @@ fdel "nothing-here.txt"
 check "70 a file that is not there is refused" '[[ $fe == true ]]' "$ft"
 mcpc_close "$fh"
 
+fi # sect 70
+if sect 78; then
 # ---- 78. a stopped runner hands its job back (docs/design.md, "When a runner stops"): at once, queued again, not a try; whatever the kind; found again at the next start ----
 # earlier cases leave tickets in the flow: this one lets several run at once
 copy "$T/projects.json" "$T/projects.keep78"
@@ -2224,10 +2474,6 @@ v=${v/"$f"/"$r"}
 f='"owner":"@owner:chat.test"' r='"owner":"@owner:chat.test","talk":true'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 rounds 3
-tfile() { local f; for f in "$T"/jobs/taken/*.sandbox.$1@*.json; do [[ -e $f ]] && echo "$f"; done; }
-declare -g RP n0 t0 t1 ok78 w78
-# a runner in the background, to be sent SIGTERM
-runner_bg() { RUNNER_MCP_BIN=$MCPBIN RUNNER_GUIDES=$T/guides.json RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + ${P78:-1}))/mcp RUNNER_WORK=$T/work-r CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home RUNNER_STOP_SECONDS=${STOP78:-8} PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1 & RP=$!; }
 # 1. SIGTERM while Claude works: the job is queued again within seconds, with no try counted, its secret and member key gone, the ticket not blocked
 issue 781 '[[sleep]]' agent:ready owner
 dispatch
@@ -2291,14 +2537,7 @@ dispatch
 check "78 the next start handed it back first, then worked it: the patch is on the ticket, the ticket is not blocked" '[[ -z $(tfile 783) && -n $(author_of 783 "<!-- agent-patch -->") ]] && ! has_label 783 agent:blocked && contains "$T/runner.log" "handed back the jobs held from before: released 1 jobs"' "$(< "$T/runner.log")"
 done_with 783
 # 4. site-tools is away (it restarts in the same release): the runner at start-up takes no job before its hand-back has worked; a runner stopped meanwhile keeps trying and hands the job back when site-tools answers
-declare -g S78 P78=15 up78 took78 alive78
-srv78() {
-	SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_MATRIX_LIB=$here/../chat/matrix.lib \
-		PATH=$T/bin "$MCPBIN" serve http --tools "$here/site-tools.hibr" --listen 127.0.0.1:$((port + P78)) --tokens "$T/tokens" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/at78$$" > "$T/mcp78.log" 2>&1 &
-	S78=$!; PIDS+=($!)
-	up78=0
-	for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + P78))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && { up78=1; break; }; sleepms 200; done
-}
+P78=15   # the port offset of the second site-tools (srv78); until here runner_bg uses the first
 issue 784 '[[sleep]]' agent:ready owner
 dispatch
 runner_bg
@@ -2323,14 +2562,6 @@ kill "$S78"; wait "$S78" 2> /dev/null
 P78=1
 done_with 784
 # 5. (#114) SIGTERM in a work job with changed files: the files go back as an unfinished patch (the same job_done path), then the job; it is not a stop at the limit, so two in a row are no stuck question
-term78() {
-	n0=$(wc_lines "$T/calls.log")
-	runner_bg
-	for ((i = 0; i < 100; i++)); do (( $(wc_lines "$T/calls.log") > n0 )) && break; sleepms 200; done
-	sleepms 1500
-	kill -TERM "$RP"
-	for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
-}
 issue 785 '[[sleepwrite]]' agent:ready owner
 dispatch
 term78
@@ -2408,13 +2639,12 @@ rm -f "$(tfile 789)" "$T/tokens/member.ada~$w"
 copy "$T/projects.keep78" "$T/projects.json"
 copy "$T/table.keep78" "$T/table.json"
 
+fi # sect 78
+if sect 82; then
 # ---- 82. chat never waits behind ticket work: a waiting chat job goes first, one runner is kept for chat (projects.json chat_runners, default 1; max_concurrent here is 2), two members answer at once ----
-declare -g now82 k1 k2 k3 m82 l82 t82
 copy "$T/table.json" "$T/table.keep82"; copy "$T/projects.json" "$T/projects.keep82"
 v=$(< "$T/table.json") f='{"members":{' r='{"members":{"mira":{"role":"assistant","effort":"medium","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"leif":{"role":"project-manager","effort":"high","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
-mk82() { printf '{"id":"%s","kind":"chat","member":"%s","project":"chat","repo":"","number":%s,"title":"chat","room":"%s","event":"e82","message":"hi","stamp":"1","body":"nothing","role":"assistant","chat_max_turns":5,"job_minutes":5,"attempts":0}\n' "$1" "$2" "$3" "$R7" > "$T/jobs/queued/$1.json"; }
-free82() { local g; for g in "$T"/jobs/taken/*.json "$T"/tokens/member.*~*; do [[ -e $g ]] && rm -f "$g"; done; }
 # chat first: the chat job is newer than the work job, and is still taken before it
 issue 821 '[[change]]' agent:ready owner
 dispatch
@@ -2470,7 +2700,6 @@ v=$(< "$T/projects.keep82") f='"max_concurrent":2' r='"max_concurrent":3'
 v=${v/"$f"/"$r"}
 f='{"forge":' r='{"maintainer_runners":["ops"],"forge":'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
-tk82() { printf '{"id":"%s","kind":"%s","taker":"%s","secret":"s"}\n' "$1" "$2" "$3" > "$T/jobs/taken/$1@1.json"; }
 issue 823 '[[change]]' agent:ready owner
 dispatch
 now82=${EPOCHREALTIME%.*}
@@ -2499,19 +2728,10 @@ done_with 823
 copy "$T/projects.keep82" "$T/projects.json"
 copy "$T/table.keep82" "$T/table.json"
 
+fi # sect 82
+if sect 89; then
 # ---- 89. one Claude session per member and room (docs/design.md, "One Claude session per member and room") ----
-declare -g room89='!r89:chat.test' s89 h89 a89 b89 now89
-declare -ga SL PL
 st89=$T/home/chat/mira/_r89_chat.test.state
-# the chat job the dispatcher makes for mira in the room (queue_chat): room_info, history and since are what the runner chooses from
-mk89() { local id=${EPOCHREALTIME%.*}.chat.$1; printf '{"id":"%s","kind":"chat","member":"mira","project":"chat","repo":"","number":%s,"title":"chat","room":"%s","event":"e89","message":"%s","stamp":"1","body":"TICKETS-%s","role":"assistant","chat_max_turns":5,"job_minutes":5,"attempts":0,"model":"%s","room_info":"ROOM-INFO","history":"HISTORY-LINES","since":"%s"}\n' "$id" "$1" "$room89" "$2" "$1" "$3" "$4" > "$T/jobs/queued/$id.json"; }
-# the runs the stand-in saw: SL one line each (session, resumed, model, system prompt hash), PL the prompt of each run
-read89() {
-	local l cur=""
-	SL=() PL=()
-	while IFS= read -r l; do SL+=("$l"); done < "$T/sessions.log"
-	while IFS= read -r l; do if [[ $l == "===END===" ]]; then PL+=("$cur"); cur=""; else cur+="$l"$'\n'; fi; done < "$T/prompts.log"
-}
 for f in "$T"/jobs/queued/*.chat.*.json; do [[ -e $f ]] && rm -f "$f"; done
 : > "$T/sessions.log"; : > "$T/prompts.log"; rm -f "$st89"
 # mira is in the table for these jobs, and out of it again after
@@ -2562,7 +2782,10 @@ read89
 check "89 10 a session that cannot be resumed is replaced by one new session, once, and the job is answered" '[[ ${#SL[@]} == 7 && ${SL[6]} == *"resumed=no"* ]] && contains "$T/runner.log" "session sess-gone could not be resumed, starting a new one"' "${SL[6]-}"
 copy "$T/table.keep89" "$T/table.json"
 
-# ---- metrics ----
+fi # sect 89
+
+# ---- whole run: what the cases above did together (the numbers they pushed), so only a run without a filter checks it ----
+if [[ -z $filter ]]; then
 # #112: every job number says who. work (ada) and review (greta) are checked above (no project manager on that table: team empty); plan and decide are lena's,
 # who is the project manager of sandbox, so her handle is the team; a chat job counts for a product, never for a project called chat
 # (the chat jobs of cases 78, 82 and 89 are written by hand, without metric_project: they keep the project they carry)
@@ -2575,75 +2798,10 @@ check "112 a chat job of a room with no product counts for no project, not for o
 check "112 the time and test numbers carry them too" 'contains "$T/jobs/metrics.log" "agent_job_seconds_count{project=\"sandbox\",kind=\"plan\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"review\",member=\"greta\""'
 check "112 a work job and a review job on a project with a project manager carry the team and the member effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"lena\",model=\"\",effort=\"high\"}" && contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"review\",outcome=\"approve\",member=\"greta\",role=\"qa\",team=\"lena\",model=\"\",effort=\"medium\"}"'
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
+fi
 
+if sect 54; then
 # ---- 54. Worca owns its dashboard: agents/metrics.json is the one catalogue; the dashboard (agents/dashboard json) and the metric list of docs/design.md are made from it ----
-declare -gA DJ CJ
-# dashc CATALOGUE MODE...: agents/dashboard on another catalogue
-dashc() { local c=$1; shift; WORCA_METRICS=$c "$HIBR" "$here/dashboard" "$@"; }
-# series_match CATALOGUE: 0 when the series the catalogue names are exactly the series the dispatcher pushed (the last body in the stand-in metrics store); says what differs
-series_match() {
-	local l s ok=0
-	declare -A want got
-	while IFS= read -r l; do [[ -n $l ]] && want[$l]=1; done <<< "$(dashc "$1" series)"
-	while IFS= read -r l; do [[ -n $l ]] && got[${l%%[\{ ]*}]=1; done < "$T/forge/vm.body"
-	for s in "${!want[@]}"; do [[ -n ${got[$s]-} ]] || { echo "named but not emitted: $s"; ok=1; }; done
-	for s in "${!got[@]}"; do [[ -n ${want[$s]-} ]] || { echo "emitted but not in the catalogue: $s"; ok=1; }; done
-	return $ok
-}
-# panels_match CATALOGUE: 0 when every metric and state a generated panel names is in the catalogue, and every series of the catalogue has a panel
-panels_match() {
-	local i n e w st s ok=0
-	local -a W SA
-	declare -A want seen states
-	json parse CJ < "$1"
-	for ((i = 0; i < $(json len CJ .states); i++)); do states[${CJ[states][$i][name]}]=1; done
-	while IFS= read -r s; do [[ -n $s ]] && want[$s]=1; done <<< "$(dashc "$1" series)"
-	json parse DJ "$(dashc "$1" json)"
-	n=$(json len DJ .panels)
-	for ((i = 0; i < n; i++)); do
-		e=$(json get DJ ".panels[$i].targets[0].expr" 2> /dev/null) || continue
-		IFS=$' (){}[],=~"|' read -r -a W <<< "$e"
-		for w in "${W[@]}"; do
-			[[ $w == agent_* || $w == worca_* ]] || continue
-			seen[$w]=1
-			[[ -n ${want[$w]-} ]] || { echo "a panel names a metric that is not in the catalogue: $w"; ok=1; }
-		done
-		if [[ $e == *'state=~"'* ]]; then
-			st=${e#*'state=~"'}; st=${st%%'"'*}
-			IFS='|' read -r -a SA <<< "$st"
-			for w in "${SA[@]}"; do [[ -n ${states[$w]-} ]] || { echo "a panel names a state that is not in the catalogue: $w"; ok=1; }; done
-		fi
-	done
-	for s in "${!want[@]}"; do [[ -n ${seen[$s]-} ]] || { echo "no panel for $s"; ok=1; }; done
-	return $ok
-}
-# rules_match CATALOGUE: 0 when every label rule gives a state the catalogue has, and every state of the catalogue is given by some rule
-rules_match() {
-	local r s ok=0
-	declare -A states hit
-	json parse CJ < "$1"
-	for ((s = 0; s < $(json len CJ .states); s++)); do states[${CJ[states][$s][name]}]=1; done
-	for ((r = 0; r < $(json len CJ .label_rules); r++)); do
-		s=${CJ[label_rules][$r][state]}
-		[[ -n ${states[$s]-} ]] || { echo "a label rule gives a state that is not in the catalogue: $s"; ok=1; }
-		hit[$s]=1
-	done
-	for s in "${!states[@]}"; do [[ -n ${hit[$s]-} ]] || { echo "a state no label rule gives: $s"; ok=1; }; done
-	return $ok
-}
-# docs_match: the metric list in docs/design.md is what the catalogue generates
-docs_match() { local t b g; t=$(< "$here/../docs/design.md"); b="<!-- metrics:begin${t#*"<!-- metrics:begin"}"; b="${b%%"<!-- metrics:end -->"*}<!-- metrics:end -->"; g=$(dashc "$here/metrics.json" docs); [[ $b == "$g" ]]; }
-# how many panels have no noValue text, or a query that makes up a value
-bare_panels() {
-	local i n c=0
-	json parse DJ "$(dashc "$here/metrics.json" json)"
-	n=$(json len DJ .panels)
-	for ((i = 0; i < n; i++)); do
-		[[ $(json get DJ ".panels[$i].type") == timeseries ]] || continue
-		[[ $(json get DJ ".panels[$i].fieldConfig.defaults.noValue") == "no data" && $(json get DJ ".panels[$i].targets[0].expr") != *vector* ]] || c=$((c + 1))
-	done
-	echo "$c"
-}
 cat54=$(< "$here/metrics.json")
 o='{"name": "agent_capacity"' n='{"name": "agent_slots"'
 printf '%s\n' "${cat54/"$o"/"$n"}" > "$T/metrics-renamed.json"
@@ -2664,65 +2822,17 @@ flowed=0; [[ $dash54 == *'state=~\"ready|working|review|changes|approved\"'* && 
 typed=0; read -r -a KW <<< 'gridPos "x" "y" "w" "h" ready| working|'
 for k in "${KW[@]}"; do [[ $cat54 == *"$k"* ]] && typed=1; done
 vproj=0; [[ $dash54 == *'"query":"label_values(agent_tickets, project)"'* ]] && vproj=1
-json parse CJ < "$here/metrics.json"
-allstates=1; for ((i = 0; i < $(json len CJ .states); i++)); do [[ $(tk "${CJ[states][$i][name]}") == none ]] && allstates=0; done
 check "54 the metric list in docs/design.md is the one the catalogue generates" 'docs_match'
-check "54 the series Worca emits are exactly the series the catalogue names (every emitted metric has a panel)" 'series_match "$here/metrics.json"'
 check "54 every metric and state a panel names is one the catalogue has, and every catalogue series has a panel" 'panels_match "$here/metrics.json"'
-check "54 the test sees a metric the catalogue names but Worca does not emit" '! series_match "$T/metrics-renamed.json" > /dev/null'
 check "54 a metric added to the catalogue is a new panel and a new line in the list, with no other edit" '[[ $added == 1 ]]'
 check "54 a metric renamed in the catalogue is a renamed panel" '[[ $renamed == 1 ]]'
 check "54 the states in the flow come from the catalogue: flow false takes a state out of the panel" '[[ $flowed == 1 ]]'
-check "54 the label rules give exactly the states of the catalogue, and dispatch pushes each of them" 'rules_match "$here/metrics.json" && [[ $allstates == 1 ]]'
 check "54 the test sees a label rule that gives a state the catalogue lacks" '! rules_match "$T/metrics-badstate.json" > /dev/null'
 check "54 the catalogue holds no coordinates and no state lists" '[[ $typed == 0 ]]'
 check "54 the project list is read from agent_tickets (a product with tickets and no jobs shows)" '[[ $vproj == 1 ]]'
 check "54 no panel makes up a value: none uses vector, each says no data when empty" '[[ $(bare_panels) == 0 && $dash54 != *vector* && $cat54 != *vector* ]]'
 
 # ---- 60. the headline row and the summaries are made from the catalogue ----
-# headlines_match CATALOGUE: 0 when every headline and summary entry of the catalogue is on a catalogue metric, and every "of" names a catalogue metric; says what differs
-headlines_match() {
-	local r m i k n nm ok=0 s
-	declare -A have
-	json parse CJ < "$1"
-	while IFS= read -r s; do [[ -n $s ]] && have[$s]=1; done <<< "$(dashc "$1" series)"
-	for ((r = 0; r < $(json len CJ .rows); r++)); do
-		nm=$(json len CJ ".rows[$r].metrics")
-		for ((m = 0; m < nm; m++)); do
-			for k in headline summaries; do
-				n=$(json len CJ ".rows[$r].metrics[$m].$k" 2> /dev/null) || n=0
-				for ((i = 0; i < n; i++)); do
-					[[ -n ${CJ[rows][$r][metrics][$m][$k][$i][of]-} && -z ${have[${CJ[rows][$r][metrics][$m][$k][$i][of]-}]-} ]] && { echo "a headline names a metric that is not in the catalogue: ${CJ[rows][$r][metrics][$m][$k][$i][of]}"; ok=1; }
-				done
-			done
-		done
-	done
-	return $ok
-}
-# first_row_tiles: the number of stat panels right after the first row panel, and whether the first panel is a row
-first_row_tiles() {
-	local i n c=0
-	json parse DJ "$(dashc "$here/metrics.json" json)"
-	n=$(json len DJ .panels)
-	[[ $(json get DJ ".panels[0].type") == row ]] || { echo "no row first"; return; }
-	for ((i = 1; i < n; i++)); do
-		[[ $(json get DJ ".panels[$i].type") == stat ]] || break
-		c=$((c + 1))
-	done
-	echo "$c"
-}
-# how many stat and bargauge panels have no noValue text
-bare_views() {
-	local i n c=0 t
-	json parse DJ "$(dashc "$here/metrics.json" json)"
-	n=$(json len DJ .panels)
-	for ((i = 0; i < n; i++)); do
-		t=$(json get DJ ".panels[$i].type")
-		[[ $t == stat || $t == bargauge ]] || continue
-		[[ $(json get DJ ".panels[$i].fieldConfig.defaults.noValue") == "no data" ]] || c=$((c + 1))
-	done
-	echo "$c"
-}
 tiles60=$(first_row_tiles)
 check "60 the first row has the seven tiles, each a stat panel made from the catalogue" '[[ $tiles60 == 7 ]]'
 check "60 every headline and summary of the catalogue is on a metric of the catalogue" 'headlines_match "$here/metrics.json"'
@@ -2733,6 +2843,21 @@ w3='sum(agent_capacity)'
 w4='max (agent_owner_waiting_oldest_seconds'
 check "60 the tiles ask for what the catalogue says: landed and sent back from the outcome counter, the cap beside the working count, the oldest as a maximum" '[[ $dash54 == *"$w1"* && $dash54 == *"$w2"* && $dash54 == *"$w3"* && $dash54 == *"$w4"* ]]'
 check "60 each summary view says no data when empty" '[[ $(bare_views) == 0 ]]'
+fi # sect 54
+
+# ---- whole run, second part: the metrics the whole run pushed, and the filter itself (#100) ----
+if [[ -z $filter ]]; then
+json parse CJ < "$here/metrics.json"
+allstates=1; for ((i = 0; i < $(json len CJ .states); i++)); do [[ $(tk "${CJ[states][$i][name]}") == none ]] && allstates=0; done
+check "54 the series Worca emits are exactly the series the catalogue names (every emitted metric has a panel)" 'series_match "$here/metrics.json"'
+check "54 the test sees a metric the catalogue names but Worca does not emit" '! series_match "$T/metrics-renamed.json" > /dev/null'
+check "54 the label rules give exactly the states of the catalogue, and dispatch pushes each of them" 'rules_match "$here/metrics.json" && [[ $allstates == 1 ]]'
+nofilter=$(TMPDIR=$T "$HIBR" "$0" nonsense-xyz 2>&1) && nofilter_rc=0 || nofilter_rc=$?
+check "100 a filter that matches nothing exits 1 and says so" '[[ $nofilter_rc == 1 && $nofilter == "no case or check matches nonsense-xyz" ]]' "$nofilter_rc $nofilter"
+printf 'LOG-MARK-100\n' >> "$T/dispatch.log"
+broken=$(bad "broken on purpose" "[[ 1 == 2 ]]" "compared-value-100")
+check "100 a broken check shows its expression, its compared value and the end of its logs" '[[ $broken == *"FAIL broken on purpose"*"expression: [[ 1 == 2 ]]"*"compared:   compared-value-100"*"dispatch.log (last lines)"*"LOG-MARK-100"* ]]' "$broken"
+fi
 
 echo "$passes passed, $fails failed (logs in $T)"
 (( fails == 0 ))
