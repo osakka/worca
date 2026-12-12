@@ -1,0 +1,14 @@
+# stand-in-site-tools: site-tools' org_get for the web tests (served by hibr's `mcp`: mcp serve http --tools stand-in-site-tools --tokens DIR).
+# It answers as agents/site-tools.hibr does for part=web: version, organization (text) and table (text), read from the files ST_ORG and ST_TABLE at each call,
+# and notes each part it was asked as, in $ST_CALLS.
+mcp_server stand-in-site-tools 1.0.0 --instructions "A stand-in for site-tools in the web page's tests."
+mcp_tool org_get si_org_get --description "The live organisation file and its table." --read-only --role observer
+mcp_arg org_get part string --default "" --description "web"
+si_org_get() {
+	printf '%s\n' "part=${MCP_ARGS["part"]-}" >> "${ST_CALLS:?}"
+	json parse SI_O '{}'
+	json set SI_O .version 0123456789abcdef0123456789abcdef01234567 -s
+	json set SI_O .organization "$(< "${ST_ORG:?}")" -s
+	json set SI_O .table "$(< "${ST_TABLE:?}")" -s
+	mcp_text "$(json emit SI_O)"
+}

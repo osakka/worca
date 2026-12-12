@@ -2,8 +2,8 @@
 # document to stdout, built only from the organisation file, the table and the forge; nothing here changes anything.
 # Needs: need fetch, need bytes; WC (the parsed config, below), and org/check next to it.
 #   CONFIG (JSON; paths only, no secrets):
-#     { "organization": "/path/organization.json",   (the site's organisation file, as checked by org/check)
-#       "table": "/path/table.json",                  (org/table's output, as the generator wrote it)
+#     { "site_tools": {"url": "http://HOST:PORT/mcp", "key_file": "/path"},   (the organisation file and its table come from site-tools, org_get)
+#       "keep": "/folder",                            (where the last good organisation is kept, for when site-tools cannot answer)
 #       "forge": { "url": "https://forge", "token_file": "/path/read.token" },   (a token that reads issues and repositories only)
 #       "listen": "127.0.0.1:8443", "tls": ["/path/cert", "/path/key"], "sessions": "/path/sessions",
 #       "directory": { "url": "ldaps://dir:636", "find": "ou=users,dc=...", "filter": "(uid=%s)",
@@ -34,11 +34,44 @@ wc_name() { [[ $2 =~ ^[a-z][a-z0-9-]{0,31}$ ]]; }
 # a JSON string
 wc_js() { local s=$1; s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}; printf '"%s"' "$s"; }
 
-# wc_load: the organisation file and the table, read again for every request (a new organisation shows without a restart)
-wc_load() {
+# wc_org: the organisation file and its table, from site-tools (org_get, part=web), the one place they are served from (docs/design.md, "One live organisation file");
+# site-tools counts the commit as worca_org_version{part="web"}. Asked for at every request. When site-tools cannot answer, or answers with something
+# that is not the file and the table, the last good ones are used and the reason goes to stderr; a server that never had any says so. The last good ones are
+# two files in the folder WC[keep] (a request runs in its own process, and a restart must find them); that folder is the only copy the web page keeps.
+# Needs mcpc (web/serve loads it) and WC[site_tools] {url, key_file}.
+declare -g WC_OTXT="" WC_TTXT=""
+declare -gA WC_G WC_O2 WC_T2
+wc_org() {
+	local h t="" rc=0 why=""
+	h := mcpc_open "${WC[site_tools][url]}" -t "${WC[site_tools][key_file]}" -n web -w 30 || why="site-tools: $MCPC_ERR"
+	if [[ -z $why ]]; then
+		t := mcpc_text "$h" org_get '{"part":"web"}'
+		rc=$?
+		mcpc_close "$h"
+		if (( rc != 0 )); then why="site-tools: the call did not complete: $MCPC_ERR"
+		elif [[ $MCPC_ISERR != false ]]; then why="site-tools: $t"; fi
+	fi
+	if [[ -z $why ]]; then
+		WC_G=(); WC_O2=(); WC_T2=()
+		if json parse WC_G "$t" 2> /dev/null && json parse WC_O2 "${WC_G[organization]-}" 2> /dev/null && json parse WC_T2 "${WC_G[table]-}" 2> /dev/null; then
+			WC_OTXT=${WC_G[organization]} WC_TTXT=${WC_G[table]}
+			printf '%s\n' "$WC_OTXT" > "${WC[keep]}/organization.json.$$" && mv "${WC[keep]}/organization.json.$$" "${WC[keep]}/organization.json"
+			printf '%s\n' "$WC_TTXT" > "${WC[keep]}/table.json.$$" && mv "${WC[keep]}/table.json.$$" "${WC[keep]}/table.json"
+		else why="site-tools: the answer is not the organisation file and its table"; fi
+	fi
+	if [[ -n $why ]]; then
+		WC_OTXT="" WC_TTXT=""
+		[[ ! -s ${WC[keep]}/organization.json || ! -s ${WC[keep]}/table.json ]] || { WC_OTXT=$(< "${WC[keep]}/organization.json") WC_TTXT=$(< "${WC[keep]}/table.json"); }
+		echo "web: $why${WC_OTXT:+ (the last good organisation is used)}" >&2
+		[[ -n $WC_OTXT ]] || { WC_ERR="no organisation file yet: $why"; return 1; }
+	fi
 	WC_O=(); WC_T=()
-	json parse WC_O < "${WC[organization]}" 2> /dev/null || { WC_ERR="cannot read the organisation file"; return 1; }
-	json parse WC_T < "${WC[table]}" 2> /dev/null || { WC_ERR="cannot read the table"; return 1; }
+	json parse WC_O "$WC_OTXT" && json parse WC_T "$WC_TTXT" || { WC_ERR="cannot read the organisation file"; return 1; }
+}
+
+# wc_load: the organisation file and the table (wc_org), read again for every request (a new organisation shows without a restart)
+wc_load() {
+	wc_org || return 1
 	# the dispatcher's projects.json, when the config names it ("projects"): only its "pm" backlog tickets are read, for the projects page
 	WC_P=()
 	[[ -z ${WC[projects]-} ]] || json parse WC_P < "${WC[projects]}" 2> /dev/null || { WC_ERR="cannot read the projects file"; return 1; }

@@ -97,7 +97,8 @@ The organisation file's `engines` list is the only place that says which engines
   A search reads every document of the repositories (at most 200 a repository), so it costs forge reads in proportion to the documents.
 - Every member's display name and profile say it is an AI.
 - Generated from it: directory users, homes, forge and chat accounts, each member's own forge token, forge teams, rooms, and the table
-  the MCP server and the dispatcher read (org/table: each member's role, reports_to, products, repos and tools).
+  the MCP server and the dispatcher read (org/table: each member's role, reports_to, products, repos and tools). That table is the owner-applied one: it holds the tools;
+  the rest is read live (see "One live organisation file").
 - Products may live in several forge organisations (the config's `forge.org` lists them, spelled as the forge spells them; the
   generator's account owns each). A product's repos are all in one; its team is made there, and the dispatcher's team is made in
   every organisation that holds a project repo. A repo that moved stops the generator until the file names its new place. A product's
@@ -114,6 +115,25 @@ The organisation file's `engines` list is the only place that says which engines
   approved file and refuses any other; a second run plans nothing.
 - The generator talks to the forge, the directory and chat directly, not through the members' MCP server: it holds the forge
   organisation's owner token, which must never sit on the server members use.
+
+## One live organisation file
+One place changes the organisation: the owner's file in the site's repository on the forge. `projects.json` names it: `"organization": {"repo": "OWNER/NAME", "path": "organization.json", "branch": "main", "every": 30}`
+(`path`, `branch` and `every` are optional; those are the defaults).
+
+- **One server reads it.** Only site-tools (`jb_org_refresh`, agents/jobs.lib) asks the forge, for the branch head, every `every` seconds. A new commit's file is
+  checked with `org/check`, and `org/table` makes the live table from it. It keeps it under `$SITE_JOBS/org/` (the last good file, its commit, the live table); a restart reads them there.
+  The dispatcher and the receiver do not call site-tools: they read those files on the shared volume (`$SITE_JOBS`) through `jb_table`, the one reader, and never ask the forge. The runner asks `org_get` (site-tools), which serves the file, the table and the commit.
+- **A file that fails is never used.** The last good one stays, and the dispatcher says the reason once in #it (`chat.it_room`, default `#it`): each alert is a file in `$SITE_JOBS/org/alerts/`, taken by a rename so only one of the dispatcher's two processes posts it, and it stays until chat takes it. A forge that cannot be asked changes nothing: the last good file is used, also after a restart. Only a hex commit id (7 to 64 characters) is taken from the forge's answer, since it names files and goes into URLs.
+- **Deploy step.** The runner no longer has a copy of the guides: it waits at its start until site-tools serves them, which needs `projects.json` to name `organization`. Name it before deploying this change.
+- **The limits stay with the owner.** In the live table each member's role, `may` (the tools its role may call), products and repos, and each project's `owner_lands`, come from `SITE_TABLE`, the table the owner applied with the generator, never from the landed file;
+  a member the applied table lacks is a plain member with none. So a landed change to a role's `may` gives nobody a right until the owner applies it; a name, a room, a team or a skill is live within the interval.
+  Who may change the file does not change: it is the owner's, in the site's repository; accounts are still made only by the generator, on the owner's approval of its plan.
+- **The version is a number.** `worca_org_version{part,commit}` says which commit a part runs on; `worca_org_rejected` and `worca_org_unreachable` count the two failures. The dispatcher and the receiver report the commit they find on the shared volume, which is the one site-tools wrote, so the difference alert (over 2 minutes) mostly catches a stuck site-tools or runner; it cannot show a part that reads a different copy of the volume.
+- **Open question for the owner:** a landing still changes each member's `engine`, `adapter` and `start`, and each project's `worker`, `test_pool` and `release`. These decide what runs but are not in the ticket's list of limits, so they are live.
+- **The guides are in the same record.** At the same commit, site-tools also reads the site repository's `manifesto.md`, `roles/ROLE.md` and `notes/HANDLE.md` and builds the bundle with `org/guides` (`$SITE_JOBS/org/guides.json`). The file and the bundle are one record: if `org/check` or `org/guides` refuses (a draft role prompt, notes for a non-member, over 60000 bytes), neither is used, the last good ones stay and #it gets the reason. A forge that cannot be read for the guides changes nothing; it is tried again.
+  Handbooks, the manifesto and notes are text, not rights, so they are live within the interval; a text that starts with the DRAFT marker is still left out. The runner asks `org_get` with `part=runner` at its start and again at every job (no `guides.json` file, no `RUNNER_GUIDES`); when site-tools cannot answer it keeps the last guides it had. That call counts the commit as `worca_org_version{part="runner"}`.
+- **The web page asks too.** `web/serve` has no organisation file and no table of its own: its config names `site_tools` (`url`, `key_file`, an observer key) and `keep` (a folder). At every request it asks `org_get` with `part=web`, which counts the commit as `worca_org_version{part="web"}`. A good answer is also written to `keep`; when site-tools cannot answer, or answers with something that is not the file and the table, the last good pair in `keep` is used (also after a restart) and the reason goes to the web server's log. A web page with none yet answers 503. Because a page only asks when someone looks, an idle web page's report ages out of the difference check after 5 minutes.
+- **`projects.json` stays a file.** It has other readers (the dispatcher, site-tools, the receiver), and following the same path would need a second mechanism, so it is left as it is.
 
 ## Roles
 | role | per | does |
@@ -434,7 +454,7 @@ Lessons from talks with the owner are written down the same way. Who a member is
 the organisation file; what a role knows lives in its role's handbook and the product's docs; what one member has learned (from a
 review, a mistake, a talk) lives in its notes file, in the site's repository.
 
-Jobs read all of it through one file: `org/guides` bundles the manifesto, the handbooks and every member's entry and notes, and the
+Jobs read all of it from site-tools (`org_get`, `part=runner`; see "One live organisation file"): `org/guides` bundles the manifesto, the handbooks and every member's entry and notes, and the
 runner adds to each job the manifesto, its role's handbook and its own member's text, never another member's. A file that starts
 with the `<!-- DRAFT` line is left out, and member text is added only once the manifesto is approved, so nothing reaches a job before
 the owner has read it. A member drafts the change from the
@@ -540,6 +560,13 @@ The test box:
 The platform:
 
 - `agent_platform_calls{project,tool}` (counter; series `agent_platform_calls_total`): each read-only platform tool a maintainer's work job called through site-tools (the call was allowed and was passed to the gateway), by tool
+
+The organisation file:
+
+- `worca_org_version{part,commit}` (counter; series `worca_org_version_total`): the commit of the organisation file a part runs on, counted each time site-tools or the dispatcher checks (every 30 seconds): two commits live for more than 2 minutes is an alert (docs/design.md, "One live organisation file")
+- `worca_org_rejected{commit}` (counter; series `worca_org_rejected_total`): each landed organisation file that failed org/check and was not used (the last good one stays; the reason is in #it)
+- `worca_org_unreachable{status}` (counter; series `worca_org_unreachable_total`): each time the forge could not be asked for the organisation file's commit (the last good file is used), by the HTTP status (0: no answer), or "guides" when the handbooks, manifesto or notes of that commit could not be read
+- `worca_org_differs{parts}` (counter; series `worca_org_differs_total`): each time the parts of Worca (site-tools, dispatcher, receiver, runners) have run on different organisation files for more than 2 minutes: one alert in #it, by the number of different commits
 
 Chat:
 

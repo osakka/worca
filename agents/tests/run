@@ -149,11 +149,24 @@ printf '%s\n' "MANIFESTO-MARK: tickets are the work." > "$T/guides/manifesto.md"
 printf '%s\n' "ADA-LESSON: quote test descriptions plainly." > "$T/notes/ada.md"
 printf '%s\n' "GRETA-LESSON: one round, all points." > "$T/notes/greta.md"
 "$HIBR" "$here/../org/guides" "$here/../org/example.json" "$T/notes" "$T/guides" > "$T/guides.json" || { echo "org/guides failed"; exit 1; }
+# the live organisation record site-tools serves (org_get): the runners ask it for these guides. The site's repository on the forge stand-in holds the same files (case 90 reads them from there).
+seed_org() {
+	mkdir -p "$T/jobs/org"
+	printf '%s\n' "$(< "$here/../org/example.json")" > "$T/jobs/org/organization.json"
+	printf '%s\n' "$(< "$T/table.json")" > "$T/jobs/org/table.json"
+	printf '%s\n' "$(< "$T/guides.json")" > "$T/jobs/org/guides.json"
+	printf '%s\n' 0000000000000000000000000000000000000000 > "$T/jobs/org/version"
+}
+seed_org
+mkdir -p "$T/forge/site-tree/roles" "$T/forge/site-tree/notes"
+for f in "$T"/guides/roles/*.md; do printf '%s\n' "$(< "$f")" > "$T/forge/site-tree/roles/${f##*/}"; done
+printf '%s\n' "$(< "$T/guides/manifesto.md")" > "$T/forge/site-tree/manifesto.md"
+for f in "$T"/notes/*.md; do printf '%s\n' "$(< "$f")" > "$T/forge/site-tree/notes/${f##*/}"; done
 runner() {
 	# runner work|review
 	local key=runner.r1 w=$T/work-r
 	[[ $1 == review ]] && { key=reviewer.v1; w=$T/work-v; }
-	RUNNER_MCP_BIN=$MCPBIN RUNNER_GUIDES=$T/guides.json RUNNER_KEY_FILE=$T/tokens/$key RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$w CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1
+	RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/$key RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$w CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1
 }
 for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 1))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && break; sleepms 200; done
 (( i < 50 )) || { echo "site-tools did not start: $(< "$T/mcp.log")"; exit 1; }
@@ -194,7 +207,7 @@ qfile() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] &
 # the decide job queued for ticket N, its member, and a key for it (as a runner would mint)
 djob() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && { json parse I < "$f"; [[ ${I["kind"]} == decide ]] && { echo "${I["member"]}"; return 0; }; }; done; return 1; }
 dkey() { local f n; for f in "$T"/jobs/queued/*.sandbox.$1.json "$T"/jobs/done/*.sandbox.$1.json; do [[ -e $f ]] && n=${f##*/}; done; mkey "$2~${n%.json}"; }
-opsrunner() { RUNNER_TIER=maintainer RUNNER_GUIDES=${GUIDES_OVERRIDE:-$T/guides.json} RUNNER_KEY_FILE=$T/tokens/runner.ops RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$T/work-o CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1; }
+opsrunner() { RUNNER_TIER=maintainer RUNNER_KEY_FILE=$T/tokens/runner.ops RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$T/work-o CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1; }
 # a transaction pushed to the receiver, as chat does: TXN-ID EVENTS-JSON [TOKEN (default: the right HS token)]; the status in PS, the answer in PB
 push() {
 	local tok=${3-}
@@ -287,7 +300,7 @@ moves() { local v; v=$(vmval "agent_ticket_moves_total{project=\"sandbox\",from=
 fdel() { local p=$1; ft := mcpc_text "$fh" file_delete "{\"path\":\"$p\"}"; fe=$MCPC_ISERR; }
 tfile() { local f; for f in "$T"/jobs/taken/*.sandbox.$1@*.json; do [[ -e $f ]] && echo "$f"; done; }
 # a runner in the background, to be sent SIGTERM
-runner_bg() { RUNNER_MCP_BIN=$MCPBIN RUNNER_GUIDES=$T/guides.json RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + ${P78:-1}))/mcp RUNNER_WORK=$T/work-r CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home RUNNER_STOP_SECONDS=${STOP78:-8} PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1 & RP=$!; }
+runner_bg() { RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + ${P78:-1}))/mcp RUNNER_WORK=$T/work-r CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home RUNNER_STOP_SECONDS=${STOP78:-8} PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1 & RP=$!; }
 srv78() {
 	SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_MATRIX_LIB=$here/../chat/matrix.lib \
 		PATH=$T/bin "$MCPBIN" serve http --tools "$here/site-tools.hibr" --listen 127.0.0.1:$((port + P78)) --tokens "$T/tokens" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/at78$$" > "$T/mcp78.log" 2>&1 &
@@ -1498,7 +1511,9 @@ printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 issue 373 '[[change]]' agent:ready owner
 dispatch
 : > "$T/calls.log"
-GUIDES_OVERRIDE=$T/guides-draft.json opsrunner
+printf '%s\n' "$(< "$T/guides-draft.json")" > "$T/jobs/org/guides.json"
+opsrunner
+printf '%s\n' "$(< "$T/guides.json")" > "$T/jobs/org/guides.json"
 check "37 a maintainer job does not start while the maintainer handbook is a draft" '[[ $(wc_lines "$T/calls.log") == 0 && $(< "$T/runner.log") == *"the maintainer handbook is not approved"* ]]'
 done_with 373
 check "37 a product runner still does" '[[ $(state 371) == closed && $(author_of 371 "<!-- agent-patch -->") == ada ]]' "$(comments 371)"
@@ -2958,6 +2973,112 @@ rm -f "$T"/jobs/chat-in/*.json
 if [[ -n $room76 ]]; then printf '%s\n' "$room76" > "$T/mx/room-agents"; fi
 copy "$T/table.keep76" "$T/table.json"; copy "$T/projects.keep76" "$T/projects.json"
 fi # sect 76
+if sect 90; then
+# ---- 90. one live organisation file (#80): the table is made from the owner's file on the site's repository; a landing never gives a right ----
+# the owner-applied table (SITE_TABLE): ada may only read, greta is not in it. The live table is made from the example organisation file at the site's branch head.
+copy "$T/projects.json" "$T/projects.keep90"
+v=$(< "$T/projects.json") f='"projects":{' r='"organization":{"repo":"o/site","every":0},"projects":{'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+printf '{"members":{"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read"]}}}\n' > "$T/table90.json"
+printf '%s\n' 'declare -gA JB_CFG' '. "$JOBSLIB"' 'jb_org_refresh || echo "no organisation named"' 'jb_table' 'echo "${JB_TB[members][ada][name]-none}|${JB_TB[members][ada][may][0]-none}|${JB_TB[members][ada][may][1]-none}|${JB_TB[members][greta][name]-none}|${JB_TB[members][greta][may][0]-none}"' > "$T/live90.hibr"
+live90() { JOBSLIB=$here/jobs.lib SITE_TABLE=$T/table90.json SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_FORGE=$forge JB_TOKEN=worker-token PATH=$T/bin "$HIBR" "$T/live90.hibr" 2>> "$T/live90.err"; }
+ex90=$(< "$here/../org/example.json")
+c1=1111111111111111111111111111111111111111 c2=2222222222222222222222222222222222222222 c3=3333333333333333333333333333333333333333 c4=4444444444444444444444444444444444444444 c6=6666666666666666666666666666666666666666
+printf '%s' "$ex90" > "$T/forge/site-file"; printf '%s\n' "$c1" > "$T/forge/site-commit"
+out90=$(live90)
+check "90 1 the live table is made from the file on the forge; each member may is the applied table's, a member it lacks has none" '[[ $out90 == "Ada Lind|ticket_read|none|Greta Holm|none" ]]' "$out90"
+check "90 1 the commit it runs on is kept and counted as a metric" '[[ $(< "$T/jobs/org/version") == "$c1" ]] && contains "$T/jobs/metrics.log" "worca_org_version{part=\"site-tools\",commit=\"$c1\"}"'
+# a landed change: a new name works at once, and a right added to the role gives nobody anything
+o='"Ada Lind"' n='"Ada Lindqvist"'
+v=${ex90/"$o"/"$n"}
+o='{ "name": "engineer", "may": ["ticket_read", "ticket_comment"]' n='{ "name": "engineer", "may": ["ticket_read", "ticket_comment", "ticket_open"]'
+v=${v/"$o"/"$n"}
+printf '%s' "$v" > "$T/forge/site-file"; printf '%s\n' "$c2" > "$T/forge/site-commit"
+out90=$(live90)
+check "90 2 a landed change of a name is live at once; a right added to a role is not (the applied table decides)" '[[ $out90 == "Ada Lindqvist|ticket_read|none|Greta Holm|none" && $(< "$T/jobs/org/version") == "$c2" ]]' "$out90"
+# the scope is a limit too: the landed file gives ada acme/shell, but the applied table has her on o/r only, and greta (not in it) is a plain member with no repo
+printf '%s\n' 'declare -gA JB_CFG' '. "$JOBSLIB"' 'jb_table' 'a=no g=no; jb_works_on ada acme/shell && a=yes; jb_works_on greta acme/shell && g=yes; jb_works_on ada o/r engineer && a+=-own; echo "$a|$g|$(jb_role ada)|$(jb_role greta)"' > "$T/scope90.hibr"
+out90=$(JOBSLIB=$here/jobs.lib SITE_TABLE=$T/table90.json SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs PATH=$T/bin "$HIBR" "$T/scope90.hibr" 2>> "$T/live90.err")
+check "90 2 a landed change of a member's repos or role gives nobody access (the applied table decides)" '[[ $out90 == "no-own|no|engineer|member" ]]' "$out90"
+# a file that fails org/check is never used: the last good stays, the reason is left for #it, once
+printf '%s' 'not json {' > "$T/forge/site-file"; printf '%s\n' "$c3" > "$T/forge/site-commit"
+out90=$(live90); live90 > /dev/null
+check "90 3 a file that fails org/check is not used: the last good one stays, with the reason left for #it" '[[ $out90 == "Ada Lindqvist|ticket_read|none|Greta Holm|none" && $(< "$T/jobs/org/version") == "$c2" && -s "$T/jobs/org/alerts/$c3" ]] && contains "$T/jobs/org/alerts/$c3" "fails org/check" && contains "$T/jobs/metrics.log" "worca_org_rejected{commit=\"333333333333\"}"' "$out90"
+# the forge cannot be reached: the last good file is used, in a new process too (a restart)
+: > "$T/forge/site-down"; printf '%s\n' "$c4" > "$T/forge/site-commit"
+out90=$(live90)
+rm -f "$T/forge/site-down"
+check "90 4 with the forge down the last good file is used (also by a process that has just started), and it is counted" '[[ $out90 == "Ada Lindqvist|ticket_read|none|Greta Holm|none" ]] && contains "$T/jobs/metrics.log" "worca_org_unreachable{status=\"503\"}"' "$out90"
+# the owner applies the new table: the right is there now
+printf '{"members":{"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]}}}\n' > "$T/table90.json"
+printf '%s' "$v" > "$T/forge/site-file"; printf '%s\n' "$c2" > "$T/forge/site-commit"
+out90=$(live90)
+check "90 5 once the owner has applied the table the member has the right" '[[ $out90 == "Ada Lindqvist|ticket_read|ticket_comment|Greta Holm|none" ]]' "$out90"
+# who lands is a limit too: a landed file that lets QA land a product does not (the applied table has no such project, so the owner lands), then the file goes back
+o='"deploys": false }' n='"deploys": false, "lands": "qa" }'
+printf '%s' "${ex90/"$o"/"$n"}" > "$T/forge/site-file"; printf '%s\n' "$c6" > "$T/forge/site-commit"
+live90 > /dev/null
+tb90=$(< "$T/jobs/org/table.json") lf90='"owner_lands":false' lt90='"owner_lands":true'
+check "90 5 a landed change that lets QA land a product gives no such right: the project stays the owner's to land" '[[ $(< "$T/jobs/org/version") == "$c6" && $tb90 == *"$lt90"* && $tb90 != *"$lf90"* ]]' "$tb90"
+printf '%s' "$v" > "$T/forge/site-file"; printf '%s\n' "$c2" > "$T/forge/site-commit"
+live90 > /dev/null
+# the guides are in the same record, read at the same commit (the site's roles/, manifesto.md and notes/)
+check "90 8 the guides come with the file, from the same commit: the manifesto and a member's notes are in them" 'contains "$T/jobs/org/guides.json" "MANIFESTO-MARK" && contains "$T/jobs/org/guides.json" "ADA-LESSON"'
+# a landed handbook that is a draft (the QA handbook is the review job prompt) is refused: the last good guides and file stay, the reason is left for #it
+qa90=$(< "$T/forge/site-tree/roles/qa.md")
+printf '%s\n' "<!-- DRAFT: not yet" "$qa90" > "$T/forge/site-tree/roles/qa.md"
+c5=5555555555555555555555555555555555555555
+printf '%s\n' "$c5" > "$T/forge/site-commit"
+out90=$(live90); live90 > /dev/null
+check "90 9 a draft handbook is refused like a file that fails org/check: the last good commit stays, with the reason left for #it" '[[ $(< "$T/jobs/org/version") == "$c2" && -s "$T/jobs/org/alerts/$c5" ]] && contains "$T/jobs/org/alerts/$c5" "qa.md is missing or a draft" && contains "$T/jobs/org/guides.json" "MANIFESTO-MARK"' "$out90"
+printf '%s\n' "$qa90" > "$T/forge/site-tree/roles/qa.md"
+printf '%s\n' "$c2" > "$T/forge/site-commit"
+# every part says its commit by its own name, and a difference that lasts more than 2 minutes is one alert for #it
+printf '%s\n' 'declare -gA JB_CFG' '. "$JOBSLIB"' 'jb_org_report dispatcher' 'jb_org_diff' > "$T/diff90.hibr"
+diff90() { JOBSLIB=$here/jobs.lib SITE_TABLE=$T/table90.json SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs PATH=$T/bin "$HIBR" "$T/diff90.hibr" 2>> "$T/live90.err"; }
+now90=${EPOCHREALTIME%.*}
+# the receiver of this run reported the seeded commit: only the parts this case names are compared
+rm -f "$T/jobs/org/parts/chat-receiver"
+printf '%s %s\n' "$now90" "$c1" > "$T/jobs/org/parts/dispatcher"
+printf '%s %s\n' "$now90" "$c2" > "$T/jobs/org/parts/site-tools"
+diff90
+check "90 6 the dispatcher reports its own commit under its own part name" 'contains "$T/jobs/metrics.log" "worca_org_version{part=\"dispatcher\",commit=\"$c2\"}"'
+printf '%s %s\n' "$now90" "$c1" > "$T/jobs/org/parts/runner"
+diff90
+check "90 7 two commits live for a moment are no alert yet, but the start of the difference is kept" '[[ -s "$T/jobs/org/differs" && ! -e "$T/jobs/org/differs.said" ]]'
+printf '%s\n' $((now90 - 200)) > "$T/jobs/org/differs"
+printf '%s %s\n' "$now90" "$c1" > "$T/jobs/org/parts/runner"
+diff90; diff90
+al90=("$T"/jobs/org/alerts/differs.*)
+check "90 7 two commits live for more than 2 minutes are one alert, with the parts and their commits" '[[ ${#al90[@]} == 1 && -s ${al90[0]} ]] && contains "${al90[0]}" "runner 111111111111" && contains "${al90[0]}" "site-tools 222222222222" && contains "$T/jobs/metrics.log" "worca_org_differs"'
+printf '%s %s\n' "$now90" "$c2" > "$T/jobs/org/parts/runner"
+diff90
+check "90 7 once the parts agree the difference is forgotten" '[[ ! -e "$T/jobs/org/differs" ]]'
+# the alert reaches #it: the dispatcher posts each alert file in the room chat.it_room names, once, and the file is gone; a post chat does not take leaves the file
+v=$(< "$T/projects.json") f='"quiet":0' r='"quiet":0,"it_room":"#it:chat.test"'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+itposts() { local r s e b n=0 id=""; [[ -e $T/mx/room-it ]] && id=$(< "$T/mx/room-it"); [[ -e $T/mx/events.tsv && -n $id ]] || { echo 0; return; }; while IFS=$'\t' read -r r s e b; do [[ $r == "$id" && $s == "@claude-worker:chat.test" && $b == *"$1"* ]] && n=$((n + 1)); done < "$T/mx/events.tsv"; echo "$n"; }
+rm -f "$T"/jobs/org/alerts/*
+printf '%s\n' "IT-ALERT-90 the organisation file at commit 3333 fails org/check" > "$T/jobs/org/alerts/$c3"
+: > "$T/mx/down"
+dispatch
+rm -f "$T/mx/down"
+check "90 10 an alert that chat does not take stays as a file, and the dispatcher says so" '[[ -s "$T/jobs/org/alerts/$c3" && $(itposts IT-ALERT-90) == 0 ]] && { contains "$T/dispatch.log" "chat: no room" || contains "$T/dispatch.log" "chat: not posted"; }'
+dispatch
+pk90=("$T"/jobs/org/posting.*)
+check "90 10 an alert file is posted in the room chat.it_room names (#it), and the file is gone" '[[ $(itposts IT-ALERT-90) == 1 && ! -e "$T/jobs/org/alerts/$c3" && ! -e ${pk90[0]} ]]' "$(< "$T/dispatch.log")"
+dispatch
+check "90 10 an alert is posted once: the next pass posts nothing more" '[[ $(itposts IT-ALERT-90) == 1 ]]'
+copy "$T/projects.keep90" "$T/projects.json"
+rm -rf "$T/jobs/org"
+seed_org
+# the dispatcher pushes the metrics (the whole-run check of the series comes after: its body must hold the probe's series too, so the probe is named for this pass; case 76 left its result)
+v=$(< "$T/projects.json"); f='"chat":{'; r='"chat":{"probe":{"room":"#agents","sender":"odin","member":"mira","every":900},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+dispatch
+copy "$T/projects.keep90" "$T/projects.json"
+
+fi # sect 90
 
 # ---- whole run: what the cases above did together (the numbers they pushed), so only a run without a filter checks it ----
 if [[ -z $filter ]]; then

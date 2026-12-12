@@ -262,6 +262,7 @@ transaction() {
 	mkdir "$TXN/$txn" 2> /dev/null || [[ -e $TXN/$txn/retry ]] || { reply 200 '{}'; return 0; }
 	# the table and the settings are read again at every request
 	jb_table
+	jb_org_report chat-receiver
 	read -r -a MEMB <<< "$(json keys JB_TB .members)"
 	mx_init "${JB_CFG["chat"]["url"]-}" "" "" 5
 	mx_ref_prune "$REF" $((REF_DAYS * 86400))

@@ -81,6 +81,20 @@ handle() {
 			elif [[ -e $ST/milestones.json ]]; then reply 200 "$(< "$ST/milestones.json")"; else reply 200 "[]"; fi ;;
 		"POST /api/v1/import/prometheus") printf '%s' "$body" > "$ST/vm.body"; reply 204 "" ;;
 		"POST /issues") printf '%s' "$body" > "$ST/ticket-posted.json"; reply 201 '{"number":900}' ;;
+			# the site's repository (o/site) with the owner's organisation file: its branch head is $ST/site-commit, the file at it $ST/site-file; the file site-down makes the forge fail (case 90)
+			"GET /api/v1/repos/o/site/branches/main") if [[ -e $ST/site-down ]]; then reply 503 '{"message":"down on purpose"}'; else reply 200 "{\"commit\":{\"id\":\"$(< "$ST/site-commit")\"}}"; fi ;;
+			"GET /api/v1/repos/o/site/raw/organization.json?ref="*) if [[ -e $ST/site-down ]]; then reply 503 '{"message":"down on purpose"}'; else reply 200 "$(< "$ST/site-file")" text/plain; fi ;;
+			# the rest of the site's repository (manifesto.md, roles/, notes/): the files under $ST/site-tree; a folder is listed as the forge lists it
+			"GET /api/v1/repos/o/site/raw/"*) f=${p#/api/v1/repos/o/site/raw/}; f=${f%%\?*}
+				if [[ -e $ST/site-down ]]; then reply 503 '{"message":"down on purpose"}'
+				elif [[ -f $ST/site-tree/$f ]]; then reply 200 "$(< "$ST/site-tree/$f")" text/plain; else reply 404 '{"message":"not found"}'; fi ;;
+			"GET /api/v1/repos/o/site/contents/"*) f=${p#/api/v1/repos/o/site/contents/}; f=${f%%\?*}
+				if [[ -e $ST/site-down ]]; then reply 503 '{"message":"down on purpose"}'
+				elif [[ -d $ST/site-tree/$f ]]; then
+					r="["
+					for k in "$ST/site-tree/$f"/*; do [[ -f $k ]] || continue; r="$r$([[ $r == "[" ]] || echo ,){\"name\":\"${k##*/}\",\"type\":\"file\"}"; done
+					reply 200 "$r]"
+				else reply 404 '{"message":"not found"}'; fi ;;
 			# another team's repo (o/other): only issues are opened there, by whoever the token is (requests.log says who)
 			"POST /api/v1/repos/o/other/issues") printf '%s' "$body" > "$ST/ticket-posted-other.json"; reply 201 '{"number":77}' ;;
 			"POST /milestones") printf '%s' "$body" > "$ST/milestone-posted.json"; reply 201 '{"id":10}' ;;

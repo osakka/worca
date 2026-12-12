@@ -3,7 +3,7 @@
 # that says, for each generated member: its role, who it reports to, the products and repos it works on, and the tools it may call (its role's "may").
 # Every member is in it, a maintainer too (chat takes its members from here); a maintainer has repos only for the products worked by a maintainer, so with none it gets no ticket work (org/plan leaves its accounts alone). The output is the same for the same file, so the generator can
 # compare it with the copy in place and write it only when it differs.
-#   org/table ORG-FILE   -> {"members":{"HANDLE":{"name":FULL NAME,"role":R,"engine":E,"adapter":A,"start":S[,"model":M][,"effort":F],"titles":[the words chat takes for the role: its title, the title plus s, its aliases],"reports_to":M,"products":[..],"repos":[..],"may":[..]}, ..},
+#   org/table ORG-FILE [APPLIED-TABLE]   (with APPLIED-TABLE, the owner-applied table, each member's role, "may", products and repos, and each project's owner_lands, are that table's for the same handle or project; a member it lacks is a "member" with none, a project it lacks is the owner's: the live table, docs/design.md "One live organisation file") -> {"members":{"HANDLE":{"name":FULL NAME,"role":R,"engine":E,"adapter":A,"start":S[,"model":M][,"effort":F],"titles":[the words chat takes for the role: its title, the title plus s, its aliases],"reports_to":M,"products":[..],"repos":[..],"may":[..]}, ..},
 #                           "projects":{"NAME":{"repo":"org/NAME","product":P,"room":"#room","owner_lands":B[,"worker":ROLE][,"test_pool":POOL][,"release":{"recipes":DIR,"package":NAME}]}, ..}}  (one line)
 # projects: one per repo of every product whose landing does not deploy (deploys: those are not the dispatcher's until a release gate
 # exists); owner_lands is true unless the product says "lands": "qa"; worker is the role that does its work jobs (the product's worked_by),
@@ -13,11 +13,12 @@
 # A member whose products are "*" works on every product.
 app worca-org-table 1.0.0
 strict
-declare -g org=${1:?usage: org/table ORG-FILE} here out="" m i j k r p h w t n prods repos may q='"' bs='\'
-declare -gA O MAY CALLS ADAPTER START
+declare -g org=${1:?usage: org/table ORG-FILE [APPLIED-TABLE]} applied=${2-} here out="" m i j k r p h w t n prods repos may q='"' bs='\'
+declare -gA O MAY CALLS ADAPTER START A
 here=${0%/*}/..
 "$here/org/check" "$org" > /dev/null 2>&1 || { echo "org/table: $org does not pass org/check" >&2; exit 1; }
 json parse O < "$org"
+[[ -z $applied ]] || json parse A < "$applied" || { echo "org/table: cannot read the applied table $applied" >&2; exit 1; }
 for ((i = 0; i < $(json len O .roles); i++)); do
 	may=""
 	for ((j = 0; j < $(json len O ".roles[$i].may"); j++)); do may+="${may:+,}\"${O[roles][$i][may][$j]}\""; done
@@ -61,7 +62,19 @@ for ((m = 0; m < $(json len O .members); m++)); do
 	w=",\"engine\":\"$t\",\"adapter\":\"${ADAPTER[$t]}\",\"start\":\"${START[$t]}\""
 	[[ -z ${O[members][$m][model]-} ]] || w+=",\"model\":\"${O[members][$m][model]}\""
 	[[ -z ${O[members][$m][effort]-} ]] || w+=",\"effort\":\"${O[members][$m][effort]}\""
-	out+="${out:+,}\"$h\":{\"name\":\"$n\",\"role\":\"$r\"$w,\"titles\":[${CALLS[$r]}],\"reports_to\":\"${O[members][$m][reports_to]}\",\"products\":[$prods],\"repos\":[$repos],\"may\":[${MAY[$r]}]}"
+	may=${MAY[$r]} t=$r
+	# the live table (agents/jobs.lib, jb_org_refresh): what decides what a member may do (its role, tools, products and repos) is never taken from the file a landing
+	# changed, only from the table the owner applied; a member that table lacks is a plain "member" with no tools, products or repos. Names, titles and the rest are live.
+	if [[ -n $applied ]]; then
+		may="" r=member prods="" repos=""
+		if [[ $(json type A ".members.$h" 2> /dev/null) == object ]]; then
+			r=${A[members][$h][role]}
+			for ((j = 0; j < $(json len A ".members.$h.may"); j++)); do may+="${may:+,}\"${A[members][$h][may][$j]}\""; done
+			for ((j = 0; j < $(json len A ".members.$h.products"); j++)); do prods+="${prods:+,}\"${A[members][$h][products][$j]}\""; done
+			for ((j = 0; j < $(json len A ".members.$h.repos"); j++)); do repos+="${repos:+,}\"${A[members][$h][repos][$j]}\""; done
+		fi
+	fi
+	out+="${out:+,}\"$h\":{\"name\":\"$n\",\"role\":\"$r\"$w,\"titles\":[${CALLS[$t]}],\"reports_to\":\"${O[members][$m][reports_to]}\",\"products\":[$prods],\"repos\":[$repos],\"may\":[$may]}"
 done
 # the dispatcher's projects
 declare -g pr=""
@@ -74,6 +87,8 @@ for ((i = 0; i < $(json len O .products); i++)); do
 	[[ ${O[products][$i][lands]-owner} == qa ]] && k=false
 	for ((j = 0; j < $(json len O ".products[$i].repos"); j++)); do
 		r=${O[products][$i][repos][$j]}
+		# who lands is a limit too: with an applied table, a project it has keeps its owner_lands, and a new one is the owner's
+		if [[ -n $applied ]]; then k=true; [[ $(json type A ".projects.${r#*/}" 2> /dev/null) == object ]] && k=${A[projects][${r#*/}][owner_lands]-true}; fi
 		pr+="${pr:+,}\"${r#*/}\":{\"repo\":\"$r\",\"product\":\"$p\",\"room\":\"${O[products][$i][room]}\",\"owner_lands\":$k$w}"
 	done
 done

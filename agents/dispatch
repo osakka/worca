@@ -1126,11 +1126,29 @@ reply_wait() {
 	json emit JB_K > "$1.tmp"
 	mv "$1.tmp" "$1"
 }
+# org_step: the live table read again (site-tools fetches the file; the dispatcher never asks the forge for it), the commit reported, a difference between parts checked (jb_org_diff), then the alerts left: one file per refused commit, said once in #it
+# (projects.json chat.it_room, default #it); a file stays until it is posted
+org_step() {
+	local f room=${JB_CFG["chat"]["it_room"]-#it} txt
+	jb_table
+	jb_org_report dispatcher
+	jb_org_diff
+	(( chat && live )) || return 0
+	[[ $room == *:* || -z ${JB_CFG["chat"]["server"]-} ]] || room+=":${JB_CFG["chat"]["server"]}"
+	for f in "$SITE_JOBS"/org/alerts/*; do
+		[[ -e $f ]] || continue
+		mx_room "$room" "${JB_CFG["chat"]["owner"]}" "${room%%:*}" "IT alerts: the organisation file, posted by the dispatcher." || { echo "  chat: no room $room (HTTP $MX_RS)"; return 0; }
+		# taken by a rename first: pass and chat_loop are two processes, and only the one that got the file posts it
+		mv "$f" "$SITE_JOBS/org/posting.$$" 2> /dev/null || continue
+		txt=$(< "$SITE_JOBS/org/posting.$$")
+		if mx_post "$MX_ROOM" "$txt"; then rm -f "$SITE_JOBS/org/posting.$$"; else echo "  chat: not posted to $room (HTTP $MX_RS)"; mv "$SITE_JOBS/org/posting.$$" "$f"; fi
+	done
+}
 pass() {
 	local proj repo n i num title body lbls nl k act who bl top hw flow
 	local -a fl
 	SC=() BO=() OWS=() LANDED=()
-	jb_table
+	org_step
 	projects
 	# which tickets have a job, taken BEFORE the tickets are listed: a job that finishes during the pass leaves a stale label, and must not get a second job
 	jb_busy_set
@@ -1371,7 +1389,7 @@ probe_gauges() {
 	fi
 	printf '%s' "$out"
 }
-chat_step() { jb_table; projects; talk; send_replies; probe_step; }
+chat_step() { org_step; projects; talk; send_replies; probe_step; }
 chat_loop() {
 	while kill -0 "$1" 2> /dev/null; do
 		chat_step
