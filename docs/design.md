@@ -165,9 +165,19 @@ handed back within its time limit plus 10 minutes, `requeue_stale` in the dispat
   runner was restarted. This is not a stop at the limit: site-tools writes `JB_RESTART_LINE` before the diff and the dispatcher does not count such a comment in `CUNFN`
   (no stuck question). It is not a try either (`attempts` is raised only by a lost job). No changed files, or a review, plan, decide or chat job: as before, only `job_release`.
 - **The time for it.** The platform's stop time is not set in this repository (no container configuration here); the runner assumes the usual 10 seconds and spends at
-  most `RUNNER_STOP_SECONDS` (default 8) on it, trying `job_done` again every second while site-tools may be restarting. When that is not enough, the job is given back
-  without the files (`job_release` with `files_lost`), as before, and site-tools says on the ticket that the work was lost: never silent. If the platform kills the
-  runner before even that is answered, nothing can be said; the next start gives the job back without a note.
+  most `RUNNER_STOP_SECONDS` (default 8) on it, trying `job_done` again every second while site-tools may be restarting.
+- **Files that could not be handed in are kept** (#117). A release restarts site-tools and the runners within a minute of each other, so this is the usual case. Before the
+  first try, `on_term` writes the `job_done` arguments (patch, text, job id, secret, `kept` 1) to `$RUNNER_KEPT/<job id>.json` (default `$HOME/kept`, mode 700). The runner's
+  `/home` is a volume, so the file survives a restart of the runners' container (the owner's text on #7); if a deployment has no volume there, IT must add one for `$HOME`.
+  When the time is up the job is given back with `job_release` and `files_kept` 1: site-tools records the job in `$SITE_JOBS/kept/` (with the runner's key and the secret)
+  and says on the ticket that the files are kept and handed in after the restart. `files_lost` is left for files that could not even be kept (the repository could not be
+  rebuilt, or the disk is full).
+- **At its next start, before it takes a job**, the runner calls `job_done` with `kept` 1 for every kept file, trying again every 2 seconds while site-tools is away. It is
+  the same `job_done` path as any unfinished patch (the one marker, the patch check, the read-back), so the dispatcher's next job on the ticket starts from it as its last
+  unfinished patch (`prev_patch`): there is no second path. A job still held by the key (killed without warning) is handed in by its taken file; a job already given back
+  is found by the kept record, and its queued copy (made without the files) is dropped so that the dispatcher rebuilds it from the ticket. If another runner already took
+  that job, it goes on, and the files are on the ticket for the job after it. A kept file whose ticket is closed, or is no longer `agent:working` (landed, blocked, in
+  review), is removed with one log line and nothing is posted. Any other answer keeps the file and the runner says so in its log at every start.
 - **site-tools away** (it restarts in the same release): the runner tries `job_release` again every 2 seconds until it is answered or the platform kills it.
 - **SIGKILL, or a runner that could not hand back**: the job stays taken. When a runner starts, before it takes any job, it calls `job_release` with no job named,
   which hands back every job its own key still holds. A runner key is one runner, so this is only ever its own earlier job.

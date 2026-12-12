@@ -490,6 +490,8 @@ fn st_platform_call() {
 	mcp_text "$t"
 }
 # ---- runner and reviewer: the job queue ----
+# the kept record of job ID (a runner restarted with files it could not hand in: job_release files_kept), or a path that does not exist
+fn st_kept(str id) { local f; for f in "$SITE_JOBS"/kept/"$id"@*.json; do [[ -e $f ]] && { echo "$f"; return 0; }; done; echo "$SITE_JOBS/kept/$id.missing"; }
 # the taken file of job ID, or a path that does not exist
 fn st_taken(str id) { local f; for f in "$SITE_JOBS"/taken/"$id"@*.json; do [[ -e $f ]] && { echo "$f"; return 0; }; done; echo "$SITE_JOBS/taken/$id.missing"; }
 # whether the job's member may do it: plan, a member whose role may mark tickets ready, on the repo; work, an engineer of it; review, its QA
@@ -683,16 +685,37 @@ mcp_arg job_done output_tokens integer --default 0 --min 0 --description "Tokens
 mcp_arg job_done redone integer --default 0 --min 0 --max 1 --description "work/committed or work/unfinished: 1 when the earlier patch no longer applied to main and the work was redone from main"
 mcp_arg job_done restarted integer --default 0 --min 0 --max 1 --description "work/unfinished: 1 when the runner was restarted (SIGTERM) and not stopped at the job's limit: it does not count as a stop at the limit"
 mcp_arg job_done model string --default "" --pattern '^[A-Za-z0-9._-]*$' --description "The model the run reported it used (empty when it reported none)"
+mcp_arg job_done kept integer --default 0 --min 0 --max 1 --description "work/unfinished: 1 when a restarted runner hands in the files it kept (#117) for a job it already gave back: they go on the ticket by the same path, unless the ticket was closed or is no longer agent:working"
 mcp_arg job_done turns integer --default 0 --min 0 --description "Turns"
 # a comment by the job's member, with its own token (the forge shows it as the author); the dispatcher's own notes and every label stay with its token
 st_say() { jb_as "${ST_JOB["member"]-}" || { jb_as_none; JB_RS=0; JB_RB=""; return 1; }; jb_comment "$@"; jb_as_none; }
 # the member's result could not be posted as the member: say so as the dispatcher and block (LABEL is the ticket's label now)
 st_unsaid() { jb_comment "$repo" "$num" "${ST_JOB["member"]-}'s $kind result could not be posted on the ticket as ${ST_JOB["member"]-} (the forge answered $JB_RS). Marking this blocked for the owner."; jb_setlabel "$repo" "$num" "$1" agent:blocked; }
 fn st_job_done() {
-	local c redo id=${MCP_ARGS["id"]} f repo num kind out=${MCP_ARGS["outcome"]} text=${MCP_ARGS["text"]-} patch=${MCP_ARGS["patch"]-} proj rounds maxr took total
+	local c redo id=${MCP_ARGS["id"]} f repo num kind out=${MCP_ARGS["outcome"]} text=${MCP_ARGS["text"]-} patch=${MCP_ARGS["patch"]-} proj rounds maxr took total kept=0 lb k nl
 	f=$(st_taken "$id")
-	st_mine "$f" || { mcp_error "job $id is not yours (wrong key or secret, or it was handed out again)"; return 0; }
+	if ! st_mine "$f"; then
+		# kept files (#117): the job was given back and may be queued or taken again; the kept record still holds this runner's key and secret
+		if [[ ${MCP_ARGS["kept"]-0} == 1 ]]; then f=$(st_kept "$id"); st_mine "$f" && kept=1; fi
+		(( kept )) || { mcp_error "job $id is not yours (wrong key or secret, or it was handed out again)"; return 0; }
+	fi
 	repo=${ST_JOB["repo"]} num=${ST_JOB["number"]} kind=${ST_JOB["kind"]} proj=${ST_JOB["project"]}
+	if (( kept )); then
+		[[ $kind:$out == work:unfinished ]] || { mcp_error "kept files are an unfinished patch of a work job"; return 0; }
+		# the ticket closed or landed meanwhile: the files are removed, one line says so
+		jb_api GET "/repos/$repo/issues/$num"
+		[[ $JB_RS == 200 ]] || { mcp_error "the forge answered $JB_RS for $repo#$num: the kept files stay"; return 0; }
+		json parse JB_J "$JB_RB"
+		lb=" "
+		nl := json len JB_J .labels
+		for ((k = 0; k < nl; k++)); do lb+="${JB_J["labels"][$k]["name"]} "; done
+		if [[ ${JB_J["state"]-} != open || $lb != *" agent:working "* ]]; then
+			rm -f "$f"
+			echo "site-tools: kept files of job $id removed: $repo#$num is closed or no longer being worked on" >&2
+			mcp_text "kept files of job $id removed: #$num is closed or no longer being worked on"
+			return 0
+		fi
+	fi
 	maxr=${JB_CFG["max_review_rounds"]-2} rounds=${ST_JOB["rounds"]-0}
 	# the four numbers a note shows (dispatch reads them back: add_tokens)
 	local tokens="${MCP_ARGS["input_tokens"]} in, ${MCP_ARGS["cache_read_input_tokens"]} cache read, ${MCP_ARGS["cache_creation_input_tokens"]} cache write, ${MCP_ARGS["output_tokens"]} out"
@@ -793,6 +816,14 @@ ${text:-done}"
 			jb_reply "$id" "${ST_JOB["room"]-}" "${ST_JOB["event"]-}" "${ST_JOB["member"]-}" "$out" "${text:-no answer}" "${ST_JOB["message"]-}" "${ST_JOB["stamp"]-}" ;;
 		*) mcp_error "outcome $out does not fit a $kind job"; return 0 ;;
 	esac
+	if (( kept )); then
+		# the job was given back and queued again without the files: its queued copy is dropped (a job another runner already took is not touched: its key,
+		# its decide mark and its taken file stay), and the dispatcher rebuilds it from the ticket, with these files as its last unfinished patch.
+		# The key was revoked by job_release, and the job did not finish: no number counts it.
+		rm -f "$f" "$SITE_JOBS/queued/$id.json"
+		mcp_text "job $id: kept files recorded on ticket #$num"
+		return 0
+	fi
 	took=${f##*@}; took=${took%.json}
 	# every number says who (member, role, team, and the model and effort the run reported); a chat job counts for its room's or member's product
 	jb_jl "$f" "${MCP_ARGS["model"]-}"
@@ -813,6 +844,7 @@ mcp_tool job_release st_job_release --description "Hand back a job you took and 
 mcp_arg job_release id string --pattern '^[0-9]+[.][a-z0-9-]+[.][0-9]+$' --description "The job id (leave out, with the secret, to hand back every job this key holds)"
 mcp_arg job_release secret string --pattern '^[0-9a-f]{32}$' --description "The job's secret, from job_next"
 mcp_arg job_release reason string --default stopped --enum stopped --description "Why: stopped (the runner was stopped)"
+mcp_arg job_release files_kept integer --default 0 --min 0 --max 1 --description "With an id: 1 when a work job's changed files could not be handed in before the runner was killed, and the runner keeps them: it hands them in at its next start with job_done kept 1; a note says so on the ticket"
 mcp_arg job_release files_lost integer --default 0 --min 0 --max 1 --description "With an id: 1 when a work job's changed files could not be handed in before the runner was killed (they are lost); a note says so on the ticket"
 # st_release_file FILE ID: the taken job in ST_JOB goes back to queued/ with its secret, taker and worker key cleared, and its member key revoked
 st_release_file() {
@@ -832,6 +864,11 @@ fn st_job_release() {
 		f=$(st_taken "$id")
 		# a job that is not held (already handed back, or lost and queued again) is not an error: the runner has nothing more to do
 		st_mine "$f" || { mcp_text "job $id is not held by you: nothing to release"; return 0; }
+		if [[ ${MCP_ARGS["files_kept"]-0} == 1 ]]; then
+			mkdir -p "$SITE_JOBS/kept"
+			json emit ST_JOB > "$SITE_JOBS/kept/${f##*/}"
+			jb_comment "${ST_JOB["repo"]}" "${ST_JOB["number"]}" "The runner was restarted and could not hand in the unfinished files of this job in the time it had (site-tools was not answering). The files are kept, and the runner hands them in after the restart, before it takes a job."
+		fi
 		st_release_file "$f" "$id"
 		# never silent: the runner could not hand in the changed files in the time it had, so the ticket says the work was lost
 		[[ ${MCP_ARGS["files_lost"]-0} == 1 ]] && jb_comment "${ST_JOB["repo"]}" "${ST_JOB["number"]}" "The runner was restarted and could not hand in the unfinished files of this job in the time it had (site-tools was not answering). That work is lost: the next job starts from the last patch on this ticket, or from main if there is none."

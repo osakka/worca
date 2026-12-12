@@ -14,7 +14,7 @@
 strict
 need sys
 need bytes
-declare -g hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind proj num title dir gd secret mins raw rc crc=0 out snap held="" cpid="" stopping=0 deadline=0 LASTTEST="" PATCH=""
+declare -g hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind proj num title dir gd secret mins raw rc crc=0 out snap held="" cpid="" kf stopping=0 deadline=0 LASTTEST="" PATCH=""
 # Claude's MCP options, as an ARRAY (hibr does not split an unquoted string into arguments)
 declare -ga MCPA
 declare -gA JOB J A G RA
@@ -26,6 +26,9 @@ url=${RUNNER_MCP_URL:?RUNNER_MCP_URL is required (the MCP server address)}
 keyf=${RUNNER_KEY_FILE:?RUNNER_KEY_FILE is not set}
 work=${RUNNER_WORK:-$HOME/work}
 mkdir -p "$work"
+# the unfinished files of a job that could not be handed in when the runner was stopped (see on_term): they must outlive the runner's container, so they are under its home
+declare -g KEPT=${RUNNER_KEPT:-$HOME/kept}
+mkdir -p -m 700 "$KEPT"
 # the guides (org/guides): the project manager's and QA's handbooks are their jobs' prompts; the manifesto and a member's notes are added
 # to every job once the owner has approved them (until then they are empty and the prompts are exactly the handbooks and the ticket)
 json parse G < "${RUNNER_GUIDES:-$here/guides.json}" 2> /dev/null || { echo "runner: cannot read the guides (${RUNNER_GUIDES:-$here/guides.json})" >&2; exit 1; }
@@ -73,6 +76,7 @@ release() {
 	json set RA .reason stopped -s
 	[[ -z ${1-} ]] || { json set RA .id "$1" -s; json set RA .secret "$secret" -s; }
 	[[ ${2-0} == 1 ]] && json set RA .files_lost 1 -n
+	[[ ${3-0} == 1 ]] && json set RA .files_kept 1 -n
 	until call job_release "$(json emit RA)" 30; do echo "runner: job_release: $out"; sleepms 2000; done
 	echo "runner: handed back ${1:-the jobs held from before}: $out"
 }
@@ -80,7 +84,7 @@ release() {
 on_term() {
 	(( stopping )) && return
 	stopping=1
-	local mr=1 lost=0 stopdl=$((${EPOCHREALTIME%.*} + ${RUNNER_STOP_SECONDS:-8} )) left
+	local mr=1 lost=0 kept=0 stopdl=$((${EPOCHREALTIME%.*} + ${RUNNER_STOP_SECONDS:-8} )) left
 	echo "runner: stopped${held:+: handing back $held}"
 	[[ -z $cpid ]] || { kill -TERM -"$cpid" 2> /dev/null; sleepms 300; kill -KILL -"$cpid" 2> /dev/null; }
 	# a work job first hands in its changed files as an unfinished patch (the same hand_back and job_done as a stop at the limit), within the time the platform
@@ -89,15 +93,21 @@ on_term() {
 	if [[ -n $held && $kind == work && -n $snap && -d $dir ]]; then
 		make_patch; mr=$?
 		if (( mr == 0 )); then
+			# kept first, on disk (the runner's home outlives the container), so that a kill during the tries loses nothing
+			build_done unfinished "the runner was restarted"$'\n\n'"What the tests last said: ${LASTTEST:-the tests were not run}" "$PATCH"
+			json set A .kept 1 -n
+			json emit A > "$KEPT/$id.json.tmp" && mv "$KEPT/$id.json.tmp" "$KEPT/$id.json" && kept=1
 			while [[ -n $held ]] && (( (left = stopdl -${EPOCHREALTIME%.*}) > 0 )); do
 				hbwait=$left
 				hand_back unfinished "the runner was restarted"$'\n\n'"What the tests last said: ${LASTTEST:-the tests were not run}" "$PATCH"
 				[[ -z $held ]] || sleepms 1000
 			done
-		fi
-		(( mr == 1 )) || lost=1
+			[[ -n $held ]] || rm -f "$KEPT/$id.json"
+			# not even kept (the disk): lost, as before
+			(( kept )) || lost=1
+		elif (( mr == 2 )); then lost=1; fi
 	fi
-	[[ -z $held ]] || release "$held" "$lost"
+	[[ -z $held ]] || release "$held" "$lost" "$kept"
 	exit 0
 }
 trap on_term TERM
@@ -176,8 +186,8 @@ why() {
 	echo "runner: $id: Claude exited $crc; stderr: ${e:0:1500}"
 	echo "runner: $id: stdout: ${o:0:500}"
 }
-hand_back() {
-	# hand_back OUTCOME TEXT PATCH: tokens and turns from J (the last Claude run)
+# build_done OUTCOME TEXT PATCH: the job_done arguments in A, tokens and turns from J (the last Claude run)
+build_done() {
 	json parse A '{}'
 	json set A .id "$id" -s
 	json set A .secret "$secret" -s
@@ -196,6 +206,10 @@ hand_back() {
 	[[ ($1 == committed || $1 == unfinished) && $REDONE == 1 ]] && json set A .redone 1 -n
 	# a work job handed in by a stopping runner (on_term): not a stop at the limit
 	[[ $1 == unfinished && $stopping == 1 ]] && json set A .restarted 1 -n
+}
+hand_back() {
+	# hand_back OUTCOME TEXT PATCH
+	build_done "$@"
 	# handed in: the job is no longer held (when the call fails, a stop or the next start hands it back)
 	if call job_done "$(json emit A)" "$hbwait"; then held=""; else echo "runner: job_done for $id: $out"; fi
 	echo "runner: $id $kind -> $1"
@@ -419,6 +433,18 @@ ${JOB["body"]-}$tb"
 	(( mr == 1 )) && { hand_back no-change "nothing to change, or it needs the owner's input"; return; }
 	hand_back committed "" "$PATCH"
 }
+# the files kept by an earlier stop are handed in first (job_done with kept 1: the job's own path, a job still held by this key included), before any job is released or taken.
+# Tried again every 2 seconds while site-tools is away. Removed once site-tools answered: handed in, or the ticket closed or moved on. Any other answer keeps them, and says so.
+for kf in "$KEPT"/*.json; do
+	[[ -f $kf ]] || continue
+	while :; do
+		call job_done "$(< "$kf")" 60 && break
+		[[ $out == "no session"* || $out == "the call did not complete"* ]] || break
+		echo "runner: kept files ${kf##*/}: site-tools is not answering: $out"; sleepms 2000
+	done
+	if [[ $out == *" recorded on ticket "* || $out == "kept files of job "*" removed: "* ]]; then rm -f "$kf"; echo "runner: kept files ${kf##*/}: $out"
+	else echo "runner: kept files ${kf##*/} stay: $out"; fi
+done
 # a job this key still holds from an earlier run (it was killed without warning, or could not hand the job back) goes back first
 release
 while true; do

@@ -2357,10 +2357,54 @@ sleepms 6000
 srv78
 for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
 alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
-check "114 site-tools away past the stop time: the job is back without the files, and the ticket says the work was lost" '[[ $alive78 == 0 && -z $(tfile 786) && -n $(qfile 786) && $(comments 786) == *"could not hand in the unfinished files"* && $(comments 786) != *"agent-unfinished"* ]]' "$(comments 786)"
+check "114 site-tools away past the stop time: the job is back, the files are kept, and the ticket says so" '[[ $alive78 == 0 && -z $(tfile 786) && -n $(qfile 786) && $(comments 786) == *"could not hand in the unfinished files"*"are kept"* && $(comments 786) != *"lost"* && $(comments 786) != *"agent-unfinished"* ]] && nonempty "$T/home/kept"' "$(comments 786)"
+# (#117) kept files: handed in at the next start, before a job is taken, each to its own ticket; a ticket closed meanwhile drops them with one log line
+keep117() {
+	issue $1 '[[sleepwrite]]' agent:ready owner
+	dispatch
+	runner_bg
+	for ((i = 0; i < 100; i++)); do [[ -n $(tfile $1) ]] && break; sleepms 200; done
+	sleepms 1500
+	kill "$S78"; wait "$S78" 2> /dev/null
+	kill -TERM "$RP"
+	sleepms 6000
+	srv78
+	for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+}
+keep117 787
+keep117 788
+done_with 788
+runner_bg
+for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+check "117 kept files: after the restart each ticket has its own unfinished files, the restart is told" '[[ $(comments 786) == *"agent-unfinished"*"the runner was restarted"*"+partial"* && $(comments 787) == *"agent-unfinished"*"+partial"* ]] && has_label 786 agent:working && has_label 787 agent:working' "$(comments 786) $(comments 787)"
+check "117 kept files of a closed ticket are removed with one log line, nothing posted" '[[ $(comments 788) != *"agent-unfinished"* ]] && contains "$T/runner.log" "runner: kept files" && ! nonempty "$T/home/kept"' "$(< "$T/runner.log")"
+dispatch
+json parse I < "$(qfile 786)"
+check "117 kept files: the job the dispatcher builds next has them as its unfinished patch" '[[ ${I["unfinished"]} == 1 && -n ${I["prev_patch"]-} && ${I["attempts"]} == 0 ]]' "${I["feedback"]-}"
+done_with 787
 kill "$S78"; wait "$S78" 2> /dev/null
 P78=1 STOP78=8
 done_with 786
+# another runner took the job again before the kept files came in: the files land as the ticket's last unfinished patch, the other run keeps its key and its taken file, and nothing counts as a finished job
+issue 789 '[[change]]' agent:ready owner
+dispatch
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" job_next '{}'
+json parse JOB "$t"
+w=${JOB["id"]}; old=${JOB["secret"]}
+t := mcpc_text "$h" job_release "{\"id\":\"$w\",\"secret\":\"$old\",\"files_kept\":1}"
+t := mcpc_text "$h" job_next '{}'
+json parse JOB "$t"
+w2=${JOB["id"]}; new=${JOB["secret"]}
+n0=$(wc_lines "$T/jobs/metrics.log")
+pj='{"id":"'$w'","secret":"'$old'","outcome":"unfinished","kept":1,"patch":"--- a/x\n+++ b/x\n@@ -0,0 +1 @@\n+kept117","text":"kept"}'
+t := mcpc_text "$h" job_done "$pj"
+n1=$(wc_lines "$T/jobs/metrics.log")
+mcpc_close "$h"
+check "117 kept files handed in while another runner holds the job: they land as the last unfinished patch" '[[ $w2 == "$w" && $new != "$old" && $(comments 789) == *"agent-unfinished"*"+kept117"* ]] && has_label 789 agent:working' "$t"
+check "117 and the other run keeps its member key and its taken file, and no job is counted as finished" '[[ -e "$T/tokens/member.ada~$w" && -n $(tfile 789) && $n0 == $n1 ]]' "$n0 $n1"
+done_with 789
+rm -f "$(tfile 789)" "$T/tokens/member.ada~$w"
 copy "$T/projects.keep78" "$T/projects.json"
 copy "$T/table.keep78" "$T/table.json"
 
