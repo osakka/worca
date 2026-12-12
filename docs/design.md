@@ -50,7 +50,8 @@ complete small organisation).
   (personality, job description) are plain text: `org/check` refuses `<`, `>`, `&` and backticks.
 
 ## Engines: the engine, model and effort of each member are settings, not code
-The organisation file's `engines` list is the only place that says which engines, models and efforts exist; `org/check` holds no list of its own.
+The organisation file's `engines` list is the only place that says which engines, models and efforts exist; `org/check` holds no list of its own. The list is optional for now
+(see "Two steps"): without it, members run Claude and their model and effort are not checked.
 ```json
 "engines": [ { "name": "claude", "adapter": "claude", "start": "claude", "key": "ANTHROPIC_API_KEY",
                "models": [ { "name": "claude-sonnet-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"] } ] } ]
@@ -147,6 +148,19 @@ sits in every room (the owner can also start any member there by name, see "Talk
 The owner also talks with staff directly: a private room with each member, rooms with a few members the owner picks, and one room
 with everyone. What a member should take from such a talk becomes a written change, never something it quietly remembers (see Memory).
 
+## Two steps: a release never fails on the settings the site runs today
+A release never fails on the settings the site runs today. The runners run the new `org/check` on the site's file at start, and a release the platform rolls back
+is marked bad and costs the running jobs their work (worca 0.2.35 and 0.2.36, #120). So a new setting in the organisation file (or `projects.json`) comes in two steps:
+1. **Accept.** A release first accepts the new setting, and a file without it keeps working as before. Nothing is required. The site then adds the setting.
+2. **Require.** A later release may require it, once the site has it.
+
+`engines` is at step 1: a file without `engines` passes `org/check` and `org/table`. Then a member's `engine` must be `claude` (or left out), and its `model` and
+`effort` are plain words, checked against no list (`org/check` keeps no list of models). With `engines`, every member's `engine`, `model` and `effort` are checked against it
+(see "Engines").
+
+The rule is kept by the dispatcher (see "Releasing Worca"): before it writes a recipe it runs the landed commit's `org/check` on the site's organisation file, given as
+`organization_file` (a path) in `projects.json`. If it fails, or the file is not given, no recipe is written and the ticket says why.
+
 ## Releasing Worca (the only release path)
 Worca ships as one package. Its recipes live in Worca's own repository, in `recipes/package/`, one file per version
 (`worca@0.2.N-1.cbs`), and the newest recipe is the template for the next. A product opts in with a `release` entry in the
@@ -154,6 +168,8 @@ organisation file: `"release": {"recipes": "recipes/package", "package": "worca"
 product without one gets no recipe.
 
 After each landing of such a project (`land()` in `agents/dispatch`, right after "landed as COMMIT"), the dispatcher:
+0. runs the landed commit's `org/check` on the site's organisation file (`organization_file` in `projects.json`, see "Two steps"); if it refuses, or the file cannot be read,
+   it stops here: nothing is published and the ticket says why;
 1. takes the next version: 0.2.N, one more than the highest recipe in the folder;
 2. fetches the forge's archive of the landed commit (`FORGE/REPO/archive/COMMIT.tar.gz`, no token, as the package source does) and
    measures its sha256;

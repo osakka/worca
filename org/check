@@ -2,7 +2,7 @@
 # org/check: checks an organisation file before anything is made from it. Prints one line per problem; exit 0 only when there are none.
 # The file is the only place a product, role or member is defined (docs/design.md), so a mistake here is a mistake everywhere: every
 # rule below has a failing example in org/tests/run.
-#   top level   exactly: owner, products, roles, members, engines
+#   top level   owner, products, roles, members, and engines (optional: a file without it passes; see "Two steps" in docs/design.md)
 #   engines     name (unique), adapter (one Worca has: a file agents/engines/ADAPTER.lib), start (the program that starts it), key (optional: the NAME of the key it
 #               uses, capital letters, digits and _; never the key), models (a non-empty list of: name, efforts (a non-empty list of words)). The only place that says
 #               which engines, models and efforts exist: a new model is a changed line here (docs/design.md, "Engines")
@@ -29,7 +29,7 @@
 app worca-org-check 1.0.0
 strict
 need sys
-declare -g file=${1:?usage: org/check FILE} here n i j k v t r p h want cov problems=0 line e m f
+declare -g file=${1:?usage: org/check FILE} HAVE_ENGINES heren i j k v t r p h want cov problems=0 line e m f
 declare -gA D TOOL SEEN EMOD EEFF ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN WORKER PORG SP POOLS
 declare -ga ROLES=(assistant product-manager architect project-manager engineer qa maintainer) TIERS=(product maintainer assistant)
 declare -ga kk=() PP=() ENGINES=() NEEDED=(product-manager architect project-manager qa engineer)
@@ -66,15 +66,19 @@ fi
 
 read -r -a k <<< "$(json keys D .)"
 for v in "${k[@]}"; do isin "$v" owner products roles members engines || bad "unknown top-level key: $v"; done
-for v in owner products roles members engines; do [[ -n $(json type D ".$v") ]] || bad "missing top-level key: $v"; done
+for v in owner products roles members; do [[ -n $(json type D ".$v") ]] || bad "missing top-level key: $v"; done
 str .owner || bad "owner must be a non-empty string (the owner's directory user)"
 for v in products roles members engines; do
+	# engines is optional: a file may lack it (a release accepts a new setting first; a later one may require it)
+	[[ $v == engines && -z $(json type D .engines) ]] && continue
 	[[ $(json type D ".$v") == array ]] || { bad "$v must be a list"; continue; }
 done
 (( problems == 0 )) || exit 1
 
-# engines: what the members' engine, model and effort are checked against
-n=$(json len D .engines)
+# engines (optional): what the members' engine, model and effort are checked against. Without it the old meaning holds: Claude, and a model and effort
+# the member names are words, not checked against any list.
+HAVE_ENGINES=0 n=0
+if [[ -n $(json type D .engines) ]]; then HAVE_ENGINES=1; n=$(json len D .engines); fi
 for ((i = 0; i < n; i++)); do
 	e=$(json get D ".engines[$i].name" 2> /dev/null)
 	if ! str ".engines[$i].name" || [[ ! $e =~ ^[a-z][a-z0-9-]{0,31}$ ]]; then bad "engine $((i + 1)): the name is lower case letters, digits and -, starting with a letter"; continue; fi
@@ -256,8 +260,24 @@ for ((i = 0; i < n; i++)); do
 	fi
 	# engine, model and effort: each is one the engines setting has, and fits the one before it
 	e=$(json get D ".members[$i].engine" 2> /dev/null)
-	if [[ $(json type D ".members[$i].engine" 2> /dev/null) != string ]] || ! isin "$e" "${ENGINES[@]}"; then bad "member $h: engine must be one of ${ENGINES[*]}"; e=""; fi
 	m=""
+	if (( ! HAVE_ENGINES )); then
+		# no engines setting: the engine is Claude (named, or left out); a model and an effort are plain words, whatever they are
+		t=$(json type D ".members[$i].engine" 2> /dev/null)
+		[[ -z $t || ( $t == string && $e == claude ) ]] || bad "member $h: engine must be claude (the file has no engines setting)"
+		t=$(json type D ".members[$i].model" 2> /dev/null)
+		if [[ -n $t ]]; then
+			m=$(json get D ".members[$i].model" 2> /dev/null)
+			[[ $t == string && $m =~ ^[A-Za-z0-9._-]+$ ]] || bad "member $h: model must be a model name (letters, digits, . _ -)"
+		fi
+		t=$(json type D ".members[$i].effort" 2> /dev/null)
+		if [[ -n $t ]]; then
+			f=$(json get D ".members[$i].effort" 2> /dev/null)
+			[[ -n $m ]] || bad "member $h: effort needs a model"
+			[[ $t == string && $f =~ ^[a-z0-9-]+$ ]] || bad "member $h: effort must be a word (lower case letters, digits, -)"
+		fi
+	else
+	if [[ $(json type D ".members[$i].engine" 2> /dev/null) != string ]] || ! isin "$e" "${ENGINES[@]}"; then bad "member $h: engine must be one of ${ENGINES[*]}"; e=""; fi
 	t=$(json type D ".members[$i].model" 2> /dev/null)
 	if [[ -n $t ]]; then
 		m=$(json get D ".members[$i].model" 2> /dev/null)
@@ -269,6 +289,7 @@ for ((i = 0; i < n; i++)); do
 		f=$(json get D ".members[$i].effort" 2> /dev/null)
 		if [[ -z $m ]]; then bad "member $h: effort needs a model of engine $e"
 		elif [[ $t != string || -z $f || ${EEFF["$e/$m"]} != *" $f "* ]]; then bad "member $h: effort must be one of${EEFF["$e/$m"]}(the efforts of model $m)"; fi
+	fi
 	fi
 	t=$(json type D ".members[$i].job_description" 2> /dev/null)
 	if [[ -n $t ]]; then

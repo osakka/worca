@@ -600,13 +600,15 @@ $(< "$LD.err")
 	note "$proj" "$proj #$num: landed on main as ${commit:0:7}  $SITE_FORGE/$repo/issues/$num"
 	release "$repo" "$num" "$commit"
 	jb_pm "$proj" > /dev/null && pm_wake "$proj" "#$num landed"
-	rm -rf "$LD" "$LD.index" "$LD.patch" "$LD.err" "$LD.ls" "$LD.old" "$LD.recipe" "$LD.tgz"
+	rm -rf "$LD" "$LD.index" "$LD.patch" "$LD.err" "$LD.ls" "$LD.old" "$LD.recipe" "$LD.tgz" "$LD.chk"
 }
 # ---- the release (docs/design.md, "Releasing Worca"): the only way a landing reaches the running site. A project whose product has a "release" entry
 # (the table: {"recipes": DIR, "package": NAME}) gets, after each landing, one more commit on main: DIR/NAME@0.2.N-1.cbs, the last recipe in DIR with
 # only the version, the commit (in the url and in the metadata), the sha256 of that commit's forge archive, and the changelog text changed. The last recipe
 # is the template, so there is no second copy of it here. It is pushed as the landing's own identity, to the same main. Nothing reads main pushes, so the
 # commit starts no plan, no deploy and no further recipe: this runs only from land(), never from a recipe commit.
+# Before anything is written, the landed commit's org/check must pass the site's organisation file (projects.json organization_file): a release that fails on
+# the site's settings would crash the runners (docs/design.md, "Two steps").
 # A failure is said on the ticket and nothing is undone: the landing stands, and the next landing writes the next version.
 # release REPO NUM COMMIT (in land(): LD is the bare clone with the landing pushed, lg works in it; proj is the project)
 rel_fail() {
@@ -614,10 +616,21 @@ rel_fail() {
 	jb_comment "$1" "$2" "Landed, but the release recipe was not written: $3. The landing stands and nothing was undone. The next landing writes the next version."
 }
 release() {
-	local repo=$1 num=$2 commit=$3 rdir pkg pre f n best=-1 ver ind l out="" nv=0 nu=0 ns=0 nc=0 nl=0 sha url path line tree blob rc
+	local repo=$1 num=$2 commit=$3 rdir pkg orgf chk pre f n best=-1 ver ind l out="" nv=0 nu=0 ns=0 nc=0 nl=0 sha url path line tree blob rc
 	rdir=${JB_CFG[projects][$proj][release][recipes]-}
 	pkg=${JB_CFG[projects][$proj][release][package]-}
 	[[ -n $rdir && -n $pkg ]] || return 0
+	# the gate (docs/design.md, "Two steps"): the new org/check, the one in the landed commit, must pass the organisation file the site runs today
+	orgf=${JB_CFG[organization_file]-}
+	if [[ -z $orgf || ! -r $orgf ]]; then rel_fail "$repo" "$num" "the site's organisation file is not given or cannot be read (organization_file in projects.json: '$orgf'), so the new org/check cannot be run on it; nothing is published"; return 0; fi
+	rm -rf "$LD.chk"; mkdir -p "$LD.chk"
+	if ! lg --work-tree="$LD.chk" checkout -q "$commit" -- . 2> "$LD.err"; then rel_fail "$repo" "$num" "the landed commit could not be unpacked to run org/check: $(< "$LD.err")"; rm -rf "$LD.chk"; return 0; fi
+	if [[ ! -x $LD.chk/org/check ]]; then rel_fail "$repo" "$num" "the landed commit has no org/check to run on the site's organisation file"; rm -rf "$LD.chk"; return 0; fi
+	if ! chk=$("$LD.chk/org/check" "$orgf" 2>&1); then
+		rel_fail "$repo" "$num" "the new org/check refuses the site's organisation file, so this release would crash the runners and is not published: $chk"
+		rm -rf "$LD.chk"; return 0
+	fi
+	rm -rf "$LD.chk"
 	pre=$rdir/$pkg@0.2.
 	# the next version: one more than the highest 0.2.N recipe in the folder (as the landing left it)
 	if ! lg ls-tree --name-only "$commit" -- "$rdir/" > "$LD.ls" 2> "$LD.err"; then rel_fail "$repo" "$num" "the recipe folder cannot be read: $(< "$LD.err")"; return 0; fi

@@ -104,8 +104,23 @@ run "$(with ',
 if [[ $rc == 0 ]]; then ok "a member with none of the profile fields passes"; else bad "a member with none of the profile fields passes" "rc=$rc $out"; fi
 
 # engines (#111): the only place that says which engines, models and efforts exist
-refuses "no engines setting" "$(with ',
-  "engines": [' ', "x": [')" "missing top-level key: engines"
+# two steps (#120): a release first accepts a new setting; a file without it keeps passing. A later release may require it.
+cut=$',\n  "engines": ['
+noeng=${ex%%"$cut"*}$'\n}'
+[[ $noeng != "$ex" && $noeng != *engines* ]] || { echo "test bug: the engines setting is not cut from the example"; exit 2; }
+run "$noeng"
+if [[ $rc == 0 && $out == "ok: 2 products, 6 roles, 6 members" ]]; then ok "a file without engines passes, as before engines existed"; else bad "a file without engines passes" "rc=$rc $out"; fi
+from='"effort": "high", "job_description": "Checks' to='"effort": "anything-at-all", "job_description": "Checks'
+[[ $noeng == *"$from"* ]] || { echo "test bug: the effort is not in the example"; exit 2; }
+run "${noeng/"$from"/"$to"}"
+if [[ $rc == 0 ]]; then ok "without engines the model and effort a member names are not checked against a list"; else bad "without engines no list of models" "rc=$rc $out"; fi
+tbl=$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/org.json" 2>&1); trc=$?
+if [[ $trc == 0 && $tbl == *'"engine":"claude","adapter":"claude","start":"claude"'* ]]; then ok "without engines the table runs Claude"; else bad "without engines the table runs Claude" "rc=$trc $tbl"; fi
+from='"engine": "claude"' to='"engine": "other"'
+refuses "without engines the engine is still Claude" "${noeng/"$from"/"$to"}" "engine must be claude"
+from='"model": "claude-haiku-5-5"' to='"model": "a b"'
+refuses "without engines a model is still a plain word" "${noeng/"$from"/"$to"}" "model must be a model name"
+refuses "engines that is not a list" "$(with '"engines": [' '"engines": {}, "spare": [')" "engines must be a list"
 refuses "an engine without models" "$(with '"models": [
         { "name": "claude-fable-5-2", "efforts": ["low", "medium", "high", "xhigh", "max"] },' '"models": [] ,"spare": [')" "engine claude: models must be a non-empty list"
 refuses "an adapter Worca does not have" "$(with '"adapter": "claude"' '"adapter": "nothing"')" "engine claude: adapter must be one Worca has"

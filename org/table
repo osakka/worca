@@ -30,7 +30,11 @@ for ((i = 0; i < $(json len O .roles); i++)); do
 		for ((j = 0; j < $(json len O ".roles[$i].aliases"); j++)); do CALLS[${O[roles][$i][name]}]+=",\"${O[roles][$i][aliases][$j]}\""; done
 	fi
 done
-for ((i = 0; i < $(json len O .engines); i++)); do
+# a file without an engines setting runs Claude, as before engines existed (docs/design.md, "Two steps")
+ADAPTER[claude]=claude START[claude]=claude
+n=0
+[[ -z $(json type O .engines) ]] || n=$(json len O .engines)
+for ((i = 0; i < n; i++)); do
 	ADAPTER[${O[engines][$i][name]}]=${O[engines][$i][adapter]}
 	START[${O[engines][$i][name]}]=${O[engines][$i][start]}
 done
@@ -53,7 +57,8 @@ for ((m = 0; m < $(json len O .members); m++)); do
 	n=${n//"$bs"/"$bs$bs"}
 	n=${n//"$q"/"$bs$q"}
 	# the member's engine as the jobs need it: its name, adapter and start from the engines setting, its model and effort when it has them (all checked words, no escaping needed)
-	w=",\"engine\":\"${O[members][$m][engine]}\",\"adapter\":\"${ADAPTER[${O[members][$m][engine]}]}\",\"start\":\"${START[${O[members][$m][engine]}]}\""
+	t=${O[members][$m][engine]-claude}
+	w=",\"engine\":\"$t\",\"adapter\":\"${ADAPTER[$t]}\",\"start\":\"${START[$t]}\""
 	[[ -z ${O[members][$m][model]-} ]] || w+=",\"model\":\"${O[members][$m][model]}\""
 	[[ -z ${O[members][$m][effort]-} ]] || w+=",\"effort\":\"${O[members][$m][effort]}\""
 	out+="${out:+,}\"$h\":{\"name\":\"$n\",\"role\":\"$r\"$w,\"titles\":[${CALLS[$r]}],\"reports_to\":\"${O[members][$m][reports_to]}\",\"products\":[$prods],\"repos\":[$repos],\"may\":[${MAY[$r]}]}"

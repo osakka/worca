@@ -2354,11 +2354,18 @@ git -C "$T/seed" fetch -q origin main
 git -C "$T/seed" reset -q --hard FETCH_HEAD
 mkdir -p "$T/seed/$rd"
 copy "$here/../recipes/package/worca@0.2.16-1.cbs" "$T/seed/$(rpath 16)"
+# the stand-in org/check of the landed commit: it refuses a site file that holds the word BREAKS (the dispatcher runs it before it writes a recipe)
+mkdir -p "$T/seed/org"
+printf '#!/usr/bin/hibr\nstrict\ns=$(< "${1:?}")\n[[ $s != *BREAKS* ]] || { echo "stand-in org/check: this file breaks the release"; exit 1; }\necho ok\n' > "$T/seed/org/check"
+fmode -s 755 "$T/seed/org/check"
+printf '{"owner":"x"}\n' > "$T/site-org.json"
 git -C "$T/seed" add .
 git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "the last recipe"
 git -C "$T/seed" push -q origin HEAD:main
 copy "$T/projects.json" "$T/projects.rel0"
 v=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":false,"release":{"recipes":"recipes/package","package":"worca"}'
+v=${v/"$f"/"$r"}
+f='"projects":{' r="\"organization_file\":\"$T/site-org.json\",\"projects\":{"
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 head0=$(git -C "$rb" rev-parse main)
 issue 610 '[[change]]' agent:ready owner
@@ -2397,6 +2404,11 @@ issue 613 '[[change]]' agent:ready owner
 rounds 1
 land3=$(git -C "$rb" rev-parse main~1)
 check "61 the next landing after a failure writes the next version" '[[ $(state 613) == closed && $(rcount) == 4 && $(released) == 3 ]] && has_values "$(recipe 19)" 0.2.19 "$land3" "$(archive_sha "$land3")"'
+printf '{"owner":"x","note":"BREAKS"}\n' > "$T/site-org.json"
+issue 615 '[[change]]' agent:ready owner
+rounds 1
+check "61 a release whose org/check fails on the site file is not published: no recipe, no count, and the ticket says why" '[[ $(state 615) == closed && $(comments 615) == *"Landed on main"* && $(comments 615) == *"not published"* && $(comments 615) == *"stand-in org/check: this file breaks the release"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 615)"
+printf '{"owner":"x"}\n' > "$T/site-org.json"
 copy "$T/projects.rel0" "$T/projects.json"
 issue 614 '[[change]]' agent:ready owner
 rounds 1
