@@ -20,10 +20,14 @@ here=${0%/*}
 json parse WC < "$conf" || { echo "web/serve: $conf is not JSON" >&2; exit 1; }
 die() { echo "web/serve: $1" >&2; exit 1; }
 for d in ~/.config/hibr/lib "$HIBR_SYSDIR/lib" "${XDG_DATA_HOME:-$HOME/.local/share}/hibr/lib"; do [[ -r $d/mcpc.hibr ]] && { . "$d/mcpc.hibr"; break; }; done
-declare -F mcpc_open > /dev/null || die "lib/mcpc not found"
-[[ -n ${WC[site_tools][url]-} ]] || die "site_tools.url is not set"
-[[ -d ${WC[keep]-} && -w ${WC[keep]-} ]] || die "keep is not a folder that can be written (${WC[keep]-unset}): the last good organisation is kept there"
-[[ -r ${WC[site_tools][key_file]-} ]] || die "cannot read the site-tools key file (${WC[site_tools][key_file]-unset})"
+# the organisation from site-tools (site_tools), or, without it, from the config's two files as before #80 (worca#129)
+if [[ -n ${WC[site_tools][url]-} ]]; then
+	declare -F mcpc_open > /dev/null || die "lib/mcpc not found"
+	[[ -d ${WC[keep]-} && -w ${WC[keep]-} ]] || die "keep is not a folder that can be written (${WC[keep]-unset}): the last good organisation is kept there"
+	[[ -r ${WC[site_tools][key_file]-} ]] || die "cannot read the site-tools key file (${WC[site_tools][key_file]-unset})"
+else
+	for d in organization table; do [[ -r ${WC[$d]-} ]] || die "without site_tools, cannot read $d (${WC[$d]-unset})"; done
+fi
 [[ -r ${WC[forge][token_file]-} ]] || die "cannot read the forge token file"
 
 # route options: every page and API route needs a login and, when set, the viewers group; --test opens them on loopback only

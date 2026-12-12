@@ -3193,7 +3193,7 @@ if sect 90; then
 # ---- 90. one live organisation file (#80): the table is made from the owner's file on the site's repository; a landing never gives a right ----
 # the owner-applied table (SITE_TABLE): ada may only read, greta is not in it. The live table is made from the example organisation file at the site's branch head.
 copy "$T/projects.json" "$T/projects.keep90"
-v=$(< "$T/projects.json") f='"projects":{' r='"organization":{"repo":"o/site","every":0},"projects":{'
+v=$(< "$T/projects.json") f='"projects":{' r='"organization":{"repo":"o/site","every":0,"guides":"."},"projects":{'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 printf '{"members":{"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read"]}}}\n' > "$T/table90.json"
 printf '%s\n' 'declare -gA JB_CFG' '. "$JOBSLIB"' 'jb_org_refresh || echo "no organisation named"' 'jb_table' 'echo "${JB_TB[members][ada][name]-none}|${JB_TB[members][ada][may][0]-none}|${JB_TB[members][ada][may][1]-none}|${JB_TB[members][greta][name]-none}|${JB_TB[members][greta][may][0]-none}"' > "$T/live90.hibr"
@@ -3249,6 +3249,18 @@ out90=$(live90); live90 > /dev/null
 check "90 9 a draft handbook is refused like a file that fails org/check: the last good commit stays, with the reason left for #it" '[[ $(< "$T/jobs/org/version") == "$c2" && -s "$T/jobs/org/alerts/$c5" ]] && contains "$T/jobs/org/alerts/$c5" "qa.md is missing or a draft" && contains "$T/jobs/org/guides.json" "MANIFESTO-MARK"' "$out90"
 printf '%s\n' "$qa90" > "$T/forge/site-tree/roles/qa.md"
 printf '%s\n' "$c2" > "$T/forge/site-commit"
+# #129: without organization.guides the handbooks and the manifesto are the package's own (as before #80), and the notes come from organization.notes
+copy "$T/projects.json" "$T/projects.g90"
+v=$(< "$T/projects.json"); f='"every":0,"guides":"."'; r='"every":0,"notes":"site/members"'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+mkdir -p "$T/forge/site-tree/site/members"; printf '%s\n' "MEMBERS-FOLDER-LESSON" > "$T/forge/site-tree/site/members/ada.md"
+c7=7777777777777777777777777777777777777777
+printf '%s\n' "$c7" > "$T/forge/site-commit"
+live90 > /dev/null
+check "129 without organization.guides the package's handbooks and manifesto are used, and the notes come from organization.notes" '[[ $(< "$T/jobs/org/version") == "$c7" ]] && contains "$T/jobs/org/guides.json" "MEMBERS-FOLDER-LESSON" && ! contains "$T/jobs/org/guides.json" "MANIFESTO-MARK" && ! contains "$T/jobs/org/guides.json" "ADA-LESSON"' "$(head -c 300 "$T/jobs/org/guides.json")"
+copy "$T/projects.g90" "$T/projects.json"; rm -rf "$T/forge/site-tree/site"
+printf '%s\n' "$c2" > "$T/forge/site-commit"
+live90 > /dev/null
 # every part says its commit by its own name, and a difference that lasts more than 2 minutes is one alert for #it
 printf '%s\n' 'declare -gA JB_CFG' '. "$JOBSLIB"' 'jb_org_report dispatcher' 'jb_org_diff' > "$T/diff90.hibr"
 diff90() { JOBSLIB=$here/jobs.lib SITE_TABLE=$T/table90.json SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs PATH=$T/bin "$HIBR" "$T/diff90.hibr" 2>> "$T/live90.err"; }

@@ -29,16 +29,26 @@ jb_table() {
 # used: the last good one stays and the reason is left in $SITE_JOBS/org/alerts for the dispatcher to say in #it. A forge that cannot be read changes nothing.
 # Kept under $SITE_JOBS/org: organization.json (the last good file), version (its commit), table.json (the live table), applied (what the table was built with),
 # checked (when the forge was last asked), rejected (the last commit that failed), alerts/.
-# The guides are in the same record: the handbooks (roles/ROLE.md), the manifesto (manifesto.md) and the members' notes (notes/HANDLE.md) of the site's repository, read at the same
-# commit as the file; org/guides builds the bundle from them (guides.json, served by org_get with part=runner). A bundle org/guides refuses is not used, like a file org/check refuses.
+# The guides are in the same record: the members' notes (HANDLE.md in projects.json organization.notes, default notes/) of the site's repository, read at the same commit as
+# the file, and the handbooks (roles/ROLE.md) and the manifesto (manifesto.md): from the folder organization.guides of the site's repository when it is set, else the Worca
+# package's own, as before #80 (worca#129). org/guides builds the bundle (guides.json, served by org_get with part=runner). A bundle org/guides refuses is not used, like a
+# file org/check refuses.
 # jb_org_guides REPO SHA ORG-FILE OUT: the bundle in OUT; 1 (the reason on stderr) when org/guides refuses, 2 when the forge could not be read
 declare -gA JB_OJ
 jb_org_guides() {
-	local repo=$1 sha=$2 t=$SITE_JOBS/org/tree.$$ dir n i name rc=0
+	local repo=$1 sha=$2 t=$SITE_JOBS/org/tree.$$ dir to n i name rc=0 gd=${JB_CFG["organization"]["guides"]-} nd=${JB_CFG["organization"]["notes"]-notes}
+	local -a dirs=("$nd:notes")
 	rm -rf "$t"; mkdir -p "$t/roles" "$t/notes"
-	jb_api GET "/repos/$repo/raw/manifesto.md?ref=$sha" || JB_RS=0
-	case $JB_RS in 200) printf '%s\n' "$JB_RB" > "$t/manifesto.md" ;; 404) ;; *) rm -rf "$t"; return 2 ;; esac
-	for dir in roles notes; do
+	# the handbooks and the manifesto: the site's folder when it names one, else the package's (org/guides' default)
+	# (the folder is a path in the repository; "." is its top)
+	if [[ -n $gd ]]; then
+		gd=${gd%/}; [[ $gd == . ]] && gd="" || gd+=/
+		jb_api GET "/repos/$repo/raw/${gd}manifesto.md?ref=$sha" || JB_RS=0
+		case $JB_RS in 200) printf '%s\n' "$JB_RB" > "$t/manifesto.md" ;; 404) ;; *) rm -rf "$t"; return 2 ;; esac
+		dirs+=("${gd}roles:roles") gd=yes
+	fi
+	for dir in "${dirs[@]}"; do
+		to=${dir##*:} dir=${dir%:*}
 		jb_api GET "/repos/$repo/contents/$dir?ref=$sha" || JB_RS=0
 		case $JB_RS in 200) ;; 404) continue ;; *) rm -rf "$t"; return 2 ;; esac
 		json parse JB_OJ "$JB_RB"
@@ -48,10 +58,11 @@ jb_org_guides() {
 			[[ ${JB_OJ[$i]["type"]-} == file && $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.md$ ]] || continue
 			jb_api GET "/repos/$repo/raw/$dir/$name?ref=$sha" || JB_RS=0
 			[[ $JB_RS == 200 ]] || { rm -rf "$t"; return 2; }
-			printf '%s\n' "$JB_RB" > "$t/$dir/$name"
+			printf '%s\n' "$JB_RB" > "$t/$to/$name"
 		done
 	done
-	"${JB_ORG_HERE}/../org/guides" "$3" "$t/notes" "$t" > "$4" || rc=1
+	if [[ -n $gd ]]; then "${JB_ORG_HERE}/../org/guides" "$3" "$t/notes" "$t" > "$4" || rc=1
+	else "${JB_ORG_HERE}/../org/guides" "$3" "$t/notes" > "$4" || rc=1; fi
 	rm -rf "$t"
 	return $rc
 }
