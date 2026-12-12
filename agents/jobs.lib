@@ -292,26 +292,40 @@ jb_api() {
 }
 # jb_issues REPO [-1] [-u LOGIN] [LABEL...]: the open tickets of REPO, every page, in JB_RB as one JSON array (the one reader of open tickets; the forge answers newest first,
 # so no order is relied on). With labels, only tickets with any of them; with -u, only those opened by LOGIN. Callers that need every ticket give neither.
+# The forge's labels= filter keeps only tickets that carry ALL the labels given, so each label is asked for on its own and the answers are merged, each
+# ticket once (worca#110 asked for all at once, and the pass then saw no ticket at all).
 # With -1 only the first page is read, and JB_MORE=1 says there are more (the pass reads one page when the backlog is short).
 # Like jb_api: the status is in JB_RS (not 200 on a failed page). At JB_PAGES_MAX pages it stops: JB_CUT=1, said in the log (stderr), as the metric
 # worca_tickets_cut, and in JB_CUT_TEXT for the member.
 declare -g JB_CUT=0 JB_CUT_TEXT="" JB_PAGES_MAX=40 JB_MORE=0
 declare -gA JB_PG
 jb_issues() {
-	local repo=$1 pg=1 first=0 n b all="" q="state=open&type=issues&limit=50" l ls=""
+	local repo=$1 pg first=0 n b all="" q="state=open&type=issues&limit=50" l qq i num seen=" "
+	local -a qs=()
 	shift
 	if [[ ${1-} == -1 ]]; then first=1; shift; fi
 	if [[ ${1-} == -u ]]; then q+="&created_by=$2"; shift 2; fi
-	for l in "$@"; do ls+="${ls:+,}${l//:/%3A}"; done
-	[[ -z $ls ]] || q+="&labels=$ls"
+	for l in "$@"; do qs+=("$q&labels=${l//:/%3A}"); done
+	(( ${#qs[@]} )) || qs=("$q")
 	JB_CUT=0 JB_CUT_TEXT="" JB_MORE=0
+	for qq in "${qs[@]}"; do
+	q=$qq pg=1
 	while :; do
 		jb_api GET "/repos/$repo/issues?$q&page=$pg"
 		[[ $JB_RS == 200 ]] || return 0   # the caller reads JB_RS, as after jb_api
 		JB_PG=(); json parse JB_PG "$JB_RB"
 		n := json len JB_PG .
-		b=${JB_RB#*\[}; b=${b%\]*}
-		[[ -z ${b//[[:space:]]/} ]] || all+="${all:+,}$b"
+		if (( ${#qs[@]} == 1 )); then
+			b=${JB_RB#*\[}; b=${b%\]*}
+			[[ -z ${b//[[:space:]]/} ]] || all+="${all:+,}$b"
+		else
+			# several labels: each ticket once, though it may carry two of them
+			for ((i = 0; i < n; i++)); do
+				num=${JB_PG[$i]["number"]-}
+				[[ -n $num && $seen != *" $num "* ]] || continue
+				seen+="$num "; all+="${all:+,}$(json get JB_PG ".[$i]")"
+			done
+		fi
 		(( n < 50 )) && break
 		if (( first )); then JB_MORE=1; break; fi
 		pg=$((pg + 1))
@@ -323,6 +337,7 @@ jb_issues() {
 			if b=$(jb_project_of "$repo"); then jb_metric worca_tickets_cut "project=$b"; fi
 			break
 		fi
+	done
 	done
 	JB_RB="[$all]"
 }
