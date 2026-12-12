@@ -346,7 +346,8 @@ ${JOB["message"]-}"
 		J=()
 		run_claude "$prompt" "${JOB["chat_max_turns"]}" mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word || { hand_back failed "stopped at the time limit of $mins minutes"; return; }
 		# a session that cannot be resumed (its files are on another runner, or gone) is replaced once by a new one, as for a room never seen
-		if json parse J "$raw" 2> /dev/null && [[ ${J["is_error"]-false} != true || $resume == 0 ]]; then break; fi
+		# an error from Claude is never an answer: after the one new session, the job fails and why puts the error in the log
+		if json parse J "$raw" 2> /dev/null && [[ ${J["is_error"]-false} != true ]]; then break; fi
 		if (( resume )); then echo "runner: $id: session $sid could not be resumed, starting a new one"; resume=0 start=first; continue; fi
 		why; J=(); hand_back failed "Claude gave no readable answer (exit $crc)"; return
 	done

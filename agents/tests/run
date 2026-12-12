@@ -2780,6 +2780,16 @@ mk89 8907 "seventh question" "claude-test-b" ""
 runner work
 read89
 check "89 10 a session that cannot be resumed is replaced by one new session, once, and the job is answered" '[[ ${#SL[@]} == 7 && ${SL[6]} == *"resumed=no"* ]] && contains "$T/runner.log" "session sess-gone could not be resumed, starting a new one"' "${SL[6]-}"
+# an error from Claude (is_error true) is never the member's answer (#115): on a resumed session one new session is tried, then the job fails and the error is in the log
+mk89 8908 "eighth question [[iserror]]" "claude-test-b" ""
+runner work
+read89
+check "89 11 an error on a resumed session: one new session is tried, then the job fails, nothing is answered, the error is in the log" '[[ ${#SL[@]} == 9 && ${SL[7]} == *"resumed=sess-"* && ${SL[8]} == *"resumed=no"* ]] && contains "$T/runner.log" ".chat.8908 chat -> failed" && ! contains "$T/runner.log" ".chat.8908 chat -> answered" && contains "$T/runner.log" "STANDIN-ERROR-TEXT"' "${SL[*]}"
+rm -f "$st89"
+mk89 8909 "ninth question [[iserror]]" "claude-test-b" ""
+runner work
+read89
+check "89 12 an error on a new session: the job fails, nothing is answered, no second try" '[[ ${#SL[@]} == 10 && ${SL[9]} == *"resumed=no"* ]] && contains "$T/runner.log" ".chat.8909 chat -> failed" && ! contains "$T/runner.log" ".chat.8909 chat -> answered"' "${SL[*]}"
 copy "$T/table.keep89" "$T/table.json"
 
 fi # sect 89

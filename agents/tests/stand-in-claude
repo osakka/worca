@@ -143,5 +143,7 @@ if [[ $prompt == *"[[cache]]"* ]]; then json parse J '{"type":"result","session_
 else json parse J '{"type":"result","session_id":"stand-in","num_turns":1,"usage":{"input_tokens":1,"output_tokens":2}}'; fi
 json set J .result "$res" -s
 [[ -z $sysp ]] || json set J .session_id "$sid" -s
+# [[iserror]] in the prompt: Claude's error answer, as Claude gives it (is_error true, the error text as the result)
+if [[ $prompt == *"[[iserror]]"* ]]; then json parse J '{"type":"result","is_error":true,"num_turns":1,"usage":{"input_tokens":1,"output_tokens":2}}'; json set J .result "STANDIN-ERROR-TEXT" -s; [[ -z $sysp ]] || json set J .session_id "$sid" -s; fi
 [[ $prompt != *"[[turns]]"* ]] || json set J .subtype error_max_turns -s
 json emit J
