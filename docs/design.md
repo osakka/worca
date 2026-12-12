@@ -125,9 +125,14 @@ One place changes the organisation: the owner's file in the site's repository on
   The dispatcher and the receiver do not call site-tools: they read those files on the shared volume (`$SITE_JOBS`) through `jb_table`, the one reader, and never ask the forge. The runner asks `org_get` (site-tools), which serves the file, the table and the commit.
 - **A file that fails is never used.** The last good one stays, and the dispatcher says the reason once in #it (`chat.it_room`, default `#it`): each alert is a file in `$SITE_JOBS/org/alerts/`, taken by a rename so only one of the dispatcher's two processes posts it, and it stays until chat takes it. A forge that cannot be asked changes nothing: the last good file is used, also after a restart. Only a hex commit id (7 to 64 characters) is taken from the forge's answer, since it names files and goes into URLs.
 - **Settings (worca#129).** `organization.notes` is the folder of the members' notes in that repository (default `notes`). `organization.guides` is the folder holding
-  `manifesto.md` and `roles/` (`.` is the top); without it the handbooks and the manifesto are the Worca package's own, as before #80. Without `organization` the runner
-  waits at its start until site-tools serves the guides, so a site names it; the web page works without `site_tools` as before #80, from its config's `organization` and
-  `table` files. A release never fails on the settings the site runs today ("Two steps").
+  `manifesto.md` and `roles/` (`.` is the top); without it the handbooks and the manifesto are the Worca package's own, as before #80.
+- **New settings (accepted first, see "Two steps").** None is required; a site without them works as before.
+  - `projects.json` `organization`: turns on the live file. Without it, `org_get` answers from the file site-tools already has (`organization_file` in `projects.json`) and the applied table
+    (`SITE_TABLE`); the runner's guides are made from that file with `org/guides` (the package's manifesto and handbooks, no members' notes), and the version is the file's sha256.
+    The readers are the same; only the source of the file differs. `search` and `document_read` read the same two files.
+  - The portal's config: `site_tools` (`url`, `key_file`) and `keep`. Without `site_tools`, the config names the two files, `organization` and `table`, and the portal reads them at every request.
+  - To turn them on: add `organization` to `projects.json` (once the owner has decided where the live file is read from and has given the dispatcher the read it needs), and `site_tools` and `keep`
+    to the portal's config. Nothing has to roll back.
 - **The limits stay with the owner.** In the live table each member's role, `may` (the tools its role may call), products and repos, and each project's `owner_lands`, come from `SITE_TABLE`, the table the owner applied with the generator, never from the landed file;
   a member the applied table lacks is a plain member with none. So a landed change to a role's `may` gives nobody a right until the owner applies it; a name, a room, a team or a skill is live within the interval.
   Who may change the file does not change: it is the owner's, in the site's repository; accounts are still made only by the generator, on the owner's approval of its plan.
@@ -191,6 +196,8 @@ is marked bad and costs the running jobs their work (worca 0.2.35 and 0.2.36, #1
 
 The rule is kept by the dispatcher (see "Releasing Worca"): before it writes a recipe it runs the landed commit's `org/check` on the site's organisation file, given as
 `organization_file` (a path) in `projects.json`. If it fails, or the file is not given, no recipe is written and the ticket says why.
+It also runs the start-up checks of the parts on the site's settings (#129): `org/guides` on that file (what the runner waits for), when `projects.json` names no `organization`, and
+`web/serve CONFIG --check` for the portal config named by `web_config` in `projects.json` (a path; left out, that check is skipped). A failure stops the release the same way.
 
 ## Releasing Worca (the only release path)
 Worca ships as one package. Its recipes live in Worca's own repository, in `recipes/package/`, one file per version
@@ -199,7 +206,7 @@ organisation file: `"release": {"recipes": "recipes/package", "package": "worca"
 product without one gets no recipe.
 
 After each landing of such a project (`land()` in `agents/dispatch`, right after "landed as COMMIT"), the dispatcher:
-0. runs the landed commit's `org/check` on the site's organisation file (`organization_file` in `projects.json`, see "Two steps"); if it refuses, or the file cannot be read,
+0. runs the landed commit's `org/check` on the site's organisation file (`organization_file` in `projects.json`, see "Two steps") and the start-up checks of the runner's guides and the portal; if one refuses, or the file cannot be read,
    it stops here: nothing is published and the ticket says why;
 1. takes the next version: 0.2.N, one more than the highest recipe in the folder;
 2. fetches the forge's archive of the landed commit (`FORGE/REPO/archive/COMMIT.tar.gz`, no token, as the package source does) and

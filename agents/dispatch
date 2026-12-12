@@ -646,7 +646,8 @@ owner_step() {
 # is the template, so there is no second copy of it here. It is pushed as the landing's own identity, to the same main. Nothing reads main pushes, so the
 # commit starts no plan, no deploy and no further recipe: this runs only from land(), never from a recipe commit.
 # Before anything is written, the landed commit's org/check must pass the site's organisation file (projects.json organization_file): a release that fails on
-# the site's settings would crash the runners (docs/design.md, "Two steps").
+# the site's settings would crash the runners (docs/design.md, "Two steps"). The runner's guides (org/guides) and the portal's --check (projects.json web_config) are run on
+# the site's settings too (#129).
 # A failure is said on the ticket and nothing is undone: the landing stands, and the next landing writes the next version.
 # release REPO NUM COMMIT (in land(): LD is the bare clone with the landing pushed, lg works in it; proj is the project)
 rel_fail() {
@@ -654,7 +655,7 @@ rel_fail() {
 	jb_comment "$1" "$2" "Landed, but the release recipe was not written: $3. The landing stands and nothing was undone. The next landing writes the next version."
 }
 release() {
-	local repo=$1 num=$2 commit=$3 rdir pkg orgf chk pre f n best=-1 ver ind l out="" nv=0 nu=0 ns=0 nc=0 nl=0 sha url path line tree blob rc
+	local repo=$1 num=$2 commit=$3 rdir pkg orgf webc chk pre f n best=-1 ver ind l out="" nv=0 nu=0 ns=0 nc=0 nl=0 sha url path line tree blob rc
 	rdir=${JB_CFG[projects][$proj][release][recipes]-}
 	pkg=${JB_CFG[projects][$proj][release][package]-}
 	[[ -n $rdir && -n $pkg ]] || return 0
@@ -666,6 +667,23 @@ release() {
 	if [[ ! -x $LD.chk/org/check ]]; then rel_fail "$repo" "$num" "the landed commit has no org/check to run on the site's organisation file"; rm -rf "$LD.chk"; return 0; fi
 	if ! chk=$("$LD.chk/org/check" "$orgf" 2>&1); then
 		rel_fail "$repo" "$num" "the new org/check refuses the site's organisation file, so this release would crash the runners and is not published: $chk"
+		rm -rf "$LD.chk"; return 0
+	fi
+	# the start-up of the parts that run the site's settings (#129): the runner waits at its start until it gets its guides, which site-tools makes with org/guides from the
+	# organisation file when projects.json names no "organization" (the live file's guides are read from the forge, which a gate cannot check); the portal's --check reads
+	# its config (projects.json web_config, a path) and the files it names. A part whose check fails stops the release, as org/check does.
+	# When "organization" is set, the guides gate is skipped: only org/check ran above on the file.
+	if [[ -z ${JB_CFG["organization"]["repo"]-} ]]; then
+		mkdir -p "$LD.chk/no-notes"
+		if [[ ! -x $LD.chk/org/guides ]] || ! chk=$("$LD.chk/org/guides" "$orgf" "$LD.chk/no-notes" 2>&1); then
+			rel_fail "$repo" "$num" "the new runner could not get its guides on the site's organisation file, so this release would leave the runners waiting and is not published: ${chk:-org/guides is missing}"
+			rm -rf "$LD.chk"; return 0
+		fi
+	fi
+	webc=${JB_CFG[web_config]-}
+	[[ -n $webc ]] || echo "release: projects.json names no web_config, so the portal's --check is not run"
+	if [[ -n $webc ]] && ! chk=$("$LD.chk/web/serve" "$webc" --check 2>&1); then
+		rel_fail "$repo" "$num" "the new web/serve --check refuses the site's portal config ($webc), so this release would crash the portal and is not published: $chk"
 		rm -rf "$LD.chk"; return 0
 	fi
 	rm -rf "$LD.chk"

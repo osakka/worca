@@ -2,7 +2,8 @@
 # web/serve: Worca's web UI and JSON API (read-only in this version), on hibr's webserve. Pages and /api routes call the same functions
 # (web/core.lib). Login is the site's directory; only the "viewers" group may look (WS["groups"]).
 #   web/serve CONFIG          (see web/core.lib for CONFIG)
-#   web/serve CONFIG --test   for the tests only: no login, and refused unless it listens on 127.0.0.1
+#   web/serve CONFIG --check  reads the config and the files it names, says ok or why not, starts nothing (exit 0 or 1)
+#   web/serve CONFIG --test  for the tests only: no login, and refused unless it listens on 127.0.0.1
 # Pages: / /chart /members /members/HANDLE /queue /projects /board /board/HANDLE /wiki /wiki/doc?repo=R&path=P /search?q=WORDS, and /api/org /chart /members /members/HANDLE /queue /projects /board /board/HANDLE /wiki /wiki/doc /search.
 # Nothing private is in web/static (webserve serves it without a login). Ticket titles are the forge's: templates use {{x}} only.
 app worca-web 0.1.0
@@ -29,6 +30,8 @@ else
 	for d in organization table; do [[ -r ${WC[$d]-} ]] || die "without site_tools, cannot read $d (${WC[$d]-unset})"; done
 fi
 [[ -r ${WC[forge][token_file]-} ]] || die "cannot read the forge token file"
+# --check: the settings are good, nothing is started (the release gate runs it, docs/design.md, "Releasing Worca")
+[[ ${2-} != --check ]] || { echo "web/serve: config ok"; exit 0; }
 
 # route options: every page and API route needs a login and, when set, the viewers group; --test opens them on loopback only
 declare -ga RO=()

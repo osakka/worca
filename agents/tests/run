@@ -100,7 +100,9 @@ git -C "$T/seed" add .
 git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m seed
 git -C "$T/seed" push -q origin HEAD:main
 printf 'worker-token\n' > "$T/forge.token"
-printf '{"forge":"%s","worker":"claude-worker","trusted_label_setters":["owner"],"max_concurrent":2,"per_project":1,"ready_label":"agent:ready","max_turns":5,"review_max_turns":5,"max_review_rounds":2,"job_minutes":%s,"chat":{"url":"http://127.0.0.1:%s","user":"claude-worker","owner":"@owner:chat.test","quiet":0},"projects":{"sandbox":{"repo":"o/r","room":"#agents:chat.test","owner_lands":false}}}\n' "$forge" 1 $((port + 7)) > "$T/projects.json"
+printf '{"forge":"%s","worker":"claude-worker","trusted_label_setters":["owner"],"max_concurrent":2,"per_project":1,"ready_label":"agent:ready","max_turns":5,"review_max_turns":5,"max_review_rounds":2,"job_minutes":%s,"chat":{"url":"http://127.0.0.1:%s","user":"claude-worker","owner":"@owner:chat.test","quiet":0},"organization_file":"%s","projects":{"sandbox":{"repo":"o/r","room":"#agents:chat.test","owner_lands":false}}}\n' "$forge" 1 $((port + 7)) "$T/org-file.json" > "$T/projects.json"
+# the organisation file this site already has (no projects.json organization, worca#129): org_get serves it with the applied table
+printf '%s\n' "$(< "$here/../org/example.json")" > "$T/org-file.json"
 # the stand-in chat server (chat/tests/stand-in-matrix) on port+7: the dispatcher posts ticket state changes into #agents as claude-worker
 mkdir -p "$T/mx"
 printf 'claude-worker\n' > "$T/mx/user"; printf 'chat-pw\n' > "$T/mx/password"; printf 'chat-pw\n' > "$T/chat.password"
@@ -941,6 +943,32 @@ h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n 
 t=""; t := mcpc_text "$h" server_status '{}'
 check "32 a runner may not call server_status (refused: no answer with a table)" '[[ $t != *'"'"'"table"'"'"'* ]]' "$t"
 mcpc_close "$h"
+# #129, the live record kept (the #80 way): org_get serves the guides of that record, with the members' notes
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" org_get '{"part":"runner"}'
+OG=(); json parse OG "$t" 2> /dev/null
+check "129 org_get part=runner with the live record: its guides, with the notes (the #80 way)" '[[ ${OG["guides"]-} == *MANIFESTO-MARK* && ${OG["guides"]-} == *ADA-LESSON* ]]' "${t:0:300}"
+mcpc_close "$h"
+# #129: no projects.json organization and no live record: org_get serves the site's organization_file and the applied table, and the runner's guides are made from that file
+rm -f "$T/jobs/org/version"
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" org_get '{"part":"runner"}'
+OG=(); json parse OG "$t" 2> /dev/null
+w := bytes sha256 -f "$T/org-file.json"
+check "129 org_get part=runner without organization: the guides made from organization_file (the package's manifesto), the version is the file's sha256" '[[ ${OG["version"]-} == "$w" && ${OG["guides"]-} == *"# How we work"* ]]' "${t:0:300}"
+t := mcpc_text "$h" org_get '{"part":"web"}'
+OG=(); json parse OG "$t" 2> /dev/null
+check "129 org_get part=web without organization: the file and the applied table" '[[ ${OG["organization"]-} == *'"'"'"owner"'"'"'* && ${OG["table"]-} == *'"'"'"ada"'"'"'* ]]' "${t:0:300}"
+mcpc_close "$h"
+# the runner itself starts on the old settings: it gets the package's guides (no notes), takes the job and the change lands
+pl0=""; [[ ! -e $T/prompts.log ]] || IFS= read -r -d "" pl0 < "$T/prompts.log"
+issue 1290 '[[change]]' agent:ready owner
+rounds 1
+IFS= read -r -d "" pl1 < "$T/prompts.log"
+pl1=${pl1:${#pl0}}
+check "129 the runner starts without projects.json organization: the job lands, and its prompt has the package's guides, not the notes" '[[ $(state 1290) == closed && $pl1 == *"# How we work"* && $pl1 != *ADA-LESSON* && $pl1 != *MANIFESTO-MARK* ]]' "${pl1:0:300}"
+done_with 1290
+seed_org
 
 fi # sect 32
 if sect 33; then
@@ -2548,6 +2576,13 @@ copy "$here/../recipes/package/worca@0.2.16-1.cbs" "$T/seed/$(rpath 16)"
 mkdir -p "$T/seed/org"
 printf '#!/usr/bin/hibr\nstrict\ns=$(< "${1:?}")\n[[ $s != *BREAKS* ]] || { echo "stand-in org/check: this file breaks the release"; exit 1; }\necho ok\n' > "$T/seed/org/check"
 fmode -s 755 "$T/seed/org/check"
+# the stand-ins of the runner's guides (org/guides) and the portal's --check (web/serve) of the landed commit: they refuse a file or a config that holds a word (#129)
+printf '#!/usr/bin/hibr\nstrict\ns=$(< "${1:?}")\n[[ $s != *NOGUIDES* ]] || { echo "stand-in org/guides: no guides for this file"; exit 1; }\necho "{}"\n' > "$T/seed/org/guides"
+fmode -s 755 "$T/seed/org/guides"
+mkdir -p "$T/seed/web"
+printf '#!/usr/bin/hibr\nstrict\n[[ ${2-} == --check ]] || exit 2\ns=$(< "${1:?}")\n[[ $s != *BREAKS* ]] || { echo "stand-in web/serve: this config breaks the portal"; exit 1; }\necho ok\n' > "$T/seed/web/serve"
+fmode -s 755 "$T/seed/web/serve"
+printf '{"organization":"x"}\n' > "$T/web-config.json"
 printf '{"owner":"x"}\n' > "$T/site-org.json"
 git -C "$T/seed" add .
 git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "the last recipe"
@@ -2555,7 +2590,7 @@ git -C "$T/seed" push -q origin HEAD:main
 copy "$T/projects.json" "$T/projects.rel0"
 v=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":false,"release":{"recipes":"recipes/package","package":"worca"}'
 v=${v/"$f"/"$r"}
-f='"projects":{' r="\"organization_file\":\"$T/site-org.json\",\"projects\":{"
+f="\"organization_file\":\"$T/org-file.json\"" r="\"organization_file\":\"$T/site-org.json\",\"web_config\":\"$T/web-config.json\""
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 head0=$(git -C "$rb" rev-parse main)
 issue 610 '[[change]]' agent:ready owner
@@ -2598,7 +2633,16 @@ printf '{"owner":"x","note":"BREAKS"}\n' > "$T/site-org.json"
 issue 615 '[[change]]' agent:ready owner
 rounds 1
 check "61 a release whose org/check fails on the site file is not published: no recipe, no count, and the ticket says why" '[[ $(state 615) == closed && $(comments 615) == *"Landed on main"* && $(comments 615) == *"not published"* && $(comments 615) == *"stand-in org/check: this file breaks the release"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 615)"
+printf '{"owner":"x","note":"NOGUIDES"}\n' > "$T/site-org.json"
+issue 616 '[[change]]' agent:ready owner
+rounds 1
+check "129 a release whose runner start-up (the guides) fails on the site file is not published: no recipe, no count, and the ticket says why" '[[ $(state 616) == closed && $(comments 616) == *"not published"* && $(comments 616) == *"stand-in org/guides: no guides for this file"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 616)"
 printf '{"owner":"x"}\n' > "$T/site-org.json"
+printf '{"organization":"BREAKS"}\n' > "$T/web-config.json"
+issue 617 '[[change]]' agent:ready owner
+rounds 1
+check "129 a release whose portal --check fails on the site config is not published: no recipe, no count, and the ticket says why" '[[ $(state 617) == closed && $(comments 617) == *"not published"* && $(comments 617) == *"stand-in web/serve: this config breaks the portal"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 617)"
+printf '{"organization":"x"}\n' > "$T/web-config.json"
 copy "$T/projects.rel0" "$T/projects.json"
 issue 614 '[[change]]' agent:ready owner
 rounds 1
