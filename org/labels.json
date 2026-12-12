@@ -6,5 +6,6 @@
   "agent:approved": { "color": "#5319e7", "description": "Approved: the dispatcher lands it." },
   "agent:changes":  { "color": "#d93f0b", "description": "QA asks for changes; back to the engineer." },
   "agent:question": { "color": "#c5def5", "description": "The engineer asked a question and waits for an answer on the ticket." },
-  "agent:blocked":  { "color": "#b60205", "description": "Needs the owner's input, or something failed." }
+  "agent:blocked":  { "color": "#b60205", "description": "Needs the owner's input, or something failed." },
+  "needs:owner":    { "color": "#e99695", "description": "The project manager says the owner must say yes before this lands: after QA approves it waits as agent:owner." }
 }

@@ -198,7 +198,7 @@ wc_member() {
 	WC_ERR="no such member"; return 1
 }
 
-# wc_queue: {"tickets":[{project, repo, number, title, state (the agent label without "agent:"), assignee, url}], "errors":[..]}
+# wc_queue: {"tickets":[{project, repo, number, title, state (the agent label without "agent:"), assignee, owner_yes ("yes" with needs:owner), url}], "errors":[..]}
 # Every open ticket carrying an agent label, on every project of the table. The title is the forge's, untrusted: the pages escape it.
 wc_queue() {
 	local p repo i n st asg out="" er=""
@@ -212,7 +212,7 @@ wc_queue() {
 			st=$(wc_state "$i")
 			[[ -n $st ]] || continue
 			asg=""; [[ $(json type WC_L ".l[$i].assignee" 2> /dev/null) == object ]] && asg=${WC_L[l][$i][assignee][login]}
-			out+="${out:+,}{\"project\":$(wc_js "$p"),\"repo\":$(wc_js "$repo"),\"number\":${WC_L[l][$i][number]},\"title\":$(wc_js "${WC_L[l][$i][title]}"),\"state\":$(wc_js "$st"),\"assignee\":$(wc_js "$asg"),\"url\":$(wc_js "${WC[forge][url]}/$repo/issues/${WC_L[l][$i][number]}")}"
+			out+="${out:+,}{\"project\":$(wc_js "$p"),\"repo\":$(wc_js "$repo"),\"number\":${WC_L[l][$i][number]},\"title\":$(wc_js "${WC_L[l][$i][title]}"),\"state\":$(wc_js "$st"),\"assignee\":$(wc_js "$asg"),\"owner_yes\":$(wc_js "$(wc_owner_yes "$i")"),\"url\":$(wc_js "${WC[forge][url]}/$repo/issues/${WC_L[l][$i][number]}")}"
 		done
 	done
 	printf '{"tickets":[%s],"errors":[%s]}' "$out" "$er"
@@ -235,6 +235,12 @@ wc_state() {
 	local j l st=""
 	for ((j = 0; j < $(json len WC_L ".l[$1].labels"); j++)); do l=${WC_L[l][$1][labels][$j][name]}; [[ $l == agent:* ]] && st=${l#agent:}; done
 	printf '%s' "$st"
+}
+# wc_owner_yes I: "yes" when issue number I of WC_L carries needs:owner (the project manager said the owner must say yes before it lands), else empty
+wc_owner_yes() {
+	local j
+	for ((j = 0; j < $(json len WC_L ".l[$1].labels"); j++)); do [[ ${WC_L[l][$1][labels][$j][name]} == needs:owner ]] && { printf yes; return 0; }; done
+	return 0
 }
 
 # wc_epoch TIMESTAMP: the seconds since 1970 of an RFC 3339 time as the forge writes it (Z or +HH:MM), in WC_EP; return 1 when it is not one
@@ -291,7 +297,7 @@ wc_board_of() {
 
 # wc_board HANDLE: the Kanban board of the team of project manager HANDLE (every product they cover; "*" is all), or return 1 (WC_ERR):
 #   {"handle", "name", "product_list", "columns":[state..],
-#    "lanes":[{name, none ("yes" for the "no epic" lane), cells:[{state, count, cards:[{number, title, url, repo, assignee, age}]}],
+#    "lanes":[{name, none ("yes" for the "no epic" lane), cells:[{state, count, cards:[{number, title, url, repo, assignee, owner_yes, age}]}],
 #              items:[..]}], "errors":[..]}
 # items is the same lane flat, for the page (its templates nest lists two deep at most): per column an item with open "yes", state and
 # count, then one item per card, then an item with close "yes".
@@ -348,7 +354,7 @@ wc_board() {
 			key="$li:$st"
 			CELL["$key#"]=$(( ${CELL["$key#"]-0} + 1 ))
 			[[ $lim == all ]] || (( ${CELL["$key#"]} <= lim )) || continue
-			CELL[$key]="${CELL[$key]-}${CELL[$key]:+,}{\"number\":${WC_L[l][$i][number]},\"title\":$(wc_js "${WC_L[l][$i][title]}"),\"url\":$(wc_js "${WC[forge][url]}/$r/issues/${WC_L[l][$i][number]}"),\"repo\":$(wc_js "$r"),\"assignee\":$(wc_js "$asg"),\"age\":$(wc_js "$age")}"
+			CELL[$key]="${CELL[$key]-}${CELL[$key]:+,}{\"number\":${WC_L[l][$i][number]},\"title\":$(wc_js "${WC_L[l][$i][title]}"),\"url\":$(wc_js "${WC[forge][url]}/$r/issues/${WC_L[l][$i][number]}"),\"repo\":$(wc_js "$r"),\"assignee\":$(wc_js "$asg"),\"owner_yes\":$(wc_js "$(wc_owner_yes "$i")"),\"age\":$(wc_js "$age")}"
 		done
 	done
 	# milestones in name order (insertion sort), then the "no milestone" lane

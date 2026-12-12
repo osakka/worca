@@ -602,6 +602,44 @@ $(< "$LD.err")
 	jb_pm "$proj" > /dev/null && pm_wake "$proj" "#$num landed"
 	rm -rf "$LD" "$LD.index" "$LD.patch" "$LD.err" "$LD.ls" "$LD.old" "$LD.recipe" "$LD.tgz" "$LD.chk"
 }
+# owner_step PROJ REPO NUM TITLE: a ticket marked needs:owner that QA approved waits as agent:owner (site-tools, job_done review:approve, which wrote the
+# <!-- agent-owner-ask --> comment). The owner is told once in chat per ask. The first word of the owner (is_owner_word: their account, or their chat
+# approval recorded by owner_word) after the ask decides: a line "NAME#NUM go" lands the ticket; anything else goes back to the engineer as a change asked for
+# (scan_comments gives it to the work job as the owner's words). Nobody else's comment counts.
+owner_step() {
+	local proj=$1 repo=$2 num=$3 title=$4 n i cb login askid="" verdict="" line low re pn pd
+	jb_api GET "/repos/$repo/issues/$num/comments?limit=100"
+	json parse CM "$JB_RB"
+	n := json len CM .
+	pn=${proj,,} pd=${JB_CFG["projects"][$proj]["product"]-$proj} pd=${pd,,}
+	re="(^|[^a-z0-9_.-])(${pn}|${pd})?#${num}[[:space:]]+go[[:space:]]*[.!]*[[:space:]]*\$"
+	for ((i = 0; i < n; i++)); do
+		cb=${CM[$i]["body"]-} login=${CM[$i]["user"]["login"]-}
+		if [[ $login == "$worker" && $cb == "<!-- agent-owner-ask -->"* ]]; then askid=${CM[$i]["id"]} verdict=""; continue; fi
+		[[ -n $askid && -z $verdict ]] && is_owner_word "$login" "$cb" || continue
+		verdict=change
+		low=${cb,,}
+		while IFS= read -r line; do [[ $line =~ $re ]] && verdict=go; done <<< "$low"
+	done
+	[[ -n $askid ]] || { echo "  $proj #$num: waits on the owner, but has no ask from the review: nothing done"; return 0; }
+	if [[ ${PMS["$proj.o$num"]-} != "$askid" ]]; then
+		PMS["$proj.o$num"]=$askid
+		jb_metric worca_owner_touch "project=$proj" reason=owner_yes
+		note "$proj" "$proj #$num needs the owner's yes before it lands: \"$title\". Read it: $SITE_FORGE/$repo/issues/$num. To say yes: ${pd}#$num go. To ask for a change: write what to change on the ticket or here."
+		echo "  $proj #$num: the owner is asked for a yes"
+	fi
+	case $verdict in
+		go)
+			scan_comments "$repo" "$num"
+			[[ -n $CPATCH && $CUNF == 0 ]] || { echo "  $proj #$num: the owner said yes, but there is no finished patch to land: waiting"; return 0; }
+			jb_comment "$repo" "$num" "The owner said yes. Landing."
+			jb_setlabel "$repo" "$num" agent:owner agent:approved
+			land "$repo" "$num" "$title" ;;
+		change)
+			echo "  $proj #$num: the owner asked for a change: back to the engineer"
+			jb_setlabel "$repo" "$num" agent:owner agent:changes ;;
+	esac
+}
 # ---- the release (docs/design.md, "Releasing Worca"): the only way a landing reaches the running site. A project whose product has a "release" entry
 # (the table: {"recipes": DIR, "package": NAME}) gets, after each landing, one more commit on main: DIR/NAME@0.2.N-1.cbs, the last recipe in DIR with
 # only the version, the commit (in the url and in the metadata), the sha256 of that commit's forge archive, and the changelog text changed. The last recipe
@@ -1119,8 +1157,9 @@ pass() {
 			if [[ $act == "${JB_CFG["ready_label"]}" ]]; then
 				# agent:ready counts from the owner, from the dispatcher itself only right after its own stale-patch note (the last comment), or from the project's project manager (a member whose role may call ticket_ready, on this repo)
 				[[ $who == "$owner" ]] || { [[ $who == "$worker" ]] && last_is_stale "$repo" "$num"; } || { [[ -n $bl ]] && jb_may "$who" ticket_ready && jb_works_on "$who" "$repo"; } || { echo "  $proj #$num: $act set by '${who:-unknown}' (not the owner or the project manager): ignored"; continue; }
-			elif [[ $act == agent:approved ]] && jb_owner_lands "$proj"; then
-				# agent:approved on a repo where only the owner lands counts only from the owner
+			elif [[ $act == agent:approved ]] && jb_owner_lands "$proj" && [[ $lbls != *" needs:owner "* ]]; then
+				# agent:approved on a repo where only the owner lands counts only from the owner. A marked ticket (needs:owner) skips this: owner_step lands it
+					# only on the owner's word, and only the owner or the dispatcher account is trusted to set agent:approved on it
 				[[ $who == "$owner" ]] || { echo "  $proj #$num: $act set by '${who:-unknown}' (not the owner): ignored"; continue; }
 			else
 				[[ $who == "$owner" || $who == "$worker" ]] || { echo "  $proj #$num: $act set by '${who:-unknown}' (not trusted): ignored"; continue; }
@@ -1130,6 +1169,7 @@ pass() {
 			case $act in
 				# unfinished work (CUNF) is never landed and never reviewed
 				agent:approved) scan_comments "$repo" "$num"; [[ -n $CPATCH && $CUNF == 0 ]] && land "$repo" "$num" "$title" ;;
+				agent:owner) owner_step "$proj" "$repo" "$num" "$title" ;;
 				agent:review) scan_comments "$repo" "$num"; [[ $CUNF == 0 ]] || { echo "  $proj #$num: the last patch is unfinished work: not reviewed"; continue; }; jb_project_busy "$proj" && continue; queue_job review "$proj" "$repo" "$num" "$title" "$(spec "$body")" "" "" "$CPATCH" "$CROUNDS" ;;
 				agent:changes) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:changes agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				agent:question) scan_comments "$repo" "$num"; [[ $CANSWERED == 1 ]] || { jb_delegates "$proj" && route_question "$proj" "$repo" "$num" "$title" "$body"; continue; }; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;

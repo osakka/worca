@@ -15,7 +15,7 @@
 <h2 class="{{#none}}n{{/none}}">{{name}}</h2>
 <div class="brow">{{#items}}{{#open}}<div class="cell"><h3>{{state}} <span class="n">{{count}}</span></h3>
 {{/open}}{{#url}}<a class="tk" href="{{url}}" title="open #{{number}} on the forge">#{{number}} {{title}}
-<span class="n"><code>{{repo}}</code> · {{#assignee}}{{assignee}}{{/assignee}}{{^assignee}}unassigned{{/assignee}} · {{age}}</span></a>
+<span class="n"><code>{{repo}}</code> · {{#assignee}}{{assignee}}{{/assignee}}{{^assignee}}unassigned{{/assignee}} · {{age}}{{#owner_yes}} · needs the owner's yes{{/owner_yes}}</span></a>
 {{/url}}{{#more}}<a class="more" href="{{href}}">{{hidden}} more: show all</a>
 {{/more}}{{#close}}</div>{{/close}}{{/items}}</div>
 </section>

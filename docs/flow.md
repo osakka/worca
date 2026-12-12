@@ -33,6 +33,17 @@ flowchart TD
 | Approve | QA, where the site says `lands: qa` (Worca does); otherwise the owner | `agent:owner` → `agent:approved` |
 | Land | the dispatcher | closed |
 
+## A ticket the owner must approve
+
+The project manager marks such a ticket with `owner_yes` in `ticket_ready` (a setting of the call, not words in the note). The ticket gets the
+label `needs:owner` (shown on the ticket, and as "needs the owner's yes" in the portal's queue and on the board cards). After QA approves it, nothing lands:
+it gets `agent:owner`, and one comment on the ticket (`<!-- agent-owner-ask -->`: what changes, a link, how to answer) and one message in
+the project's chat room tell the owner. The owner's first word after that decides (`owner_step` in `agents/dispatch`): a line `NAME#NUM go`,
+on the ticket or in chat through `owner_word`, lands it; any other word goes back to the engineer as a change asked for (`agent:changes`).
+A comment from anyone else counts for nothing. A ticket that is not marked lands as before.
+
+A page the owner can judge live is not marked: it lands first, and the next ticket changes it. There is no preview.
+
 QA blocks (CHANGES) only for behaviour that misses the ticket's acceptance, a missing or failing test for it, a security problem, or
 broken existing behaviour. Everything else is a note; on approval QA opens one follow-up ticket for the notes. The bar is
 `roles/qa.md`.

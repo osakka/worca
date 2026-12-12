@@ -1154,6 +1154,53 @@ check "93 a ticket that is not waiting on a question is refused" '[[ $MCPC_ISERR
 dispatch
 check "93 the answer starts the engineer at once, with it as feedback" 'contains "$(echo "$T"/jobs/queued/*.sandbox.938.json)" "is enough: use test.txt" && has_label 938 agent:working && ! has_label 938 agent:question' "$(comments 938)"
 done_with 938
+# ---- 119. a ticket the project manager marks owner_yes: after the review approves, nothing lands until the owner says yes; anything else the owner writes goes back to the engineer ----
+# (in this case because it needs lena, the project manager of sandbox, set up above; the plan jobs the earlier cases left are gone first)
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
+ticket 1190 '[[change]]' mallory
+ticket 1191 '[[change]]' mallory
+ticket 1192 'x' mallory
+ticket 1193 'x' mallory
+ticket 1194 'x' mallory
+call19 ticket_ready '{"number":1192,"engineer":"ada","note":"plain"}'
+check "119 ticket_ready without owner_yes: ready, no needs:owner" '[[ $MCPC_ISERR == false ]] && has_label 1192 agent:ready && ! has_label 1192 needs:owner' "$t"
+done_with 1192
+call19 ticket_ready '{"number":1193,"engineer":"ada","note":"plain","owner_yes":0}'
+check "119 ticket_ready with owner_yes 0: ready, no needs:owner" '[[ $MCPC_ISERR == false ]] && has_label 1193 agent:ready && ! has_label 1193 needs:owner' "$t"
+done_with 1193
+printf '[{"id":1,"name":"agent:ready"}]' > "$T/forge/labels"
+call19 ticket_ready '{"number":1194,"engineer":"ada","note":"text","owner_yes":1}'
+rm -f "$T/forge/labels"
+check "119 a repo without the label needs:owner: a clear error, the ticket is not started" '[[ $MCPC_ISERR == true && $t == *"has no label needs:owner"* ]] && ! has_label 1194 agent:ready && ! has_label 1194 needs:owner' "$t"
+done_with 1194
+call19 ticket_ready '{"number":1190,"engineer":"ada","note":"text","owner_yes":1}'
+check "119 ticket_ready with owner_yes 1: the ticket gets needs:owner and agent:ready, and the note says the owner must say yes" '[[ $MCPC_ISERR == false ]] && has_label 1190 needs:owner && has_label 1190 agent:ready && [[ $(comments 1190) == *"The owner must say yes before this lands."* ]]' "$t"
+dispatch
+rounds 1
+check "119 a marked ticket: the review approved, nothing landed, it waits as agent:owner with the owner's ask on the ticket" '[[ $(state 1190) == open && $(comments 1190) == *"agent-review"*"agent-owner-ask"* && $(comments 1190) != *"Landed on main"* ]] && has_label 1190 agent:owner && ! has_label 1190 agent:approved'
+dispatch
+dispatch
+told=0
+while IFS= read -r l; do [[ $l == *"sandbox #1190: the owner is asked for a yes"* ]] && told=$((told + 1)); done < "$T/dispatch.log"
+check "119 the owner is told once, however many passes follow" '[[ $told == 1 ]]' "$told"
+json parse R '{}'
+json set R .body "sandbox#1190 go" -s
+R := fetch post "$A/issues/1190/comments" -H "Authorization: token other-token" -H "Content-Type: application/json" -d "$(json emit R)" -t 10
+dispatch
+check "119 a go from anyone but the owner lands nothing" '[[ $(state 1190) == open ]] && has_label 1190 agent:owner'
+owner_says 1190 "sandbox#1190 go"
+dispatch
+check "119 the owner's go lands it and closes the ticket" '[[ $(state 1190) == closed && $(comments 1190) == *"Landed on main"* ]]'
+call19 ticket_ready '{"number":1191,"engineer":"ada","note":"text","owner_yes":1}'
+dispatch
+# the landing woke the project manager: its plan job would be taken before the work job
+for v in "$T"/jobs/queued/*.sandbox.330.json; do rm -f "$v"; done
+rounds 1
+owner_says 1191 "sandbox#1191 go back and make the text shorter"
+dispatch
+check "119 any other word of the owner goes back to the engineer: not landed, agent:changes" '[[ $(state 1191) == open ]] && has_label 1191 agent:changes && ! has_label 1191 agent:owner'
+done_with 1191
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
 rm -f "$T/tokens/member.lena~1700000000.sandbox.330"
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 for v in 330 331 333; do done_with $v; done

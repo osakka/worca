@@ -26,7 +26,7 @@ PATH=/nonexistent "$HIBR" "$here/../org/table" "$T/org.json" > "$T/table.json"
 printf 'read-token\n' > "$T/read.token"
 # a hostile title on an open ticket of acme/shell, an unlabelled ticket that must not show, a ready one, two closed ones (the newer one with a
 # hostile title; the older one still carries a label and must not show in the queue), and a project whose forge fails
-printf '[{"number":4,"title":"<script>alert(1)</script> & \\"quotes\\"","state":"open","labels":[{"name":"bug"},{"name":"agent:review"}],"assignee":{"login":"ada"}},{"number":5,"title":"not ours","labels":[{"name":"bug"}],"assignee":null},{"number":6,"title":"next up","state":"open","labels":[{"name":"agent:ready"}],"assignee":null},{"number":8,"title":"<i>cooking</i> now","state":"open","labels":[{"name":"agent:working"}],"assignee":{"login":"ada"}}]' > "$T/forge/acme_shell.open.json"
+printf '[{"number":4,"title":"<script>alert(1)</script> & \\"quotes\\"","state":"open","labels":[{"name":"bug"},{"name":"agent:review"}],"assignee":{"login":"ada"}},{"number":5,"title":"not ours","labels":[{"name":"bug"}],"assignee":null},{"number":6,"title":"next up","state":"open","labels":[{"name":"needs:owner"},{"name":"agent:ready"}],"assignee":null},{"number":8,"title":"<i>cooking</i> now","state":"open","labels":[{"name":"agent:working"}],"assignee":{"login":"ada"}}]' > "$T/forge/acme_shell.open.json"
 printf '[{"number":3,"title":"<b>landed</b> & \\"done\\"","state":"closed","closed_at":"2026-12-01T10:00:00Z","labels":[]},{"number":2,"title":"landed long ago","state":"closed","closed_at":"2026-11-20T09:00:00Z","labels":[{"name":"agent:ready"}]}]' > "$T/forge/acme_shell.closed.json"
 printf 'BROKEN' > "$T/forge/acme_shell-apps.json"
 printf '{"pm":{"shell":{"backlog":7}}}\n' > "$T/projects.json"
@@ -69,7 +69,9 @@ ok "2 an unknown or malformed handle is 404, never looked up as a path"
 # ---- 3. the queue: only agent tickets, the forge's text escaped ----
 get /api/queue
 check "3 /api/queue: the labelled ticket with its state and assignee, not the unlabelled one; the failing project named" '[[ $s == 200 && $b == *'"'"'"number":4'"'"'* && $b == *'"'"'"state":"review"'"'"'* && $b == *'"'"'"assignee":"ada"'"'"'* && $b != *"not ours"* && $b == *"acme/shell-apps: the forge answered 500"* ]]' "$s $b"
+check "119 /api/queue: a ticket marked needs:owner says so, one that is not does not" '[[ $b == *'"'"'"number":6,"title":"next up","state":"ready","assignee":"","owner_yes":"yes"'"'"'* && $b == *'"'"'"state":"review","assignee":"ada","owner_yes":""'"'"'* ]]' "$b"
 get /queue
+check "119 the queue page shows the mark in words" '[[ $b == *"needs the owner&#39;s yes"* || $b == *"needs the owner'"'"'s yes"* ]]' "$b"
 check "3 the queue page escapes the forge's title (no markup from a ticket reaches the page)" '[[ $s == 200 && $b != *"<script>alert"* && $b == *"&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot;"* ]]' "$s"
 check "3 the ticket links to the forge, built from the configured forge and the table's repo, never from ticket text" '[[ $b == *'"'"'href="http://127.0.0.1:'"'"'$((port + 1))'"'"'/acme/shell/issues/4"'"'"'* ]]'
 
@@ -159,7 +161,7 @@ printf '%s\n' "$v" > "$T/org.json"
 now=$EPOCHREALTIME; now=${now%.*}
 ago() { TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' $((now - $1 * 86400)); }
 # acme/shell: #4 review in v1 (hostile title), #5 no label and no milestone, #6 ready in v1, #3 closed 3 days ago in v1, #2 closed 20 days ago in v1
-printf '[{"number":4,"title":"<script>alert(1)</script> & \\"quotes\\"","state":"open","updated_at":"%s","labels":[{"name":"bug"},{"name":"agent:review"}],"assignee":{"login":"ada"},"milestone":{"title":"v1"}},{"number":5,"title":"plain backlog","state":"open","updated_at":"%s","labels":[],"assignee":null,"milestone":null},{"number":6,"title":"next up","state":"open","updated_at":"%s","labels":[{"name":"agent:ready"}],"assignee":null,"milestone":{"title":"v1"}}]' "$(ago 2)" "$(ago 1)" "$(ago 0)" > "$T/forge/acme_shell.open.json"
+printf '[{"number":4,"title":"<script>alert(1)</script> & \\"quotes\\"","state":"open","updated_at":"%s","labels":[{"name":"bug"},{"name":"agent:review"}],"assignee":{"login":"ada"},"milestone":{"title":"v1"}},{"number":5,"title":"plain backlog","state":"open","updated_at":"%s","labels":[],"assignee":null,"milestone":null},{"number":6,"title":"next up","state":"open","updated_at":"%s","labels":[{"name":"needs:owner"},{"name":"agent:ready"}],"assignee":null,"milestone":{"title":"v1"}}]' "$(ago 2)" "$(ago 1)" "$(ago 0)" > "$T/forge/acme_shell.open.json"
 printf '[{"number":3,"title":"landed","state":"closed","closed_at":"%s","updated_at":"%s","labels":[],"milestone":{"title":"v1"}},{"number":2,"title":"landed long ago","state":"closed","closed_at":"%s","labels":[],"milestone":{"title":"v1"}}]' "$(ago 3)" "$(ago 3)" "$(ago 20)" > "$T/forge/acme_shell.closed.json"
 # the board reads each repository once, state=all: the open and the closed tickets above in one answer
 v=$(< "$T/forge/acme_shell.open.json"); k=$(< "$T/forge/acme_shell.closed.json"); printf '%s,%s\n' "${v%]}" "${k#[}" > "$T/forge/acme_shell.all.json"
@@ -175,6 +177,7 @@ check "15 a ticket in a milestone sits in that lane and the right column (review
 check "15 a ticket without a milestone sits in no milestone, in backlog when it has no agent label" '[[ ${B[lanes][2][cells][0][cards][0][number]} == 5 && $(json len B .lanes.2.cells.0.cards) == 1 ]]' "$b"
 check "15 a ticket closed more than 14 days ago is left out" '[[ $b != *"landed long ago"* && $(json len B .lanes.1.cells.8.cards) == 1 ]]' "$b"
 check "15 the card: assignee, age in its state, a link built from the configured forge" '[[ ${B[lanes][1][cells][3][cards][0][assignee]} == ada && ${B[lanes][1][cells][3][cards][0][age]} == 2d && ${B[lanes][2][cells][0][cards][0][age]} == 1d && ${B[lanes][1][cells][3][cards][0][url]} == "http://127.0.0.1:$((port + 1))/acme/shell/issues/4" ]]' "$b"
+check "119 the board card of a ticket marked needs:owner says so, another card does not" '[[ ${B[lanes][1][cells][1][cards][0][owner_yes]} == yes && -z ${B[lanes][1][cells][3][cards][0][owner_yes]} ]]' "$b"
 check "15 an unreadable repository is named; the board is still 200" '[[ $s == 200 && $(json len B .errors) == 1 && ${B[errors][0]} == "acme/shell-apps: the forge answered 500" ]]' "$s $b"
 n=0; k=0; z=0; while read -r v; do
 	[[ $v == "/api/v1/repos/acme/shell/issues?"* ]] && n=$((n + 1))

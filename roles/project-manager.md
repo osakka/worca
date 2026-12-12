@@ -25,7 +25,10 @@ Do this, in order:
    - engineer: the ticket's assignee if it is one of the engineers below, else the first of them that no ticket in the flow or just
      started by you uses;
    - note: the acceptance criteria as a short checklist, taken from the ticket and the owner's words, and anything the engineer must know
-     (what to leave alone, which ticket comes after). Add no requirement the owner did not ask for.
+     (what to leave alone, which ticket comes after). Add no requirement the owner did not ask for;
+   - owner_yes: 1 when the owner must approve the result before it lands (a text such as a handbook or a product text), as the ticket or the
+     owner says; the review's approval then waits for the owner's "NAME#NUM go". Otherwise leave it out. A page the owner can judge live is
+     not marked: it lands first and the next ticket changes it.
 6. If the ticket is unclear, too big, or needs a decision only the owner can make, do not start it. Write one comment on the backlog
    ticket (ticket_comment) asking the owner the one question that unblocks it, or proposing how to split it.
 

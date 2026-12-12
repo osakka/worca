@@ -8,8 +8,8 @@ need sys
 need bytes
 declare -g PORT=$1 ST=${FORGE_STATE:?}
 declare -gA I L T Q M
-LABELS='[{"id":1,"name":"agent:ready"},{"id":2,"name":"agent:working"},{"id":3,"name":"agent:review"},{"id":4,"name":"agent:approved"},{"id":5,"name":"agent:changes"},{"id":6,"name":"agent:blocked"},{"id":7,"name":"agent:question"},{"id":8,"name":"agent:owner"}]'
-labelname() { case $1 in 1) echo agent:ready ;; 2) echo agent:working ;; 3) echo agent:review ;; 4) echo agent:approved ;; 5) echo agent:changes ;; 6) echo agent:blocked ;; 7) echo agent:question ;; 8) echo agent:owner ;; esac; }
+LABELS='[{"id":1,"name":"agent:ready"},{"id":2,"name":"agent:working"},{"id":3,"name":"agent:review"},{"id":4,"name":"agent:approved"},{"id":5,"name":"agent:changes"},{"id":6,"name":"agent:blocked"},{"id":7,"name":"agent:question"},{"id":8,"name":"agent:owner"},{"id":9,"name":"needs:owner"}]'
+labelname() { case $1 in 1) echo agent:ready ;; 2) echo agent:working ;; 3) echo agent:review ;; 4) echo agent:approved ;; 5) echo agent:changes ;; 6) echo agent:blocked ;; 7) echo agent:question ;; 8) echo agent:owner ;; 9) echo needs:owner ;; esac; }
 who() { case $1 in *owner-token*) echo owner ;; *worker-token*) echo claude-worker ;; *member-token-*) echo "${1##*member-token-}" ;; *) echo mallory ;; esac; }
 reply() {
 	# reply STATUS BODY [TYPE]
@@ -110,7 +110,8 @@ handle() {
 				for ((k = 0; k < cnt; k++)); do [[ ${M[$k]["id"]} == "$id" ]] && { r=$(json get M .[$k]); reply 200 "$r"; return 0; }; done
 			done
 			reply 404 "{\"message\":\"no comment $id\"}" ;;
-		"GET /labels"*) reply 200 "$LABELS" ;;
+		# a test can give the repo other labels: $ST/labels holds the JSON list
+		"GET /labels"*) if [[ -e $ST/labels ]]; then reply 200 "$(< "$ST/labels")"; else reply 200 "$LABELS"; fi ;;
 		"DELETE /issues/"*"/labels/"*) n=${p#/issues/}; n=${n%%/*}; setlabel "$n" "$(labelname "${p##*/}")" del "$user"; reply 204 "" ;;
 		"POST /issues/"*"/labels") n=${p#/issues/}; n=${n%%/*}; json parse Q "$body"; setlabel "$n" "$(labelname "${Q["labels"][0]}")" add "$user"; reply 200 "[]" ;;
 		"PATCH /issues/"*)

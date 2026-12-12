@@ -50,7 +50,7 @@ fp() { local l=${out##*$'\n'}; [[ $l == "fingerprint"$'\t'* ]] && echo "${l#*$'\
 gen plan
 n=0; while IFS= read -r line; do n=$((n + 1)); done <<< "$out"
 declare -g fp1; fp1=$(fp)
-check "1 plan: everything from nothing (63 actions: users, teams, the dispatcher's team, 16 labels, the room and its invites, the table, the server check last; users first), then its fingerprint" '[[ $rc == 0 && $n == 64 && $out == *$'"'"'\nserver-table\t'"'"'*$'"'"'\nfingerprint'"'"'* && ${#fp1} == 64 && ${out%%$'"'"'\n'"'"'*} == "user-create	ada	Ada Lind (AI)	staff,worca" ]]' "rc=$rc n=$n ${out:0:300}"
+check "1 plan: everything from nothing (65 actions: users, teams, the dispatcher's team, 18 labels, the room and its invites, the table, the server check last; users first), then its fingerprint" '[[ $rc == 0 && $n == 66 && $out == *$'"'"'\nserver-table\t'"'"'*$'"'"'\nfingerprint'"'"'* && ${#fp1} == 64 && ${out%%$'"'"'\n'"'"'*} == "user-create	ada	Ada Lind (AI)	staff,worca" ]]' "rc=$rc n=$n ${out:0:300}"
 check "2 plan changes nothing" '[[ $(writes) == 0 ]]' "$(cat_all)"
 gen apply 0000000000000000000000000000000000000000000000000000000000000000
 check "3 apply with a fingerprint that is not the plan's: refused, nothing done" '[[ $rc != 0 && $out == *"nothing done"* && $(writes) == 0 ]]' "rc=$rc $out"

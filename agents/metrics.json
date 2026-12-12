@@ -18,6 +18,7 @@
     {"label": "agent:question", "state": "other", "act": true},
     {"label": "agent:working", "state": "working", "act": true},
     {"label_from": "ready_label", "state": "ready", "act": true},
+    {"label": "agent:owner", "with": "needs:owner", "state": "owner", "act": true},
     {"label": "agent:owner", "state": "owner"},
     {"label": "agent:*", "state": "other"},
     {"state": "backlog"}

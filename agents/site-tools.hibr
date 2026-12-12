@@ -213,8 +213,9 @@ mcp_tool ticket_ready st_ticket_ready --description "Start the next ticket: assi
 mcp_arg ticket_ready number integer --required --min 1 --description "The ticket"
 mcp_arg ticket_ready engineer string --required --pattern '^[a-z][a-z0-9-]*$' --description "The engineer's handle: an engineer of this project"
 mcp_arg ticket_ready note string --required --description "For the engineer: the acceptance criteria and anything it must know, Markdown"
+mcp_arg ticket_ready owner_yes integer --default 0 --min 0 --max 1 --description "1 when the owner must say yes before this lands (text the owner approves, such as a handbook or a product text): the ticket gets the label needs:owner; after QA approves it waits as agent:owner and lands only on the owner's yes. 0 (the default): QA's approval lands it as the site says. A page the owner can judge live is not marked: it lands first and the next ticket changes it."
 fn st_ticket_ready() {
-	local num=${MCP_ARGS["number"]} eng=${MCP_ARGS["engineer"]} note=${MCP_ARGS["note"]} n i k nl lb found=0 id nf=0 inflow="" blocked=0 bid head="" login
+	local num=${MCP_ARGS["number"]} eng=${MCP_ARGS["engineer"]} note=${MCP_ARGS["note"]} n i k nl lb found=0 id nf=0 inflow="" blocked=0 bid head="" login oid=""
 	st_pm ticket_ready || { mcp_error "$ST_ERR"; return 0; }
 	# a goal being shaped, or waiting for the owner's approval, starts no ticket (the dispatcher's shape_step keeps where it is in pm-seen: PROJECT.shape)
 	st_shape_held && { mcp_error "a goal is being shaped or waits for the owner's approval: no ticket is started until the owner approves it (docs/delegation.md)"; return 0; }
@@ -248,6 +249,10 @@ fn st_ticket_ready() {
 	(( nf < ${JB_CFG["per_project"]-1} )) || { mcp_error "the project already has $nf in the flow (per_project ${JB_CFG["per_project"]-1}):$inflow"; return 0; }
 	(( found )) || { mcp_error "#$num is not an open ticket of $ST_REPO"; return 0; }
 	id=$(jb_labelid "$ST_REPO" "${JB_CFG["ready_label"]}") || { mcp_error "$ST_REPO has no label ${JB_CFG["ready_label"]}"; return 0; }
+	if [[ ${MCP_ARGS["owner_yes"]-0} == 1 ]]; then
+		oid=$(jb_labelid "$ST_REPO" needs:owner) || { mcp_error "$ST_REPO has no label needs:owner"; return 0; }
+		head+=" The owner must say yes before this lands."
+	fi
 	if (( blocked )); then
 		bid=$(jb_labelid "$ST_REPO" agent:blocked) || { mcp_error "$ST_REPO has no label agent:blocked"; return 0; }
 		# a ticket is released once: blocked again after a release (the same reason) is split or asked about. The earlier releases are the project managers' own notes.
@@ -261,7 +266,7 @@ fn st_ticket_ready() {
 				mcp_error "#$num was released from agent:blocked before and is blocked again: split it or ask the owner, do not release it a third time"; return 0
 			fi
 		done
-		head=" Released from agent:blocked: the note says why and what is different now."
+		head+=" Released from agent:blocked: the note says why and what is different now."
 	fi
 	# as the project manager: the forge shows it as the author, and the label as its (the dispatcher accepts agent:ready from it)
 	jb_as "$ST_WHO" || { jb_as_none; mcp_error "no forge token for $ST_WHO"; return 0; }
@@ -275,10 +280,14 @@ $note"
 		jb_api DELETE "/repos/$ST_REPO/issues/$num/labels/$bid"
 		[[ $JB_RS == 200 || $JB_RS == 204 ]] || { jb_as_none; mcp_error "the forge answered $JB_RS taking agent:blocked off"; return 0; }
 	fi
+	if [[ -n $oid ]]; then
+		jb_api POST "/repos/$ST_REPO/issues/$num/labels" "{\"labels\":[$oid]}"
+		[[ $JB_RS == 200 ]] || { jb_as_none; mcp_error "the forge answered $JB_RS for the label needs:owner"; return 0; }
+	fi
 	jb_api POST "/repos/$ST_REPO/issues/$num/labels" "{\"labels\":[$id]}"
 	jb_as_none
 	[[ $JB_RS == 200 ]] || { mcp_error "the forge answered $JB_RS for the label"; return 0; }
-	mcp_text "#$num is ready for $eng: the dispatcher starts it on its next pass"
+	mcp_text "#$num is ready for $eng: the dispatcher starts it on its next pass${oid:+ (the owner must say yes before it lands)}"
 }
 # ---- milestones: a forge milestone is an epic (docs/workflows.md). The REPO argument must be the key's repo: a key reaches no other repo. ----
 # st_ms_repo REPO: REPO is the repo of the caller's key (ST_REPO, set by st_pm)
@@ -776,6 +785,18 @@ The worker has a question and cannot go on without an answer. Reply here and it 
 Tokens: $tokens.
 $text"
 			if [[ $JB_RS != 201 ]]; then st_unsaid agent:review; out=not-posted
+			elif jb_api GET "/repos/$repo/issues/$num" && [[ $JB_RS == 200 && $JB_RB == *'"name":"needs:owner"'* ]]; then
+				# the project manager said the owner must say yes (ticket_ready owner_yes): nothing lands before it. The dispatcher reads the marker
+				# and the owner's next word (agents/dispatch, owner_step); the owner is told here on the ticket, and in chat by the dispatcher.
+				json parse JB_J "$JB_RB"
+				jb_setlabel "$repo" "$num" agent:review agent:owner
+				jb_comment "$repo" "$num" "<!-- agent-owner-ask -->
+QA approved this change, and it needs your yes before it lands. Nothing has landed.
+
+What changes: ${JB_J["title"]-this ticket}
+The text is in the change posted on this ticket: $SITE_FORGE/$repo/issues/$num
+
+To say yes, write \`${JB_CFG["projects"][$proj]["product"]-$proj}#$num go\` in chat or on this ticket. To ask for a change, write what to change: it goes back to the engineer."
 			elif jb_owner_lands "$proj"; then
 				jb_setlabel "$repo" "$num" agent:review agent:owner
 				jb_comment "$repo" "$num" "QA approved this change. Landing on this repository publishes or deploys it, so it waits for the owner: set agent:approved to land it."
