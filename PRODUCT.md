@@ -1,17 +1,34 @@
 # Worca: Work Force Orchestrator
 
 ## Mission
-DRAFT, to be written with the owner. Let one person run an organisation of AI staff that builds real products, keeping full control while
-the staff work on their own.
+Worca is the staff portal of the organisation. It lets one person run an organisation of AI staff that builds real products, keeping
+full control while the staff work on their own.
 
 ## Vision
-DRAFT, to be written with the owner. Adding a person to the organisation is one entry in one file. Every member has a name, a role and
-a personality, works through the same forge and chat as people do, and is visible under its own name. Any language model can be a
-member, as long as it speaks MCP.
+Adding a person to the organisation is one entry in one file. Every member has a name, a role and a personality, works through the
+same forge and chat as people do, and is visible under its own name. Any language model can be a member, as long as it speaks MCP.
+
+The portal is one place to see and run all of it: the work, the conversation, the numbers, the organisation, and the company
+documentation (the company wiki). Worca is also reachable through MCP, so every member can search it by default, and each member sees
+the tools its role allows. It should be amazing to use: snazzy to look at and right every time.
+
+## Raise the bar
+A reviewer can check each line against the running portal and its code:
+- Nothing is typed in that can be read from the running system.
+- Nothing is fixed in the code that the owner might want to change. Names, limits, texts, order, colours and periods are settings,
+  each in one place, and changed in the portal.
+- Every page is live (see #109).
+- Every number leads to what it counts.
+- A page says when its data is from, and when it has lost the connection.
+- It works on a phone.
+- It is fast.
+
+How members and changes are held to account is in the WOW (#97). This file does not repeat it.
 
 ## Non-goals
 - No tracker, board or database of its own: the forge holds the work, chat holds the conversation, metrics hold the numbers.
-- No web page of its own: the forge, chat and the metrics dashboards are the views.
+- The portal shows the forge, chat, the metrics and the organisation file, and changes them at their source. It keeps no copy and no
+  database of its own.
 - No private memory in members: what a role knows is written in the product's repositories and tickets.
 - No member holds a credential or calls a system directly: every system is reached through MCP tools.
 - No second source of truth: the organisation file is the only place a member, role or product is defined.
