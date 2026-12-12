@@ -4,11 +4,11 @@
 # service's (a send answers the status on the first line of $MX_STATE/send-status, only when its body holds the second line, if any; or the status in send-status-thread when it is in a thread: a way for a test to make chat refuse): a request with it is made as ?user_id= (no login); a user with $MX_STATE/notjoined-USER gets 403 on send until it joins by room id. Rooms by alias (#NAME:chat.test), made by
 # createRoom as !rN:chat.test. /sync returns every message after `since` (a line number in events.tsv) at once (no long poll). Flags a test sets: $MX_STATE/down (every call 503), $MX_STATE/expire (the next message call finds the token
 # expired, once). Every message lands as one JSON line in $MX_STATE/messages, and as "ROOM BODY-JSON" in $MX_STATE/by-room.
-# events.tsv lines: ROOM SENDER EVENT CONTENT-JSON [TYPE (default m.room.message)] [UNSIGNED-JSON]. For the approvals room:
+# events.tsv lines: ROOM SENDER EVENT CONTENT-JSON [TYPE (default m.room.message)] [UNSIGNED-JSON] [TIME in milliseconds: origin_server_ts] (tabs collapse, so a time needs the type and the unsigned before it). For the approvals room:
 # $MX_STATE/state-rN is what GET /rooms/!rN/state returns (with $MX_STATE/strict-members, state and /messages answer 403 to a user who has no m.room.member in it;
 # $MX_STATE/people-rN lists who is in !rN, one user id a line: GET /rooms/!rN/joined_members answers it to a user who is in it, and 403 to any other;
 # GET /rooms/!rN/event/EVENT returns one event of events.tsv); /context/EVENT and /messages?dir=f&from=LINE page through events.tsv, at
-# most $MX_STATE/page events a page (default 100); /messages?dir=b&limit=N gives the last N events of the room, newest first. Tokens are line numbers in events.tsv.
+# most $MX_STATE/page events a page (default 100); /messages?dir=b&limit=N gives the last N events of the room, newest first (with from=LINE, the ones before that line; "end" is given when there are older ones). Tokens are line numbers in events.tsv.
 # usage: stand-in-matrix PORT
 strict
 need sys
@@ -22,9 +22,11 @@ reply() {
 }
 # one event as JSON: SENDER EVENT CONTENT [TYPE] [UNSIGNED]
 evjson() {
-	local t=${4:-m.room.message} u=${5-}
+	local t=${4:-m.room.message} u=${5-} x=""
 	[[ -n $u ]] || u='{}'
-	printf '{"type":"%s","sender":"%s","event_id":"%s","content":%s,"unsigned":%s}' "$t" "$1" "$2" "$3" "$u"
+	[[ -z ${6-} ]] || x+=",\"origin_server_ts\":$6"
+	[[ $t != m.room.member ]] || x+=",\"state_key\":\"$1\""
+	printf '{"type":"%s","sender":"%s","event_id":"%s","content":%s,"unsigned":%s%s}' "$t" "$1" "$2" "$3" "$u" "$x"
 }
 handle() {
 	local line hdr cl=0 body="" m p auth="" tok="" n user a
@@ -105,14 +107,14 @@ handle() {
 			reply "200 OK" "{\"next_batch\":\"0\",\"rooms\":{\"invite\":{$out}}}" ;;
 		"GET /sync?"*)
 			# every event after position since (a line number in events.tsv); a test adds other users' messages to that file itself
-			local since=0 q=${p#*\?} kv k=0 r s e b out="" first=1 rm t u
+			local since=0 q=${p#*\?} kv k=0 r s e b out="" first=1 rm t u ts
 			local -A EV
 			while [[ -n $q ]]; do kv=${q%%&*}; [[ $kv == since=* ]] && since=${kv#since=}; [[ $q == *"&"* ]] && q=${q#*&} || q=""; done
 			if [[ -e $ST/events.tsv ]]; then
-				while IFS=$'\t' read -r r s e b t u; do
+				while IFS=$'\t' read -r r s e b t u ts; do
 					k=$((k + 1))
 					(( k > since )) || continue
-					EV[$r]+="${EV[$r]:+,}$(evjson "$s" "$e" "$b" "$t" "$u")"
+					EV[$r]+="${EV[$r]:+,}$(evjson "$s" "$e" "$b" "$t" "$u" "$ts")"
 				done < "$ST/events.tsv"
 			fi
 			for rm in "${!EV[@]}"; do out+="${out:+,}\"$rm\":{\"timeline\":{\"events\":[${EV[$rm]}]}}"; done
@@ -135,45 +137,47 @@ handle() {
 				if (( who )); then reply "200 OK" "{\"joined\":{$out}}"; else reply "403 Forbidden" '{"errcode":"M_FORBIDDEN","error":"not in the room"}'; fi ;;
 			"GET /rooms/%21r"*"%3Achat.test/event/"*)
 			# one event of the room, from events.tsv
-			local want r s e b t u room
+			local want r s e b t u ts room
 			a=${p#/rooms/%21}; a=${a%%%3A*}; room="!$a:chat.test"
 			want=${p#*/event/}; want=${want//%24/\$}
 			if [[ -e $ST/events.tsv ]]; then
-				while IFS=$'\t' read -r r s e b t u; do
-					[[ $r == "$room" && $e == "$want" ]] && { reply "200 OK" "$(evjson "$s" "$e" "$b" "$t" "$u")"; return; }
+				while IFS=$'\t' read -r r s e b t u ts; do
+					[[ $r == "$room" && $e == "$want" ]] && { reply "200 OK" "$(evjson "$s" "$e" "$b" "$t" "$u" "$ts")"; return; }
 				done < "$ST/events.tsv"
 			fi
 			reply "404 Not Found" '{"errcode":"M_NOT_FOUND"}' ;;
 		"GET /rooms/%21r"*"%3Achat.test/context/"*|"GET /rooms/%21r"*"%3Achat.test/messages?"*)
 			# one page of the room's events after an event (context) or after a line (messages)
-			local room want="" from=-1 q kv k=0 r s e b t u got=0 page=100 out="" ev="" last
+			local room want="" from=-1 q kv k=0 r s e b t u ts got=0 page=100 out="" ev="" last
 			a=${p#/rooms/%21}; a=${a%%%3A*}; room="!$a:chat.test"
 			[[ -s $ST/page ]] && read -r page < "$ST/page"
 				if [[ -e $ST/strict-members && ( ! -s $ST/state-$a || $(< "$ST/state-$a") != *"\"state_key\":\"@$user:chat.test\""* ) ]]; then reply "403 Forbidden" '{"errcode":"M_FORBIDDEN","error":"not in the room"}'; return; fi
 			if [[ $p == *"dir=b"* ]]; then
 				# backwards: the last `limit` events of the room, newest first (the end of the room's history)
-				local lim=10 j
-				local -a all=()
-				q=${p#*\?}; while [[ -n $q ]]; do kv=${q%%&*}; [[ $kv == limit=* ]] && lim=${kv#limit=}; [[ $q == *"&"* ]] && q=${q#*&} || q=""; done
+				# from=LINE (the end of an earlier page) goes on before that line; end is the line of the oldest event given
+				local lim=10 j bk=999999999 pos=0 oldest=""
+				local -a all=() ln=()
+				q=${p#*\?}; while [[ -n $q ]]; do kv=${q%%&*}; [[ $kv == limit=* ]] && lim=${kv#limit=}; [[ $kv == from=* ]] && bk=${kv#from=}; [[ $q == *"&"* ]] && q=${q#*&} || q=""; done
 				if [[ -e $ST/events.tsv ]]; then
-					while IFS=$'\t' read -r r s e b t u; do
-						[[ $r == "$room" ]] && all+=("$(evjson "$s" "$e" "$b" "$t" "$u")")
+					while IFS=$'\t' read -r r s e b t u ts; do
+						pos=$((pos + 1))
+						[[ $r == "$room" ]] && (( pos < bk )) && { all+=("$(evjson "$s" "$e" "$b" "$t" "$u" "$ts")"); ln+=("$pos"); }
 					done < "$ST/events.tsv"
 				fi
-				for ((j = ${#all[@]} - 1; j >= 0 && got < lim; j--)); do out+="${out:+,}${all[$j]}"; got=$((got + 1)); done
-				reply "200 OK" "{\"chunk\":[$out]}"
+				for ((j = ${#all[@]} - 1; j >= 0 && got < lim; j--)); do out+="${out:+,}${all[$j]}"; got=$((got + 1)); oldest=${ln[$j]}; done
+				if [[ -n $oldest && $j -ge 0 ]]; then reply "200 OK" "{\"chunk\":[$out],\"end\":\"$oldest\"}"; else reply "200 OK" "{\"chunk\":[$out]}"; fi
 				return
 			fi
 			if [[ $p == */context/* ]]; then want=${p#*/context/}; want=${want%%\?*}; want=${want//%24/\$}
 			else q=${p#*\?}; while [[ -n $q ]]; do kv=${q%%&*}; [[ $kv == from=* ]] && from=${kv#from=}; [[ $q == *"&"* ]] && q=${q#*&} || q=""; done; fi
 			last=$from
 			if [[ -e $ST/events.tsv ]]; then
-				while IFS=$'\t' read -r r s e b t u; do
+				while IFS=$'\t' read -r r s e b t u ts; do
 					k=$((k + 1))
 					[[ $r == "$room" ]] || continue
-					if (( from < 0 )); then [[ $e == "$want" ]] && { from=$k; last=$k; ev=$(evjson "$s" "$e" "$b" "$t" "$u"); }; continue; fi
+					if (( from < 0 )); then [[ $e == "$want" ]] && { from=$k; last=$k; ev=$(evjson "$s" "$e" "$b" "$t" "$u" "$ts"); }; continue; fi
 					(( k > from && got < page )) || continue
-					out+="${out:+,}$(evjson "$s" "$e" "$b" "$t" "$u")"; got=$((got + 1)); last=$k
+					out+="${out:+,}$(evjson "$s" "$e" "$b" "$t" "$u" "$ts")"; got=$((got + 1)); last=$k
 				done < "$ST/events.tsv"
 			fi
 			if [[ -n $want ]]; then

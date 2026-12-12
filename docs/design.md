@@ -435,8 +435,18 @@ session per member and room, so the handbook and the room are cached and not sen
   the time of the last answer (epoch seconds) and the size of its context (input, cache read and cache written tokens of the last turn). It is on the runner, not in `$SITE_JOBS`,
   because Claude keeps the session itself in the runner's home: an id is of no use anywhere else. (`chat-direct` is gone since #86; nothing here recreates it.)
 - **The system prompt never changes per turn.** The role's handbook, the manifesto, the member's notes and the chat rules go in `--append-system-prompt`, the same text at every turn.
-  The user turn holds only what is new: the time; the owner's messages (the job's message); the messages of others in the room since the member's last answer (`since`, read by the dispatcher
-  from the room: the messages after the member's own last one, not the owner's and not the member's); and what Worca sees (`body`: the tickets, the milestones and the queue).
+  The user turn holds only what is new: the time; the owner's messages (the job's message); what happened in the room since the member's last answer (`since`, read by the dispatcher
+  from the room: the messages after the member's own last one, not the owner's and not the member's, with the reactions and who joined or left); and what Worca sees (`body`: the tickets, the milestones and the queue).
+- **What the room text holds (items 10 to 12 of #68, #90).** `chat_room` writes it the same way every time, so the cache holds. Everyone in the room is listed with display name, role, team
+  and "the owner", a member, or "not a member". Each message line is `SENDER [TIME]: text` (time in UTC, one fixed form). A reply shows `(reply to SENDER: start of the text)` (80 characters,
+  `CHAT_REPLY_LEN`); an older message is read by itself (`CHAT_LOOKUP_MAX` at most), and a thread's fallback reply names none. A reaction is a line `SENDER [TIME] reacted KEY to SENDER: text`; it is
+  information, **never an approval**: it starts no job (only messages do), and the chat rules say only the owner's words approve, through `owner_word`. Joins and leaves are `NAME joined the room` and
+  `NAME left the room`, in `since`. The room is read as the member, up to `CHAT_FETCH_MAX` events (messages, reactions and joins share them); at most 30 messages are kept.
+- **Items 13 to 16 of #68 (#90).**
+  - *Edits and deletions.* An edit is the line `SENDER [TIME] corrected SENDER: old text to: new text`. A deleted message is left out of the room text and a line `SENDER [TIME] deleted a message (what it said is no longer to be used)` says so. Both are in `since`; the chat rules tell the member what they mean.
+  - *Other members whole.* In `since`, what another member said is not cut (`CHAT_OTHER_MAX`, 4000 characters, only a guard); the room's `history` stays cut to `CHAT_RECENT_LEN` (300).
+  - *Earlier conversations.* The runner keeps one line per answer (the owner's message and the answer, each cut to `CHAT_SUMMARY_LEN`) in `MEMBER/ROOM.summary` beside the state file, the last `CHAT_KEEP` (20) lines. A session that starts anew opens with them (`EARLIER CONVERSATIONS WITH THE OWNER IN THIS ROOM`), before the room's last messages. To look further back, `chat_older` reads the room page by page as the member (`CHAT_DEEP_PAGES` pages of `CHAT_FETCH_MAX` events) for messages that hold a word of the owner's message (5 characters or more, 8 words at most) and gives the newest 10 not already shown (`CHAT_OLDER_MAX`) as `older` (`OLDER MESSAGES OF THIS ROOM ...`). Nothing is searched by Claude and there is no extra call.
+  - *Nothing crosses rooms.* Every read (state, messages, one event, further back) is for one room id, as the member; the summary file is per member and room; the session is per member and room; the chat rules tell the member never to repeat what was said in another room or a direct chat. The test reads a direct chat in its own room and shows no trace of it in another member's or room's prompt, job or summary.
 - **Resumed.** The next turn runs `claude --resume SESSION` in the same folder. If Claude cannot resume it (the files are on another runner, or gone), the runner starts one new session
   at once, as for a room never seen, and says so in its log.
 - **A new session** starts when: the room has none (the first one: the room, `room_info`, and the last 30 messages of it, `history`, each cut to 300 characters, once); the job's model is not the
@@ -444,7 +454,7 @@ session per member and room, so the handbook and the room are cached and not sen
   (`CHAT_IDLE`); or the context passed `CHAT_CONTEXT_MAX` (150000 tokens), which is how the runner leaves before Claude Code compacts: it does not read Claude's own compact marker. These start
   with a short summary, built by a fixed rule in code with no extra Claude call: the room, the time of the last answer, and the last 6 messages of the room (`CHAT_SUMMARY_N`), each cut to 120 characters (`CHAT_SUMMARY_LEN`).
 - **Cache.** The runner hands in the cache reads and writes of every chat job as of any job (`hand_back`), and site-tools counts them with kind `chat` (for the room's or the member's product) (`agent_tokens_cache_read`, `agent_tokens_cache_write`).
-- **Not here (part B, #90).** Other limits on what a turn holds, and anything else of #68 items 10 to 16.
+- **Not here.** Anything of #68 not listed above.
 
 ## Memory
 No member keeps private memory. What a role knows is written down: PRODUCT.md, the architecture doc, the backlog, the repo. Every job

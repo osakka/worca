@@ -2189,7 +2189,7 @@ dispatch
 json parse I < "$(cfile)"
 check "38 a private room with no product: it says private, has no products, and gets no tickets or milestones" '[[ ${I["room_info"]} == *"name: Mira and the owner"* && ${I["room_info"]} == *"kind: private"* && ${I["room_info"]} == *"products of the room: none"* && ${I["body"]} != *"PRODUCT "* && ${I["body"]} != *"open ticket"* && ${I["body"]} != *"open milestone"* && ${I["body"]} == *"JOB QUEUE"* ]]' "${I["body"]}"
 check "38 the history is the last 30 messages before the question, oldest first, each cut to 300 characters" '[[ ${I["history"]} == *"  eve: note 1${nl}"* && ${I["history"]} == *"  eve: note 14${nl}  eve: ${lx:0:300} [cut]${nl}"* && ${I["history"]} != *"${lx:0:301}"* && ${I["history"]} != *"mira: [[crash]] please"* ]]' "${I["history"]}"
-check "89 since holds the messages of others after the member last answered: eve is in it, the question of the owner is not" '[[ ${I["since"]} == *"  eve: note 1${nl}"* && ${I["since"]} == *"  eve: ${lx:0:300} [cut]${nl}" && ${I["since"]} != *"owner:"* ]]' "${I["since"]}"
+check "89 since holds the messages of others after the member last answered, whole (#90): eve is in it, the question of the owner is not" '[[ ${I["since"]} == *"  eve: note 1${nl}"* && ${I["since"]} == *"  eve: ${lx}${nl}" && ${I["since"]} != *"owner:"* ]]' "${I["since"]}"
 chat_says "$R8" @owner:chat.test '$p2' "mira: a second question while the first is not answered"
 chat_says "$R8" @owner:chat.test '$p3' "mira: and a third"
 dispatch
@@ -2314,7 +2314,7 @@ chat_says "$R20" @leif:chat.test '$x1' "an earlier answer of leif"
 chat_says "$R20" @owner:chat.test '$x2' "what is open?"
 dispatch
 json parse I < "$(cfile)"
-check "77 1 a direct chat is read as the member: its state and messages, the member's own earlier answer among them" '[[ ${I["member"]} == leif && ${I["room_info"]} == *"name: Leif and the owner"* && ${I["room_info"]} == *"kind: private"* && ${I["history"]} == *"  leif: an earlier answer of leif"* && ${I["history"]} != *"not readable just now"* && -z ${I["since"]} ]] && contains "$T/mx/requests" "/rooms/%21r20%3Achat.test/state?user_id=%40leif%3Achat.test" && contains "$T/mx/requests" "/rooms/%21r20%3Achat.test/messages?dir=b&limit=31&user_id=%40leif%3Achat.test"' "${I["history"]}"
+check "77 1 a direct chat is read as the member: its state and messages, the member's own earlier answer among them" '[[ ${I["member"]} == leif && ${I["room_info"]} == *"name: Leif and the owner"* && ${I["room_info"]} == *"kind: private"* && ${I["history"]} == *"  leif: an earlier answer of leif"* && ${I["history"]} != *"not readable just now"* && -z ${I["since"]} ]] && contains "$T/mx/requests" "/rooms/%21r20%3Achat.test/state?user_id=%40leif%3Achat.test" && contains "$T/mx/requests" "/rooms/%21r20%3Achat.test/messages?dir=b&limit=100&user_id=%40leif%3Achat.test"' "${I["history"]}"
 runner work
 dispatch
 a=$(post_of "@leif:chat.test" "Message: what is open?")
@@ -2993,6 +2993,122 @@ check "89 12 an error on a new session: the job fails, nothing is answered, no s
 copy "$T/table.keep89" "$T/table.json"
 
 fi # sect 89
+if sect 90; then
+# ---- 90. what belongs to the chat context, items 10 to 16 of #68: who is speaking, replies, reactions, edits and deletions, what others said whole, earlier conversations, one room at a time (docs/design.md, "What it knows" and "One Claude session per member and room") ----
+R90='!r90:chat.test' nl90=$'\n'
+copy "$T/table.json" "$T/table.keep90"; copy "$T/projects.json" "$T/projects.keep90"
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"mira":{"role":"assistant","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"leif":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+v=$(< "$T/projects.json") f='"owner":"@owner:chat.test"' r='"owner":"@owner:chat.test","talk":true'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+printf 'as-secret\n' > "$T/chat-as.token"; printf 'as-secret\n' > "$T/mx/astoken"
+for f in "$T"/jobs/queued/*.chat.*.json; do [[ -e $f ]] && rm -f "$f"; done
+# the failed jobs of case 89 are handed back to chat-in by the next pass: let that pass run now, then clear what it left
+dispatch
+for f in "$T"/jobs/chat-in/*.json "$T"/jobs/replies/*; do [[ -e $f ]] && rm -f "$f"; done
+rm -f "$T"/jobs/queued/*.chat.*.json "$T/home/chat/mira/_r90_chat.test.state" "$T/home/chat/leif/_r90_chat.test.state"
+: > "$T/sessions.log"; : > "$T/prompts.log"
+# the room as the chat server shows it: four people with their display names (the stranger gus is no member)
+mem90() { printf '{"type":"m.room.member","state_key":"@%s:chat.test","sender":"@%s:chat.test","content":{"membership":"join","displayname":"%s"}}' "$1" "$1" "$2"; }
+printf '[{"type":"m.room.name","state_key":"","content":{"name":"Talk 90"}},%s,%s,%s,%s,%s]' "$(mem90 owner "Olivia Owner")" "$(mem90 claude-worker Plumbing)" "$(mem90 mira Mira)" "$(mem90 leif Leif)" "$(mem90 gus Gus)" > "$T/mx/state-r90"
+# an event of the room as the chat server keeps it: SENDER EVENT CONTENT TYPE TIME-IN-MILLISECONDS (events.tsv; 1800000000000 is 2027-01-15 08:00 UTC)
+evr() { printf '%s\t%s\t%s\t%s\t%s\t{}\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" >> "$T/mx/events.tsv"; }
+ev90() { evr "$R90" "$@"; }
+ev90 @leif:chat.test '$old1' '{"msgtype":"m.text","body":"the pelican plan: two queues and one cache"}' m.room.message 1799990000000
+ev90 @leif:chat.test '$q0' '{"msgtype":"m.text","body":"the very first idea: use a queue"}' m.room.message 1799996400000
+for ((i = 1; i <= 205; i++)); do ev90 @gus:chat.test "\$f$i" "{\"msgtype\":\"m.text\",\"body\":\"filler $i\"}" m.room.message ""; done
+ev90 @leif:chat.test '$q1' '{"msgtype":"m.text","body":"I propose we split the work in two"}' m.room.message 1800000000000
+ev90 @mira:chat.test '$a0' '{"msgtype":"m.text","body":"Mira first answer"}' m.room.message 1800000060000
+ev90 @gus:chat.test '$j1' '{"membership":"join"}' m.room.member 1800000120000
+ev90 @gus:chat.test '$e1' '{"msgtype":"m.text","body":"gus here"}' m.room.message 1800000180000
+ev90 @leif:chat.test '$r1' '{"msgtype":"m.text","body":"yes, in two parts","m.relates_to":{"m.in_reply_to":{"event_id":"$q1"}}}' m.room.message 1800000240000
+ev90 @leif:chat.test '$r0' '{"msgtype":"m.text","body":"and the first idea?","m.relates_to":{"m.in_reply_to":{"event_id":"$q0"}}}' m.room.message 1800000300000
+ev90 @owner:chat.test '$x1' '{"m.relates_to":{"rel_type":"m.annotation","event_id":"$q1","key":"thumbs-up"}}' m.reaction 1800000360000
+ev90 @zoe:chat.test '$z1' '{"membership":"leave"}' m.room.member 1800000420000
+# a reaction of the owner starts no job and nothing is recorded as said
+PN=$((PN + 1)); push "t$PN" '{"type":"m.reaction","room_id":"!r90:chat.test","sender":"@owner:chat.test","event_id":"$x9","content":{"m.relates_to":{"rel_type":"m.annotation","event_id":"$q1","key":"thumbs-up"}}}'
+dispatch
+check "90 12 a reaction starts no job, not even a thumbs-up of the owner" '[[ $PS == 200 && $(cjobs) == 0 ]] && ! nonempty "$T/jobs/chat-in"' "$PS $(cjobs)"
+chat_says "$R90" @owner:chat.test '$m90' "Mira: what do you make of it?"
+dispatch
+check "90 12 the same owner in the same room: a message starts one job, a reaction started none" '[[ $(cjobs) == 1 ]]' "$(cjobs)"
+json parse I < "$(cfile)"
+exp90="  gus joined the room [2027-01-15 08:02 UTC]${nl90}  gus [2027-01-15 08:03 UTC]: gus here${nl90}  leif [2027-01-15 08:04 UTC] (reply to leif: I propose we split the work in two): yes, in two parts${nl90}  leif [2027-01-15 08:05 UTC] (reply to leif: the very first idea: use a queue): and the first idea?${nl90}  owner [2027-01-15 08:06 UTC] reacted thumbs-up to leif: I propose we split the work in two${nl90}  zoe left the room [2027-01-15 08:07 UTC]${nl90}"
+check "90 10 who is speaking: every person with name, role, team and owner or member or neither; each message with sender and time; who joined or left since the last answer" '[[ ${I["room_info"]} == *"  owner: the owner; name: Olivia Owner"* && ${I["room_info"]} == *"  mira: role assistant, team none; name: Mira"* && ${I["room_info"]} == *"  leif: role project-manager, team leif; name: Leif"* && ${I["room_info"]} == *"  gus: not a member; name: Gus"* && ${I["room_info"]} != *"claude-worker"* && ${I["history"]} == *"  leif [2027-01-15 08:00 UTC]: I propose we split the work in two"* && ${I["history"]} == *"  mira [2027-01-15 08:01 UTC]: Mira first answer"* && ${I["since"]} == *"  gus joined the room [2027-01-15 08:02 UTC]"* && ${I["since"]} == *"  zoe left the room [2027-01-15 08:07 UTC]"* && ${I["since"]} != *"Mira first answer"* ]]' "${I["room_info"]} ${I["since"]}"
+check "90 11 a reply shows the message it answers, sender and short text, also when that message is old" '[[ ${I["since"]} == *"(reply to leif: I propose we split the work in two): yes, in two parts"* && ${I["since"]} == *"(reply to leif: the very first idea: use a queue): and the first idea?"* && ${I["history"]} == *"(reply to leif: the very first idea: use a queue): and the first idea?"* ]] && contains "$T/mx/requests" "/event/%24q0"' "${I["since"]}"
+check "90 12 reactions are given as context: who reacted with what on which message, in the same fixed form every time" '[[ ${I["since"]} == "$exp90" && ${I["history"]} == *"  owner [2027-01-15 08:06 UTC] reacted thumbs-up to leif: I propose we split the work in two"* ]]' "${I["since"]}"
+runner work
+read89
+check "90 12 a reaction reaches the member as information in the room text only: the owner thumbs-up is no message of the job" '[[ ${PL[0]-} == *"owner [2027-01-15 08:06 UTC] reacted thumbs-up to leif: I propose we split the work in two"* && ${PL[0]-} != *"owner [2027-01-15 08:06 UTC]: "* ]]' "${PL[0]-}"
+dispatch
+# two members answer in one shared room: leif first, then mira, who uses what leif said
+chat_says "$R90" @owner:chat.test '$m91' "Leif: what should we do first?"
+dispatch
+runner work
+dispatch
+chat_says "$R90" @owner:chat.test '$m92' "Mira: build on what the other member said"
+dispatch
+json parse I < "$(cfile)"
+runner work
+read89
+s90=${SL[0]#session=}; s90=${s90%% *}
+check "90 shared room: the second member gets what the first said, and only what is new" '[[ ${#SL[@]} == 3 && ${SL[2]} == "session=$s90 resumed=$s90 "* && ${I["since"]} == "  leif: Message: what should we do first?"* && ${PL[2]} == *"WHAT HAPPENED IN THE ROOM SINCE YOUR LAST ANSWER"*"  leif: Message: what should we do first?"* && ${PL[2]} == *"build on what the other member said"* && ${PL[2]} != *"I propose we split"* ]]' "${SL[*]} ${I["since"]} ${PL[2]-}"
+check "90 12 the rules say a reaction is never an approval" '[[ $(< "$T/system.log") == *"A reaction"*"never an approval"* ]]'
+# items 13, 14 and 15: an edit and a deletion, a long message of another member, and something said more than 200 messages ago, all for the member leif
+long90=""; for ((i = 0; i < 35; i++)); do long90+="0123456789"; done; long90+=" ENDMARK"
+ev90 @mira:chat.test '$ed0' '{"msgtype":"m.text","body":"the plan uses a stack"}' m.room.message ""
+ev90 @mira:chat.test '$ed1' '{"msgtype":"m.text","body":"* the plan uses a queue","m.new_content":{"msgtype":"m.text","body":"the plan uses a queue"},"m.relates_to":{"rel_type":"m.replace","event_id":"$ed0"}}' m.room.message ""
+ev90 @mira:chat.test '$dl0' '{"msgtype":"m.text","body":"wrong number 4711"}' m.room.message ""
+ev90 @mira:chat.test '$dl1' '{"redacts":"$dl0"}' m.room.redaction ""
+ev90 @gus:chat.test '$lg1' "{\"msgtype\":\"m.text\",\"body\":\"$long90\"}" m.room.message ""
+chat_says "$R90" @owner:chat.test '$m93' "Leif: what changed in the room? what was the pelican plan?"
+dispatch
+json parse I < "$(cfile)"
+runner work
+read89
+l90=${PL[${#PL[@]} - 1]}
+check "90 13 an edit reaches the member as a correction of the message it names" '[[ ${I["since"]} == *"mira corrected mira: the plan uses a stack to: the plan uses a queue"* && $l90 == *"mira corrected mira: the plan uses a stack to: the plan uses a queue"* ]]' "${I["since"]}"
+check "90 13 a deleted message is left out and a line says it was deleted" '[[ ${I["since"]} == *"mira deleted a message (what it said is no longer to be used)"* && ${I["since"]} != *4711* && ${I["history"]} != *4711* && $l90 != *4711* ]]' "${I["since"]}"
+check "90 14 what another member said since the last answer is given whole, while the room history stays cut to 300 characters" '[[ ${I["since"]} == *"gus: $long90"* && $l90 == *"gus: $long90"* && ${I["history"]} != *ENDMARK* && ${I["history"]} == *"[cut]"* ]]' "${I["since"]}"
+check "90 15 something said more than 200 messages ago is found and given to the member" '[[ ${I["older"]} == *"leif [2027-01-15 05:13 UTC]: the pelican plan: two queues and one cache"* && ${I["history"]} != *pelican* && ${I["since"]} != *pelican* && $l90 == *"OLDER MESSAGES OF THIS ROOM"*"the pelican plan: two queues and one cache"* ]]' "${I["older"]}"
+check "90 15 the talk with the owner is kept per member and room" '[[ $(< "$T/home/chat/leif/_r90_chat.test.summary") == *"the owner: "*"what should we do first?"* ]]'
+# a new session (the last answer was long ago) opens with the earlier conversations of this member in this room
+st90="$T/home/chat/leif/_r90_chat.test.state"
+{ read -r sid90; read -r mod90; } < "$st90"
+printf '%s\n%s\n%s\n%s\n' "$sid90" "$mod90" 1 0 > "$st90"
+chat_says "$R90" @owner:chat.test '$m94' "Leif: and now?"
+dispatch
+runner work
+read89
+l90=${PL[${#PL[@]} - 1]}
+check "90 15 a new session opens with the kept earlier conversations of the member in this room" '[[ $l90 == *"EARLIER CONVERSATIONS WITH THE OWNER IN THIS ROOM"*"what should we do first?"*"SUMMARY OF THE TALK SO FAR"* ]]' "$l90"
+# item 16: a direct chat (two people) is never given to another member or room; in its own room it is
+R91='!r91:chat.test'
+printf '[{"type":"m.room.name","state_key":"","content":{"name":"Direct 91"}},%s,%s,%s]' "$(mem90 owner "Olivia Owner")" "$(mem90 claude-worker Plumbing)" "$(mem90 mira Mira)" > "$T/mx/state-r91"
+evr "$R91" @owner:chat.test '$d0' '{"msgtype":"m.text","body":"SECRETDM91 the budget is 40"}' m.room.message ""
+k90=${#PL[@]}
+chat_says "$R91" @owner:chat.test '$d1' "Mira: what do you know about the budget?"
+dispatch
+json parse I < "$(cfile)"
+runner work
+read89
+check "90 16 in its own room the member has the direct chat, also as something said long ago" '[[ ${I["history"]} == *SECRETDM91* && ${PL[$k90]-} == *SECRETDM91* ]]' "${PL[$k90]-}"
+seen90=""
+for m90 in Leif Mira; do
+	chat_says "$R90" @owner:chat.test "\$x$m90" "$m90: what do you know about the budget?"
+	dispatch
+	json parse I < "$(cfile)"
+	seen90+="${I["room_info"]}${I["history"]}${I["since"]}${I["older"]}${I["body"]}"
+	runner work
+done
+read89
+for ((i = k90 + 1; i < ${#PL[@]}; i++)); do seen90+=${PL[$i]}; done
+for f in "$T"/home/chat/leif/_r90_chat.test.summary "$T"/home/chat/mira/_r90_chat.test.summary; do [[ -e $f ]] && seen90+=$(< "$f"); done
+check "90 16 a text from a direct chat is in no other room and no other member prompt, job or kept summary" '[[ -n $seen90 && $seen90 != *SECRETDM91* && $seen90 != *"budget is 40"* ]]' "$seen90"
+rm -f "$T"/jobs/queued/*.chat.*.json
+copy "$T/table.keep90" "$T/table.json"; copy "$T/projects.keep90" "$T/projects.json"
+
+fi # sect 90
 
 if sect 76; then
 # ---- 76. the probe: a real question to a member in one test room, after every start and on a timer, with an alert when no answer comes (docs/design.md, "The probe") ----

@@ -771,8 +771,11 @@ declare -gr CHAT_BATCH_MAX=50   # the owner's messages one job takes together (t
 declare -gr CHAT_QUIET=5   # seconds a member's newest message must be old before talk takes any of them: messages sent one after the other are one request (projects.json chat.quiet overrides)
 declare -gr CHAT_HISTORY_MAX=30 CHAT_RECENT_LEN=300   # the room's last messages given to the job (the runner uses them once, for a new session): how many, and characters of each
 declare -gr CHAT_NAME_MAX=100 CHAT_TOPIC_MAX=300 CHAT_PEOPLE_MAX=20   # the room's name and topic (characters) and people listed, so the room cannot push the tickets out
-declare -gA CF CR
-declare -g CR_HEAD="" CR_HIST="" CR_SINCE=""
+declare -gr CHAT_FETCH_MAX=100 CHAT_REPLY_LEN=80 CHAT_KEY_LEN=40 CHAT_LOOKUP_MAX=10   # events read from the room (reactions and joins share them with the messages); characters of the message a reply or a reaction names, and of the key a reaction shows; older messages looked up one by one
+declare -gr CHAT_OTHER_MAX=4000 CHAT_DEEP_PAGES=5 CHAT_OLDER_MAX=10 CHAT_WORD_MIN=5 CHAT_WORDS_MAX=8   # what another member said in the room since the last answer: characters kept (whole, in practice); looking further back: pages of CHAT_FETCH_MAX events read, messages given, the shortest word of the question that counts, and how many words
+declare -gA CF CR CE RS_DISP
+declare -g CR_TXT=""
+declare -g CR_HEAD="" CR_HIST="" CR_SINCE="" CR_OLDER=""
 declare -ga CR_PROJS
 declare -g RS_NAME="" RS_TOPIC="" RS_ALIAS=""
 declare -ga RS_USERS
@@ -786,7 +789,7 @@ member_id() {
 # and canonical alias, and RS_USERS the user ids (@handle:server) of everyone who has joined.
 room_state() {
 	local i n st
-	RS_NAME="" RS_TOPIC="" RS_ALIAS="" RS_USERS=()
+	RS_NAME="" RS_TOPIC="" RS_ALIAS="" RS_USERS=() RS_DISP=()
 	mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$1")/state" "$(member_id "$2")" || return 1
 	[[ $MX_RS == 200 ]] || return 1
 	CR=(); json parse CR "$MX_BODY"
@@ -796,31 +799,55 @@ room_state() {
 		if [[ $st == m.room.name ]]; then RS_NAME=${CR[$i]["content"]["name"]-}
 		elif [[ $st == m.room.topic ]]; then RS_TOPIC=${CR[$i]["content"]["topic"]-}
 		elif [[ $st == m.room.canonical_alias ]]; then RS_ALIAS=${CR[$i]["content"]["alias"]-}
-		elif [[ $st == m.room.member && ${CR[$i]["content"]["membership"]-} == join ]]; then RS_USERS+=("${CR[$i]["state_key"]-}")
+		elif [[ $st == m.room.member && ${CR[$i]["content"]["membership"]-} == join ]]; then RS_USERS+=("${CR[$i]["state_key"]-}"); RS_DISP["${CR[$i]["state_key"]-}"]=${CR[$i]["content"]["displayname"]-}
 		fi
 	done
 }
-# chat_room ROOMID EVENT MEMBER: the room as text for the member: in CR_HEAD its name and topic, private or group, who is in it (name, role, owner); in CR_HIST
-# the last CHAT_HISTORY_MAX messages before EVENT (the member's own earlier answers among them), oldest first; in CR_SINCE the messages of others (not the owner, whose
-# words are the job's message, and not the member) since the member's last answer. Each message is cut to CHAT_RECENT_LEN. All are read as the member.
-# CR_PROJS holds every project whose room it is (its canonical
-# alias is the project's room; a shared room has several), empty when it is no project's room. The dispatcher's own account is left out: it is only the plumbing.
-# A read that fails is a log line (stderr: this runs inside a command substitution) and a metric; the text says only that it could not be read, never a status code.
-# Names, topics and messages were written by others; the member is told they are data.
-chat_room() {
-	local rid=$1 i n u h p nm tp al cnt=0 shown=0 who="" msgs="" since="" past=0 b s kind oh=${JB_CFG["chat"]["owner"]-}
-	oh=${oh#@}; oh=${oh%%:*}
-	CR_HEAD="ROOM"$'\n' CR_HIST="" CR_SINCE="" CR_PROJS=()
-	if room_state "$rid" "$3"; then
+# chat_cut TEXT LEN: TEXT on one line, cut to LEN characters
+chat_cut() {
+	local b=${1//$'\r'/}
+	b=${b//$'\n'/ / }
+	(( ${#b} > $2 )) && b="${b:0:$2} [cut]"
+	printf '%s' "$b"
+}
+# chat_at MILLISECONDS: " [2026-12-12 10:00 UTC]", the time a chat event happened, in one fixed form; nothing when the server gave none
+chat_at() {
+	local t
+	[[ -n ${1-} && ${1-} != *[!0-9]* ]] || return 0
+	TZ=UTC printf -v t ' [%(%Y-%m-%d %H:%M UTC)T]' $(( $1 / 1000 ))
+	printf '%s' "$t"
+}
+# chat_event_text ROOMID MEMBER EVENTID: CR_TXT is "sender: the start of the text" of one older message of the room, read as the member ("an earlier message" when it cannot be read)
+chat_event_text() {
+	local s b
+	CR_TXT="an earlier message"
+	mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$1")/event/$(mx_pe "$3")" "$(member_id "$2")" || true
+	[[ $MX_RS == 200 ]] || return 0
+	CE=(); json parse CE "$MX_BODY"
+	b=${CE["content"]["body"]-}
+	[[ -n $b ]] || return 0
+	s=${CE["sender"]-}; s=${s#@}; s=${s%%:*}
+	CR_TXT="$s: $(chat_cut "$b" "$CHAT_REPLY_LEN")"
+}
+# chat_room_head ROOMID MEMBER: CR_HEAD (name, topic, private or group, who is in it) and CR_PROJS (every project whose room it is), read as the member. Reads the globals pa and PI (projects()), declared at the top.
+chat_room_head() {
+	local u h p nm tp al cnt=0 who="" kind dn tm
+	CR_HEAD="ROOM"$'\n' CR_PROJS=()
+	if room_state "$1" "$2"; then
 		nm=$RS_NAME tp=$RS_TOPIC al=$RS_ALIAS
 		for u in "${RS_USERS[@]}"; do
 			h=${u#@}; h=${h%%:*}
 			[[ $h == "$MX_USER" ]] && continue
 			cnt=$((cnt + 1))
 			(( cnt > CHAT_PEOPLE_MAX )) && continue
-			if [[ $u == "${JB_CFG["chat"]["owner"]}" ]]; then who+="  $h: the owner"$'\n'
-			elif [[ $(json type JB_TB ".members.$h" 2> /dev/null) == object ]]; then who+="  $h: role $(jb_role "$h")"$'\n'
-			else who+="  $h: not a member"$'\n'; fi
+			dn=${RS_DISP[$u]-}
+			[[ -z $dn ]] || dn="; name: $(chat_cut "$dn" "$CHAT_NAME_MAX")"
+			if [[ $u == "${JB_CFG["chat"]["owner"]}" ]]; then who+="  $h: the owner$dn"$'\n'
+			elif [[ $(json type JB_TB ".members.$h" 2> /dev/null) == object ]]; then
+				tm=""
+				for p in "${pa[@]}"; do jb_works_on "$h" "${PI[$p]}" && { tm=$(jb_team "$p"); break; }; done
+				who+="  $h: role $(jb_role "$h"), team ${tm:-none}$dn"$'\n'
+			else who+="  $h: not a member$dn"$'\n'; fi
 		done
 		for p in "${pa[@]}"; do
 			[[ -n $al && $al == "$(project_room "$p")" ]] && CR_PROJS+=("$p")
@@ -833,34 +860,175 @@ chat_room() {
 		(( cnt <= 2 )) && kind="private (two people)"
 		CR_HEAD+="  name: ${nm:-none}"$'\n'"  topic: ${tp:-none}"$'\n'"  kind: $kind"$'\n'"  products of the room: ${CR_PROJS[*]:-none}"$'\n'"  people:"$'\n'"${who:-  nobody}"$'\n'
 	else
-		echo "  chat: the state of $rid was not read as $3 (HTTP $MX_RS)" >&2
+		echo "  chat: the state of $1 was not read as $2 (HTTP $MX_RS)" >&2
 		jb_metric worca_chat_read_failures part=state
 		CR_HEAD+="  not readable just now"$'\n'
 	fi
-	mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$rid")/messages?dir=b&limit=$((CHAT_HISTORY_MAX + 1))" "$(member_id "$3")" || true
+}
+# chat_room ROOMID EVENT MEMBER: the room as text for the member: in CR_HEAD its name and topic, private or group, who is in it (name, role, team, owner or member); in CR_HIST
+# the last CHAT_HISTORY_MAX messages before EVENT (the member's own earlier answers among them), oldest first, each with sender and time, the message a reply answers, and the
+# reactions (who reacted with what to which message: information, never an approval); in CR_SINCE the same for what is new since the member's last answer, minus the
+# owner's own messages (the job's message) and the member's own, and with who joined or left the room. Each message of CR_HIST is cut to CHAT_RECENT_LEN; in CR_SINCE what another member
+# said is whole (up to CHAT_OTHER_MAX). An edit is a line "SENDER [TIME] corrected TEXT to: the new text"; a deleted message is left out and a line says it was deleted. In CR_OLDER
+# the older messages of the room (CHAT_DEEP_PAGES pages back) that hold a word of MESSAGE (the owner's, the fourth argument), when there are any. All are read as the member, in this one room.
+# CR_PROJS holds every project whose room it is (its canonical
+# alias is the project's room; a shared room has several), empty when it is no project's room. The dispatcher's own account is left out: it is only the plumbing.
+# A read that fails is a log line (stderr: this runs inside a command substitution) and a metric; the text says only that it could not be read, never a status code.
+# Names, topics and messages were written by others; the member is told they are data.
+chat_room() {
+	local rid=$1 i j n shown=0 msgs="" since="" past=0 b s oh=${JB_CFG["chat"]["owner"]-} et ts key tg ms pm at line looked=0 rt id ids=" $2 "
+	local -a xk=() xs=() xb=() xt=() xi=() xr=() xn=()
+	local -A tx=() gone=()
+	oh=${oh#@}; oh=${oh%%:*}
+	CR_HIST="" CR_SINCE="" CR_OLDER=""
+	chat_room_head "$rid" "$3"
+	mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$rid")/messages?dir=b&limit=$CHAT_FETCH_MAX" "$(member_id "$3")" || true
 	if [[ $MX_RS == 200 ]]; then
 		CR=(); json parse CR "$MX_BODY"
 		n := json len CR .chunk
+		# first the events, newest first as the server gives them: messages (with the message they answer), reactions, and who joined or left. xn is 1 for what came after
+		# the member's own last message (the member's own message is not new)
 		for ((i = 0; i < n; i++)); do
-			[[ ${CR["chunk"][$i]["type"]-} == m.room.message && ${CR["chunk"][$i]["event_id"]-} != "$2" ]] || continue
-			b=${CR["chunk"][$i]["content"]["body"]-}
-			[[ -n $b ]] || continue
-			b=${b//$'\r'/}; b=${b//$'\n'/ / }
-			(( ${#b} > CHAT_RECENT_LEN )) && b="${b:0:CHAT_RECENT_LEN} [cut]"
+			et=${CR["chunk"][$i]["type"]-}
 			s=${CR["chunk"][$i]["sender"]-}; s=${s#@}; s=${s%%:*}
-			# the newest comes first from the server: each one goes in front
-			msgs="  $s: $b"$'\n'"$msgs"
-			# the newest comes first: what is older than the member's own last message is not new
-			if [[ $s == "$3" ]]; then past=1
-			elif (( ! past )) && [[ $s != "$oh" ]]; then since="  $s: $b"$'\n'"$since"; fi
-			(( ++shown >= CHAT_HISTORY_MAX )) && break
+			ts=${CR["chunk"][$i]["origin_server_ts"]-}
+			case $et in
+			m.room.message)
+				id=${CR["chunk"][$i]["event_id"]-}
+				[[ $id != "$2" && -z ${gone[$id]-} ]] || continue
+				rt=${CR["chunk"][$i]["content"]["m.relates_to"]["rel_type"]-}
+				if [[ $rt == m.replace ]]; then
+					# an edit is a correction of the message it names (the new text is in m.new_content)
+					tg=${CR["chunk"][$i]["content"]["m.relates_to"]["event_id"]-}
+					[[ -z ${gone[$tg]-} ]] || continue
+					b=${CR["chunk"][$i]["content"]["m.new_content"]["body"]-}
+					[[ -n $b && -n $tg ]] || continue
+					xk+=(e) xs+=("$s") xb+=("$(chat_cut "$b" "$CHAT_OTHER_MAX")") xt+=("$ts") xi+=("") xr+=("$tg") xn+=($(( ! past )))
+					continue
+				fi
+				b=${CR["chunk"][$i]["content"]["body"]-}
+				[[ -n $b ]] || continue
+				xk+=(m) xs+=("$s") xb+=("$(chat_cut "$b" "$CHAT_OTHER_MAX")") xt+=("$ts") xi+=("$id")
+				# a reply names its message; the reply a thread writes only for clients that know no threads (is_falling_back) names none
+				tg=${CR["chunk"][$i]["content"]["m.relates_to"]["m.in_reply_to"]["event_id"]-}
+				[[ ${CR["chunk"][$i]["content"]["m.relates_to"]["is_falling_back"]-} != true ]] || tg=""
+				xr+=("$tg")
+				if [[ $s == "$3" ]]; then xn+=(0); past=1; else xn+=($(( ! past ))); fi
+				(( ++shown >= CHAT_HISTORY_MAX )) && break ;;
+			m.room.redaction)
+				# a deleted message is left out of the room text (it comes later in this loop: the events are newest first), and a line says it was deleted
+				tg=${CR["chunk"][$i]["redacts"]-}
+				[[ -n $tg ]] || tg=${CR["chunk"][$i]["content"]["redacts"]-}
+				[[ -n $tg ]] || continue
+				gone["$tg"]=1
+				xk+=(d) xs+=("$s") xb+=("") xt+=("$ts") xi+=("") xr+=("$tg") xn+=($(( ! past )))
+				;;
+			m.reaction)
+				key=${CR["chunk"][$i]["content"]["m.relates_to"]["key"]-} tg=${CR["chunk"][$i]["content"]["m.relates_to"]["event_id"]-}
+				[[ ${CR["chunk"][$i]["content"]["m.relates_to"]["rel_type"]-} == m.annotation && -n $key && -n $tg ]] || continue
+				xk+=(r) xs+=("$s") xb+=("$(chat_cut "$key" "$CHAT_KEY_LEN")") xt+=("$ts") xi+=("") xr+=("$tg") xn+=($(( ! past )))
+				;;
+			m.room.member)
+				ms=${CR["chunk"][$i]["content"]["membership"]-} pm=${CR["chunk"][$i]["unsigned"]["prev_content"]["membership"]-}
+				s=${CR["chunk"][$i]["state_key"]-}; s=${s#@}; s=${s%%:*}
+				[[ ( $ms == join || $ms == leave ) && $ms != "$pm" && $s != "$MX_USER" && $s != "$3" ]] || continue
+				[[ $ms == join ]] && b=joined || b=left
+				xk+=(j) xs+=("$s") xb+=("$b") xt+=("$ts") xi+=("") xr+=("") xn+=($(( ! past )))
+				;;
+			esac
+		done
+		# the texts of the messages read, to say which message a reply or a reaction is for; an older one is read by itself (CHAT_LOOKUP_MAX at most)
+		for ((j = 0; j < ${#xk[@]}; j++)); do
+			[[ ${xk[$j]} == m ]] || continue
+			tx["${xi[$j]}"]="${xs[$j]}: $(chat_cut "${xb[$j]}" "$CHAT_REPLY_LEN")"
+			ids+="${xi[$j]} "
+		done
+		# then oldest first, one line each: SENDER [TIME] and what they said or did. The owner's messages are not in what is new: they are the job's message.
+		for ((j = ${#xk[@]} - 1; j >= 0; j--)); do
+			s=${xs[$j]} at=$(chat_at "${xt[$j]}") tg=${xr[$j]} CR_TXT=""
+			if [[ ${xk[$j]} == j ]]; then
+				(( ${xn[$j]} )) && since+="  $s ${xb[$j]} the room$at"$'\n'
+				continue
+			fi
+			if [[ ${xk[$j]} == d ]]; then
+				line="  $s$at deleted a message (what it said is no longer to be used)"$'\n'
+				msgs+=$line
+				(( ${xn[$j]} )) && [[ $s != "$3" ]] && since+=$line
+				continue
+			fi
+			if [[ -n $tg ]]; then
+				if [[ -n ${tx[$tg]-} ]]; then CR_TXT=${tx[$tg]}
+				elif (( looked < CHAT_LOOKUP_MAX )); then looked=$((looked + 1)); chat_event_text "$rid" "$3" "$tg"
+				else CR_TXT="an earlier message"; fi
+			fi
+			if [[ ${xk[$j]} == m ]]; then
+				[[ -z $tg ]] || tg=" (reply to $CR_TXT)"
+				msgs+="  $s$at$tg: $(chat_cut "${xb[$j]}" "$CHAT_RECENT_LEN")"$'\n'
+				# what another member said is given whole
+				(( ${xn[$j]} )) && [[ $s != "$oh" && $s != "$3" ]] && since+="  $s$at$tg: ${xb[$j]}"$'\n'
+			elif [[ ${xk[$j]} == e ]]; then
+				# a correction: the owner's and the others', not the member's own
+				line="  $s$at corrected $CR_TXT to: ${xb[$j]}"$'\n'
+				msgs+=$line
+				(( ${xn[$j]} )) && [[ $s != "$3" ]] && since+=$line
+			else
+				line="  $s$at reacted ${xb[$j]} to $CR_TXT"$'\n'
+				msgs+=$line
+				(( ${xn[$j]} )) && [[ $s != "$3" ]] && since+=$line
+			fi
 		done
 		CR_HIST=${msgs:-  none}$'\n' CR_SINCE=$since
+		# something older than the messages above, when the owner's message asks for it
+		chat_older "$rid" "$3" "${4-}" "$ids"
 	else
 		echo "  chat: the messages of $rid were not read as $3 (HTTP $MX_RS)" >&2
 		jb_metric worca_chat_read_failures part=messages
 		CR_HIST="  not readable just now"$'\n'
 	fi
+}
+# chat_older ROOMID MEMBER MESSAGE SHOWN: CR_OLDER holds the older messages of this room (the member's room: read as the member, no other room) that hold a word of MESSAGE (the owner's:
+# lowercase, letters and digits, at least CHAT_WORD_MIN characters, CHAT_WORDS_MAX words), newest CHAT_OLDER_MAX at most, oldest first, each cut to CHAT_RECENT_LEN, read page by page
+# (CHAT_FETCH_MAX events, CHAT_DEEP_PAGES pages). SHOWN is the ids (spaces around each) of the messages the member has already. A read that fails ends it: the member just has what it has.
+chat_older() {
+	local w i n page b lw id s rel tok="" seen=" " out=""
+	local -a words=() W=() found=()
+	CR_OLDER=""
+	read -r -a W <<< "${3,,}"
+	for w in "${W[@]}"; do
+		w=${w//[^[:alnum:]]/}
+		(( ${#w} >= CHAT_WORD_MIN )) && [[ $seen != *" $w "* ]] || continue
+		words+=("$w") seen+="$w "
+		(( ${#words[@]} >= CHAT_WORDS_MAX )) && break
+	done
+	(( ${#words[@]} )) || return 0
+	for ((page = 0; page < CHAT_DEEP_PAGES; page++)); do
+		mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$1")/messages?dir=b&limit=$CHAT_FETCH_MAX${tok:+&from=$(mx_pe "$tok")}" "$(member_id "$2")" || true
+		[[ $MX_RS == 200 ]] || break
+		CE=(); json parse CE "$MX_BODY"
+		n := json len CE .chunk
+		(( n )) || break
+		for ((i = 0; i < n; i++)); do
+			[[ ${CE["chunk"][$i]["type"]-} == m.room.message ]] || continue
+			id=${CE["chunk"][$i]["event_id"]-}
+			[[ $4 != *" $id "* ]] || continue
+			rel=${CE["chunk"][$i]["content"]["m.relates_to"]["rel_type"]-}
+			[[ $rel != m.replace ]] || continue
+			b=${CE["chunk"][$i]["content"]["body"]-}
+			[[ -n $b ]] || continue
+			lw=${b,,}
+			for w in "${words[@]}"; do
+				[[ $lw == *"$w"* ]] || continue
+				s=${CE["chunk"][$i]["sender"]-}; s=${s#@}; s=${s%%:*}
+				found+=("  $s$(chat_at "${CE["chunk"][$i]["origin_server_ts"]-}"): $(chat_cut "$b" "$CHAT_RECENT_LEN")")
+				break
+			done
+			(( ${#found[@]} >= CHAT_OLDER_MAX )) && break 2
+		done
+		tok=${CE["end"]-}
+		[[ -n $tok ]] || break
+	done
+	for ((i = ${#found[@]} - 1; i >= 0; i--)); do out+="${found[$i]}"$'\n'; done
+	CR_OLDER=$out
 }
 # chat_facts MEMBER MESSAGE: what Worca can see, as text for the member (docs/design.md, "What it knows"), in this order: the job queue, the tickets
 # in the flow (any agent: label) of every product, one line per product, and then the ticket titles as far as CHAT_FACTS_MAX has space left: the products
@@ -966,10 +1134,11 @@ queue_chat() {
 	json set JB_O .stamp "$5" -s
 	# the room is read here, not in the facts' command substitution: its products (CR_PROJS) decide which tickets the facts hold.
 	# room_info, history and since are what the runner uses for a new session or a resumed one (docs/design.md, "One Claude session per member and room")
-	chat_room "$2" "$3" "$1"
+	chat_room "$2" "$3" "$1" "$4"
 	json set JB_O .room_info "$CR_HEAD" -s
 	json set JB_O .history "$CR_HIST" -s
 	json set JB_O .since "$CR_SINCE" -s
+	json set JB_O .older "$CR_OLDER" -s
 	job_engine "$1"
 	json set JB_O .body "$(chat_facts "$1" "$4")" -s
 	json set JB_O .role "$(jb_role "$1")" -s
