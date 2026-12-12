@@ -15,7 +15,7 @@ SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 . "$here/jobs.lib"
 . "${SITE_MATRIX_LIB:-$here/matrix.lib}"
 [[ -r $HS ]] || { echo "chat-receiver: cannot read the HS token file" >&2; exit 1; }
-declare -g IN=$SITE_JOBS/chat-in TXN=$SITE_JOBS/chat-txn REF=$SITE_JOBS/chat-ref JOIN=$SITE_JOBS/chat-join
+declare -g IN=$SITE_JOBS/chat-in TXN=$SITE_JOBS/chat-txn REF=$SITE_JOBS/chat-ref JOIN=$SITE_JOBS/chat-join PROBE=$SITE_JOBS/chat-probe
 declare -gr REF_DAYS=7  # see docs/design.md (chat)
 declare -gr JOIN_EVERY=3   # seconds between two passes of join_loop: a first join is made within 10 s, a failed one tried again
 mkdir -p "$IN" "$TXN" "$REF" "$JOIN"
@@ -155,6 +155,19 @@ names_load() {
 		for ((j = 0; j < $(json len JB_TB ".members.$m.titles"); j++)); do mx_title_add "${JB_TB[members][$m][titles][$j]}" "$m"; done
 	done
 }
+# 0 when SENDER ($1) in room id $2 is the probe's sender in the probe's room, and the probe's member is in the table (docs/design.md, "The probe"). The room is
+# asked of chat each time (its alias). Anything else, or chat not asked: 1, so nothing starts.
+probe_ok() {
+	local p=${JB_CFG["chat"]["probe"]["sender"]-} room=${JB_CFG["chat"]["probe"]["room"]-} mem=${JB_CFG["chat"]["probe"]["member"]-} srv=${JB_CFG["chat"]["owner"]-}
+	srv=${srv#*:}
+	[[ -n $p && -n $room && -n $mem && -n $srv && $1 == "@$p:$srv" && -n $2 ]] || return 1
+	mx_is_member "$mem" "${MEMB[@]}" || return 1
+	[[ $room == *:* ]] || room+=":$srv"
+	mx_as get "/_matrix/client/v3/directory/room/$(mx_pe "$room")" "@$mem:$srv" || return 1
+	[[ $MX_RS == 200 ]] || return 1
+	MX_J=(); json parse MX_J "$MX_BODY"
+	[[ ${MX_J["room_id"]-} == "$2" ]]
+}
 # event I of the transaction: log it, count it, and leave a file for each member it is for. Returns 1 when chat could not be asked who is in the room
 # (the transaction is then answered 500 and chat sends it again).
 declare -ga MEMB=()
@@ -216,6 +229,18 @@ event() {
 			done
 			to=${MX_TO[*]}
 			mx_ref_add "$REF" "$ev" "${MX_TO[@]}"
+		fi
+	# the probe's question (chat.probe): one sender, in one room, for one member; the same chat-in file as the owner's message, so it takes the same path
+	elif [[ $t == m.room.message && $mt == m.text && $rel != m.replace ]] && probe_ok "$sender" "$room"; then
+		mx_own_words "${EV["events"][$i]["content"]["body"]-}"
+		if [[ -n $MX_TEXT ]]; then
+			mx_cut "$MX_TEXT"
+			m=${JB_CFG["chat"]["probe"]["member"]}
+			fn=${EPOCHREALTIME/./}.$txn.$i.$m.json
+			jb_chat_in "$IN" "$fn" "$room" "$ev" "$m" "$MX_CUT"
+			mkdir -p "$PROBE"
+			printf '%s\n' "$ev" > "$PROBE/delivered"
+			addr=true to=$m
 		fi
 	# a member's own message: a reply to it is for that member
 	elif [[ $t == m.room.message ]] && mx_mention "$sender" "${osrv#*:}" && mx_is_member "$MX_NAME" "${MEMB[@]}"; then

@@ -315,7 +315,26 @@ call them (with `--once`, the same step runs before and after the pass). One loo
 - **Config** (the site's `projects.json`): `chat.talk` must be `true` (default off; with it off the dispatcher removes the receiver's files unread, so no message
   from before it was switched on starts anything); `chat.owner` is the owner's full chat id; `chat_max_turns` and `chat_minutes` (both default 5, set in `queue_chat`) bound one answer.
 - **Owner only:** a message starts a member only when its sender is exactly `chat.owner`. Messages from anyone else, from bots
-  and from members never do. Edits (`m.replace`) and non-text messages are skipped.
+  and from members never do. Edits (`m.replace`) and non-text messages are skipped. The one exception is the probe's sender, below.
+- **The probe** (#76; the owner's decision, 2026-12-11: "yes, one test room only, go"). Only the owner's messages start a member, so the owner was the first real test of
+  every release. `chat.probe` in `projects.json` is `{"room": "#alias", "sender": "odin", "member": "HANDLE", "every": 900}`; absent means off; `every` (seconds,
+  default 900) is the setting for the time between two questions. It needs `chat.talk` on, like any message.
+  - **The sender rule** (`probe_ok` in `agents/chat-receiver`): a text message of the sender `chat.probe.sender` (on the owner's server) starts a member only in the
+    probe's room (its alias asked of chat each time) and only the probe's member, whomever the text names. The same sender in any other room, and anyone else in the probe
+    room, start nothing. The owner's rule (`chat.owner`) is the same everywhere, in the probe room too.
+  - **The path is the owner's:** the dispatcher (`probe_step`, in the chat loop) sends one short fixed question as the sender through `mx_say_as` (the application
+    service: no new credential). The receiver files it in `chat-in` like an owner's message, `talk` queues a chat job, a runner takes it, and `send_replies` posts the
+    answer in the room. The job is the smallest the chat job allows: one turn (`chat_max_turns` 1) and the effort `low` when the member has a model. It is never taken
+    with other messages. It runs once after the dispatcher starts (so after every release) and then every `every` seconds. Never two at once: a question waits while the
+    member has a chat job or an unposted reply, so an owner's message is held back by one short job at most.
+  - **State** (`$SITE_JOBS/chat-probe`, one file per fact, each written by the step that knows it): `sent` (dispatcher), `delivered` (receiver), `queued` (`talk`),
+    `answered` (`send_replies`, when the reply is posted), `lastrun`, `result`.
+  - **Measured and alerted:** the gauges `worca_chat_probe_answered`, `worca_chat_probe_seconds`, `worca_chat_probe_stopped_at{step}` and
+    `worca_chat_probe_last_run_seconds` (see the metrics list). No answer within 2 minutes sets `answered` to 0 and `stopped_at` to 1 for the step it stopped at:
+    `not delivered` (the receiver never got it), `not queued` (no chat job was made), `not taken` (no runner took the job) or `not posted` (the job was taken but no
+    answer was posted). The next answer clears it. IT's alert rules on the existing alert path (#it) fire on `worca_chat_probe_answered == 0` (the step is the label of
+    `worca_chat_probe_stopped_at` equal to 1), and on `time() - worca_chat_probe_last_run_seconds > 300` when the check itself has stopped.
+  - **Not in it:** direct chats, edits and typing; each of those tickets adds its own step to this check.
 - **Quoted lines:** lines that start with `>` are never the owner's words. A member is named only in the
   owner's own text, and only that text is the request. Both rules live in `chat/matrix.lib` (`mx_own_words`, `mx_first_name`;
   `mx_addressed` is built on it and does not take a mention, so `chat listen` is unchanged), which `chat/listen` uses too.
@@ -513,6 +532,10 @@ Chat:
 - `worca_chat_events{room_kind,addressed}` (counter; series `worca_chat_events_total`): each event chat pushed to the receiver (agents/chat-receiver) with the right token, by the kind of room (direct or shared) and whether it was addressed to a member (true or false); a repeated transaction is not counted again
 - `worca_chat_read_failures{part}` (counter; series `worca_chat_read_failures_total`): each read of a room as a member that failed (agents/dispatch), by part (state, messages or event); the log line says which room and the status
 - `worca_chat_waited{member}` (counter; series `worca_chat_waited_total`): each chat message that waited more than 30 seconds in the queue for a runner (docs/design.md, "How runners are shared")
+- `worca_chat_probe_answered` (gauge; series `worca_chat_probe_answered`): 1 when the last probe question was answered, 0 when it got no answer within 2 minutes; it goes back to 1 at the next answer (docs/design.md, "The probe"); alert when it is 0
+- `worca_chat_probe_seconds` (gauge; series `worca_chat_probe_seconds`): the seconds from the last answered probe question to its answer; absent while the last question is missed
+- `worca_chat_probe_stopped_at{step}` (gauge; series `worca_chat_probe_stopped_at`): 1 for the step the last missed probe question stopped at (not delivered, not queued, not taken or not posted), 0 for the others
+- `worca_chat_probe_last_run_seconds` (timestamp; series `worca_chat_probe_last_run_seconds`): when the probe check last ran (its age grows when the check itself has stopped; alert when it is over 5 minutes)
 <!-- metrics:end -->
 
 ## Every system through MCP

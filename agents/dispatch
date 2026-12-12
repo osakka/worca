@@ -948,7 +948,9 @@ chat_facts() {
 	fi
 	printf '%s' "$head$titles"
 }
-# queue_chat MEMBER ROOM EVENT MESSAGE STAMP (STAMP: when the first message came; EVENT: the last one, a shared room's answer goes in its thread)
+# queue_chat MEMBER ROOM EVENT MESSAGE STAMP [probe] (STAMP: when the first message came; EVENT: the last one, a shared room's answer goes in its thread;
+# probe: the job is the probe's question, see "The probe" below). The id of the job is left in QC_ID.
+declare -g QC_ID=""
 queue_chat() {
 	local num=$((10#${EPOCHREALTIME#*.})) mp p
 	json parse JB_O '{}'
@@ -977,17 +979,24 @@ queue_chat() {
 	# the job counts in the metrics for the product of the room (its first), else of the member (its first); with none, for no project
 	mp=${CR_PROJS[0]-}
 	if [[ -z $mp ]]; then for p in "${pa[@]}"; do jb_works_on "$1" "${PI[$p]}" && { mp=$p; break; }; done; fi
-	jb_enqueue "${EPOCHREALTIME%.*}.chat.$num" "$mp"
-	echo "  chat: the owner's message $3 queued for $1"
+	# the probe's question: the smallest setting the job allows (one turn; the lowest effort, when the member has a model: an effort needs one)
+	if [[ ${6-} == probe ]]; then
+		json set JB_O .chat_max_turns 1 -n
+		[[ -z ${JB_TB[members][$1][model]-} ]] || json set JB_O .effort low -s
+	fi
+	QC_ID=${EPOCHREALTIME%.*}.chat.$num
+	jb_enqueue "$QC_ID" "$mp"
+	echo "  chat: the message $3 queued for $1"
 }
 # talk: starts a chat job per member from the files in $SITE_JOBS/chat-in (docs/design.md, "Messages wait, none is lost"). CT_*: per member, the room, the
 # messages, the last event and the first stamp taken.
-declare -gA CT_ROOM CT_MSG CT_EVENT CT_STAMP CT_N CT_SKIP
+declare -gA CT_ROOM CT_MSG CT_EVENT CT_STAMP CT_N CT_SKIP CT_PROBE
 talk() {
-	local f n rid ev h req now=${EPOCHREALTIME/./} q=$(( ${JB_CFG["chat"]["quiet"]-$CHAT_QUIET} * 1000000 ))
+	local f n rid ev h req now=${EPOCHREALTIME/./} q=$(( ${JB_CFG["chat"]["quiet"]-$CHAT_QUIET} * 1000000 )) pev
 	local -A newest=()
 	(( chat && live )) || return 0
-	CT_ROOM=() CT_MSG=() CT_EVENT=() CT_STAMP=() CT_N=() CT_SKIP=()
+	CT_ROOM=() CT_MSG=() CT_EVENT=() CT_STAMP=() CT_N=() CT_SKIP=() CT_PROBE=()
+	probe_get sent; pev=$PB_A
 	# the time of each member's newest message: the file name starts with it in microseconds (digits)
 	for f in "$SITE_JOBS"/chat-in/*.json; do
 		[[ -e $f ]] || continue
@@ -1009,12 +1018,22 @@ talk() {
 		[[ -z ${CT_ROOM[$h]-} || ${CT_ROOM[$h]} == "$rid" ]] || continue
 		(( ${CT_N[$h]-0} < CHAT_BATCH_MAX )) || continue
 		n=${f##*/}
+		# the probe's question is a job of its own (one turn, the lowest effort): it is not taken together with anything else, and nothing is taken after it in this round
+		if [[ -n $pev && $ev == "$pev" ]]; then
+			[[ -z ${CT_ROOM[$h]-} ]] || { CT_SKIP[$h]=1; continue; }
+			CT_PROBE[$h]=1 CT_N[$h]=$CHAT_BATCH_MAX
+		fi
 		CT_MSG[$h]="${CT_MSG[$h]-}${CT_MSG[$h]:+$'\n---\n'}$req"
 		CT_ROOM[$h]=$rid CT_EVENT[$h]=$ev CT_N[$h]=$(( ${CT_N[$h]-0} + 1 ))
 		[[ -n ${CT_STAMP[$h]-} ]] || CT_STAMP[$h]=${n%%.*}
 		rm -f "$f"
 	done
-	for h in "${!CT_ROOM[@]}"; do queue_chat "$h" "${CT_ROOM[$h]}" "${CT_EVENT[$h]}" "${CT_MSG[$h]}" "${CT_STAMP[$h]}"; done
+	for h in "${!CT_ROOM[@]}"; do
+		if [[ -n ${CT_PROBE[$h]-} ]]; then
+			queue_chat "$h" "${CT_ROOM[$h]}" "${CT_EVENT[$h]}" "${CT_MSG[$h]}" "${CT_STAMP[$h]}" probe
+			printf '%s %s\n' "$pev" "$QC_ID" > "$PROBE/queued"
+		else queue_chat "$h" "${CT_ROOM[$h]}" "${CT_EVENT[$h]}" "${CT_MSG[$h]}" "${CT_STAMP[$h]}"; fi
+	done
 }
 # member_say MEMBER ROOM TEXT ROOT: the member says it itself, through the application service (mx_say_as; docs/design.md, "From its own account"),
 # in ROOT's thread when ROOT is given. MX_RS holds the status of the post.
@@ -1087,6 +1106,7 @@ send_replies() {
 			continue
 		fi
 		[[ ${JB_K["outcome"]-} == answered || -z $msg ]] || jb_chat_in "$SITE_JOBS/chat-in" "${stamp:-${EPOCHREALTIME/./}}.retry.$h.json" "$rid" "$ev" "$h" "$msg" $(( ${EPOCHREALTIME%.*} + CHAT_RETRY_SECONDS ))
+		[[ ${JB_K["outcome"]-} != answered ]] || probe_posted "${f##*/}"
 		rm -f "$f"
 	done
 }
@@ -1253,6 +1273,8 @@ pushmetrics() {
 	for f in "$SITE_JOBS"/queued/*.json; do [[ -e $f ]] && q=$((q + 1)); done
 	for f in "$SITE_JOBS"/taken/*.json; do [[ -e $f ]] && t=$((t + 1)); done
 	body="${body}agent_queue_depth $q"$'\n'"agent_running $t"$'\n'"agent_capacity ${JB_CFG["max_concurrent"]-5}"$'\n'"agent_dispatcher_last_pass_seconds ${EPOCHREALTIME%.*}"$'\n'
+	n=$(probe_gauges)
+	[[ -z $n ]] || body+="$n"$'\n'
 	[[ $live == 1 && -n ${VM_URL-} ]] || return 0
 	JB_R := fetch post "$VM_URL/api/v1/import/prometheus" -d "$body" -t 10
 }
@@ -1260,7 +1282,96 @@ pushmetrics() {
 # and posts the answers every CHAT_EVERY second, so a message is queued, and an answer posted, within 2 seconds. It reads the table again at every step (the pass
 # does it in its own process) and ends when the dispatcher does. With --once (the tests, one round) the same step runs before and after the pass.
 declare -gr CHAT_EVERY=1
-chat_step() { jb_table; projects; talk; send_replies; }
+# ---- the probe (docs/design.md, "The probe"): projects.json chat.probe {room, sender, member, every}; absent means off. One short fixed question, as the sender
+# (through the application service, mx_say_as), in the probe's room, to the probe's member: once after the dispatcher starts, then every chat.probe.every seconds
+# (default 900). It goes the same way as the owner's message (receiver, chat-in, talk, a chat job, send_replies): only the receiver's rule for the sender, and the
+# one-turn job, are the probe's own. The state is kept in $SITE_JOBS/chat-probe, one file per fact, each written by the step that knows it:
+#   sent "EVENT TIME" (here), delivered "EVENT" (the receiver), queued "EVENT JOBID" (talk), answered "EVENT TIME" (send_replies), lastrun "TIME", result (here)
+declare -gr PROBE_WAIT=120 PROBE_EVERY=900 PROBE_QUESTION="Probe: please answer in one short sentence."
+declare -g PROBE=$SITE_JOBS/chat-probe PROBE_FIRST=1 PB_A="" PB_B=""
+# probe_get FILE: the first two words of the file, in PB_A and PB_B (empty when there is no file)
+probe_get() {
+	PB_A="" PB_B=""
+	if [[ -r $PROBE/$1 ]]; then read -r PB_A PB_B < "$PROBE/$1" || true; fi
+}
+# probe_posted JOBFILE: the reply of that job was posted: when it is the probe's job, the question is answered
+probe_posted() {
+	probe_get queued
+	[[ -n $PB_A && $PB_B.json == "$1" ]] && printf '%s %s\n' "$PB_A" "${EPOCHREALTIME%.*}" > "$PROBE/answered"
+	return 0
+}
+# probe_ask SENDER ROOM MEMBER: the question, as the sender, in the room. Always leaves "sent": a question that could not be sent has an event that never arrives
+probe_ask() {
+	local srv=${JB_CFG["chat"]["owner"]-} rid="" ev="" now=${EPOCHREALTIME%.*}
+	srv=${srv#*:}
+	rm -f "$PROBE/delivered" "$PROBE/queued" "$PROBE/answered"
+	[[ $2 == *:* ]] || set -- "$1" "$2:$srv" "$3"
+	if mx_as get "/_matrix/client/v3/directory/room/$(mx_pe "$2")" "$(member_id "$3")" && [[ $MX_RS == 200 ]]; then
+		MX_J=(); json parse MX_J "$MX_BODY"
+		rid=${MX_J["room_id"]-}
+	fi
+	if [[ -n $rid ]] && mx_say_as "@$1:$srv" "$rid" "$PROBE_QUESTION"; then ev=$MX_EVENT
+	else echo "  chat: the probe question was not sent (HTTP $MX_RS)"; fi
+	printf '%s %s\n' "${ev:-failed.$now}" "$now" > "$PROBE/sent"
+}
+# probe_stopped EVENT: the step the question stopped at: not delivered, not queued, not taken or not posted
+probe_stopped() {
+	local f id
+	probe_get delivered
+	[[ $PB_A == "$1" ]] || { echo "not delivered"; return 0; }
+	probe_get queued
+	[[ $PB_A == "$1" && -n $PB_B ]] || { echo "not queued"; return 0; }
+	id=$PB_B
+	for f in "$SITE_JOBS/taken/$id"@*.json "$SITE_JOBS/done/$id.json"; do
+		[[ -e $f ]] && { echo "not posted"; return 0; }
+	done
+	echo "not taken"
+}
+# probe_step: ask when it is time and the member has nothing to do, then judge the last question: answered (with the seconds), or, after PROBE_WAIT seconds with no
+# answer, missed at a step. A young unanswered question leaves the last result as it was. The result clears at the next answer.
+probe_step() {
+	local p=${JB_CFG["chat"]["probe"]["sender"]-} room=${JB_CFG["chat"]["probe"]["room"]-} m=${JB_CFG["chat"]["probe"]["member"]-} every=${JB_CFG["chat"]["probe"]["every"]-$PROBE_EVERY}
+	local now=${EPOCHREALTIME%.*} ev t due=0 res=""
+	(( chat && live )) || return 0
+	[[ -n $p && -n $room && -n $m && -n ${JB_CFG["chat"]["owner"]-} ]] || return 0
+	mkdir -p "$PROBE"
+	printf '%s\n' "$now" > "$PROBE/lastrun"
+	probe_get sent; ev=$PB_A t=${PB_B:-0}
+	if [[ -z $ev ]]; then due=1
+	elif (( PROBE_FIRST )); then (( now - t >= PROBE_WAIT )) && due=1
+	elif (( now - t >= every )); then due=1; fi
+	# never two at once, and never a probe on top of a member's work: wait until it has none
+	if (( due )) && ! jb_chat_busy "$m"; then
+		probe_ask "$p" "$room" "$m"
+		PROBE_FIRST=0
+		probe_get sent; ev=$PB_A t=${PB_B:-0}
+	fi
+	[[ -n $ev ]] || return 0
+	probe_get answered
+	if [[ $PB_A == "$ev" ]]; then
+		res="answered $((PB_B - t))"
+	elif (( now - t >= PROBE_WAIT )); then
+		res="missed $(probe_stopped "$ev")"
+	fi
+	[[ -z $res ]] || printf '%s\n' "$res" > "$PROBE/result"
+}
+# probe_gauges: the probe's numbers, as lines for pushmetrics (nothing while the probe is off); see docs/design.md, "The probe"
+probe_gauges() {
+	local a="" r="" s out
+	[[ -n ${JB_CFG["chat"]["probe"]["member"]-} ]] || return 0
+	probe_get lastrun
+	out="worca_chat_probe_last_run_seconds ${PB_A:-0}"$'\n'
+	if [[ -r $PROBE/result ]]; then read -r a r < "$PROBE/result" || true; fi
+	if [[ $a == answered ]]; then out+="worca_chat_probe_answered 1"$'\n'"worca_chat_probe_seconds $r"$'\n'
+	elif [[ $a == missed ]]; then out+="worca_chat_probe_answered 0"$'\n'; fi
+	if [[ -n $a ]]; then
+		for s in "not delivered" "not queued" "not taken" "not posted"; do
+			out+="worca_chat_probe_stopped_at{step=\"$s\"} $([[ $a == missed && $r == "$s" ]] && echo 1 || echo 0)"$'\n'
+		done
+	fi
+	printf '%s' "$out"
+}
+chat_step() { jb_table; projects; talk; send_replies; probe_step; }
 chat_loop() {
 	while kill -0 "$1" 2> /dev/null; do
 		chat_step

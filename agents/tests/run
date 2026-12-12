@@ -2879,6 +2879,86 @@ copy "$T/table.keep89" "$T/table.json"
 
 fi # sect 89
 
+if sect 76; then
+# ---- 76. the probe: a real question to a member in one test room, after every start and on a timer, with an alert when no answer comes (docs/design.md, "The probe") ----
+copy "$T/table.json" "$T/table.keep76"; copy "$T/projects.json" "$T/projects.keep76"
+v=$(< "$T/table.keep76") f='{"members":{' r='{"members":{"mira":{"role":"assistant","reports_to":"owner","model":"claude-test-b","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"leif":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+printf 'as-secret\n' > "$T/chat-as.token"; printf 'as-secret\n' > "$T/mx/astoken"
+# the probe's room is R7: the chat server resolves #agents to it (restored at the end)
+room76=""; [[ -s $T/mx/room-agents ]] && room76=$(< "$T/mx/room-agents")
+printf '%s\n' "$R7" > "$T/mx/room-agents"
+rm -rf "$T/jobs/chat-probe" "$T/jobs/chat-in" "$T/jobs/replies"
+for f in "$T"/jobs/queued/*.chat.*.json; do [[ -e $f ]] && rm -f "$f"; done
+v=$(< "$T/projects.keep76") f='"owner":"@owner:chat.test"' r='"owner":"@owner:chat.test","talk":true'
+v=${v/"$f"/"$r"}
+p76='"probe":{"room":"#agents","sender":"odin","member":"mira","every":900},'
+c76='"chat":{' n76="$c76$p76"
+printf '%s\n' "${v/"$c76"/"$n76"}" > "$T/projects.json"
+# the question as chat pushes it to the receiver: ROOM SENDER EVENT TEXT (it is already in the stand-in's room, put there by the sender)
+pq76() { push "p76-$((++PN))" "{\"type\":\"m.room.message\",\"room_id\":\"$1\",\"sender\":\"$2\",\"event_id\":\"$3\",\"content\":{\"msgtype\":\"m.text\",\"body\":\"$4\"}}"; }
+# rule: the sender in the probe room starts the probe's member, and only it, whomever the text names
+chat_says "$R7" @odin:chat.test '$s761' "leif: are you there?"
+check "76 the probe's sender in the probe room starts the probe's member, whomever the text names: one file, for mira only" '[[ $(cin) == 1 && $(cin_file mira) != /dev/null && $(cin_file leif) == /dev/null ]]' "$(cin) $(< "$T/receiver.log")"
+rm -f "$T"/jobs/chat-in/*.json
+chat_says "$R8" @odin:chat.test '$s762' "mira: are you there?"
+check "76 the same sender in any other room starts nothing" '[[ $(cin) == 0 ]]' "$(cin)"
+chat_says "$R7" @eve:chat.test '$s763' "mira: are you there?"
+chat_says "$R7" @mira:chat.test '$s764' "mira: are you there?"
+chat_says "$R7" @odin:other.test '$s765' "mira: are you there?"
+check "76 anyone else in the probe room starts nothing (another person, a member, the same name on another server)" '[[ $(cin) == 0 ]]' "$(cin)"
+chat_says "$R7" @owner:chat.test '$s766' "leif: what is in the queue?"
+check "76 the owner's rule is the same in the probe room: the owner names leif and leif is started" '[[ $(cin) == 1 && $(cin_file leif) != /dev/null ]]' "$(cin)"
+rm -f "$T"/jobs/chat-in/*.json
+v=$(< "$T/projects.json"); printf '%s\n' "${v/"$p76"/}" > "$T/projects.json"
+chat_says "$R7" @odin:chat.test '$s767' "mira: are you there?"
+check "76 with no chat.probe the sender starts nothing, anywhere (absent means off)" '[[ $(cin) == 0 ]]' "$(cin)"
+v=$(< "$T/projects.keep76"); f='"owner":"@owner:chat.test"' r='"owner":"@owner:chat.test","talk":true'
+v=${v/"$f"/"$r"}
+printf '%s\n' "${v/"$c76"/"$n76"}" > "$T/projects.json"
+# the step a missed question stopped at: a question sent more than 2 minutes ago, and the member busy (so no new question is asked)
+mkdir -p "$T/jobs/chat-probe" "$T/jobs/done" "$T/jobs/replies"
+j76=1700000000.chat.76
+printf '{"id":"%s","kind":"chat","member":"mira","project":"chat","room":"%s","event":"$old76"}\n' "$j76" "$R7" > "$T/jobs/queued/$j76.json"
+old76=$(( ${EPOCHREALTIME%.*} - 130 ))
+rm -f "$T"/jobs/chat-probe/*
+printf '%s %s\n' '$old76' "$old76" > "$T/jobs/chat-probe/sent"
+dispatch
+check "76 no answer in 2 minutes and the receiver never got it: missed at not delivered, answered 0, the step is 1 and the others 0" '[[ $(< "$T/jobs/chat-probe/result") == "missed not delivered" ]] && contains "$T/forge/vm.body" "worca_chat_probe_answered 0" && contains "$T/forge/vm.body" "worca_chat_probe_stopped_at{step=\"not delivered\"} 1" && contains "$T/forge/vm.body" "worca_chat_probe_stopped_at{step=\"not taken\"} 0"' "$(< "$T/jobs/chat-probe/result")"
+printf '%s\n' '$old76' > "$T/jobs/chat-probe/delivered"
+dispatch
+check "76 the receiver got it and no chat job was made: not queued" '[[ $(< "$T/jobs/chat-probe/result") == "missed not queued" ]] && contains "$T/forge/vm.body" "worca_chat_probe_stopped_at{step=\"not queued\"} 1"' "$(< "$T/jobs/chat-probe/result")"
+printf '%s %s\n' '$old76' "$j76" > "$T/jobs/chat-probe/queued"
+dispatch
+check "76 the job waits and no runner took it: not taken" '[[ $(< "$T/jobs/chat-probe/result") == "missed not taken" ]] && contains "$T/forge/vm.body" "worca_chat_probe_stopped_at{step=\"not taken\"} 1"' "$(< "$T/jobs/chat-probe/result")"
+mv "$T/jobs/queued/$j76.json" "$T/jobs/done/$j76.json"
+printf '{"room":"%s","event":"$old76","member":"mira","outcome":"answered","text":"x","next":%s}\n' "$R7" $(( ${EPOCHREALTIME%.*} + 100000 )) > "$T/jobs/replies/$j76.json"
+dispatch
+check "76 the job was taken and its answer is not posted: not posted" '[[ $(< "$T/jobs/chat-probe/result") == "missed not posted" ]] && contains "$T/forge/vm.body" "worca_chat_probe_stopped_at{step=\"not posted\"} 1"' "$(< "$T/jobs/chat-probe/result")"
+rm -f "$T/jobs/done/$j76.json" "$T/jobs/replies/$j76.json" "$T"/jobs/chat-probe/*
+# the real round: the dispatcher asks as odin, the receiver files it, a chat job is queued with the smallest setting, mira answers in the room
+: > "$T/calls.log"; : > "$T/prompts.log"
+dispatch
+read -r e76 t76 < "$T/jobs/chat-probe/sent"
+check "76 the dispatcher asked one short fixed question as odin in the probe room, through the application service" '[[ $(posts_by "@odin:chat.test" "Probe: ") == 1 && $e76 == \$ev* && $(posts_by "@claude-worker:chat.test" "Probe: ") == 0 ]]' "$(< "$T/mx/events.tsv")"
+dispatch
+check "76 a second start while the question is young asks nothing more: never two at once" '[[ $(posts_by "@odin:chat.test" "Probe: ") == 1 ]]'
+pq76 "$R7" @odin:chat.test "$e76" "Probe: please answer in one short sentence."
+check "76 the receiver filed the question for mira and left the delivered mark" '[[ $(cin) == 1 && $(cin_file mira) != /dev/null && $(< "$T/jobs/chat-probe/delivered") == "$e76" ]]' "$(< "$T/receiver.log")"
+dispatch
+json parse I < "$(cfile)"
+check "76 one chat job for mira on the question, one turn, the lowest effort, in the probe room, and the queue mark names it" '[[ $(cjobs) == 1 && ${I["member"]} == mira && ${I["room"]} == "$R7" && ${I["event"]} == "$e76" && ${I["chat_max_turns"]} == 1 && ${I["effort"]} == low && ${I["message"]} == "Probe: please answer in one short sentence." ]] && contains "$T/jobs/chat-probe/queued" "$e76 ${I["id"]}"' "$(< "$T/dispatch.log")"
+check "76 no result yet while the question is young (the last result stays)" '[[ ! -e $T/jobs/chat-probe/result ]]'
+runner work
+dispatch
+check "76 mira answered in the room, from her own account, in the thread of the question" '[[ $(posts_by "@mira:chat.test" "Message: Probe: ") == 1 ]] && contains "$T/mx/by-room" "\"event_id\":\"$e76\"" && [[ $(cjobs) == 0 ]]' "$(< "$T/mx/by-room")"
+read -r a76 s76 < "$T/jobs/chat-probe/result"
+check "76 answered and the seconds are kept as metrics, the steps are all 0, and the check's own time is pushed" '[[ $a76 == answered && $s76 -ge 0 ]] && contains "$T/forge/vm.body" "worca_chat_probe_answered 1" && contains "$T/forge/vm.body" "worca_chat_probe_seconds $s76" && contains "$T/forge/vm.body" "worca_chat_probe_stopped_at{step=\"not posted\"} 0" && contains "$T/forge/vm.body" "worca_chat_probe_last_run_seconds "' "$a76 $s76"
+rm -f "$T"/jobs/chat-in/*.json
+if [[ -n $room76 ]]; then printf '%s\n' "$room76" > "$T/mx/room-agents"; fi
+copy "$T/table.keep76" "$T/table.json"; copy "$T/projects.keep76" "$T/projects.json"
+fi # sect 76
+
 # ---- whole run: what the cases above did together (the numbers they pushed), so only a run without a filter checks it ----
 if [[ -z $filter ]]; then
 # #112: every job number says who. work (ada) and review (greta) are checked above (no project manager on that table: team empty); plan and decide are lena's,

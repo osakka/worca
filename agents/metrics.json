@@ -103,7 +103,15 @@
        "meaning": "each read of a room as a member that failed (agents/dispatch), by part (state, messages or event); the log line says which room and the status"},
       {"name": "worca_chat_waited", "type": "counter", "labels": ["member"],
        "meaning": "each chat message that waited more than 30 seconds in the queue for a runner (docs/design.md, \"How runners are shared\")",
-       "summaries": [{"title": "Chat that waited over 30 s, in all, by member", "show": "total", "by": "member"}]}
+       "summaries": [{"title": "Chat that waited over 30 s, in all, by member", "show": "total", "by": "member"}]},
+      {"name": "worca_chat_probe_answered", "type": "gauge", "labels": [],
+       "meaning": "1 when the last probe question was answered, 0 when it got no answer within 2 minutes; it goes back to 1 at the next answer (docs/design.md, \"The probe\"); alert when it is 0"},
+      {"name": "worca_chat_probe_seconds", "type": "gauge", "labels": [], "unit": "s",
+       "meaning": "the seconds from the last answered probe question to its answer; absent while the last question is missed"},
+      {"name": "worca_chat_probe_stopped_at", "type": "gauge", "labels": ["step"],
+       "meaning": "1 for the step the last missed probe question stopped at (not delivered, not queued, not taken or not posted), 0 for the others"},
+      {"name": "worca_chat_probe_last_run_seconds", "type": "timestamp", "labels": [],
+       "meaning": "when the probe check last ran (its age grows when the check itself has stopped; alert when it is over 5 minutes)"}
     ]}
   ]
 }
