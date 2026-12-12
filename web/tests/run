@@ -300,6 +300,69 @@ get /api/wiki
 doc_list=$b
 get "/api/wiki/doc?repo=acme/shell&path=README.md"
 check "106 a document deleted on the forge is gone from the list and does not open" '[[ $doc_list != *"\"path\":\"README.md\""* && $s == 404 ]]' "$doc_list | $s"
+
+# ---- 6. the search (#127 part 2 of #106): documents, tickets, members and decisions in one index, read from the forge for every search ----
+mkdir -p "$F/acme_shell.files/docs/adr"
+printf '{"tree":[{"path":"docs/guide.md","type":"blob"},{"path":"docs/adr/0001-x.md","type":"blob"}],"truncated":false}' > "$F/acme_shell.tree.json"
+printf 'Back to the readme, <b>bold</b> text.\n' > "$F/acme_shell.files/docs/guide.md"
+printf '# ADR 1\nadrword in a decision record\n' > "$F/acme_shell.files/docs/adr/0001-x.md"
+printf '[{"number":4,"title":"Ticket four","state":"open","body":"ticketword in the body","labels":[]}]' > "$F/acme_shell.all.json"
+printf '[{"number":1,"title":"Net","state":"open","body":"SITETICKET text","labels":[]}]' > "$F/acme_site.all.json"
+IU='http://x/api/v1/repos/acme/shell/issues/4'
+printf '[{"id":11,"body":"<!-- agent-owner-word -->\\n**The owner word, from chat, about #4** ([the message](https://matrix.to/#/r/e))\\n\\n> decisionword go ahead\\n\\nRecorded by tomas (project-manager) from the owner own chat message; the dispatcher takes it as the owner word on this ticket.","user":{"login":"owner"},"issue_url":"%s"},{"id":12,"body":"plainonly and decisionword in an ordinary comment","user":{"login":"ada"},"issue_url":"%s"},{"id":13,"body":"<!-- agent-owner-word -->\\nforgeword","user":{"login":"ada"},"issue_url":"%s"}]' "$IU" "$IU" "$IU" > "$F/acme_shell.comments.json"
+printf '[{"id":21,"body":"<!-- agent-owner-word -->\\nsitedecision","user":{"login":"owner"},"issue_url":"http://x/api/v1/repos/acme/site/issues/1"}]' > "$F/acme_site.comments.json"
+nobox=0; for v in / /chart /members /members/tomas /queue /projects /board /board/tomas /wiki "/wiki/doc?repo=acme/shell&path=docs/guide.md" /search; do
+	get "$v"; [[ $s == 200 && $b == *"<form method=\"get\" action=\"/search\""* ]] || { nobox=1; echo "       no search box on $v ($s)"; }
+done
+check "127 the search box is on every page" '(( nobox == 0 ))'
+get "/api/search?q=bold"
+check "127 a word from a product document finds a document result with its place and a link" '[[ $s == 200 && $b == *"\"count\":1,"* && $b == *"\"kind\":\"document\""* && $b == *"\"title\":\"docs/guide.md\""* && $b == *"\"context\":\"shell · acme/shell\""* && $b == *"\"href\":\"/wiki/doc?repo=acme/shell&path=docs/guide.md\""* ]]' "$s $b"
+get "/api/search?q=ADRWORD"
+check "127 a word in an ADR file finds a document result only, in any letter case" '[[ $b == *"\"count\":1,"* && $b == *"\"kind\":\"document\""* && $b == *"0001-x.md"* && $b != *"\"kind\":\"decision\""* ]]' "$b"
+get "/api/search?q=ticketword"
+check "127 a word from a ticket finds a ticket result linked to the forge" '[[ $b == *"\"count\":1,"* && $b == *"\"kind\":\"ticket\""* && $b == *"\"title\":\"#4 Ticket four\""* && $b == *"\"href\":\"http://127.0.0.1:$((port + 1))/acme/shell/issues/4\""* ]]' "$b"
+get "/api/search?q=holm"
+check "127 a word from a member finds a member result linked to the member page" '[[ $b == *"\"count\":1,"* && $b == *"\"kind\":\"member\""* && $b == *"\"title\":\"Greta Holm\""* && $b == *"\"href\":\"/members/greta\""* ]]' "$b"
+get "/api/search?q=decisionword"
+check "127 a word from an owner word finds one decision result: the ticket and its title as the context, a link to the comment; the ordinary comment with the same word is not one" '[[ $b == *"\"count\":1,"* && $b == *"\"kind\":\"decision\""* && $b == *"\"context\":\"shell · acme/shell#4 Ticket four\""* && $b == *"\"href\":\"http://127.0.0.1:$((port + 1))/acme/shell/issues/4#issuecomment-11\""* && $b == *"\"snippet\":\"decisionword go ahead"* ]]' "$b"
+get "/api/search?q=plainonly"
+check "127 a word only in an ordinary comment finds nothing" '[[ $b == *"\"count\":0,"* ]]' "$b"
+get "/api/search?q=forgeword"
+check "127 a marker written by a member who may not give the owner word is not a decision" '[[ $b == *"\"count\":0,"* ]]' "$b"
+for v in agent-owner-word matrix.to Recorded; do
+	get "/api/search?q=$v"
+	[[ $b == *"\"count\":0,"* ]] || bad "127 the marker, the header and the closing line of an owner word are not indexed ($v)" "$b"
+done
+ok "127 the marker, the header and the closing line of an owner word are not indexed"
+get "/search?q=decisionword"
+check "127 the result page says where it is from and links to it" '[[ $s == 200 && $b == *">decision</span> <a href=\"http://127.0.0.1:$((port + 1))/acme/shell/issues/4#issuecomment-11\">Decision on #4</a>"* && $b == *"Cannot read: acme/shell-apps"* ]]' "$s $b"
+get "/search?q=%3Cscript%3Ealert(1)%3C/script%3E"
+check "127 the search words reach the page escaped" '[[ $s == 200 && $b != *"<script>alert"* && $b == *"&lt;script&gt;alert(1)&lt;/script&gt;"* ]]' "$b"
+get "/api/search?q=a"
+check "127 one character is too short to search" '[[ $b == *"\"count\":0,"* && $b == *"at least 2"* ]]' "$b"
+for who in "" "&as=ada" "&as=nobody"; do
+	for v in SECRETADDR runbooks sitedecision SITETICKET; do
+		get "/api/search?q=$v$who"
+		[[ $s == 200 && $b == *"\"count\":0,"* && $b != *"acme/site"* && $b != *"net.md"* ]] || bad "127 $v is not found for ${who:-no login}" "$s $b"
+	done
+done
+ok "127 a site document, ticket or decision is in no result and no count for a login without the right"
+for who in odin owner; do
+	get "/api/search?q=SECRETADDR&as=$who"
+	check "127 $who finds the site document" '[[ $b == *"\"count\":1,"* && $b == *"\"title\":\"runbooks/net.md\""* && $b == *"\"context\":\"site · acme/site\""* ]]' "$b"
+done
+get "/api/search?q=sitedecision&as=odin"
+check "127 the maintainer finds the site decision" '[[ $b == *"\"count\":1,"* && $b == *"\"kind\":\"decision\""* ]]' "$b"
+# a changed document is found under its new text, a deleted one is not found
+printf 'freshword in the changed guide\n' > "$F/acme_shell.files/docs/guide.md"
+get "/api/search?q=freshword"
+fresh=$b
+get "/api/search?q=bold"
+check "127 a changed document is found under its new text and no longer under the old" '[[ $fresh == *"\"count\":1,"* && $fresh == *"docs/guide.md"* && $b == *"\"count\":0,"* ]]' "$fresh | $b"
+printf '{"tree":[{"path":"docs/adr/0001-x.md","type":"blob"}],"truncated":false}' > "$F/acme_shell.tree.json"
+rm -f "$F/acme_shell.files/docs/guide.md"
+get "/api/search?q=freshword"
+check "127 a deleted document is not found" '[[ $b == *"\"count\":0,"* ]]' "$b"
 printf '%s\n' "$org" > "$T/org.json"
 
 # ---- 4. safety ----

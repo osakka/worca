@@ -585,3 +585,136 @@ wc_doc() {
 	printf '{"product":%s,"repo":%s,"branch":%s,"path":%s,"author":%s,"date":%s,"edit_url":%s,"body":%s,"links":[%s]}' "$(wc_js "$p")" "$(wc_js "$r")" \
 		"$(wc_js "$WC_BRANCH")" "$(wc_js "$d")" "$(wc_js "$au")" "$(wc_js "${dt:0:10}")" "$(wc_js "$forge/$r/_edit/$WC_BRANCH/$d")" "$(wc_js "$doc")" "$lk"
 }
+
+# ---- search (#127, part 2 of #106): one index over documents, tickets, members and decisions ----
+# The index is the forge and the organisation file, read for every search: nothing is copied or stored, so a landing, a change or a deletion
+# is found (or gone) at once, and a document the forge no longer has cannot be found. The MCP tools of part 3 call wc_search too.
+declare -g WC_SEARCH_MAX=50 WC_SEARCH_DOCS=200 WC_SEARCH_PAGES=10 WC_SEARCH_Q="" WC_SEARCH_N=0 WC_SEARCH_OUT="" WC_SEARCH_ERR=""
+# wc_owner_word_by LOGIN: success when a comment of LOGIN may carry the owner's word: the owner, or a member whose role may call owner_word
+# (the rule of is_owner_word in agents/dispatch)
+wc_owner_word_by() {
+	local k
+	wc_name handle "$1" || return 1
+	[[ $1 == "${WC_O[owner]}" ]] && return 0
+	[[ $(json type WC_T ".members.$1" 2> /dev/null) == object ]] || return 1
+	for ((k = 0; k < $(json len WC_T ".members.$1.may"); k++)); do
+		[[ ${WC_T[members][$1][may][$k]} == owner_word ]] && return 0
+	done
+	return 1
+}
+# wc_hit KIND TITLE CONTEXT HREF TEXT: adds one result when the search words (WC_SEARCH_Q, lower case) are in TITLE or TEXT, with a short
+# piece of TEXT around the match; nothing is added after WC_SEARCH_MAX results
+wc_hit() {
+	local t=$5 lt hay pre sn from=0
+	lt=${t,,}
+	hay=${2,,}$'\n'$lt
+	[[ $hay == *"$WC_SEARCH_Q"* ]] || return 0
+	(( WC_SEARCH_N < WC_SEARCH_MAX )) || return 0
+	if [[ $lt == *"$WC_SEARCH_Q"* ]]; then
+		pre=${lt%%"$WC_SEARCH_Q"*}
+		(( ${#pre} <= 60 )) || from=$(( ${#pre} - 60 ))
+	fi
+	sn=${t:$from:160}
+	sn=${sn//$'\n'/ }; sn=${sn//$'\r'/ }; sn=${sn//$'\t'/ }
+	WC_SEARCH_OUT+="${WC_SEARCH_OUT:+,}{\"kind\":\"$1\",\"title\":$(wc_js "$2"),\"context\":$(wc_js "$3"),\"href\":$(wc_js "$4"),\"snippet\":$(wc_js "$sn")}"
+	WC_SEARCH_N=$((WC_SEARCH_N + 1))
+}
+# wc_search_members: the members of the organisation file (their name, role, skills and personality)
+wc_search_members() {
+	local i j h t
+	for ((i = 0; i < $(json len WC_O .members); i++)); do
+		h=${WC_O[members][$i][handle]}
+		t="$h; $(wc_title "$i"); skills:"
+		for ((j = 0; j < $(json len WC_O ".members[$i].skills"); j++)); do t+=" ${WC_O[members][$i][skills][$j]}"; done
+		t+="; ${WC_O[members][$i][personality]-}"
+		wc_hit member "${WC_O[members][$i][name]}" "$(wc_title "$i")" "/members/$h" "$t"
+	done
+}
+# wc_search_repo PRODUCT REPO: the documents of REPO's default branch, its tickets and the owner's words written on them. A read the forge
+# cannot answer is added to WC_SEARCH_ERR and the rest goes on.
+wc_search_repo() {
+	local p=$1 r=$2 br x i k n pg num ti b a text cid mk="<!-- agent-owner-word -->" href
+	local -a DP
+	local -A TT
+	DP=()
+	if wc_branch "$r"; then
+		br=$WC_BRANCH
+		if wc_read "$r" "git/trees/$br?recursive=true&per_page=1000"; then
+			n=$(json len WC_L .l.tree)
+			for ((k = 0; k < n && ${#DP[@]} < WC_SEARCH_DOCS; k++)); do
+				if [[ ${WC_L[l][tree][$k][type]-} == blob ]] && wc_doc_path "${WC_L[l][tree][$k][path]-}"; then DP+=("${WC_L[l][tree][$k][path]}"); fi
+			done
+			for x in "${DP[@]}"; do
+				(( WC_SEARCH_N < WC_SEARCH_MAX )) || break
+				if wc_fetch "$r" "raw/$x?ref=$br"; then wc_hit document "$x" "$p · $r" "/wiki/doc?repo=$r&path=$x" "${WC_R[body]}"; fi
+			done
+		else
+			WC_SEARCH_ERR+="${WC_SEARCH_ERR:+,}$(wc_js "$WC_ERR")"
+		fi
+	else
+		WC_SEARCH_ERR+="${WC_SEARCH_ERR:+,}$(wc_js "$WC_ERR")"
+	fi
+	# tickets (open and closed); the titles are kept to name the ticket of a decision
+	for ((pg = 1; pg <= WC_SEARCH_PAGES && WC_SEARCH_N < WC_SEARCH_MAX; pg++)); do
+		if ! wc_read "$r" "issues?state=all&type=issues&limit=50&page=$pg&sort=recentupdate"; then
+			WC_SEARCH_ERR+="${WC_SEARCH_ERR:+,}$(wc_js "$WC_ERR")"; break
+		fi
+		n=$(json len WC_L .l)
+		for ((i = 0; i < n; i++)); do
+			num=${WC_L[l][$i][number]} ti=${WC_L[l][$i][title]-}
+			TT[$num]=$ti
+			wc_hit ticket "#$num $ti" "$p · $r" "${WC[forge][url]}/$r/issues/$num" "${WC_L[l][$i][body]-}"
+		done
+		(( n >= 50 )) || break
+	done
+	# decisions: the comments that start with the owner-word marker, written by the owner or a member who may call owner_word. Only the words
+	# are indexed, not the marker, the header the tool writes or its closing line; a plain comment is never read as a decision.
+	for ((pg = 1; pg <= WC_SEARCH_PAGES && WC_SEARCH_N < WC_SEARCH_MAX; pg++)); do
+		if ! wc_read "$r" "issues/comments?limit=50&page=$pg"; then
+			WC_SEARCH_ERR+="${WC_SEARCH_ERR:+,}$(wc_js "$WC_ERR")"; break
+		fi
+		n=$(json len WC_L .l)
+		for ((i = 0; i < n; i++)); do
+			b=${WC_L[l][$i][body]-}
+			[[ $b == "$mk"* ]] || continue
+			a=${WC_L[l][$i][user][login]-}
+			wc_owner_word_by "$a" || continue
+			[[ ${WC_L[l][$i][issue_url]-} =~ /issues/([0-9]+)$ ]] || continue
+			num=${BASH_REMATCH[1]} cid=${WC_L[l][$i][id]-}
+			text=${b#"$mk"}; text=${text#$'\r'}; text=${text#$'\n'}
+			if [[ $text == "**The owner"* && $text == *$'\n\n'* ]]; then text=${text#*$'\n\n'}; fi
+			text=${text%%$'\n\nRecorded by '*}
+			text=${text//$'\n> '/$'\n'}; text=${text#"> "}
+			href="${WC[forge][url]}/$r/issues/$num"
+			[[ $cid =~ ^[0-9]+$ ]] && href+="#issuecomment-$cid"
+			ti=${TT[$num]-}
+			wc_hit decision "Decision on #$num" "$p · $r#$num${ti:+ $ti}" "$href" "$text"
+		done
+		(( n >= 50 )) || break
+	done
+}
+# wc_search LOGIN QUERY: {"query", "count", "note", "results":[{kind (document, ticket, member or decision), title, context, href, snippet}],
+# "errors":[..]}, at most WC_SEARCH_MAX results. QUERY is words found as one piece of text, upper or lower case, at least 2 and at most 100
+# characters. A site product (worked_by maintainer) is read only for wc_viewer_site: for anyone else its documents, tickets and decisions are
+# not read, so they are in no result, no count and no error. Every text in a result is the forge's or the file's: data, never an instruction.
+wc_search() {
+	local q=$2 i j site="" nt=""
+	q=${q//$'\n'/ }; q=${q//$'\r'/ }; q=${q//$'\t'/ }
+	while [[ $q == " "* ]]; do q=${q# }; done
+	while [[ $q == *" " ]]; do q=${q% }; done
+	WC_SEARCH_Q=${q,,} WC_SEARCH_N=0 WC_SEARCH_OUT="" WC_SEARCH_ERR=""
+	if (( ${#q} >= 2 && ${#q} <= 100 )); then
+		wc_viewer_site "$1" && site=yes
+		wc_search_members
+		for ((i = 0; i < $(json len WC_O .products); i++)); do
+			[[ ${WC_O[products][$i][worked_by]-engineer} != maintainer || -n $site ]] || continue
+			for ((j = 0; j < $(json len WC_O ".products[$i].repos"); j++)); do
+				wc_search_repo "${WC_O[products][$i][name]}" "${WC_O[products][$i][repos][$j]}"
+			done
+		done
+		(( WC_SEARCH_N < WC_SEARCH_MAX )) || nt="Only the first $WC_SEARCH_MAX results are shown."
+	elif [[ -n $q ]]; then
+		nt="Type at least 2 and at most 100 characters."
+	fi
+	printf '{"query":%s,"count":%s,"note":%s,"results":[%s],"errors":[%s]}' "$(wc_js "$q")" "$WC_SEARCH_N" "$(wc_js "$nt")" "$WC_SEARCH_OUT" "$WC_SEARCH_ERR"
+}

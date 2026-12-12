@@ -3,7 +3,7 @@
 # (web/core.lib). Login is the site's directory; only the "viewers" group may look (WS["groups"]).
 #   web/serve CONFIG          (see web/core.lib for CONFIG)
 #   web/serve CONFIG --test   for the tests only: no login, and refused unless it listens on 127.0.0.1
-# Pages: / /chart /members /members/HANDLE /queue /projects /board /board/HANDLE /wiki /wiki/doc?repo=R&path=P, and /api/org /chart /members /members/HANDLE /queue /projects /board /board/HANDLE /wiki /wiki/doc.
+# Pages: / /chart /members /members/HANDLE /queue /projects /board /board/HANDLE /wiki /wiki/doc?repo=R&path=P /search?q=WORDS, and /api/org /chart /members /members/HANDLE /queue /projects /board /board/HANDLE /wiki /wiki/doc /search.
 # Nothing private is in web/static (webserve serves it without a login). Ticket titles are the forge's: templates use {{x}} only.
 app worca-web 0.1.0
 strict
@@ -96,7 +96,13 @@ api_doc() {
 	case $rc in 0) api "$o" ;; 1) webserve error 404 "$o" ;; *) webserve error 502 "$o" ;; esac
 }
 
+# search (#127): ?q=WORDS over documents, tickets, members and decisions; who is looking decides whether the site's documents are read at all
+page_search() { loaded || return 0; show search "$(wc_search "$(who)" "${WS["query"]["q"]-}")"; }
+api_search() { loaded || return 0; api "$(wc_search "$(who)" "${WS["query"]["q"]-}")"; }
+
 webserve on GET / page_home "${RO[@]}"
+webserve on GET /search page_search "${RO[@]}"
+webserve on GET /api/search api_search -a "${RO[@]}"
 webserve on GET /wiki page_wiki "${RO[@]}"
 webserve on GET /wiki/doc page_doc "${RO[@]}"
 webserve on GET /api/wiki api_wiki -a "${RO[@]}"

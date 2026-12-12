@@ -87,6 +87,14 @@ The organisation file's `engines` list is the only place that says which engines
   left out. Rows are epics: a forge milestone by title across the repositories, then "no epic". A card is number and title (linked to the
   forge), repository, assignee and age; the age is the time since the ticket was last updated (closed, for done), as the forge does not
   record when a label was set. An unreadable repository is named on the page. Moving a card waits for the one status gate (#13).
+- **Search (#127, part 2 of #106):** a box on every page of `web/serve` sends `?q=WORDS` to `/search` (and `/api/search`). The one index is `wc_search` in
+  `web/core.lib`: it reads the documents (the product repositories' Markdown on the default branch), the tickets (open and closed, at most 500 a repository), the members
+  and the decisions from the forge and the organisation file for every search, and keeps no copy, so a landing, a change or a deletion shows at once and the MCP tools of part 3 can
+  call the same function. A result says its kind (document, ticket, member, decision), has a link, the place it is from and a short piece of the text, which is data and is
+  escaped by the page. A *decision* is an owner-word comment (see "The owner's word"): it starts with `<!-- agent-owner-word -->` and is by the owner or a member whose role
+  may call `owner_word` (the dispatcher's rule); only the owner's words are indexed, not the marker, the header or the closing line. An ADR is a document, never a decision.
+  A site product (`worked_by: maintainer`) is not read at all for anyone but the owner and the maintainer: its documents, tickets and decisions are in no result, count or error.
+  A search reads every document of the repositories (at most 200 a repository), so it costs forge reads in proportion to the documents.
 - Every member's display name and profile say it is an AI.
 - Generated from it: directory users, homes, forge and chat accounts, each member's own forge token, forge teams, rooms, and the table
   the MCP server and the dispatcher read (org/table: each member's role, reports_to, products, repos and tools).

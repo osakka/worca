@@ -8,6 +8,7 @@
 header{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-4);align-items:center;padding:.8rem var(--space-4);border-bottom:1px solid var(--line)}
 .brand{font-weight:700;color:var(--acc);text-decoration:none;font-size:1.1rem}nav a{margin-right:1.2rem;color:var(--ink);text-decoration:none}
 nav a:hover{color:var(--acc)}.who{margin-left:auto;display:flex;gap:.6rem;align-items:center;color:var(--mute)}
+.find{margin-left:auto}.find+.who{margin-left:0}.hit{margin:0 0 .8rem;overflow-wrap:anywhere}.hit .n{display:block}
 button{font:inherit;border:1px solid var(--line);background:none;color:var(--ink);padding:.2rem .7rem;border-radius:4px;cursor:pointer}
 main{max-width:72rem;margin:0 auto;padding:1.5rem 2rem}h1{margin:.2rem 0 1rem}.sub{color:var(--mute);font-weight:400;font-size:1rem}
 .lead{color:var(--mute)}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.45rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}
