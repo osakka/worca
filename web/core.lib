@@ -223,12 +223,16 @@ wc_queue() {
 wc_issues() { wc_read "$1" "issues?state=$2&type=issues&limit=$3${4:+&sort=$4}"; }
 # wc_read REPO QUERY: the one forge read of REPO's QUERY (a path under the repository), parsed into WC_L as {"l":[..]}; return 1 with WC_ERR as wc_issues does
 wc_read() {
+	wc_fetch "$1" "$2" || return 1
+	WC_L=(); json parse WC_L "{\"l\":${WC_R[body]}}" 2> /dev/null || { WC_ERR="$1: not JSON"; return 1; }
+}
+# wc_fetch REPO [QUERY]: the one forge read of REPO (or of a path under it), the answer in WC_R (status, body); return 1 with WC_ERR unless it is 200
+wc_fetch() {
 	local tok
 	tok=$(< "${WC[forge][token_file]}") || { WC_ERR="$1: cannot read the forge token"; return 1; }
-	WC_R=(); WC_R := fetch get "${WC[forge][url]}/api/v1/repos/$1/$2" -t 20 -H "Authorization: token $tok" 2> /dev/null
+	WC_R=(); WC_R := fetch get "${WC[forge][url]}/api/v1/repos/$1${2:+/$2}" -t 20 -H "Authorization: token $tok" 2> /dev/null
 	tok=""
 	[[ ${WC_R[status]-0} == 200 ]] || { WC_ERR="$1: the forge answered ${WC_R[status]-nothing}"; return 1; }
-	WC_L=(); json parse WC_L "{\"l\":${WC_R[body]}}" 2> /dev/null || { WC_ERR="$1: not JSON"; return 1; }
 }
 # wc_state I: the Worca state (the agent label without "agent:") of issue number I of WC_L, empty when it has none
 wc_state() {
@@ -483,4 +487,101 @@ wc_projects() {
 		out+="\"last_title\":$(wc_js "$lt"),\"last_url\":$(wc_js "$lu"),\"last_date\":$(wc_js "${ld:0:10}")}"
 	done
 	printf '{"projects":[%s]}' "$out"
+}
+
+# ---- the wiki (#106 part 1): the Markdown documents of the repositories, read from the forge's default branch on every request; nothing is copied ----
+# wc_viewer_site LOGIN: success when LOGIN may see the site's own documents: the owner, or a member whose role is maintainer (the login is the handle)
+wc_viewer_site() {
+	local i
+	[[ -n $1 ]] || return 1
+	[[ $1 == "${WC_O[owner]}" ]] && return 0
+	for ((i = 0; i < $(json len WC_O .members); i++)); do
+		[[ ${WC_O[members][$i][handle]} == "$1" && ${WC_O[members][$i][role]} == maintainer ]] && return 0
+	done
+	return 1
+}
+# wc_doc_path PATH: success when PATH is a Markdown path the wiki serves: letters, digits . _ - and /, ending .md, no empty or dot segment
+wc_doc_path() { [[ $1 =~ ^[A-Za-z0-9._/-]+\.md$ && $1 != /* && $1 != *//* && $1 != ./* && $1 != */./* && $1 != ../* && $1 != */../* ]]; }
+# wc_branch REPO: the default branch of REPO in WC_BRANCH; return 1 (WC_ERR) when the forge cannot say or the name is not a plain one
+wc_branch() {
+	wc_read "$1" "" || return 1
+	WC_BRANCH=${WC_L[l][default_branch]-}
+	[[ $WC_BRANCH =~ ^[A-Za-z0-9._/-]+$ ]] || { WC_ERR="$1: no usable default branch"; return 1; }
+}
+# wc_wiki LOGIN: {"repos":[{product, repo, branch, note, docs:[{path, href}]}]}: every repository of every product the login may see, with the
+# Markdown documents of its default branch. A site product (worked_by maintainer) is left out whole, for anyone but wc_viewer_site: it is
+# not listed, not counted, not named, not even in an error. A repository the forge cannot read shows with a note and never fails the page.
+wc_wiki() {
+	local i j k n out="" p r docs note site=""
+	wc_viewer_site "$1" && site=yes
+	for ((i = 0; i < $(json len WC_O .products); i++)); do
+		[[ ${WC_O[products][$i][worked_by]-engineer} != maintainer || -n $site ]] || continue
+		p=${WC_O[products][$i][name]}
+		for ((j = 0; j < $(json len WC_O ".products[$i].repos"); j++)); do
+			r=${WC_O[products][$i][repos][$j]} docs="" note=""
+			if wc_branch "$r" && wc_read "$r" "git/trees/$WC_BRANCH?recursive=true&per_page=1000"; then
+				[[ ${WC_L[l][truncated]-false} == true ]] && note="the list is cut short"
+				n=$(json len WC_L .l.tree)
+				for ((k = 0; k < n; k++)); do
+					[[ ${WC_L[l][tree][$k][type]-} == blob ]] && wc_doc_path "${WC_L[l][tree][$k][path]-}" || continue
+					docs+="${docs:+,}{\"path\":$(wc_js "${WC_L[l][tree][$k][path]}"),\"href\":$(wc_js "/wiki/doc?repo=$r&path=${WC_L[l][tree][$k][path]}")}"
+				done
+			else
+				note="unreadable"
+			fi
+			out+="${out:+,}{\"product\":$(wc_js "$p"),\"repo\":$(wc_js "$r"),\"branch\":$(wc_js "${WC_BRANCH-}"),\"note\":$(wc_js "$note"),\"docs\":[$docs]}"
+		done
+	done
+	printf '{"repos":[%s]}' "$out"
+}
+# wc_resolve DIR TARGET: the repository path of a relative link TARGET found in a document of directory DIR, in WC_RES; return 1 when it is not a
+# link to a Markdown document of the same repository (another site, an anchor, a path above the root, a file of another kind)
+wc_resolve() {
+	local t=${2%%#*} x
+	local -a P
+	t=${t%%\?*}
+	[[ -n $t && $t != *:* && $t != //* ]] || return 1
+	[[ $t == /* ]] && t=${t#/} || t=${1:+$1/}$t
+	IFS=/ read -r -a P <<< "$t"
+	WC_RES=""
+	for x in "${P[@]}"; do
+		case $x in
+			""|.) ;;
+			..) [[ -n $WC_RES ]] || return 1; [[ $WC_RES == */* ]] && WC_RES=${WC_RES%/*} || WC_RES="" ;;
+			*) WC_RES+="${WC_RES:+/}$x" ;;
+		esac
+	done
+	wc_doc_path "$WC_RES"
+}
+# wc_doc LOGIN REPO PATH: one document of REPO's default branch, as JSON {product, repo, branch, path, author, date, edit_url, body,
+# links:[{text, href}]}: the author and date are the last commit that touched it, edit_url is the forge's editor, links are its relative links to
+# other documents of the repository (the text is shown as text; Markdown is not rendered). On failure prints the reason and returns 1 (no such
+# document, repository or right: the same answer for all three, so a site document is never confirmed) or 2 (the forge cannot be read).
+wc_doc() {
+	local i j p="" r=$2 d=$3 rest doc tx tg dir="" lk="" au="" dt="" forge=${WC[forge][url]}
+	wc_doc_path "$d" || { echo "no such document"; return 1; }
+	for ((i = 0; i < $(json len WC_O .products); i++)); do
+		for ((j = 0; j < $(json len WC_O ".products[$i].repos"); j++)); do
+			[[ ${WC_O[products][$i][repos][$j]} == "$r" ]] || continue
+			[[ ${WC_O[products][$i][worked_by]-engineer} != maintainer ]] || wc_viewer_site "$1" || continue
+			p=${WC_O[products][$i][name]}
+		done
+	done
+	[[ -n $p ]] || { echo "no such document"; return 1; }
+	wc_branch "$r" || { echo "$WC_ERR"; return 2; }
+	wc_fetch "$r" "raw/$d?ref=$WC_BRANCH" || { [[ ${WC_R[status]-0} == 404 ]] && { echo "no such document"; return 1; }; echo "$WC_ERR"; return 2; }
+	rest=${WC_R[body]} doc=${WC_R[body]}
+	[[ $d == */* ]] && dir=${d%/*}
+	re='\[([^]]*)\]\(([^) 	]+)\)'
+	while [[ $rest =~ $re ]]; do
+		tg=${BASH_REMATCH[2]} tx=${BASH_REMATCH[1]}
+		rest=${rest#*"${BASH_REMATCH[0]}"}
+		wc_resolve "$dir" "$tg" || continue
+		lk+="${lk:+,}{\"text\":$(wc_js "${tx:-$WC_RES}"),\"href\":$(wc_js "/wiki/doc?repo=$r&path=$WC_RES")}"
+	done
+	if wc_fetch "$r" "commits?path=$d&sha=$WC_BRANCH&limit=1&stat=false&verification=false&files=false" && WC_L=() && json parse WC_L "{\"l\":${WC_R[body]}}" 2> /dev/null; then
+		au=${WC_L[l][0][commit][author][name]-} dt=${WC_L[l][0][commit][author][date]-}
+	fi
+	printf '{"product":%s,"repo":%s,"branch":%s,"path":%s,"author":%s,"date":%s,"edit_url":%s,"body":%s,"links":[%s]}' "$(wc_js "$p")" "$(wc_js "$r")" \
+		"$(wc_js "$WC_BRANCH")" "$(wc_js "$d")" "$(wc_js "$au")" "$(wc_js "${dt:0:10}")" "$(wc_js "$forge/$r/_edit/$WC_BRANCH/$d")" "$(wc_js "$doc")" "$lk"
 }

@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worca</title><link rel="stylesheet" href="/static/worca.css"></head><body>
+<header><a class="brand" href="/">Worca</a><nav><a href="/">Organisation</a><a href="/chart">Chart</a><a href="/members">Members</a><a href="/projects">Projects</a><a href="/board">Board</a><a href="/queue">Queue</a><a href="/wiki">Wiki</a></nav>
+{{#user}}<form method="post" action="/logout" class="who"><span>{{user}}</span><input type="hidden" name="csrf" value="{{csrf}}"><button>Log out</button></form>{{/user}}</header>
+<main>
+<h1>Wiki</h1>
+<p class="n">The Markdown documents of each repository, from its default branch.</p>
+{{#repos}}<section class="card">
+<h2>{{product}} <span class="n"><code>{{repo}}</code>{{#branch}} · {{branch}}{{/branch}}</span></h2>
+{{#note}}<p class="err">{{note}}</p>{{/note}}
+<ul class="plain">{{#docs}}<li><a href="{{href}}">{{path}}</a></li>{{/docs}}</ul>
+{{^docs}}<p class="n">No documents.</p>{{/docs}}
+</section>
+{{/repos}}
+</main></body></html>

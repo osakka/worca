@@ -8,7 +8,7 @@ need sys
 need bytes
 declare -g PORT=$1 ST=${FORGE_STATE:?}
 answer() {
-	local req line auth="" p f b n
+	local req line auth="" p f b n rest
 	read -r req
 	while read -r line; do line=${line%$'\r'}; [[ -z $line ]] && break; [[ ${line,,} == authorization:* ]] && auth=${line#*: }; done
 	read -r _ p _ <<< "$req"
@@ -26,6 +26,18 @@ answer() {
 		f=${p#/api/v1/repos/}; f=${f%/milestones}; f=$ST/${f/\//_}.milestones.json
 		b='[]' n=200; [[ -e $f ]] && b=$(< "$f")
 		[[ $b == BROKEN ]] && { b='{}' n=500; }
+	elif [[ $p =~ ^/api/v1/repos/([^/]+)/([^/]+)(/.*)?$ ]]; then
+		# the wiki's reads: ORG_REPO.repo.json (the repository), .tree.json (its tree), .files/PATH (a document; 404 when there is none) and
+		# .files/PATH.commits.json (the commits that touched it; [] when there is none)
+		f=$ST/${BASH_REMATCH[1]}_${BASH_REMATCH[2]} rest=${BASH_REMATCH[3]}
+		b='{}' n=404
+		if [[ -z $rest ]]; then [[ -e $f.repo.json ]] && { b=$(< "$f.repo.json"); n=200; }
+		elif [[ $rest == /git/trees/* ]]; then [[ -e $f.tree.json ]] && { b=$(< "$f.tree.json"); n=200; }
+		elif [[ $rest == /raw/* ]]; then rest=${rest#/raw/}; [[ -e $f.files/$rest ]] && { b=$(< "$f.files/$rest"); n=200; }
+		elif [[ $rest == /commits ]]; then
+			[[ "&$q&" =~ \&path=([^\&]*)\& ]] && rest=${BASH_REMATCH[1]} || rest=""
+			b='[]' n=200; [[ -e $f.files/$rest.commits.json ]] && b=$(< "$f.files/$rest.commits.json")
+		fi
 	else b='{}' n=404; fi
 	local len; len := bytes len "$b"
 	printf 'HTTP/1.1 %s X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "$n" "$len" "$b"

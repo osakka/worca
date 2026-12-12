@@ -3,7 +3,7 @@
 # (web/core.lib). Login is the site's directory; only the "viewers" group may look (WS["groups"]).
 #   web/serve CONFIG          (see web/core.lib for CONFIG)
 #   web/serve CONFIG --test   for the tests only: no login, and refused unless it listens on 127.0.0.1
-# Pages: / /chart /members /members/HANDLE /queue /projects /board /board/HANDLE, and /api/org /chart /members /members/HANDLE /queue /projects /board /board/HANDLE.
+# Pages: / /chart /members /members/HANDLE /queue /projects /board /board/HANDLE /wiki /wiki/doc?repo=R&path=P, and /api/org /chart /members /members/HANDLE /queue /projects /board /board/HANDLE /wiki /wiki/doc.
 # Nothing private is in web/static (webserve serves it without a login). Ticket titles are the forge's: templates use {{x}} only.
 app worca-web 0.1.0
 strict
@@ -78,7 +78,29 @@ api_boards() { loaded || return 0; api "$(wc_boards)"; }
 api_board() { loaded || return 0; o=$(wc_board "${WS["param"]["handle"]}" "${WS["query"]["project"]-}" "${WS["query"]["limit"]-}") || { webserve error 404 "$WC_ERR"; return 0; }; api "$o"; }
 api_queue() { loaded || return 0; o=$(wc_queue) || { webserve error 502 "$WC_ERR"; return 0; }; api "$o"; }
 
+# the wiki: who is looking decides whether the site's own documents show (wc_viewer_site); the test mode has no login, so ?as=LOGIN stands in for it
+who() { if (( test )); then printf '%s' "${WS["query"]["as"]-}"; else printf '%s' "${WS["user"]-}"; fi; }
+page_wiki() { loaded || return 0; show wiki "$(wc_wiki "$(who)")"; }
+api_wiki() { loaded || return 0; api "$(wc_wiki "$(who)")"; }
+# a document: 404 for no such document (or no right to it), 502 when the forge cannot be read
+page_doc() {
+	local rc=0
+	loaded || return 0
+	o=$(wc_doc "$(who)" "${WS["query"]["repo"]-}" "${WS["query"]["path"]-}") || rc=$?
+	case $rc in 0) show doc "$o" ;; 1) webserve error 404 "$o" ;; *) webserve error 502 "$o" ;; esac
+}
+api_doc() {
+	local rc=0
+	loaded || return 0
+	o=$(wc_doc "$(who)" "${WS["query"]["repo"]-}" "${WS["query"]["path"]-}") || rc=$?
+	case $rc in 0) api "$o" ;; 1) webserve error 404 "$o" ;; *) webserve error 502 "$o" ;; esac
+}
+
 webserve on GET / page_home "${RO[@]}"
+webserve on GET /wiki page_wiki "${RO[@]}"
+webserve on GET /wiki/doc page_doc "${RO[@]}"
+webserve on GET /api/wiki api_wiki -a "${RO[@]}"
+webserve on GET /api/wiki/doc api_doc -a "${RO[@]}"
 webserve on GET /chart page_chart "${RO[@]}"
 webserve on GET /members page_members "${RO[@]}"
 webserve on GET /members/{handle} page_member "${RO[@]}"

@@ -240,6 +240,68 @@ check "15 a product no team has is 404" '[[ $s == 404 ]]' "$s"
 get /board
 check "15 /board has a project search box listing every product" '[[ $b == *"<input name=\"project\" list=\"projects\""* && $b == *"<option value=\"shell\">"* && $b == *"<option value=\"recipes\">"* ]]' "$b"
 
+# ---- 5. the wiki (#106 part 1): the repositories documents from the default branch; a site product only for the owner and a maintainer ----
+# a site product (worked_by maintainer, repository acme/site) and a maintainer are added to the organisation file for this section only
+org=$(< "$T/org.json")
+pat='{ "name": "shell", "repos"'; new='{ "name": "site", "repos": ["acme/site"], "room": "#shell", "deploys": false, "worked_by": "maintainer" }, { "name": "shell", "repos"'
+v=${org/"$pat"/"$new"}
+pat='"members": ['; new='"members": [ { "handle": "odin", "name": "Odin", "role": "maintainer" },'
+printf '%s\n' "${v/"$pat"/"$new"}" > "$T/org.json"
+F=$T/forge
+mkdir -p "$F/acme_shell.files/docs" "$F/acme_site.files/runbooks"
+printf '{"default_branch":"main"}' > "$F/acme_shell.repo.json"
+printf '{"tree":[{"path":"README.md","type":"blob"},{"path":"docs","type":"tree"},{"path":"docs/guide.md","type":"blob"},{"path":"docs/logo.png","type":"blob"}],"truncated":false}' > "$F/acme_shell.tree.json"
+printf '# Shell\nSee [the guide](docs/guide.md) and [away](https://example.org/a.md) and [top](#top).\n' > "$F/acme_shell.files/README.md"
+printf 'Back to [readme](../README.md#top), [too far](../../x.md), <b>bold</b>.\n' > "$F/acme_shell.files/docs/guide.md"
+printf '[{"commit":{"author":{"name":"Ada <Lind>","date":"2026-12-05T10:00:00Z"}}}]' > "$F/acme_shell.files/README.md.commits.json"
+printf '{"default_branch":"main"}' > "$F/acme_recipes.repo.json"
+printf '{"tree":[],"truncated":false}' > "$F/acme_recipes.tree.json"
+printf '{"default_branch":"main"}' > "$F/acme_site.repo.json"
+printf '{"tree":[{"path":"runbooks/net.md","type":"blob"}],"truncated":false}' > "$F/acme_site.tree.json"
+printf 'The address is SECRETADDR.\n' > "$F/acme_site.files/runbooks/net.md"
+get /api/wiki
+check "106 the wiki lists the documents of each product repository from its default branch, and no file of another kind" '[[ $s == 200 && $b == *"\"path\":\"README.md\""* && $b == *"\"path\":\"docs/guide.md\""* && $b != *"logo.png"* && $b == *"\"repo\":\"acme/recipes\""* ]]' "$s $b"
+check "106 a repository the forge cannot read is named, the rest still lists" '[[ $b == *"\"repo\":\"acme/shell-apps\""*"\"note\":\"unreadable\""* ]]' "$b"
+check "106 without the right no site document shows: not the list, a title, a repository or a product" '[[ $b != *"acme/site"* && $b != *"runbooks"* && $b != *"\"product\":\"site\""* ]]' "$b"
+get "/api/wiki?as=ada"
+check "106 a member who is not the maintainer sees no site document" '[[ $s == 200 && $b != *"acme/site"* && $b != *"runbooks"* && $b == *"docs/guide.md"* ]]' "$b"
+for v in odin owner; do
+	get "/api/wiki?as=$v"
+	check "106 $v sees the site documents as well as the product ones" '[[ $s == 200 && $b == *"\"path\":\"runbooks/net.md\""* && $b == *"\"product\":\"site\""* && $b == *"docs/guide.md"* ]]' "$b"
+done
+get /wiki
+check "106 the wiki page links each document and hides the site from anybody" '[[ $s == 200 && $b == *"href=\"/wiki/doc?repo=acme/shell&amp;path=docs/guide.md\""* && $b != *"runbooks"* && $b != *"acme/site"* && $b == *"href=\"/wiki\""* ]]' "$b"
+get "/wiki?as=odin"
+check "106 the wiki page shows the site documents to the maintainer" '[[ $s == 200 && $b == *"runbooks/net.md"* ]]' "$b"
+get "/api/wiki/doc?repo=acme/shell&path=README.md"
+check "106 a document: its text, the last author and date, and an edit link to the forge" '[[ $s == 200 && $b == *"# Shell"* && $b == *"\"author\":\"Ada <Lind>\""* && $b == *"\"date\":\"2026-12-05\""* && $b == *"\"edit_url\":\"http://127.0.0.1:$((port + 1))/acme/shell/_edit/main/README.md\""* ]]' "$b"
+check "106 a relative link to another document works; a web address and an anchor are not document links" '[[ ${b#*\"links\":} == *"\"href\":\"/wiki/doc?repo=acme/shell&path=docs/guide.md\""* && ${b#*\"links\":} != *"example.org"* && ${b#*\"links\":} != *"path=\""* ]]' "$b"
+get "/api/wiki/doc?repo=acme/shell&path=docs/guide.md"
+check "106 a link with .. resolves from the document folder; one above the root is dropped" '[[ $s == 200 && $b == *"\"href\":\"/wiki/doc?repo=acme/shell&path=README.md\""* && ${b#*\"links\":} != *"x.m"* ]]' "$b"
+get "/wiki/doc?repo=acme/shell&path=docs/guide.md"
+check "106 the document page escapes the text, shows who and when, and the edit link" '[[ $s == 200 && $b == *"&lt;b&gt;bold&lt;/b&gt;"* && $b != *"<b>bold"* && $b == *"Last changed"* && $b == *"/acme/shell/_edit/main/docs/guide.md\">edit</a>"* ]]' "$b"
+get "/api/wiki/doc?repo=acme/site&path=runbooks/net.md"
+site_s=$s site_b=$b
+get "/api/wiki/doc?repo=acme/site&path=runbooks/none.md"
+check "106 a site document without the right is 404, the same answer as for a missing one, and never its text" '[[ $site_s == 404 && $s == 404 && $site_b != *SECRETADDR* && ${site_b/net.md/none.md} == "$b" ]]' "$site_s $site_b | $s $b"
+get "/api/wiki/doc?repo=acme/site&path=runbooks/net.md&as=odin"
+check "106 the maintainer opens a site document" '[[ $s == 200 && $b == *SECRETADDR* ]]' "$s $b"
+for v in "repo=acme/other&path=a.md" "repo=acme/shell&path=../etc.md" "repo=acme/shell&path=docs/logo.png" "repo=acme/shell&path=a%00.md" "repo=&path="; do
+	get "/api/wiki/doc?$v"
+	[[ $s == 404 ]] || bad "106 /api/wiki/doc?$v: 404 (got $s)" "$b"
+done
+ok "106 an unknown repository, a path outside the repository, another kind of file or an empty request is 404"
+printf '# Shell\nNEWTEXT, no links now.\n' > "$F/acme_shell.files/README.md"
+get "/api/wiki/doc?repo=acme/shell&path=README.md"
+check "106 a document changed on the forge shows its new text" '[[ $s == 200 && $b == *NEWTEXT* && $b != *"# Shell\nSee"* ]]' "$b"
+printf '{"tree":[{"path":"docs/guide.md","type":"blob"}],"truncated":false}' > "$F/acme_shell.tree.json"
+rm -f "$F/acme_shell.files/README.md"
+get /api/wiki
+doc_list=$b
+get "/api/wiki/doc?repo=acme/shell&path=README.md"
+check "106 a document deleted on the forge is gone from the list and does not open" '[[ $doc_list != *"\"path\":\"README.md\""* && $s == 404 ]]' "$doc_list | $s"
+printf '%s\n' "$org" > "$T/org.json"
+
 # ---- 4. safety ----
 get /static/../serve
 check "4 nothing above the static folder" '[[ $s == 404 ]]' "$s"
