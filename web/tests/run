@@ -56,7 +56,7 @@ check "105 /api/org stays the overview alone" '[[ $s == 200 && $b != *"\"now\""*
 
 # ---- 2. members ----
 get /api/members/mira
-check "2 a member: role, products, skills, personality, and the tools its role may call (from the table)" '[[ $s == 200 && $b == *'"'"'"role":"assistant"'"'"'* && $b == *'"'"'"may":["ticket_read","ticket_comment"]'"'"'* ]]' "$s $b"
+check "2 a member: role, products, skills, personality, and the tools its role may call (from the table)" '[[ $s == 200 && $b == *'"'"'"role":"assistant"'"'"'* && $b == *'"'"'"may":["ticket_read","ticket_comment","search","document_read"]'"'"'* ]]' "$s $b"
 get /members/mira
 check "2 the member page" '[[ $s == 200 && $b == *"Mira Hale"* && $b == *"<code>ticket_read</code>"* ]]' "$s"
 check "2 the member page shows the model, effort and job description" '[[ $b == *"claude-haiku-5-5"* && $b == *"<dd>low</dd>"* && $b == *"triages incoming requests"* ]]' "$b"

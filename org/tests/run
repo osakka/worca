@@ -187,6 +187,15 @@ declare -gA TP
 printf '%s\n' "$ex" > "$T/ex.json"
 json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"
 if [[ ${TP[projects][shell][repo]-} == acme/shell && ${TP[projects][shell-apps][room]-} == "#shell" && ${TP[projects][shell][owner_lands]-} == true && $(json type TP .projects.recipes 2> /dev/null) != object ]]; then ok "table: a project per repo, the owner lands by default, none for a product that deploys"; else bad "table projects" "$(json emit TP)"; fi
+# search and document_read: every member has them, whatever its role lists (#128)
+tout=$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")
+nmay=0 nboth=0 rest=$tout
+while [[ $rest == *'"may":['* ]]; do
+	rest=${rest#*'"may":['} lst=${rest%%']'*}
+	nmay=$((nmay + 1))
+	[[ $lst == *'"search"'* && $lst == *'"document_read"'* ]] && nboth=$((nboth + 1))
+done
+if (( nmay > 0 && nmay == nboth )); then ok "table: every member may use search and document_read, with no setting of its own"; else bad "table default tools" "$nmay members, $nboth with both: $tout"; fi
 f='"room": "#shell", "deploys": false' r='"room": "#shell", "deploys": false, "lands": "qa"'
 printf '%s\n' "${ex/"$f"/"$r"}" > "$T/qa.json"
 TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/qa.json")"

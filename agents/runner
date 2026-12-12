@@ -141,13 +141,14 @@ on_term() {
 	exit 0
 }
 trap on_term TERM
-# run the job's engine once in $dir: run_engine PROMPT MAXTURNS TOOLS... (no tool named: the engine gets no tool at all). The same limits for every engine, held here and
+# run the job's engine once in $dir: run_engine PROMPT MAXTURNS TOOLS... (the tools named, and always search and document_read of site-tools (#128): every
+# member has them, in every kind of job, and every job has a member key). The same limits for every engine, held here and
 # not in an adapter: the engine's own command line comes from its adapter (engines/NAME.lib, see there), and it is stopped with everything it started at the job's limit.
 # Returns 0 with the answer in J (the adapter's flat keys), 1 at the time limit, 2 when the engine gave no readable answer (see why). ENG_SYSTEM and ENG_RESUME (a chat job's
 # system prompt and session) are for this one run and used up here.
 run_engine() {
 	local pid
-	ENG_PROMPT=$1 ENG_TURNS=$2 ENG_TOOLS=("${@:3}")
+	ENG_PROMPT=$1 ENG_TURNS=$2 ENG_TOOLS=("${@:3}" mcp__site-tools__search mcp__site-tools__document_read)
 	ENG_START=${JOB["start"]-} ENG_MODEL=${JOB["model"]-} ENG_EFFORT=${JOB["effort"]-} ENG_MCP=$MCPF
 	engine_argv
 	ENG_SYSTEM="" ENG_RESUME=""

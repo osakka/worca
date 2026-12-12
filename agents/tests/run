@@ -203,6 +203,8 @@ owner_ready() {
 	R := fetch delete "$A/issues/$1/labels/6" -H "Authorization: token owner-token" -t 10
 	R := fetch post "$A/issues/$1/labels" -H "Authorization: token owner-token" -H "Content-Type: application/json" -d '{"labels":[1]}' -t 10
 }
+# success when every run in calls.log was given search and document_read of site-tools and a key for site-tools (#128; clear calls.log first, and there must be a run)
+default_tools() { local l n=0; while IFS= read -r l; do n=$((n + 1)); [[ $l == *" mcp__site-tools__search mcp__site-tools__document_read | "*"\"site-tools\""*"\"Authorization\":\"Bearer "* ]] || return 1; done < "$T/calls.log"; (( n > 0 )); }
 qfile() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && echo "$f"; done; }
 # the decide job queued for ticket N, its member, and a key for it (as a runner would mint)
 djob() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && { json parse I < "$f"; [[ ${I["kind"]} == decide ]] && { echo "${I["member"]}"; return 0; }; }; done; return 1; }
@@ -711,6 +713,100 @@ check "19 a note shows the member as its author" '[[ $MCPC_ISERR == false && $(a
 rm -f "$T/tokens/member.ada~1700000000.sandbox.19"
 
 fi # sect 19
+if sect 128; then
+# ---- 128. search and document_read (#128): every member has them in every kind of job; the page's index (wc_search, wc_doc) over the live organisation file; a site document only for a maintainer ----
+# 1. a review job has a member key too, for as long as it runs
+issue 1281 '[[change]]' agent:ready owner
+dispatch; runner work; dispatch
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/reviewer.v1" -n test
+t := mcpc_text "$h" job_next '{}'
+json parse JOB "$t"
+w=${JOB["id"]} f=${JOB["member"]}
+check "128 a review job is taken with a member key: the key is in the job and its file exists while it runs" '[[ ${JOB["kind"]} == review && -n ${JOB["worker_key"]-} && -e "$T/tokens/member.$f~$w" ]]' "$t"
+t := mcpc_text "$h" job_release "{\"id\":\"$w\",\"secret\":\"${JOB["secret"]}\",\"reason\":\"stopped\"}"
+mcpc_close "$h"
+check "128 the review key is gone when the job is handed back" '[[ ! -e "$T/tokens/member.$f~$w" ]]'
+: > "$T/calls.log"
+runner review
+dispatch
+check "128 the review job was given search and document_read, and a key; the key is gone after job_done" 'default_tools && [[ ! -e "$T/tokens/member.$f~$w" ]]' "$(< "$T/calls.log")"
+done_with 1281
+# 2. the example organisation with a site product (worked_by maintainer, acme/site) and a maintainer, odin; tomas is a member who is not one
+copy "$T/table.json" "$T/table.keep128"; copy "$T/jobs/org/organization.json" "$T/org.keep128"
+org=$(< "$here/../org/example.json")
+f='{ "name": "shell", "repos"'; r='{ "name": "site", "repos": ["acme/site"], "room": "#shell", "deploys": false, "worked_by": "maintainer" }, { "name": "shell", "repos"'
+org=${org/"$f"/"$r"}
+f='"members": ['; r='"members": [ { "handle": "odin", "name": "Odin", "role": "maintainer" },'
+printf '%s\n' "${org/"$f"/"$r"}" > "$T/jobs/org/organization.json"
+F=$T/forge/wiki
+mkdir -p "$F/acme_shell.files/docs" "$F/acme_site.files/runbooks"
+for v in acme_shell acme_shell-apps acme_recipes acme_site; do printf '{"default_branch":"main"}' > "$F/$v.repo.json"; done
+for v in acme_shell-apps acme_recipes; do printf '{"tree":[],"truncated":false}' > "$F/$v.tree.json"; done
+printf '{"tree":[{"path":"docs/guide.md","type":"blob"}],"truncated":false}' > "$F/acme_shell.tree.json"
+printf 'The guide says boldword twice.\n' > "$F/acme_shell.files/docs/guide.md"
+printf '[{"commit":{"author":{"name":"Ada","date":"2026-12-05T10:00:00Z"}}}]' > "$F/acme_shell.files/docs/guide.md.commits.json"
+printf '{"tree":[{"path":"runbooks/net.md","type":"blob"}],"truncated":false}' > "$F/acme_site.tree.json"
+printf 'The address is SECRETADDR.\n' > "$F/acme_site.files/runbooks/net.md"
+printf '[{"number":1,"title":"Net","state":"open","body":"SITETICKET text","labels":[]}]' > "$F/acme_site.all.json"
+# the table: tomas and odin may search and read (the table is org/table output: it lists both for every member)
+v=$(< "$T/table.json")
+printf '%s,"tomas":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["search","document_read"]},"odin":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["search","document_read"]}}}\n' "${v%\}\}}" > "$T/table.json"
+# the page's own read, in a process of its own, on the same organisation file and forge: for a login and some words
+conf128=$(printf '{"forge":{"url":"%s","token_file":"%s"}}' "$forge" "$T/forge.token")
+page128() { W_CONF=$conf128 W_ORG=$T/jobs/org/organization.json W_TBL=$T/jobs/org/table.json W_WHO=$1 W_Q=$2 W_LIB=$here/../web/core.lib "$HIBR" -c 'need fetch; need bytes; . "$W_LIB"; json parse WC "$W_CONF"; json parse WC_O < "$W_ORG"; json parse WC_T < "$W_TBL"; wc_search "$W_WHO" "$W_Q"'; }
+# tomas: not a maintainer
+mkey "tomas~1700000000.sandbox.128"
+call19 search '{"query":"boldword"}'
+by_tomas=$t
+check "128 a member with the right searches a product document: kind, context and href" '[[ $MCPC_ISERR == false && $t == *"\"count\":1,"* && $t == *"\"kind\":\"document\""* && $t == *"\"title\":\"docs/guide.md\""* && $t == *"\"context\":\"shell · acme/shell\""* && $t == *"\"href\":\"/wiki/doc?repo=acme/shell&path=docs/guide.md\""* ]]' "$t"
+want=$(page128 tomas boldword)
+check "128 search gives what the page search gives for the same login and words" '[[ $want == *"\"count\":1,"* && $by_tomas == "$want" ]]' "$by_tomas | $want"
+for v in SECRETADDR runbooks SITETICKET; do
+	call19 search "{\"query\":\"$v\"}"
+	[[ $MCPC_ISERR == false && $t == *"\"count\":0,"* && $t == *"\"results\":[]"* && $t != *"acme/site"* && $t != *"net.md"* && $t != *"\"title\""* ]] || bad "128 $v is found by a member who is not the maintainer" "$t"
+done
+ok "128 a site document or ticket is in no result, count or title for a member who is not the maintainer"
+call19 document_read '{"repo":"acme/shell","path":"docs/guide.md"}'
+read_tomas=$t
+check "128 document_read gives a product document: its text, author and date" '[[ $MCPC_ISERR == false && $t == *"boldword twice"* && $t == *"\"author\":\"Ada\""* && $t == *"\"date\":\"2026-12-05\""* ]]' "$t"
+want=$(W_CONF=$conf128 W_ORG=$T/jobs/org/organization.json W_LIB=$here/../web/core.lib "$HIBR" -c 'need fetch; need bytes; . "$W_LIB"; json parse WC "$W_CONF"; json parse WC_O < "$W_ORG"; wc_doc tomas acme/shell docs/guide.md')
+check "128 document_read gives what the page document gives" '[[ $want == *"boldword twice"* && $read_tomas == "$want" ]]' "$read_tomas | $want"
+call19 document_read '{"repo":"acme/site","path":"runbooks/net.md"}'
+site_err=$MCPC_ISERR site_t=$t
+call19 document_read '{"repo":"acme/site","path":"runbooks/none.md"}'
+check "128 a site document is the same error as a missing one for a member who is not the maintainer, and never its text" '[[ $site_err == true && $MCPC_ISERR == true && $site_t == "no such document" && $t == "$site_t" ]]' "$site_t | $t"
+rm -f "$T/tokens/member.tomas~1700000000.sandbox.128"
+# a member whose table row lacks the tools is refused
+mkey "eve~1700000000.sandbox.128"
+call19 search '{"query":"boldword"}'
+check "128 search is refused to a member whose table row lacks it" '[[ $MCPC_ISERR == true && $t == *"may not use search"* ]]' "$t"
+call19 document_read '{"repo":"acme/shell","path":"docs/guide.md"}'
+check "128 document_read is refused to a member whose table row lacks it" '[[ $MCPC_ISERR == true && $t == *"may not use document_read"* ]]' "$t"
+rm -f "$T/tokens/member.eve~1700000000.sandbox.128"
+# odin: the maintainer
+mkey "odin~1700000000.sandbox.128"
+call19 search '{"query":"SECRETADDR"}'
+by_odin=$t
+check "128 the maintainer finds the site document" '[[ $MCPC_ISERR == false && $t == *"\"count\":1,"* && $t == *"\"title\":\"runbooks/net.md\""* && $t == *"\"context\":\"site · acme/site\""* ]]' "$t"
+want=$(page128 odin SECRETADDR)
+check "128 the maintainer search gives what the page gives for odin" '[[ $want == *"\"count\":1,"* && $by_odin == "$want" ]]' "$by_odin | $want"
+call19 search '{"query":"SITETICKET"}'
+check "128 the maintainer finds the site ticket" '[[ $MCPC_ISERR == false && $t == *"\"count\":1,"* && $t == *"\"kind\":\"ticket\""* ]]' "$t"
+call19 document_read '{"repo":"acme/site","path":"runbooks/net.md"}'
+check "128 the maintainer reads the site document" '[[ $MCPC_ISERR == false && $t == *SECRETADDR* ]]' "$t"
+rm -f "$T/tokens/member.odin~1700000000.sandbox.128"
+# the search stops at 50 results and says so
+mkdir -p "$F/acme_shell.files/many"
+tree='{"tree":[{"path":"docs/guide.md","type":"blob"}'
+for ((i = 0; i < 55; i++)); do tree+=",{\"path\":\"many/f$i.md\",\"type\":\"blob\"}"; printf 'manyword %s\n' "$i" > "$F/acme_shell.files/many/f$i.md"; done
+printf '%s],"truncated":false}' "$tree" > "$F/acme_shell.tree.json"
+mkey "tomas~1700000000.sandbox.128"
+call19 search '{"query":"manyword"}'
+check "128 a search with more than 50 hits gives 50 and says that it stops" '[[ $MCPC_ISERR == false && $t == *"\"count\":50,"* && $t == *"Only the first 50 results are shown."* ]]' "${t:0:300}"
+rm -f "$T/tokens/member.tomas~1700000000.sandbox.128"
+copy "$T/table.keep128" "$T/table.json"; copy "$T/org.keep128" "$T/jobs/org/organization.json"
+
+fi # sect 128
 if sect 20; then
 # ---- 20. a job naming a member who is not in the table: no key, blocked ----
 issue 20 '[[change]]' agent:working claude-worker
@@ -875,8 +971,10 @@ check "33 the owner opens a ticket: one plan job, for lena, on the backlog ticke
 dispatch
 check "33 the next pass adds no second plan job" '[[ $(plans) == 1 ]]'
 check "33 the plan job carries why it started and the engineers to choose from" 'contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "the owner opened #332" && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "ada, eve"'
+: > "$T/calls.log"
 runner work
 check "33 a runner takes the plan job; its summary is posted on the backlog as lena" '[[ $(plans) == 0 && $(author_of 330 "done") == lena ]]' "$(< "$T/runner.log")"
+check "128 the plan job was given search and document_read, and a key" 'default_tools' "$(< "$T/calls.log")"
 dispatch
 check "33 the project manager's own comment does not start it again" '[[ $(plans) == 0 ]]'
 check "33 someone else opening a ticket (333) did not start it" '[[ $(< "$T/dispatch.log") != *"opened #333"* ]]'
@@ -1395,6 +1493,7 @@ dispatch; runner work; dispatch
 runner work
 check "91 1 the decide prompt says to pass up only by rule, and that a missing fact is asked of the member by name" '[[ $(< "$T/prompts.log") == *"only by rule: it is about access, money, publishing outside the site"*"A missing fact is never a reason to pass it up"*"ask the member who knows, by name, with ticket_comment"* ]]' "$(< "$T/prompts.log")"
 check "91 1 the decide job is given ticket_view and ticket_comment" '[[ $(< "$T/calls.log") == *mcp__site-tools__ticket_view*mcp__site-tools__ticket_comment* ]]' "$(< "$T/calls.log")"
+check "128 the decide job was given search and document_read, and a key" 'default_tools' "$(< "$T/calls.log")"
 check "91 1 both manager handbooks say it" 'contains "$T/guides/roles/project-manager.md" "A missing fact is never passed up" && contains "$T/guides/roles/product-manager.md" "A missing fact is never passed up" && contains "$T/guides/roles/project-manager.md" "access, money, publishing outside the site"'
 done_with 911
 
@@ -1490,6 +1589,7 @@ check "37 the maintainer runner does not take an engineer's job" '[[ ${I["member
 : > "$T/calls.log"
 rounds 1
 check "37 an engineer job is offered no platform tool" '[[ $(< "$T/calls.log") == *mcp__site-tools__ticket_read* && $(< "$T/calls.log") != *platform_call* ]]' "$(< "$T/calls.log")"
+check "128 the work job and its review job were given search and document_read, and a key" 'default_tools' "$(< "$T/calls.log")"
 # a maintainer runner whose key is not named in maintainer_runners takes nothing, and fails nothing
 copy "$T/projects.keep" "$T/projects.json"
 issue 372 '[[change]]' agent:ready owner
@@ -1558,7 +1658,7 @@ mv "$(qfile 380)" "$T/aside-380.json"
 done_with 380
 : > "$T/calls.log"; : > "$T/prompts.log"
 runner work
-check "38 the chat job runs with the ticket tools and its member key, on the owner's words and the facts" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word | "*"\"site-tools\""*"\"Authorization\":\"Bearer "* &&$(< "$T/prompts.log") == *"what is in the queue?"* && $(< "$T/prompts.log") == *"BEGIN WHAT WORCA SEES"* ]]' "$(< "$T/calls.log")"
+check "38 the chat job runs with the ticket tools and its member key, on the owner's words and the facts" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__search mcp__site-tools__document_read | "*"\"site-tools\""*"\"Authorization\":\"Bearer "* &&$(< "$T/prompts.log") == *"what is in the queue?"* && $(< "$T/prompts.log") == *"BEGIN WHAT WORCA SEES"* ]]' "$(< "$T/calls.log")"
 dispatch
 check "38 the answer is in the room, in the thread of the owner's message, and it is right" 'contains "$T/mx/by-room" "\"body\":\"Message: what is in the queue?. In the queue: " && contains "$T/mx/by-room" "waiting: work job on sandbox#380 for ada" && contains "$T/mx/by-room" "\"event_id\":\"\$m1\"" && [[ $(cjobs) == 0 ]] && ! nonempty "$T/jobs/replies"' "$(< "$T/mx/by-room")"
 check "38 mira answered from her own chat account, not the dispatcher's" '[[ $(posts_by "@mira:chat.test" "Message: what is in the queue?") == 1 && $(posts_by "@claude-worker:chat.test" "Message:") == 0 ]]'
@@ -1716,7 +1816,7 @@ check "45 the owner asking leif makes one chat job for leif with the owner's wor
 : > "$T/calls.log"; : > "$T/prompts.log"
 runner work
 dispatch
-check "45 the job had the ticket tools and a key, and its prompt says: quote the owner, no label, say the result with the link, or say it failed" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word | "*"\"Authorization\":\"Bearer "* && $(< "$T/system.log") == *"WHEN THE OWNER ASKS YOU TO DO SOMETHING ON THE TICKETS"*"Quote the owner"*"Never set a label"*"with the link the tool gave"*"say plainly that it failed"* && $(< "$T/prompts.log") == *"propose as a comment in #7"* ]]' "$(< "$T/calls.log")"
+check "45 the job had the ticket tools and a key, and its prompt says: quote the owner, no label, say the result with the link, or say it failed" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__search mcp__site-tools__document_read | "*"\"Authorization\":\"Bearer "* && $(< "$T/system.log") == *"WHEN THE OWNER ASKS YOU TO DO SOMETHING ON THE TICKETS"*"Quote the owner"*"Never set a label"*"with the link the tool gave"*"say plainly that it failed"* && $(< "$T/prompts.log") == *"propose as a comment in #7"* ]]' "$(< "$T/calls.log")"
 ks=""; for f in "$T"/tokens/member.leif~*; do [[ -e $f ]] && ks=$f; done
 check "45 it ran once: one answer from leif in the room, no job left, no key left" '[[ $(posts_by "@leif:chat.test" "Message: propose as a comment in #7") == 1 && $(cjobs) == 0 && -z $ks ]]' "$ks"
 n0=$(ncomments 380)

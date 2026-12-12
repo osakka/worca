@@ -11,10 +11,13 @@
 # written only when the product names one (the default, hibr, is jobs.lib's); release is the product's, passed on as it is, written only when
 # the product has one (agents/dispatch writes a package recipe after each landing only for a project that has it).
 # A member whose products are "*" works on every product.
+# Every member's "may" also holds search and document_read (DEFAULT_TOOLS), whatever its role lists.
 app worca-org-table 1.0.0
 strict
 declare -g org=${1:?usage: org/table ORG-FILE [APPLIED-TABLE]} applied=${2-} here out="" m i j k r p h w t n prods repos may q='"' bs='\'
 declare -gA O MAY CALLS ADAPTER START A
+# every member may search and read documents (#128), whatever its role lists: added to each role's list below, so no role and no member sets it
+declare -ga DEFAULT_TOOLS=(search document_read)
 here=${0%/*}/..
 "$here/org/check" "$org" > /dev/null 2>&1 || { echo "org/table: $org does not pass org/check" >&2; exit 1; }
 json parse O < "$org"
@@ -22,6 +25,7 @@ json parse O < "$org"
 for ((i = 0; i < $(json len O .roles); i++)); do
 	may=""
 	for ((j = 0; j < $(json len O ".roles[$i].may"); j++)); do may+="${may:+,}\"${O[roles][$i][may][$j]}\""; done
+	for t in "${DEFAULT_TOOLS[@]}"; do [[ ",$may," == *",\"$t\","* ]] || may+="${may:+,}\"$t\""; done
 	MAY[${O[roles][$i][name]}]=$may
 	# the words chat takes for the role: its title (the name with - as a blank when the file gives none), the title in the plural ("the engineers"), and the aliases
 	t=${O[roles][$i][title]-}

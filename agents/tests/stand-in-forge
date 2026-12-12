@@ -40,7 +40,7 @@ setlabel() {
 	fi
 }
 handle() {
-	local line hdr cl=0 body="" m p auth="" n user r k cnt f id
+	local line hdr cl=0 body="" m p auth="" n user r k cnt f id b q rest
 	read -r line
 	m=${line%% *}; p=${line#* }; p=${p%% *}
 	while read -r hdr; do
@@ -157,6 +157,24 @@ handle() {
 					bytes unb64 "$r"
 				else reply 404 '{"message":"no such commit"}'; fi
 			fi ;;
+		"GET /api/v1/repos/"*)
+			# the reads of web/core.lib (the wiki and the search; case 128) for the repositories of an organisation file, as web/tests/stand-in-forge answers them:
+			# state in $ST/wiki/ORG_REPO.repo.json (the repository), .tree.json, .files/PATH (a document), .files/PATH.commits.json, .all.json (issues) and .comments.json
+			q=""; [[ $p == *\?* ]] && q=${p#*\?}; p=${p%%\?*}
+			b='{}' n=404
+			if [[ $p =~ ^/api/v1/repos/([^/]+)/([^/]+)(/.*)?$ ]]; then
+				f=$ST/wiki/${BASH_REMATCH[1]}_${BASH_REMATCH[2]} rest=${BASH_REMATCH[3]}
+				if [[ -z $rest ]]; then [[ -e $f.repo.json ]] && { b=$(< "$f.repo.json"); n=200; }
+				elif [[ $rest == /git/trees/* ]]; then [[ -e $f.tree.json ]] && { b=$(< "$f.tree.json"); n=200; }
+				elif [[ $rest == /raw/* ]]; then rest=${rest#/raw/}; [[ -e $f.files/$rest ]] && { b=$(< "$f.files/$rest"); n=200; }
+				elif [[ $rest == /issues ]]; then b='[]' n=200; [[ -e $f.all.json ]] && b=$(< "$f.all.json")
+				elif [[ $rest == /issues/comments ]]; then b='[]' n=200; [[ -e $f.comments.json ]] && b=$(< "$f.comments.json")
+				elif [[ $rest == /commits ]]; then
+					[[ "&$q&" =~ \&path=([^\&]*)\& ]] && rest=${BASH_REMATCH[1]} || rest=""
+					b='[]' n=200; [[ -e $f.files/$rest.commits.json ]] && b=$(< "$f.files/$rest.commits.json")
+				fi
+			fi
+			reply "$n" "$b" ;;
 		*) reply 404 '{"message":"not in the stand-in"}' ;;
 	esac
 }
