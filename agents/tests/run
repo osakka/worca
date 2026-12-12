@@ -2639,6 +2639,21 @@ done_with 787
 kill "$S78"; wait "$S78" 2> /dev/null
 P78=1 STOP78=8
 done_with 786
+# (#118) SIGTERM while the runner waits in a call that blocks longer than the stop time (a run in the test box of 20 seconds): the runner still keeps and hands in the files within the stop time
+v=$(< "$T/projects.json") f='{"forge":' r='{"test_box":["sandbox"],"test_pools":{"hibr":{"boxes":["127.0.0.1:'$((port + 9))'"]}},"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+issue 790 '[[boxsleep]]' agent:ready owner
+dispatch
+runner_bg
+for ((i = 0; i < 100; i++)); do contains "$T/runner.log" "test box: sleepms 20000" && break; sleepms 200; done
+sleepms 1000
+t0=${EPOCHREALTIME%.*}
+kill -TERM "$RP"
+for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+t1=${EPOCHREALTIME%.*}
+alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
+check "118 SIGTERM while a test box run blocks for 20 seconds: the runner ends within the stop time, and the files are on the ticket as unfinished work" '[[ $alive78 == 0 && $(( t1 - t0 )) -lt 10 && $(comments 790) == *"agent-unfinished"*"the runner was restarted"*"+partial"* && -z $(tfile 790) ]]' "$(comments 790) $(< "$T/runner.log")"
+done_with 790
 # another runner took the job again before the kept files came in: the files land as the ticket's last unfinished patch, the other run keeps its key and its taken file, and nothing counts as a finished job
 issue 789 '[[change]]' agent:ready owner
 dispatch

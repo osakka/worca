@@ -16,7 +16,7 @@
 strict
 need sys
 need bytes
-declare -g ad hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind proj num title dir gd secret mins rc crc=0 out snap held="" cpid="" kf stopping=0 deadline=0 LASTTEST="" PATCH=""
+declare -g ad hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind proj num title dir gd secret mins rc crc=0 out snap held="" cpid="" kf stopping=0 deadline=0 LASTTEST="" PATCH="" calln=0 callpid=""
 # the MCP servers file of the job (with the job's key), or empty
 declare -g MCPF="" er=0
 declare -gA JOB J A G RA
@@ -47,14 +47,29 @@ guide() {
 
 # call TOOL ARGS [WAIT]: one short session per call; the answer's text in out, 0 when the tool answered without an error
 call() {
+	local f=$work/call.$((++calln)) r
+	# The call runs in a background process and this shell only polls it. A TERM trap runs only when the foreground command returns, and a call may block for
+	# minutes (test_run, job_snapshot): waiting in the foreground would keep on_term from running before the platform's kill. Polling runs it within 100 ms.
+	( call_one "$1" "$2" "${3:-60}" "$f" ) &
+	callpid=$!
+	while kill -0 "$callpid" 2> /dev/null; do sleepms 100; done
+	wait "$callpid" 2> /dev/null
+	callpid=""
+	out=$(< "$f.out") r=$(< "$f.rc")
+	rm -f "$f.out" "$f.rc"
+	[[ $r == 0 ]]
+}
+# call_one TOOL ARGS WAIT FILE: the one MCP session of a call; its text in FILE.out, its result (0 or 1) in FILE.rc
+call_one() {
 	local h t
-	h := mcpc_open "$url" -t "$keyf" -n runner -w "${3:-60}" || { out="no session: $MCPC_ERR"; return 1; }
+	h := mcpc_open "$url" -t "$keyf" -n runner -w "$3" || { printf '%s' "no session: $MCPC_ERR" > "$4.out"; echo 1 > "$4.rc"; return; }
 	t := mcpc_text "$h" "$1" "$2"
 	rc=$?
 	mcpc_close "$h"
-	(( rc == 0 )) || { out="the call did not complete: $MCPC_ERR"; return 1; }
-	out=$t
+	if (( rc != 0 )); then printf '%s' "the call did not complete: $MCPC_ERR" > "$4.out"; echo 1 > "$4.rc"; return; fi
+	printf '%s' "$t" > "$4.out"
 	[[ $MCPC_ISERR == false ]]
+	echo $? > "$4.rc"
 }
 # git on the job's repository: the git data in $gd, the files in $dir. No git data exists while Claude runs: it is made from the snapshot (held in memory) before
 # and after, and git reads no user or system config, so nothing Claude wrote can configure or run anything through git
@@ -88,6 +103,8 @@ on_term() {
 	stopping=1
 	local mr=1 lost=0 kept=0 stopdl=$((${EPOCHREALTIME%.*} + ${RUNNER_STOP_SECONDS:-8} )) left
 	echo "runner: stopped${held:+: handing back $held}"
+	# the call this runner was waiting on (see call) is given up: its answer is not needed any more
+	[[ -z $callpid ]] || { kill "$callpid" 2> /dev/null; callpid=""; }
 	[[ -z $cpid ]] || { kill -TERM -"$cpid" 2> /dev/null; sleepms 300; kill -KILL -"$cpid" 2> /dev/null; }
 	# a work job first hands in its changed files as an unfinished patch (the same hand_back and job_done as a stop at the limit), within the time the platform
 	# gives a stopping container (RUNNER_STOP_SECONDS, default 8: under the 10 seconds of a default container stop), tried again every second while site-tools

@@ -205,6 +205,9 @@ handed back within its time limit plus 10 minutes, `requeue_stale` in the dispat
   (no stuck question). It is not a try either (`attempts` is raised only by a lost job). No changed files, or a review, plan, decide or chat job: as before, only `job_release`.
 - **The time for it.** The platform's stop time is not set in this repository (no container configuration here); the runner assumes the usual 10 seconds and spends at
   most `RUNNER_STOP_SECONDS` (default 8) on it, trying `job_done` again every second while site-tools may be restarting.
+- **A TERM trap runs only when the foreground command returns** (#118). A runner that waited in a blocking MCP call (a `test_run` of up to 13 minutes, a
+  `job_snapshot`) never reached `on_term` before the kill. So the runner makes no call in the foreground: `call` runs each one in a background process and polls it
+  every 100 ms, and `on_term` runs within that. The wait for Claude is a polling loop (2 s) as before. Every wait in the runner is one of these two.
 - **Files that could not be handed in are kept** (#117). A release restarts site-tools and the runners within a minute of each other, so this is the usual case. Before the
   first try, `on_term` writes the `job_done` arguments (patch, text, job id, secret, `kept` 1) to `$RUNNER_KEPT/<job id>.json` (default `$HOME/kept`, mode 700). The runner's
   `/home` is a volume, so the file survives a restart of the runners' container (the owner's text on #7); if a deployment has no volume there, IT must add one for `$HOME`.
