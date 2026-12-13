@@ -68,7 +68,7 @@ The organisation file's `engines` list is the only place that says which engines
   one so far; its `CLAUDE_BIN` environment variable still overrides `start` (the container's own path to the program).
 - **The same limits for every engine** are the runner's, not an adapter's: only the tools the role allows are on the command line, the folder has no git data, and the engine and
   everything it started is stopped at the job's time limit. An engine that cannot be held to these is not given an adapter.
-- Not built yet (the next tickets of #111): the three lists on the member page, the engine that does not answer (the job says so and waits; it never changes engine by itself),
+- Not built yet (the next tickets of #111): the engine that does not answer (the job says so and waits; it never changes engine by itself),
   the Codex and OpenAI-format adapters, and the cost per engine and model. Each further engine needs from the owner an account and key, a cost limit, and a yes to our tickets and code being sent to that company.
 - A member may also have a `title` (plain text, at most 60 characters) and a `portrait` (an https URL or a path under
   `/static/portraits/`). Both are optional: the title replaces the role's title (one table,
@@ -78,6 +78,9 @@ The organisation file's `engines` list is the only place that says which engines
   each a link to that member, from `reports_to` and `products` of the file) and the memory: the member's notes file `HANDLE.md` in the site repository's notes folder
   (`organization.repo`, `notes` and `branch` of `projects.json`, the place the runner's guides read from; no second copy), as text, with a link to its history on the forge (`memory`, `memory_note`, `memory_history`).
   The notes are the site repository's own file, so only the owner and the maintainer see them; anyone else, a missing file or a forge that cannot be read gets a line that says why.
+  It also shows now (`now`: Idle or Running, with `now_kind`, `now_ticket`, `now_url`, `now_since`), the last 20 jobs (`jobs`) and the tools (`tools`, each with its description and the role it comes from).
+  The job numbers come from site-tools' `member_jobs`, the one calculation also used for the job lists elsewhere; the tool descriptions come from the running server's `tools/list`, not from `agents/mcp-tools.md`.
+  When site-tools cannot answer, the page says "not available" with the reason (`jobs_note`, `tools_note`); an empty list says it is empty.
 - The web UI (`web/serve`; pages and `/api` routes share `web/core.lib`) also has `/projects`: a card per product with its
   repositories, room, team (titles as on the chart), landing rule, open tickets per Worca state (the `agent:` states of `org/labels.json` except `approved`) and the last closed ticket. Each
   repository is read from the forge for its open tickets, its latest closed ones and its open milestones (what is read, and how many

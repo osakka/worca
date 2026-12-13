@@ -986,6 +986,15 @@ ${text:-done}"
 	jb_metric agent_job_seconds_sum "project=$JB_JP" "kind=$kind" "${JB_JL[@]}" -- "$(( ${EPOCHREALTIME%.*} - took ))"
 	jb_metric agent_job_seconds_count "project=$JB_JP" "kind=$kind" "${JB_JL[@]}"
 	rm -f "$SITE_TOKENS/member.${ST_JOB["member"]-}~$id" "$SITE_JOBS/decided/${ST_JOB["member"]-}~$id"
+	# the job's own record keeps what came out, for member_jobs (st_job_numbers): outcome, end, seconds and the four token numbers
+	json set ST_JOB .done_outcome "$out" -s
+	json set ST_JOB .done_at "${EPOCHREALTIME%.*}" -n
+	json set ST_JOB .done_seconds "$(( ${EPOCHREALTIME%.*} - took ))" -n
+	json set ST_JOB .done_in "${MCP_ARGS["input_tokens"]}" -n
+	json set ST_JOB .done_cache_read "${MCP_ARGS["cache_read_input_tokens"]}" -n
+	json set ST_JOB .done_cache_write "${MCP_ARGS["cache_creation_input_tokens"]}" -n
+	json set ST_JOB .done_out "${MCP_ARGS["output_tokens"]}" -n
+	json emit ST_JOB > "$f"
 	mv "$f" "$SITE_JOBS/done/$id.json"
 	if [[ $kind == chat ]]; then mcp_text "job $id: $out recorded"; else mcp_text "job $id: $out recorded on ticket #$num"; fi
 }
@@ -1035,4 +1044,58 @@ fn st_job_release() {
 		n=$((n + 1))
 	done
 	mcp_text "released $n jobs"
+}
+# ---- a member's jobs and the tools list (#177, for the web page of a member; read-only, observer) ----
+# st_job_numbers HANDLE: THE one calculation of a member's job numbers, from the jobs' own records (taken/ for now, done/ for the last 20); the web page and
+# the counts of #61 and #62 take it from here, not a second copy. {"now":{"state":"idle"} or {"state":"running","kind","project","repo","number","since":EPOCH},
+# "jobs":[{kind, project, repo, number (null for a chat job: it has no ticket), outcome ("" when the record has none), ended, seconds, tokens:{in, out,
+# cache_read, cache_write} or null}]}, newest first. A record from before job_done kept the result holds no outcome, time or tokens: they are "" / null, never guessed.
+declare -gA ST_JN
+# st_jn_num NAME: the number in the record ST_JN, or null
+st_jn_num() { [[ ${ST_JN["$1"]-} =~ ^[0-9]+$ ]] && printf '%s' "${ST_JN["$1"]}" || printf null; }
+# st_jn_ticket: the record ST_JN's kind and ticket, as JSON members
+st_jn_ticket() { printf '"kind":%s,"project":%s,"repo":%s,"number":%s' "$(wc_js "${ST_JN["kind"]-}")" "$(wc_js "${ST_JN["project"]-}")" "$(wc_js "${ST_JN["repo"]-}")" "$(st_jn_num number)"; }
+st_job_numbers() {
+	local h=$1 f t i n=0 now='{"state":"idle"}' jobs="" tk
+	local -a DONE
+	for f in "$SITE_JOBS"/taken/*.json; do
+		[[ -e $f ]] || continue
+		ST_JN=(); json parse ST_JN < "$f"
+		[[ ${ST_JN["member"]-} == "$h" ]] || continue
+		t=${f##*@}; t=${t%.json}
+		now="{\"state\":\"running\",$(st_jn_ticket),\"since\":$t}"
+		break
+	done
+	# done/ is named EPOCH.PROJECT.NUMBER, so the names run oldest to newest: read from the end, and stop at 20
+	DONE=("$SITE_JOBS"/done/*.json)
+	for ((i = ${#DONE[@]} - 1; i >= 0 && n < 20; i--)); do
+		f=${DONE[$i]}
+		[[ -e $f ]] || continue
+		ST_JN=(); json parse ST_JN < "$f"
+		[[ ${ST_JN["member"]-} == "$h" ]] || continue
+		tk=null
+		[[ ${ST_JN["done_in"]-} =~ ^[0-9]+$ ]] && tk="{\"in\":$(st_jn_num done_in),\"out\":$(st_jn_num done_out),\"cache_read\":$(st_jn_num done_cache_read),\"cache_write\":$(st_jn_num done_cache_write)}"
+		jobs+="${jobs:+,}{$(st_jn_ticket),\"outcome\":$(wc_js "${ST_JN["done_outcome"]-}"),\"ended\":$(st_jn_num done_at),\"seconds\":$(st_jn_num done_seconds),\"tokens\":$tk}"
+		n=$((n + 1))
+	done
+	printf '{"now":%s,"jobs":[%s]}' "$now" "$jobs"
+}
+mcp_tool member_jobs st_member_jobs --description "What a member is doing and has done, as JSON: now (idle, or the running job: kind, project, repo, number, since as seconds since 1970) and jobs (its last 20 jobs, newest first: kind, project, repo, number, outcome, ended, seconds, tokens in, out, cache_read and cache_write; a field the job's record does not hold is empty or null). Read from the jobs' own records." --read-only --role observer
+mcp_arg member_jobs handle string --required --pattern '^[a-z][a-z0-9-]{0,31}$' --description "The member's handle"
+st_member_jobs() { mcp_text "$(st_job_numbers "${MCP_ARGS["handle"]}")"; }
+# tools_list: what this server registers (the mcp library's own lists, MCPTD descriptions and MCPTR roles), not a copy. tools/list shows a caller only the tools of its own role.
+mcp_tool tools_list st_tools_list --description "The tools this server registers, each with its one-line description and the roles that may call it, as JSON: tools:[{name, description, roles:[..]}]. With role: only the tools that role has. (tools/list shows a caller only its own role's tools.)" --read-only --role observer
+mcp_arg tools_list role string --default "" --pattern '^[a-z]*$' --description "A role (member, runner, reviewer, observer): only its tools. Leave out for every tool"
+st_tools_list() {
+	local role=${MCP_ARGS["role"]-} t r d rl out=""
+	local -a RA
+	for t in "${MCP_TOOLS[@]}"; do
+		RA=(); read -r -a RA <<< "${MCPTR[$t]-}"
+		[[ -z $role || " ${RA[*]-} " == *" $role "* ]] || continue
+		rl=""
+		for r in ${RA[@]+"${RA[@]}"}; do rl+="${rl:+,}$(wc_js "$r")"; done
+		d=${MCPTD[$t]-}; d=${d%%$'\n'*}
+		out+="${out:+,}{\"name\":$(wc_js "$t"),\"description\":$(wc_js "$d"),\"roles\":[$rl]}"
+	done
+	mcp_text "{\"tools\":[$out]}"
 }

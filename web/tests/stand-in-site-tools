@@ -4,6 +4,24 @@
 mcp_server stand-in-site-tools 1.0.0 --instructions "A stand-in for site-tools in the web page's tests."
 mcp_tool org_get si_org_get --description "The live organisation file and its table." --read-only --role observer
 mcp_arg org_get part string --default "" --description "web"
+# member_jobs: the answer is the file $ST_JOBS/HANDLE.json as it is (no file: idle and no jobs; a file that says FAIL: an error), and each handle asked is noted in $ST_CALLS
+mcp_tool member_jobs si_member_jobs --description "A stand-in for site-tools' member_jobs." --read-only --role observer
+mcp_arg member_jobs handle string --required --description "The member's handle"
+si_member_jobs() {
+	local f=${ST_JOBS:?}/${MCP_ARGS["handle"]}.json
+	printf '%s\n' "jobs=${MCP_ARGS["handle"]}" >> "${ST_CALLS:?}"
+	if [[ ! -e $f ]]; then mcp_text '{"now":{"state":"idle"},"jobs":[]}'
+	elif [[ $(< "$f") == FAIL ]]; then mcp_error "the jobs cannot be read"
+	else mcp_text "$(< "$f")"; fi
+}
+# tools_list: the tools of the role member as the real server registers them (name, one-line description, roles); the second description is hostile on purpose
+mcp_tool tools_list si_tools_list --description "A stand-in for site-tools' tools_list." --read-only --role observer
+mcp_arg tools_list role string --default "" --description "A role"
+si_tools_list() {
+	printf '%s\n' "tools=${MCP_ARGS["role"]-}" >> "${ST_CALLS:?}"
+	[[ -e ${ST_JOBS:?}/TOOLS-FAIL ]] && { mcp_error "no tools list"; return 0; }
+	mcp_text '{"tools":[{"name":"ticket_read","description":"Read the ticket you are working on.","roles":["member"]},{"name":"ticket_comment","description":"Add a <b>note</b> & \"more\".","roles":["member"]},{"name":"search","description":"","roles":["member","reviewer"]},{"name":"unlisted_elsewhere","description":"Not in the table.","roles":["member"]}]}'
+}
 si_org_get() {
 	printf '%s\n' "part=${MCP_ARGS["part"]-}" >> "${ST_CALLS:?}"
 	json parse SI_O '{}'

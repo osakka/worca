@@ -41,7 +41,8 @@ mkdir -p "$T/tokens"; umask 077; bytes rand 16 > "$T/tokens/observer.web"; umask
 mkdir -p "$T/keep"
 printf '{"site_tools":{"url":"http://127.0.0.1:%s/mcp","key_file":"%s"},"keep":"%s","forge":{"url":"http://127.0.0.1:%s","token_file":"%s"},"listen":"127.0.0.1:%s","projects":"%s"}\n' $((port + 2)) "$T/tokens/observer.web" "$T/keep" $((port + 1)) "$T/read.token" "$port" "$T/projects.json" > "$T/conf.json"
 FORGE_STATE=$T/forge PATH=/nonexistent "$HIBR" "$here/tests/stand-in-forge" $((port + 1)) >> "$T/forge.log" 2>&1 & PIDS+=($!)
-ST_ORG=$T/org.json ST_TABLE=$T/table.json ST_CALLS=$T/st.calls PATH=/nonexistent "$MCPBIN" serve http --tools "$here/tests/stand-in-site-tools" --listen 127.0.0.1:$((port + 2)) --tokens "$T/tokens" --call-timeout 30 --state "${XDG_RUNTIME_DIR:-/tmp}/web-st$$" >> "$T/st.log" 2>&1 & STPID=$!; PIDS+=("$STPID")
+mkdir -p "$T/mj"
+ST_JOBS=$T/mj ST_ORG=$T/org.json ST_TABLE=$T/table.json ST_CALLS=$T/st.calls PATH=/nonexistent "$MCPBIN" serve http --tools "$here/tests/stand-in-site-tools" --listen 127.0.0.1:$((port + 2)) --tokens "$T/tokens" --call-timeout 30 --state "${XDG_RUNTIME_DIR:-/tmp}/web-st$$" >> "$T/st.log" 2>&1 & STPID=$!; PIDS+=("$STPID")
 for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 2))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && break; sleepms 200; done
 PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf.json" --test >> "$T/web.log" 2>&1 & PIDS+=($!)
 up "http://127.0.0.1:$port/static/worca.css" || { echo "web/serve did not start: $(< "$T/web.log")"; exit 1; }
@@ -152,6 +153,31 @@ printf '%s\n' "${v/\"handle\": \"ada\",/\"handle\": \"ada\", \"portrait\": \"/st
 get "/members/ada?as=owner"
 check "176 a portrait in the organisation file is the member page picture" '[[ $b == *"<img src=\"/static/portraits/ada.png\""* && $b != *">AL<"* ]]' "$b"
 printf '%s\n' "$v" > "$T/org.json"
+
+# ---- 2c. the member page: now, the last jobs and the tools (#177, part 2 of #101). The job numbers and the tools list come from site-tools (member_jobs, tools_list), here the stand-in ----
+printf '%s\n' '{"now":{"state":"running","kind":"work","project":"shell","repo":"acme/shell","number":4,"since":1700000000},"jobs":[{"kind":"work","project":"shell","repo":"acme/shell","number":4,"outcome":"committed","ended":1700000100,"seconds":3725,"tokens":{"in":10,"out":40,"cache_read":20,"cache_write":30}},{"kind":"chat","project":"chat","repo":"","number":null,"outcome":"answered","ended":null,"seconds":null,"tokens":null},{"kind":"review","project":"shell","repo":"acme/<b>x</b>","number":5,"outcome":"<script>alert(1)</script>","ended":1700000200,"seconds":45,"tokens":null}]}' > "$T/mj/ada.json"
+get "/api/members/ada?as=owner"
+MB=(); json parse MB "$b" 2> /dev/null
+check "177 /api/members/ada: now is the running job, with ticket, link, kind and since" '[[ ${MB[now]} == Running && ${MB[now_ticket]} == "shell#4" && ${MB[now_url]} == "http://127.0.0.1:$((port + 1))/acme/shell/issues/4" && ${MB[now_kind]} == work && ${MB[now_since]} == "2023-11-14 22:13 UTC, "* &&${MB[jobs_note]} == "" ]]' "$b"
+check "177 /api/members/ada: the last jobs with ticket, kind, outcome, time taken, tokens and link" '[[ $(json len MB .jobs) == 3 && ${MB[jobs][0][ticket]} == "shell#4" && ${MB[jobs][0][url]} == "http://127.0.0.1:$((port + 1))/acme/shell/issues/4" && ${MB[jobs][0][kind]} == work && ${MB[jobs][0][outcome]} == committed && ${MB[jobs][0][took]} == "1h 2m" && ${MB[jobs][0][tokens]} == "10 in, 40 out, 20 cache read, 30 cache write" && ${MB[jobs][2][took]} == 45s ]]' "$b"
+check "177 a job field the record does not hold says it is not recorded, and a chat job says it has no ticket" '[[ ${MB[jobs][1][ticket]} == "no ticket" && ${MB[jobs][1][url]} == "" && ${MB[jobs][1][took]} == "not recorded" && ${MB[jobs][1][tokens]} == "not recorded" && ${MB[jobs][1][ended]} == "not recorded" && ${MB[jobs][2][tokens]} == "not recorded" ]]' "$b"
+check "177 /api/members/ada: each tool has its description and roles from the server, and one the server does not register says so" '[[ $(json len MB .tools) == 4 && ${MB[tools][0][name]} == ticket_read && ${MB[tools][0][description]} == "Read the ticket you are working on." && ${MB[tools][0][role]} == engineer && ${MB[tools][0][served]} == member && ${MB[tools][2][description]} == "no description" && ${MB[tools][2][served]} == "member, reviewer" && ${MB[tools][3][name]} == document_read && ${MB[tools][3][description]} == "not registered on the server" && ${MB[tools_note]} == "" ]]' "$b"
+get "/members/ada?as=owner"
+check "177 the member page: now and the last jobs with links, and the member written text escaped" '[[ $s == 200 && $b == *"Running: work job on <a href=\"http://127.0.0.1:$((port + 1))/acme/shell/issues/4\">shell#4</a>, since 2023-11-14 22:13 UTC"* && $b == *">shell#4</a>: work, outcome committed, time taken 1h 2m, tokens 10 in, 40 out, 20 cache read, 30 cache write, ended 2023-11-14 22:15 UTC"* && $b == *"no ticket: chat, outcome answered, time taken not recorded, tokens not recorded, ended not recorded"* && $b == *"outcome &lt;script&gt;alert(1)&lt;/script&gt;"* && $b != *"<script>alert"* && $b != *"<b>x</b>"* ]]' "$s $b"
+check "177 the member page lists the tools with the description, the role and the server roles, escaped" '[[ $b == *"<code>ticket_comment</code>: Add a &lt;b&gt;note&lt;/b&gt; &amp; &quot;more&quot;."* && $b == *"(from the role engineer; served to member)"* && $b == *"<code>document_read</code>: not registered on the server"* && $b != *"<b>note</b>"* ]]' "$b"
+get "/api/members/tomas"
+MB=(); json parse MB "$b" 2> /dev/null
+check "177 a member with no jobs is idle, and the list says it is empty" '[[ ${MB[now]} == Idle &&$(json len MB .jobs) == 0 && ${MB[jobs_note]} == "" ]]' "$b"
+get "/members/tomas"
+check "177 the member page of an idle member says idle and that there are no jobs" '[[ $b == *"<dd>Idle</dd>"* && $b == *"No jobs yet."* ]]' "$b"
+printf 'FAIL' > "$T/mj/elena.json"; printf 'x' > "$T/mj/TOOLS-FAIL"
+get "/api/members/elena"
+MB=(); json parse MB "$b" 2> /dev/null
+check "177 when site-tools cannot answer, now and the jobs say not available with the reason, and the tools keep their names" '[[ $s == 200 && ${MB[now]} == "not available" && ${MB[jobs_note]} == "site-tools: the jobs cannot be read" && ${MB[tools_note]} == "site-tools: no tools list" && ${MB[tools][0][name]} == ticket_read && ${MB[tools][0][description]} == "not available" ]]' "$s $b"
+get "/members/elena"
+check "177 the member page says why the jobs and the tool descriptions are not shown" '[[ $b == *"No jobs shown: site-tools: the jobs cannot be read"* && $b == *"No descriptions: site-tools: no tools list"* ]]' "$b"
+rm -f "$T/mj/elena.json" "$T/mj/TOOLS-FAIL" "$T/mj/ada.json"
+check "177 the page asked site-tools for the member by handle and for the tools of the role member" '[[ $(< "$T/st.calls") == *"jobs=ada"* && $(< "$T/st.calls") == *"tools=member"* ]]' ""
 
 # ---- 3. the queue: only agent tickets, the forge's text escaped ----
 get /api/queue

@@ -36,6 +36,22 @@ wc_name() { [[ $2 =~ ^[a-z][a-z0-9-]{0,31}$ ]]; }
 # a JSON string
 wc_js() { local s=$1; s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}; printf '"%s"' "$s"; }
 
+# wc_mcp TOOL ARGS_JSON: the one call of the web page to site-tools (WC[site_tools] {url, key_file}, an observer key); the answer text is in WC_MT.
+# Return 1 with WC_MWHY ("site-tools: why") when it cannot be reached, does not complete, or answers with an error.
+declare -g WC_MT="" WC_MWHY=""
+wc_mcp() {
+	local h t rc
+	WC_MT="" WC_MWHY=""
+	[[ -n ${WC[site_tools][url]-} ]] || { WC_MWHY="site-tools: not configured"; return 1; }
+	h := mcpc_open "${WC[site_tools][url]}" -t "${WC[site_tools][key_file]}" -n web -w 30 || { WC_MWHY="site-tools: $MCPC_ERR"; return 1; }
+	t := mcpc_text "$h" "$1" "$2"
+	rc=$?
+	mcpc_close "$h"
+	if (( rc != 0 )); then WC_MWHY="site-tools: the call did not complete: $MCPC_ERR"; return 1
+	elif [[ $MCPC_ISERR != false ]]; then WC_MWHY="site-tools: $t"; return 1; fi
+	WC_MT=$t
+}
+
 # wc_org: the organisation file and its table, from site-tools (org_get, part=web), the one place they are served from (docs/design.md, "One live organisation file");
 # site-tools counts the commit as worca_org_version{part="web"}. Asked for at every request. When site-tools cannot answer, or answers with something
 # that is not the file and the table, the last good ones are used and the reason goes to stderr; a server that never had any says so. The last good ones are
@@ -44,7 +60,7 @@ wc_js() { local s=$1; s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s
 declare -g WC_OTXT="" WC_TTXT=""
 declare -gA WC_G WC_O2 WC_T2
 wc_org() {
-	local h t="" rc=0 why=""
+	local t="" why=""
 	# without site_tools: the two files of the config, as before #80 (worca#129: a release never fails on the settings the site runs today)
 	if [[ -z ${WC[site_tools][url]-} ]]; then
 		json parse WC_O < "${WC[organization]-}" 2> /dev/null || { WC_ERR="cannot read the organisation file"; return 1; }
@@ -52,14 +68,7 @@ wc_org() {
 		WC_OTXT=$(< "${WC[organization]}") WC_TTXT=$(< "${WC[table]}")
 		return 0
 	fi
-	h := mcpc_open "${WC[site_tools][url]}" -t "${WC[site_tools][key_file]}" -n web -w 30 || why="site-tools: $MCPC_ERR"
-	if [[ -z $why ]]; then
-		t := mcpc_text "$h" org_get '{"part":"web"}'
-		rc=$?
-		mcpc_close "$h"
-		if (( rc != 0 )); then why="site-tools: the call did not complete: $MCPC_ERR"
-		elif [[ $MCPC_ISERR != false ]]; then why="site-tools: $t"; fi
-	fi
+	wc_mcp org_get '{"part":"web"}' && t=$WC_MT || why=$WC_MWHY
 	if [[ -z $why ]]; then
 		WC_G=(); WC_O2=(); WC_T2=()
 		if json parse WC_G "$t" 2> /dev/null && json parse WC_O2 "${WC_G[organization]-}" 2> /dev/null && json parse WC_T2 "${WC_G[table]-}" 2> /dev/null; then
@@ -260,14 +269,91 @@ wc_links() {
 	for x in "$@"; do out+="${out:+,}{\"handle\":$(wc_js "${WC_O[members][$x][handle]}"),\"name\":$(wc_js "${WC_O[members][$x][name]}")}"; done
 	printf '[%s]' "$out"
 }
+# wc_took SECONDS: a time taken as text ("45s", "3m 20s", "2h 5m")
+wc_took() {
+	local s=$1
+	if (( s < 60 )); then printf '%ss' "$s"; elif (( s < 3600 )); then printf '%sm %ss' $((s / 60)) $((s % 60)); else printf '%sh %sm' $((s / 3600)) $((s % 3600 / 60)); fi
+}
+# wc_job_ref PROJECT REPO NUMBER: the ticket as text in WC_JT and its forge link in WC_JU ("no ticket" and "" for a job that has none, such as a chat job)
+wc_job_ref() {
+	WC_JT="no ticket" WC_JU=""
+	[[ ${3-} =~ ^[0-9]+$ ]] || return 0
+	WC_JT="${1-}#$3"
+	[[ -z ${2-} ]] || WC_JU="${WC[forge][url]}/$2/issues/$3"
+}
+# wc_stamp EPOCH: a time as text ("2026-12-13 14:02 UTC, 12m ago"), "not recorded" when there is none
+wc_stamp() {
+	local t
+	[[ ${1-} =~ ^[0-9]+$ ]] || { printf 'not recorded'; return 0; }
+	TZ=UTC printf -v t '%(%Y-%m-%d %H:%M)T' "$1"
+	printf '%s UTC, %s ago' "$t" "$(wc_age $((${EPOCHREALTIME%.*} - $1)))"
+}
+# wc_member_jobs HANDLE: what the member is doing and has done, from site-tools (member_jobs, the one calculation of the job numbers; the page keeps none).
+# WC_NOW {text, ticket, url, kind, since}, WC_JOBS (the objects of the last 20, newest first: {ticket, url, kind, outcome, took, tokens, ended}, ready text,
+# an empty one says "not recorded") and WC_JNOTE (why there is nothing, "" otherwise: site-tools cannot answer)
+declare -g WC_NOW="" WC_JOBS="" WC_JNOTE="" WC_JT="" WC_JU=""
+declare -gA WC_MJ
+wc_member_jobs() {
+	local i n o s took tk
+	WC_JOBS="" WC_JNOTE="" WC_MJ=()
+	WC_NOW='"now":"not available","now_kind":"","now_ticket":"","now_url":"","now_since":""'
+	if ! { wc_mcp member_jobs "{\"handle\":$(wc_js "$1")}" && json parse WC_MJ "$WC_MT" 2> /dev/null; }; then
+		WC_JNOTE=${WC_MWHY:-"site-tools: the answer is not a list of jobs"}
+		return 0
+	fi
+	if [[ ${WC_MJ[now][state]-} == running ]]; then
+		wc_job_ref "${WC_MJ[now][project]-}" "${WC_MJ[now][repo]-}" "${WC_MJ[now][number]-}"
+		WC_NOW="\"now\":\"Running\",\"now_kind\":$(wc_js "${WC_MJ[now][kind]:-not recorded}"),\"now_ticket\":$(wc_js "$WC_JT"),\"now_url\":$(wc_js "$WC_JU"),\"now_since\":$(wc_js "$(wc_stamp "${WC_MJ[now][since]-}")")"
+	else
+		WC_NOW='"now":"Idle","now_kind":"","now_ticket":"","now_url":"","now_since":""'
+	fi
+	n=$(json len WC_MJ .jobs)
+	for ((i = 0; i < n; i++)); do
+		wc_job_ref "${WC_MJ[jobs][$i][project]-}" "${WC_MJ[jobs][$i][repo]-}" "${WC_MJ[jobs][$i][number]-}"
+		o=${WC_MJ[jobs][$i][outcome]:-not recorded}
+		s=${WC_MJ[jobs][$i][seconds]-}
+		took="not recorded"; [[ $s =~ ^[0-9]+$ ]] && took=$(wc_took "$s")
+		tk="not recorded"
+		[[ ${WC_MJ[jobs][$i][tokens][in]-} =~ ^[0-9]+$ ]] && tk="${WC_MJ[jobs][$i][tokens][in]} in, ${WC_MJ[jobs][$i][tokens][out]-0} out, ${WC_MJ[jobs][$i][tokens][cache_read]-0} cache read, ${WC_MJ[jobs][$i][tokens][cache_write]-0} cache write"
+		WC_JOBS+="${WC_JOBS:+,}{\"ticket\":$(wc_js "$WC_JT"),\"url\":$(wc_js "$WC_JU"),\"kind\":$(wc_js "${WC_MJ[jobs][$i][kind]:-not recorded}"),\"outcome\":$(wc_js "$o"),\"took\":$(wc_js "$took"),\"tokens\":$(wc_js "$tk"),\"ended\":$(wc_js "$(wc_stamp "${WC_MJ[jobs][$i][ended]-}")")}"
+	done
+}
+# wc_member_tools ROLE TOOL...: the member's tools (the table's "may") as WC_TOOLS: {name, description, role (the member's role: it is the role that gives the tool),
+# served (the roles the server registers it for)}. The descriptions and roles are the running server's own (site-tools tools_list), never a copy; WC_TNOTE says why
+# they are missing when site-tools cannot answer.
+declare -g WC_TOOLS="" WC_TNOTE=""
+declare -gA WC_TL
+wc_member_tools() {
+	local role=$1 t j k n d rs ok=0
+	shift
+	WC_TOOLS="" WC_TNOTE="" WC_TL=()
+	(( $# )) || return 0
+	if wc_mcp tools_list '{"role":"member"}' && json parse WC_TL "$WC_MT" 2> /dev/null; then ok=1; else WC_TNOTE=${WC_MWHY:-"site-tools: the answer is not a list of tools"}; fi
+	n=0; (( ! ok )) || n=$(json len WC_TL .tools)
+	for t in "$@"; do
+		d="not available" rs="not available"
+		if (( ok )); then
+			d="not registered on the server" rs="none"
+			for ((j = 0; j < n; j++)); do
+				[[ ${WC_TL[tools][$j][name]-} == "$t" ]] || continue
+				d=${WC_TL[tools][$j][description]:-no description} rs=""
+				for ((k = 0; k < $(json len WC_TL ".tools[$j].roles"); k++)); do rs+="${rs:+, }${WC_TL[tools][$j][roles][$k]}"; done
+				rs=${rs:-none}
+				break
+			done
+		fi
+		WC_TOOLS+="${WC_TOOLS:+,}{\"name\":$(wc_js "$t"),\"description\":$(wc_js "$d"),\"role\":$(wc_js "$role"),\"served\":$(wc_js "$rs")}"
+	done
+}
 # wc_member HANDLE [LOGIN]: {handle, name, role, products, skills, personality, engine, model, effort, job_description ("" when left out),
 # repos:[..], may:[..], portrait ("" when none: the page shows initials), initials, reports_to:[{handle, name}] (empty when it is the owner),
 # reports_to_owner (the owner's handle, or ""), reports:[{handle, name}], colleagues:[{handle, name}] (the others who share a product; "*" is every
-# product), memory (the notes file's text, "" when none), memory_note (why there is none, "" otherwise), memory_history (the forge's link, "" when none)}
+# product), memory (the notes file's text, "" when none), memory_note (why there is none, "" otherwise), memory_history (the forge's link, "" when none),
+# now ("Idle", "Running" or "not available") with now_kind, now_ticket, now_url and now_since (wc_member_jobs), jobs and jobs_note (wc_member_jobs), tools and tools_note (wc_member_tools)}
 # or return 1 (WC_ERR) when unknown. The picture is the organisation file's portrait, the one source (docs/design.md, "Reporting lines" and the chart).
 wc_member() {
 	local h=$1 i j k m ps sk rp="" my="" rt up="" dn="" co="" ro="" n pi
-	local -a UP=() DN=() CO=()
+	local -a UP=() DN=() CO=() MYA=()
 	wc_name handle "$h" || { WC_ERR="no such member"; return 1; }
 	n=$(json len WC_O .members)
 	for ((i = 0; i < n; i++)); do
@@ -292,14 +378,16 @@ wc_member() {
 		for ((j = 0; j < $(json len WC_O ".members[$i].skills"); j++)); do sk+="${sk:+,}$(wc_js "${WC_O[members][$i][skills][$j]}")"; done
 		if [[ $(json type WC_T ".members.$h" 2> /dev/null) == object ]]; then
 			for ((k = 0; k < $(json len WC_T ".members.$h.repos"); k++)); do rp+="${rp:+,}$(wc_js "${WC_T[members][$h][repos][$k]}")"; done
-			for ((k = 0; k < $(json len WC_T ".members.$h.may"); k++)); do my+="${my:+,}$(wc_js "${WC_T[members][$h][may][$k]}")"; done
+			for ((k = 0; k < $(json len WC_T ".members.$h.may"); k++)); do my+="${my:+,}$(wc_js "${WC_T[members][$h][may][$k]}")" MYA+=("${WC_T[members][$h][may][$k]}"); done
 		fi
-		printf '{"handle":%s,"name":%s,"role":%s,"products":[%s],"skills":[%s],"personality":%s,"engine":%s,"model":%s,"effort":%s,"job_description":%s,"repos":[%s],"may":[%s],"portrait":%s,"initials":%s,"reports_to":%s,"reports_to_owner":%s,"reports":%s,"colleagues":%s,"memory":%s,"memory_note":%s,"memory_history":%s}' \
+		wc_member_jobs "$h"
+		wc_member_tools "${WC_O[members][$i][role]}" ${MYA[@]+"${MYA[@]}"}
+		printf '{"handle":%s,"name":%s,"role":%s,"products":[%s],"skills":[%s],"personality":%s,"engine":%s,"model":%s,"effort":%s,"job_description":%s,"repos":[%s],"may":[%s],"portrait":%s,"initials":%s,"reports_to":%s,"reports_to_owner":%s,"reports":%s,"colleagues":%s,"memory":%s,"memory_note":%s,"memory_history":%s,%s,"jobs":[%s],"jobs_note":%s,"tools":[%s],"tools_note":%s}' \
 			"$(wc_js "$h")" "$(wc_js "${WC_O[members][$i][name]}")" "$(wc_js "${WC_O[members][$i][role]}")" "$ps" "$sk" \
 			"$(wc_js "${WC_O[members][$i][personality]}")" "$(wc_js "${WC_O[members][$i][engine]}")" \
 			"$(wc_js "${WC_O[members][$i][model]-}")" "$(wc_js "${WC_O[members][$i][effort]-}")" "$(wc_js "${WC_O[members][$i][job_description]-}")" "$rp" "$my" \
 			"$(wc_js "${WC_O[members][$i][portrait]-}")" "$(wc_js "$(wc_initials "$i")")" "$up" "$(wc_js "$ro")" "$dn" "$co" \
-			"$(wc_js "$WC_NT")" "$(wc_js "$WC_NW")" "$(wc_js "$WC_NH")"
+			"$(wc_js "$WC_NT")" "$(wc_js "$WC_NW")" "$(wc_js "$WC_NH")" "$WC_NOW" "$WC_JOBS" "$(wc_js "$WC_JNOTE")" "$WC_TOOLS" "$(wc_js "$WC_TNOTE")"
 		return 0
 	done
 	WC_ERR="no such member"; return 1

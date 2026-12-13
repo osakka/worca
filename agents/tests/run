@@ -925,6 +925,14 @@ v=$(< "$T/table.json"); printf '%s\n' "${v%\}},\"projects\":{\"sandbox\":{\"repo
 issue 31 '[[change]]' agent:ready owner
 round
 check "31 the table says QA lands (projects.json says the owner): QA's approval lands it" '[[ $(state 31) == closed && $(comments 31) == *"Landed on main"* && $(comments 31) != *"waits for the owner"* ]]' "$(comments 31)"
+# #177: job_done keeps what came out in the job's own record (done/), for member_jobs
+dn177=0
+for f177 in "$T"/jobs/done/*.json; do
+	[[ -e $f177 ]] || continue
+	c177=$(< "$f177")
+	if [[ $c177 == *'"done_outcome":"committed"'* && $c177 == *'"done_seconds":'* && $c177 == *'"done_at":'* && $c177 == *'"done_in":'* && $c177 == *'"done_out":'* ]]; then dn177=1; fi
+done
+check "177 job_done keeps the outcome, the end, the seconds and the tokens in the job's done record" '[[ $dn177 == 1 ]]' "$dn177"
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 done_with 31
 
@@ -943,6 +951,32 @@ h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n 
 t=""; t := mcpc_text "$h" server_status '{}'
 check "32 a runner may not call server_status (refused: no answer with a table)" '[[ $t != *'"'"'"table"'"'"'* ]]' "$t"
 mcpc_close "$h"
+# #177: tools_list is the server's own registration (description and roles), and member_jobs is read from the jobs' own records (taken/ and done/)
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/observer.gen" -n test
+t := mcpc_text "$h" tools_list '{"role":"observer"}'
+check "177 tools_list for observer: the observer tools with description and roles, none of the member tools" '[[ $t == *"\"name\":\"server_status\",\"description\":\"This server"*"\"roles\":[\"observer\"]}"* && $t == *"\"name\":\"member_jobs\""* && $t != *"\"name\":\"ticket_read\""* ]]' "${t:0:400}"
+t := mcpc_text "$h" tools_list '{"role":"member"}'
+check "177 tools_list for member: ticket_read with its description and the role member, no observer tool" '[[ $t == *"\"name\":\"ticket_read\",\"description\":\"Read the ticket you are working on"*"\"roles\":[\"member\"]}"* && $t != *"\"name\":\"server_status\""* ]]' "${t:0:400}"
+mkdir -p "$T/jobs/done" "$T/jobs/taken"
+printf '{"member":"zed","kind":"work","project":"sandbox","repo":"o/r","number":7,"done_outcome":"committed","done_at":1700000100,"done_seconds":90,"done_in":10,"done_cache_read":20,"done_cache_write":30,"done_out":40}\n' > "$T/jobs/done/1700000000.sandbox.7.json"
+printf '{"member":"zed","kind":"work","project":"sandbox","repo":"o/r","number":8}\n' > "$T/jobs/done/1700000001.sandbox.8.json"
+printf '{"member":"other","kind":"work","project":"sandbox","repo":"o/r","number":9}\n' > "$T/jobs/done/1700000002.sandbox.9.json"
+printf '{"member":"zed","kind":"chat","project":"chat"}\n' > "$T/jobs/done/1700000003.chat.0.json"
+printf '{"member":"zed","kind":"review","project":"sandbox","repo":"o/r","number":10}\n' > "$T/jobs/taken/1700000004.sandbox.10@1700000200.json"
+t := mcpc_text "$h" member_jobs '{"handle":"zed"}'
+rm -f "$T/jobs/taken/1700000004.sandbox.10@1700000200.json"
+want177='{"now":{"state":"running","kind":"review","project":"sandbox","repo":"o/r","number":10,"since":1700000200},"jobs":[{"kind":"chat","project":"chat","repo":"","number":null,"outcome":"","ended":null,"seconds":null,"tokens":null},{"kind":"work","project":"sandbox","repo":"o/r","number":8,"outcome":"","ended":null,"seconds":null,"tokens":null},{"kind":"work","project":"sandbox","repo":"o/r","number":7,"outcome":"committed","ended":1700000100,"seconds":90,"tokens":{"in":10,"out":40,"cache_read":20,"cache_write":30}}]}'
+check "177 member_jobs: the running job, and the member's own jobs newest first; a record without a result has empty outcome and null numbers, a chat job has no ticket" '[[ $t == "$want177" ]]' "$t"
+t := mcpc_text "$h" member_jobs '{"handle":"nobody-here"}'
+check "177 member_jobs for a member with no jobs: idle and an empty list" '[[ $t == "{\"now\":{\"state\":\"idle\"},\"jobs\":[]}" ]]' "$t"
+for ((i177 = 10; i177 < 32; i177++)); do printf '{"member":"yan","kind":"work","project":"sandbox","repo":"o/r","number":%s}\n' "$i177" > "$T/jobs/done/17000$i177.sandbox.$i177.json"; done
+t := mcpc_text "$h" member_jobs '{"handle":"yan"}'
+MJ=(); json parse MJ "$t" 2> /dev/null
+check "177 member_jobs: the last 20 only, the newest first" '[[ $(json len MJ .jobs) == 20 && ${MJ[jobs][0][number]} == 31 && ${MJ[jobs][19][number]} == 12 ]]' "${t:0:200}"
+t := mcpc_text "$h" member_jobs '{"handle":"Bad Handle"}'
+check "177 member_jobs refuses a handle that is not one" '[[ $MCPC_ISERR == true || $t != *"\"jobs\""* ]]' "$t"
+mcpc_close "$h"
+rm -f "$T"/jobs/done/1700000*.sandbox.*.json "$T/jobs/done/1700000003.chat.0.json" "$T"/jobs/done/17000[0-9][0-9].sandbox.*.json
 # #129, the live record kept (the #80 way): org_get serves the guides of that record, with the members' notes
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
 t := mcpc_text "$h" org_get '{"part":"runner"}'

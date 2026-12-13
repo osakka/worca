@@ -19,8 +19,14 @@
 <dt>Model</dt><dd>{{model}}</dd>
 <dt>Effort</dt><dd>{{effort}}</dd>
 <dt>Repositories</dt><dd>{{#repos}}<code>{{.}}</code> {{/repos}}{{^repos}}none{{/repos}}</dd>
-<dt>Tools it may call</dt><dd>{{#may}}<code>{{.}}</code> {{/may}}{{^may}}none{{/may}}</dd>
+<dt>Now</dt><dd>{{now}}{{#now_kind}}: {{now_kind}} job{{/now_kind}}{{#now_ticket}} on {{#now_url}}<a href="{{now_url}}">{{now_ticket}}</a>{{/now_url}}{{^now_url}}{{now_ticket}}{{/now_url}}{{/now_ticket}}{{#now_since}}, since {{now_since}}{{/now_since}}{{#jobs_note}} <em>({{jobs_note}})</em>{{/jobs_note}}</dd>
 </dl>
+<h2>Last jobs</h2>
+<ul class="plain">{{#jobs}}<li>{{#url}}<a href="{{url}}">{{ticket}}</a>{{/url}}{{^url}}{{ticket}}{{/url}}: {{kind}}, outcome {{outcome}}, time taken {{took}}, tokens {{tokens}}, ended {{ended}}</li>{{/jobs}}
+{{^jobs}}<li>{{#jobs_note}}No jobs shown: {{jobs_note}}{{/jobs_note}}{{^jobs_note}}No jobs yet.{{/jobs_note}}</li>{{/jobs}}</ul>
+<h2>Tools</h2>
+{{#tools_note}}<p>No descriptions: {{tools_note}}</p>{{/tools_note}}
+<ul class="plain">{{#tools}}<li><code>{{name}}</code>: {{description}} <span class="n">(from the role {{role}}; served to {{served}})</span></li>{{/tools}}{{^tools}}<li>none</li>{{/tools}}</ul>
 <h2>Memory</h2>
 {{#memory}}<pre>{{memory}}</pre><p><a href="{{memory_history}}">History of the notes</a></p>{{/memory}}{{^memory}}<p>No notes shown: {{memory_note}}</p>{{/memory}}
 </main></body></html>
