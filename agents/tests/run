@@ -181,6 +181,7 @@ echo "agents tests in $T"
 declare -gA JOB SS PR TA DJ CJ
 declare -ga SL PL
 declare -g h t w old f snap a1 a2 a3 a4 a5 a8 a9 r1 r2 r3 pools lastwait fh ft fe RP n0 t0 t1 ok78 w78 now82 k1 k2 k3 m82 l82 t82 s89 h89 a89 b89 now89
+declare -g out85="" rc85=0 pid85="" keep85="" URL85=""
 declare -g PS=0 PB="" PN=0 rf="" NM="" NQ="" an=0 S78 P78=1 up78 took78 alive78 room89='!r89:chat.test'
 R7='!r7:chat.test' R8='!r8:chat.test'
 O=@owner:chat.test
@@ -3562,6 +3563,62 @@ check "89 12 an error on a new session: the job fails, nothing is answered, no s
 copy "$T/table.keep89" "$T/table.json"
 
 fi # sect 89
+
+# ---- 85. readiness means working (agents/ready): site-tools is ready only after a full dispatcher pass and with the MCP server answering; claude only when every runner started and reached site-tools. A post of the dispatcher the receiver does not see in 60 s is one alert in #it ----
+if sect 85; then
+ready85() { local rc=0; out85=$(SITE_JOBS=$T/jobs SITE_MCP_URL=${URL85:-http://127.0.0.1:$((port + 1))/mcp} SITE_READY_KEY_FILE=$T/tokens/observer.gen RUNNER_READY_DIR=$T/home/ready HOME=$T/home PATH=$T/bin "$HIBR" "$here/ready" "$@" 2>&1) || rc=$?; rc85=$rc; }
+itp85() { local r s e b n=0 id=""; [[ -e $T/mx/room-it ]] && id=$(< "$T/mx/room-it"); [[ -e $T/mx/events.tsv && -n $id ]] || { echo 0; return; }; while IFS=$'\t' read -r r s e b; do [[ $r == "$id" && $s == "@claude-worker:chat.test" && $b == *"$1"* ]] && n=$((n + 1)); done < "$T/mx/events.tsv"; echo "$n"; }
+# site-tools: no pass yet, then a full pass, then an old pass, then the MCP server not answering
+rm -f "$T/jobs/ready"
+ready85 site-tools
+check "85 1 site-tools is not ready before the dispatcher has completed a pass" '[[ $rc85 != 0 && $out85 == "not ready: "*"has not completed a pass"* ]]' "$rc85 $out85"
+dispatch
+ready85 site-tools
+check "85 1 site-tools is ready after a full pass with the MCP server answering" '[[ $rc85 == 0 && $out85 == ready ]]' "$rc85 $out85"
+URL85=http://127.0.0.1:$((port + 5))/mcp ready85 site-tools
+check "85 1 site-tools is not ready when the MCP server does not answer, whatever the pass" '[[ $rc85 != 0 && $out85 == "not ready: "* ]]' "$rc85 $out85"
+printf '%s\n' $((EPOCHSECONDS - 7200)) > "$T/jobs/ready"
+ready85 site-tools
+check "85 1 site-tools is not ready when the last full pass is long ago" '[[ $rc85 != 0 && $out85 == *"seconds ago"* ]]' "$rc85 $out85"
+# claude: no runner file, a runner that ran and reached site-tools (its process is gone with --once: not ready), a live process
+rm -rf "$T/home/ready"
+ready85 claude runner.r1
+check "85 2 claude is not ready before the runner has started and reached site-tools" '[[ $rc85 != 0 && $out85 == "not ready: runner runner.r1 has not started"* ]]' "$rc85 $out85"
+ready85 claude
+check "85 2 claude is not ready when no runner is named" '[[ $rc85 != 0 ]]' "$rc85 $out85"
+runner work
+if [[ -r $T/home/ready/runner.r1 ]]; then read -r pid85 < "$T/home/ready/runner.r1"; fi
+check "85 2 a runner writes its ready file once site-tools has answered it" '[[ $pid85 =~ ^[0-9]+$ ]]' "$pid85"
+ready85 claude runner.r1
+check "85 2 claude is not ready when the runner process is gone" '[[ $rc85 != 0 && $out85 == *"is not running"* ]]' "$rc85 $out85"
+printf '%s\n' "$$" > "$T/home/ready/runner.r1"
+ready85 claude runner.r1
+check "85 2 claude is ready when its runner is running" '[[ $rc85 == 0 && $out85 == ready ]]' "$rc85 $out85"
+ready85 claude runner.r1 reviewer.v1
+check "85 2 claude is not ready until every runner is ready" '[[ $rc85 != 0 && $out85 == *"reviewer.v1"* ]]' "$rc85 $out85"
+rm -rf "$T/home/ready"
+# a post the receiver does not see
+keep85=$(< "$T/projects.json")
+v=$keep85 f='"quiet":0' r='"quiet":0,"it_room":"#it:chat.test"'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+mkdir -p "$T/jobs/chat-posted" "$T/jobs/chat-heard"
+rm -f "$T"/jobs/chat-posted/* "$T"/jobs/chat-heard/* "$T"/jobs/org/alerts/*
+printf '%s %s\n' "$((EPOCHSECONDS - 5))" '!r85:chat.test' > "$T/jobs/chat-posted/ev85young"
+printf '%s %s\n' "$((EPOCHSECONDS - 90))" '!r85:chat.test' > "$T/jobs/chat-posted/ev85late"
+printf '%s %s\n' "$((EPOCHSECONDS - 90))" '!r85:chat.test' > "$T/jobs/chat-posted/ev85seen"
+: > "$T/jobs/chat-heard/$EPOCHSECONDS.ev85seen"
+dispatch
+check "85 3 a post not seen by the receiver within 60 s is one alert in #it" '[[ $(itp85 "has not seen the dispatcher") == 1 ]]' "$(< "$T/dispatch.log")"
+check "85 3 a post seen, and one younger than 60 s, raise nothing and a seen one leaves nothing" '[[ ! -e $T/jobs/chat-posted/ev85seen && -e $T/jobs/chat-posted/ev85young && $(itp85 "has not seen the dispatcher") == 1 ]]'
+dispatch
+check "85 3 the alert is said once" '[[ $(itp85 "has not seen the dispatcher") == 1 && $(itp85 "alert cleared") == 0 ]]'
+push t85 '{"type":"m.room.topic","room_id":"!r85:chat.test","sender":"@claude-worker:chat.test","event_id":"ev85late","content":{"topic":"x"}}'
+dispatch
+dispatch
+check "85 3 the alert is cleared with one line when the receiver sees the post after all" '[[ $(itp85 "alert cleared") == 1 && ! -e $T/jobs/chat-posted/ev85late && $(itp85 "has not seen the dispatcher") == 1 ]]' "$(< "$T/dispatch.log")"
+rm -f "$T"/jobs/chat-posted/* "$T"/jobs/chat-heard/* "$T"/jobs/org/alerts/*
+printf '%s\n' "$keep85" > "$T/projects.json"
+fi # sect 85
 if sect 90; then
 # ---- 90. what belongs to the chat context, items 10 to 16 of #68: who is speaking, replies, reactions, edits and deletions, what others said whole, earlier conversations, one room at a time (docs/design.md, "What it knows" and "One Claude session per member and room") ----
 R90='!r90:chat.test' nl90=$'\n'

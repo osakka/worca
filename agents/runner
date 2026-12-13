@@ -7,6 +7,7 @@
 # A stopped runner (SIGTERM) hands its job back with job_release; at start it hands back any job its key still holds (docs/design.md, "When a runner stops").
 # usage: runner [--once]   env: RUNNER_KEY_FILE (0600, one line), RUNNER_MCP_URL (required), RUNNER_COMMIT_MAIL (default claude-worker@noreply.localhost), RUNNER_WORK (default $HOME/work), RUNNER_CHAT (the chat sessions' folders and state, default $HOME/chat: it must outlive the runner),
 #        The guides (the WOW, the role handbooks and the members' notes) come from site-tools, org_get with part=runner (docs/design.md, "One live organisation file").
+#        RUNNER_READY_DIR (default $HOME/ready: the file agents/ready claude reads, named as the key file, written once site-tools has answered)
 #        HIBR_TLS_CAFILE, CLAUDE_BIN (the Claude adapter's program, over the settings' start); an engine's login or key comes from the container.
 #        The engine of a job (engine, model, effort, adapter, start: from the member's entry in the organisation file, put on the job by the dispatcher) is run only through
 #        engines/ADAPTER.lib (docs/design.md, "Engines"): nothing else in this file knows which engine it is.
@@ -518,6 +519,9 @@ release
 # the first guides: site-tools may be restarting in the same release, so it is asked again until it answers (the platform stops a runner that waits for ever)
 until guides_load; do sleepms 2000; done
 echo "runner: guides from commit ${GVERSION:0:12}"
+# ready (agents/ready claude, docs/design.md, "Ready"): this runner is started and site-tools has just answered it. The file holds its process id: a runner that is gone is not ready.
+mkdir -p "${RUNNER_READY_DIR:-$HOME/ready}"
+printf '%s\n' "$$" > "${RUNNER_READY_DIR:-$HOME/ready}/${keyf##*/}"
 while true; do
 	if ! call job_next "{\"tier\":\"${RUNNER_TIER-product}\"}" 30 || [[ $out == none ]]; then
 		[[ $out == none ]] || echo "runner: $out"

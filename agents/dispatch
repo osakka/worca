@@ -77,8 +77,15 @@ note() {
 		mx_room "$room" "${JB_CFG["chat"]["owner"]}" "${room%%:*}" "Agent work: ticket state changes and landings, posted by the dispatcher. Work starts only from a ticket label." || { echo "  chat: no room $room (HTTP $MX_RS)"; return 0; }
 		RID[$proj]=$MX_ROOM
 	fi
-	mx_post "${RID[$proj]}" "$2" || echo "  chat: not posted to $room (HTTP $MX_RS)"
+	if mx_post "${RID[$proj]}" "$2"; then post_track "$MX_EVENT" "$room"; else echo "  chat: not posted to $room (HTTP $MX_RS)"; fi
 	return 0
+}
+# post_track EVENT ROOM: a post of the dispatcher is to come back to the receiver (agents/chat-receiver leaves a file for each event it gets in
+# $SITE_JOBS/chat-heard); chat_post_watch checks it. One file per post in $SITE_JOBS/chat-posted: "TIME ROOM [alerted]".
+post_track() {
+	[[ -n $1 ]] || return 0
+	mkdir -p "$SITE_JOBS/chat-posted"
+	printf '%s %s\n' "$EPOCHSECONDS" "$2" > "$SITE_JOBS/chat-posted/${1//[^A-Za-z0-9_-]/_}"
 }
 # seen PROJECT REPO NUM LABELS: post when the ticket's agent labels differ from the last ones seen
 seen() {
@@ -794,6 +801,7 @@ requeue_stale() {
 # The rules (who counts, who it is for, quotes, queued messages, errors) are written once: see docs/design.md, "Talking with a member in chat".
 # The limits (chat_max_turns, chat_minutes and their defaults) are set in queue_chat; the sizes below are in characters,
 # so one message or answer cannot fill a prompt or a room:
+declare -gr CHAT_POST_SEEN_ALERT=60   # seconds a post of the dispatcher may take to come back to the receiver before IT is told
 declare -gr CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=4000 CHAT_RETRIES=5 CHAT_WAIT_ALERT=300 CHAT_REPLY_PAUSE=5 CHAT_REPLY_PAUSE_MAX=120 CHAT_REPLY_GIVE_UP=600   # the facts given to the job, a reply posted, the tries of a failed message (projects.json chat.retries), the seconds an owner's message may wait for an answer or an apology before IT is told; a reply chat did not take: the first pause, the longest pause, and when it is given up (seconds)
 declare -gra CHAT_BACKOFF=(60 120 300 600 1800)   # the seconds a failed message waits before its 1st, 2nd, ... retry (the last holds for any later one)
 declare -gr CHAT_BATCH_MAX=50   # the owner's messages one job takes together (talk); the rest wait for the next
@@ -1480,6 +1488,34 @@ chat_watch() {
 		mv "$f.tmp" "$f"
 	done
 }
+# chat_post_watch: a post of the dispatcher (post_track) the receiver has not seen CHAT_POST_SEEN_ALERT seconds later is one alert in #it, on the same path as the others;
+# when the receiver sees it after all, the alert is cleared with one line. A post that was seen leaves nothing. Whatever the cause (chat does not push, the receiver is down or
+# refuses): the dispatcher cannot tell, it only knows that the event did not come back.
+chat_post_watch() {
+	local f enc t room a h heard
+	(( chat && live )) || return 0
+	for f in "$SITE_JOBS"/chat-posted/*; do
+		[[ -e $f ]] || continue
+		enc=${f##*/} t="" room="" a=""
+		read -r t room a < "$f" || true
+		[[ $t =~ ^[0-9]+$ ]] || { rm -f "$f"; continue; }
+		heard=0
+		for h in "$SITE_JOBS"/chat-heard/*."$enc"; do [[ -e $h ]] && heard=1; done
+		if (( heard )); then
+			[[ -z $a ]] || chat_alert "seen.$enc" "IT alert cleared: the receiver has now seen the dispatcher's post in $room."
+			rm -f "$f"
+			continue
+		fi
+		if [[ -n $a ]]; then
+			# an alerted post that never comes is forgotten after a day
+			(( EPOCHSECONDS - t < 86400 )) || rm -f "$f"
+			continue
+		fi
+		(( EPOCHSECONDS - t >= CHAT_POST_SEEN_ALERT )) || continue
+		chat_alert "unseen.$enc" "IT alert: the receiver has not seen the dispatcher's post in $room $CHAT_POST_SEEN_ALERT seconds after it was posted: chat events may not be arriving."
+		printf '%s %s alerted\n' "$t" "$room" > "$f"
+	done
+}
 # reply_wait FILE: after a failed post (status MX_RS), the reply FILE (parsed in JB_K) waits: returns 0 when chat may answer differently later (no answer, 429, 5xx)
 # and the first failure is less than CHAT_REPLY_GIVE_UP ago; the pause before the next try (from CHAT_REPLY_PAUSE, doubled each time, at most CHAT_REPLY_PAUSE_MAX)
 # is kept in the file. Returns 1 when the reply must not be tried again as it is.
@@ -1835,7 +1871,7 @@ pass_step() {
 		rm -f "$f"
 	done
 }
-chat_step() { org_step; projects; talk; pass_step; send_replies; chat_watch; probe_step; }
+chat_step() { org_step; projects; talk; pass_step; send_replies; chat_watch; chat_post_watch; probe_step; }
 chat_loop() {
 	while kill -0 "$1" 2> /dev/null; do
 		chat_step
@@ -1843,11 +1879,13 @@ chat_loop() {
 	done
 }
 if (( chat && live && ! once )); then ( chat_loop "$$" ) & fi
+# readiness (agents/ready, docs/design.md, "Ready"): $SITE_JOBS/ready holds the time the last full pass ended; it is gone until the first pass of this start ends
+(( live )) && rm -f "$SITE_JOBS/ready"
 while true; do
 	(( once )) && chat_step
 	pass
 	(( once )) && chat_step
-	(( live )) && { save_seen; save_pm; save_board; }
+	(( live )) && { save_seen; save_pm; save_board; printf '%s\n' "$EPOCHSECONDS" > "$SITE_JOBS/ready.new" && mv "$SITE_JOBS/ready.new" "$SITE_JOBS/ready"; }
 	pushmetrics
 	[[ $once == 1 ]] && break
 	sleepms $((interval * 1000))

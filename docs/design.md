@@ -296,6 +296,18 @@ handed back within its time limit plus 10 minutes, `requeue_stale` in the dispat
 - A job that is not held (it was already handed in, or lost and queued again) is not an error for `job_release`: the answer says "nothing to release".
 - Counted in `agent_job_outcome` as `outcome=released`.
 
+## Ready (readiness means working)
+A part is ready only when it works, not when its process started. `agents/ready` is the one check (exit 0 and the line `ready`; exit 1 and `not ready: WHY`). The form is a **command with a file behind it**, so IT adds
+a `ready` check to each deployment that runs it (no port and no socket of its own):
+- **site-tools:** `hibr agents/ready site-tools`. True only when the dispatcher has completed a full pass (`$SITE_JOBS/ready` holds the time the last pass ended; `agents/dispatch` removes it when it starts and writes it
+  at the end of every live pass; older than `READY_MAX_AGE`, default 600 s, is not ready) **and** the MCP server answers `server_status` to an observer key (`SITE_MCP_URL`, `SITE_READY_KEY_FILE`).
+- **claude:** `hibr agents/ready claude NAME...`, one NAME for each runner (the name of its key file). True only when each runner has started and site-tools has answered it: `agents/runner` writes
+  `$RUNNER_READY_DIR/NAME` (default `$HOME/ready`) with its process id after its first guides came from site-tools, and the check also needs that process to be running. A runner not yet there, or gone, is not ready; with no NAME it is not ready.
+
+**Chat events that do not arrive.** When the dispatcher posts in a room (`note` in `agents/dispatch`), it leaves a file `$SITE_JOBS/chat-posted/EVENT`. The receiver notes every event it gets as `$SITE_JOBS/chat-heard/TIME.EVENT`
+(kept an hour). A post the receiver has not seen 60 seconds later (`CHAT_POST_SEEN_ALERT`) is one alert in #it on the alert path of the organisation file (a file in `$SITE_JOBS/org/alerts`, posted once); when the event arrives
+after all, the alert is cleared with one line. A post that was seen leaves nothing.
+
 ## A job that stops at its limit
 A work job that Claude does not finish, at the job's time limit (`job_minutes`, 45) or at its turn limit (`max_turns`), never loses its work. In `agents/runner`
 (`workjob`, then `stopped`) the files as they are become one patch, like a committed one, and go back through the one `hand_back` and `job_done` path with the

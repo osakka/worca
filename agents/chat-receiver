@@ -19,7 +19,9 @@ declare -g IN=$SITE_JOBS/chat-in TXN=$SITE_JOBS/chat-txn REF=$SITE_JOBS/chat-ref
 declare -gr REF_DAYS=7  # see docs/design.md (chat)
 declare -gr JOIN_EVERY=3   # seconds between two passes of join_loop: a first join is made within 10 s, a failed one tried again
 declare -gr JOIN_ALERT=60   # seconds after the owner's invite that a member who has not joined is an alert in #it
-mkdir -p "$IN" "$TXN" "$REF" "$JOIN" "$WAIT"
+declare -g HEARD=$SITE_JOBS/chat-heard
+declare -gr HEARD_KEEP=3600   # seconds a chat-heard file stays (the dispatcher looks for the events it posted within a minute)
+mkdir -p "$IN" "$TXN" "$REF" "$JOIN" "$WAIT" "$HEARD"
 webserve limit body 4194304
 
 reply() { webserve reply "$1" "$2" -t application/json; }
@@ -93,10 +95,21 @@ join_pass() {
 		fi
 	done
 }
+# every event the receiver gets is noted, so the dispatcher can tell that a post of its own came back (chat_post_watch): one empty file TIME.EVENT in $HEARD
+heard_note() { : > "$HEARD/$EPOCHSECONDS.${1//[^A-Za-z0-9_-]/_}"; }
+heard_prune() {
+	local f n
+	for f in "$HEARD"/*; do
+		[[ -e $f ]] || continue
+		n=${f##*/} n=${n%%.*}
+		if [[ $n =~ ^[0-9]+$ ]] && (( EPOCHSECONDS - n > HEARD_KEEP )); then rm -f "$f"; fi
+	done
+}
 # runs beside the server until the receiver ends (PARENT is gone)
 join_loop() {
 	local -A CAUGHT=()
 	while kill -0 "$1" 2> /dev/null; do
+		heard_prune
 		join_pass
 		sleepms $((JOIN_EVERY * 1000))
 	done
@@ -191,6 +204,7 @@ event() {
 	room=${EV["events"][$i]["room_id"]-}
 	ev=${EV["events"][$i]["event_id"]-}
 	sender=${EV["events"][$i]["sender"]-}
+	if [[ -n $ev ]]; then heard_note "$ev"; fi
 	oid=${JB_CFG["chat"]["owner"]-}
 	[[ -n $oid && $sender == "$oid" ]] || oid=""
 	# who is in the room is asked of chat at every message, never remembered (docs/design.md, "Who"): the room is direct when it holds exactly the owner and one member
