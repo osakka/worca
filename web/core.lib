@@ -752,7 +752,7 @@ wc_docs() {
 	WC_DOCS=() WC_DOCS_NOTE="" WC_BRANCH=""
 	wc_branch "$1" || return 1
 	if [[ -n ${WC[keep]-} ]]; then
-		f=${WC[keep]}/docs.${1//\//%}	# "%" cannot occur in a repository name, so no two repositories share a file
+		f=${WC[keep]}/docs.${1//\//%}	# "%" cannot occur in a repository name, so no two repositories share a file. Files kept under the earlier name docs.OWNER_NAME (#174) are never read again and stay: they hold only paths and are small, and deleting them would be code for one past rename
 		if wc_read "$1" "branches/$WC_BRANCH"; then sha=${WC_L[l][commit][id]-}; fi
 		[[ $sha =~ ^[0-9a-f]{7,64}$ ]] || sha=""
 		if [[ -n $sha && -r $f ]]; then
@@ -814,7 +814,7 @@ wc_docs_n() { (( $1 == 1 )) && printf '1 document' || printf '%s documents' "$1"
 # A category is the first folder of a path ("~": documents at the top of the repository), merged across the repositories of a product. OPEN is the
 # ?open= of the address, see wc_wiki_open. A site product (worked_by maintainer) is left out whole, for anyone but wc_viewer_site: it is
 # not listed, not counted, not named, not even in an error. A repository the forge cannot read shows with a note and never fails the page.
-# "repos" is for /api/wiki on purpose (its tests read the document paths from it); the page draws only "rows".
+# "repos" is for /api/wiki on purpose (the "106" tests in web/tests/run read the document paths from it, as "path":"..."); the page draws only "rows".
 wc_wiki() {
 	local i j n out="" p r docs note site="" x g pn tc
 	local -a CL

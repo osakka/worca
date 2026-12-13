@@ -484,6 +484,20 @@ kept_ok="" kept_old=""
 [[ -e $T/keep/docs.acme%shell ]] && kept_ok=yes
 [[ -e $T/keep/docs.acme_shell ]] && kept_old=yes
 check "174 the kept file of a repository is named with a separator no repository name holds, so acme/a_b and acme_a/b cannot share one" '[[ -n $kept_ok && -z $kept_old ]]' "$kept_ok $kept_old"
+# two repositories whose names differ only where "_" and "/" meet (the stand-in forge answers both from the files acme_a_b.*)
+org_before=$(< "$T/org.json")
+pat='{ "name": "shell", "repos"'; new='{ "name": "pair", "repos": ["acme/a_b", "acme_a/b"], "room": "#shell", "deploys": false }, { "name": "shell", "repos"'
+printf '%s\n' "${org_before/"$pat"/"$new"}" > "$T/org.json"
+printf '{"default_branch":"main"}' > "$F/acme_a_b.repo.json"
+printf '{"commit":{"id":"ccccccc3"}}' > "$F/acme_a_b.branch.json"
+printf '{"tree":[{"path":"README.md","type":"blob"}],"truncated":false}' > "$F/acme_a_b.tree.json"
+get /api/wiki
+printf '%s\n' "$org_before" > "$T/org.json"
+kept_a="" kept_b="" kept_x=""
+[[ -e $T/keep/docs.acme%a_b ]] && kept_a=yes
+[[ -e $T/keep/docs.acme_a%b ]] && kept_b=yes
+[[ -e $T/keep/docs.acme_a_b ]] && kept_x=yes
+check "174 acme/a_b and acme_a/b get two different kept files, and neither is named with the underscore alone" '[[ -n $kept_a && -n $kept_b && -z $kept_x ]]' "$kept_a $kept_b $kept_x"
 printf '{"commit":{"id":"bbbbbbb2"}}' > "$F/acme_shell.branch.json"
 get /api/wiki
 check "133 when the default branch moves the tree is read again and the new document shows" '[[ $b == *"docs/new.md"* ]]' "$b"
