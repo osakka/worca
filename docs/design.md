@@ -614,7 +614,11 @@ could read them). Now every call of `run` ends with its folders and its lock rem
 (`tb_clean`); the next run first sweeps what a cut-off call left. A box within 5% of its memory limit (read from the container's cgroup) does
 not start a run and answers "the box is out of memory: N MiB of M MiB". After each run site-tools asks the box's `memory` tool and keeps the
 answer in `$SITE_JOBS/testbox-memory`; the dispatcher pushes it as the gauges `agent_test_box_memory_free_mib` and `agent_test_box_memory_limit_mib`
-(list under "Metrics"), so IT can alert before a box is full. A reviewer that could not run the tests saying "cannot review" is a follow-up ticket.
+(list under "Metrics"), so IT can alert before a box is full. The file also holds when the box was asked; the dispatcher pushes no gauge for a file
+older than an hour (`TESTBOX_GAUGE_MAX_AGE`), so a box nobody has run on since (idle, removed from projects.json) shows no old number as if it were now.
+The gauge is likewise not set while a box is down (it gives no answer). So IT's alert watches for the missing series as well as for a low value:
+a box of a pool with no `agent_test_box_memory_free_mib` for over an hour is down, idle, or gone. The sweep of /tmp at the start of a run is
+tested for real, in a folder of the suite's own (`TESTBOX_TMP`); only the kill of nobody's processes is not (the suite is not root). A reviewer that could not run the tests saying "cannot review" is a follow-up ticket.
 The rule for its `base` argument is in the handbooks (roles/qa.md, roles/engineer.md).
 
 **Pools (#30).** Boxes are declared in pools, one pool per test image (the toolchain a product's tests need), each with the number of

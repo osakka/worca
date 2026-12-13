@@ -806,7 +806,7 @@ fn st_job_next() {
 # (projects.json test_pools, jobs.lib jb_pool): a free box of that pool, never another pool's. SITE_TESTBOX_KEY_FILE is the key every box accepts.
 # the MCP client, for the test box only (optional: without it test_run says so)
 for d in ~/.config/hibr/lib "${HIBR_SYSDIR-}/lib" "${XDG_DATA_HOME:-$HOME/.local/share}/hibr/lib" /usr/share/hibr/lib; do [[ -r $d/mcpc.hibr ]] && { . "$d/mcpc.hibr"; break; }; done
-# st_box_memory HANDLE POOL BOX: asks the box how full it is and keeps the answer in $SITE_JOBS/testbox-memory/POOL@BOX as "POOL BOX USED LIMIT" (MiB),
+# st_box_memory HANDLE POOL BOX: asks the box how full it is and keeps the answer in $SITE_JOBS/testbox-memory/POOL@BOX as "POOL BOX USED LIMIT EPOCH" (MiB; when asked),
 # for the dispatcher's gauges agent_test_box_memory_free_mib and _limit_mib (#187). Asked after every run, a refused one too: a full box is the case that matters.
 # The answer of the run (MCPC_ISERR, MCPC_ERR) is left as it was. A box with no limit to read leaves nothing.
 st_box_memory() {
@@ -817,7 +817,7 @@ st_box_memory() {
 		case $used$limit in
 			""|*[!0-9]*) ;;
 			*) mkdir -p "$SITE_JOBS/testbox-memory"
-			   printf '%s %s %s %s\n' "$2" "$3" "$used" "$limit" > "$SITE_JOBS/testbox-memory/$2@$3" ;;
+			   printf '%s %s %s %s %s\n' "$2" "$3" "$used" "$limit" "${EPOCHREALTIME%.*}" > "$SITE_JOBS/testbox-memory/$2@$3" ;;
 		esac
 	fi
 	MCPC_ISERR=$keep_err MCPC_ERR=$keep_msg

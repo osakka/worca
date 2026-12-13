@@ -1746,13 +1746,18 @@ The engineer stopped at its time or turn limit $CUNFN times in a row; the unfini
 	done
 }
 # testbox_gauges: how full each test box was when site-tools last ran something on it (#187). site-tools keeps one file per box,
-# "POOL BOX USED LIMIT" in MiB (agents/site-tools.hibr, st_box_memory); the dispatcher cannot reach the boxes itself. No file: no gauge.
+# "POOL BOX USED LIMIT EPOCH" (MiB; when it was asked) (agents/site-tools.hibr, st_box_memory); the dispatcher cannot reach the boxes itself.
+# No file: no gauge. A file older than TESTBOX_GAUGE_MAX_AGE seconds gives none either: a box nobody has run on since (idle, down, or removed from
+# projects.json) must not show an old number as if it were now; the missing series is what IT's alert watches (docs/design.md, "A full box").
+declare -gr TESTBOX_GAUGE_MAX_AGE=3600
 testbox_gauges() {
-	local f pool box used limit
+	local f pool box used limit at
 	for f in "$SITE_JOBS"/testbox-memory/*; do
 		[[ -e $f ]] || continue
-		read -r pool box used limit < "$f" || true
-		[[ -n $limit ]] || continue
+		read -r pool box used limit at < "$f" || true
+		case $limit$at in ""|*[!0-9]*) continue ;; esac
+		[[ -n $limit && -n $at ]] || continue
+		(( ${EPOCHREALTIME%.*} - at <= TESTBOX_GAUGE_MAX_AGE )) || continue
 		printf 'agent_test_box_memory_free_mib{pool="%s",box="%s"} %s\nagent_test_box_memory_limit_mib{pool="%s",box="%s"} %s\n' "$pool" "$box" "$(( limit - used ))" "$pool" "$box" "$limit"
 	done
 }

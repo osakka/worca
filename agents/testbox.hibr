@@ -7,21 +7,25 @@
 # its folders and its lock, and the next run sweeps what a cut-off one left (#187). A box within 5% of its memory limit (tb_full) answers "the box is out
 # of memory: N MiB of M MiB" instead of starting; the tool `memory` reports "USED LIMIT" in MiB for site-tools' metric. One run at a time: a second caller is
 # answered "busy: ..." (how test_run uses that: docs/design.md, "Running tests"). Keep the lock check first in tb_run.
-# Settings: TESTBOX_DIR (default /tmp/testbox), TESTBOX_MAX_SECONDS (default 900). TESTBOX_TEST=1 skips the drop to nobody, for the suite only.
+# Settings: TESTBOX_DIR (default /tmp/testbox), TESTBOX_MAX_SECONDS (default 900), TESTBOX_TMP (default /tmp: the folder swept and used for work folders).
+# TESTBOX_TEST=1 skips the drop to nobody and the kill of nobody's processes, for the suite only.
 declare -gr TB_VERSION=1.0.0
 mcp_server testbox "$TB_VERSION" --instructions "Runs one command in a sealed copy of a repository and returns its output."
 need bytes sys
 declare -gr TB_DIR=${TESTBOX_DIR:-/tmp/testbox} TB_MAX=${TESTBOX_MAX_SECONDS:-900} OUT_MAX=60000
 
 # tb_sweep: nothing of one run is left for the next: every process of nobody's is killed (one that left its group too), and everything
-# in /tmp but the box's own folders (TESTBOX_KEEP) is removed. Not in the suite (TESTBOX_TEST=1), which runs as its user in a shared /tmp.
+# in TB_TMP (/tmp) but the box's own folders (TESTBOX_KEEP) is removed. The suite (TESTBOX_TEST=1) runs as its user, so it kills no process, but
+# it sweeps the folder of its own (TESTBOX_TMP) the same way: that part is covered (case 39).
+declare -gr TB_TMP=${TESTBOX_TMP:-/tmp}
 tb_sweep() {
-	[[ ${TESTBOX_TEST-} == 1 ]] && return 0
-	local p l k f keep=" ${TESTBOX_KEEP:-$TB_DIR /tmp/testbox-state} "
-	for p in /proc/[0-9]*; do
-		while read -r k l _; do [[ $k == Uid: ]] && { [[ $l == 65534 ]] && kill -KILL "${p#/proc/}" 2> /dev/null; break; }; done < "$p/status" 2> /dev/null
-	done
-	for f in /tmp/* /tmp/.[!.]*; do [[ -e $f && $keep != *" $f "* ]] && rm -rf "$f"; done
+	local p l k f keep=" ${TESTBOX_KEEP:-$TB_DIR $TB_TMP/testbox-state} "
+	if [[ ${TESTBOX_TEST-} != 1 ]]; then
+		for p in /proc/[0-9]*; do
+			while read -r k l _; do [[ $k == Uid: ]] && { [[ $l == 65534 ]] && kill -KILL "${p#/proc/}" 2> /dev/null; break; }; done < "$p/status" 2> /dev/null
+		done
+	fi
+	for f in "$TB_TMP"/* "$TB_TMP"/.[!.]*; do [[ -e $f && $keep != *" $f "* ]] && rm -rf "$f"; done
 }
 # tb_mem: the box's memory in MiB, in TB_USED and TB_LIMIT, from the container's cgroup (v2: memory.current, memory.max). Files in /tmp are
 # assumed to be memory here (tmpfs; not measured, #187), so this is also how full /tmp is. Returns 1 when there is no limit to read (TESTBOX_CGROUP: the folder, for the suite).
@@ -92,7 +96,7 @@ tb_run_in() {
 	me := mcp_mypid
 	printf '%s\n' "$me" > "$TB_DIR/lock/pid" || { tb_out_of_memory; return 0; }
 	d=$TB_DIR/run.$me
-	TB_D=$d TB_W=/tmp/tbw.$me
+	TB_D=$d TB_W=$TB_TMP/tbw.$me
 	rm -rf "$d"; mkdir -p "$d" || { tb_out_of_memory; return 0; }
 	bytes unb64 "$b" > "$d/repo.bundle" || { mcp_error "the bundle is not base64"; return 0; }
 	[[ -z $p ]] || printf '%s\n' "${p%$'\n'}" > "$d/change.patch"
