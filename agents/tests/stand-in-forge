@@ -117,6 +117,9 @@ handle() {
 		"POST /issues") printf '%s' "$body" > "$ST/ticket-posted.json"; reply 201 '{"number":900}' ;;
 			# the site's repository (o/site) with the owner's organisation file: its branch head is $ST/site-commit, the file at it $ST/site-file; the file site-down makes the forge fail (case 90)
 			"GET /api/v1/repos/o/site/branches/main") if [[ -e $ST/site-down ]]; then reply 503 '{"message":"down on purpose"}'; else reply 200 "{\"commit\":{\"id\":\"$(< "$ST/site-commit")\"}}"; fi ;;
+			# the last commit of a path (the answer is the same for every path): $ST/site-last when it exists (a commit that changed none of the watched files), else the branch head
+			"GET /api/v1/repos/o/site/commits?"*) if [[ -e $ST/site-down ]]; then reply 503 '{"message":"down on purpose"}'
+				elif [[ -e $ST/site-last ]]; then reply 200 "[{\"sha\":\"$(< "$ST/site-last")\"}]"; else reply 200 "[{\"sha\":\"$(< "$ST/site-commit")\"}]"; fi ;;
 			"GET /api/v1/repos/o/site/raw/organization.json?ref="*) if [[ -e $ST/site-down ]]; then reply 503 '{"message":"down on purpose"}'; else reply 200 "$(< "$ST/site-file")" text/plain; fi ;;
 			# the rest of the site's repository (WOW.md, roles/, notes/): the files under $ST/site-tree; a folder is listed as the forge lists it
 			"GET /api/v1/repos/o/site/raw/"*) f=${p#/api/v1/repos/o/site/raw/}; f=${f%%\?*}

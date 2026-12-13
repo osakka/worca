@@ -18,9 +18,10 @@ SITE_TOKENS=${SITE_TOKENS:-/var/lib/site-tools/tokens}
 . "${SITE_JOBS_LIB:-${BASH_SOURCE[0]%/*}/jobs.lib}"
 [[ -n $SITE_FORGE ]] || SITE_FORGE=${JB_CFG["forge"]}
 JB_TOKEN=$(< "${SITE_FORGE_TOKEN_FILE:?SITE_FORGE_TOKEN_FILE is not set}")
-# the live organisation (jobs.lib, jb_org_refresh): this server fetches it, at most every 30 seconds, as the tool file is loaded for each call; the table is then read again
+# the live organisation (jobs.lib): a session start never asks the forge. The dispatcher's pass refreshes it (jb_org_refresh); jobs.lib read the table it left when this file was loaded,
+# and this server reports the commit it runs on
 mkdir -p "$SITE_JOBS"
-if jb_org_refresh; then jb_table; fi
+jb_org_report site-tools
 declare -gA ST_JOB
 
 # ---- member: only its own job's ticket. The key's name is HANDLE~JOBID and JOBID is EPOCH.PROJECT.NUMBER: all come from the key, never from the agent ----

@@ -133,9 +133,14 @@ The organisation file's `engines` list is the only place that says which engines
 One place changes the organisation: the owner's file in the site's repository on the forge. `projects.json` names it: `"organization": {"repo": "OWNER/NAME", "path": "organization.json", "branch": "main", "every": 30}`
 (`path`, `branch` and `every` are optional; those are the defaults).
 
-- **One server reads it.** Only site-tools (`jb_org_refresh`, agents/jobs.lib) asks the forge, for the branch head, every `every` seconds. A new commit's file is
+- **One place reads it: the dispatcher's pass (#188).** Only `jb_org_refresh` (agents/jobs.lib), called from `org_step refresh` in the pass, asks the forge, every `every` seconds. It asks for the last commit
+  of each path the record is made from (the file, the notes folder, and `WOW.md` and `roles/` when `organization.guides` is set), not for the branch head: a commit to any other file of the site's repository
+  (the platform commits every stored deployment there) changes nothing and costs no fetch. When one of those commits is new, the file at the head is
   checked with `org/check`, and `org/table` makes the live table from it. It keeps it under `$SITE_JOBS/org/` (the last good file, its commit, the live table); a restart reads them there.
-  The dispatcher and the receiver do not call site-tools: they read those files on the shared volume (`$SITE_JOBS`) through `jb_table`, the one reader, and never ask the forge. The runner asks `org_get` (site-tools), which serves the file, the table and the commit.
+  A refresh works in `$SITE_JOBS/org/work` and moves each file into place with `mv`, `version` and `watched` last; a refresh that is killed leaves the last good record in use, and the next one removes `work/` first.
+  Site-tools, the receiver and the dispatcher's chat loop do not ask the forge, and a session start of site-tools never waits on it: they read those files on the shared volume (`$SITE_JOBS`) through `jb_table`, the one reader. The runner asks `org_get` (site-tools), which serves the file, the table and the commit.
+  (Before #188 every site-tools call ran the refresh inside the session start: on 2026-12-13 a new commit made each start refetch the file and every guide, past the start timeout, and no job ran for 42 minutes.
+  The commit-to-outage link was observed in the metrics and the logs, not reproduced.)
 - **A file that fails is never used.** The last good one stays, and the dispatcher says the reason once in #it (`chat.it_room`, default `#it`): each alert is a file in `$SITE_JOBS/org/alerts/`, taken by a rename so only one of the dispatcher's two processes posts it, and it stays until chat takes it. A forge that cannot be asked changes nothing: the last good file is used, also after a restart. Only a hex commit id (7 to 64 characters) is taken from the forge's answer, since it names files and goes into URLs.
 - **Settings (worca#129).** `organization.notes` is the folder of the members' notes in that repository (default `notes`). `organization.guides` is the folder holding
   `WOW.md` and `roles/` (`.` is the top); without it the handbooks and the WOW are the Worca package's own, as before #80.

@@ -1532,10 +1532,11 @@ reply_wait() {
 	json emit JB_K > "$1.tmp"
 	mv "$1.tmp" "$1"
 }
-# org_step: the live table read again (site-tools fetches the file; the dispatcher never asks the forge for it), the commit reported, a difference between parts checked (jb_org_diff), then the alerts left: one file per refused commit, said once in #it
+# org_step [refresh]: with "refresh" (the pass only: the one process that asks the forge) the live file is refreshed (jb_org_refresh); the live table is read again, the commit reported, a difference between parts checked (jb_org_diff), then the alerts left: one file per refused commit, said once in #it
 # (projects.json chat.it_room, default #it); a file stays until it is posted
 org_step() {
 	local f room=${JB_CFG["chat"]["it_room"]-#it} txt
+	if [[ ${1-} == refresh ]]; then jb_org_refresh || true; fi
 	jb_table
 	jb_org_report dispatcher
 	jb_org_diff
@@ -1579,7 +1580,7 @@ pass() {
 	local -a fl
 	local -A got
 	SC=() BO=() OWS=() LANDED=()
-	org_step
+	org_step refresh
 	projects
 	# which tickets have a job, taken BEFORE the tickets are listed: a job that finishes during the pass leaves a stale label, and must not get a second job
 	jb_busy_set

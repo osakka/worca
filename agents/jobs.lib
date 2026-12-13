@@ -18,17 +18,21 @@ jb_table() {
 	JB_TB=(); json parse JB_TB < "${SITE_TABLE:?SITE_TABLE is not set}"
 	JB_CFG=(); json parse JB_CFG < "${SITE_PROJECTS:?SITE_PROJECTS is not set}"
 	# the live organisation (below) replaces the table when the site names its file (projects.json "organization"); SITE_TABLE is then only the owner-applied table.
-	# Reading is for every part that shares $SITE_JOBS (the receiver too); only site-tools fetches (jb_org_refresh, from site-tools.hibr); the dispatcher and the receiver read what it left
+	# Reading is for every part that shares $SITE_JOBS (the receiver too); only the dispatcher's pass fetches (jb_org_refresh, from org_step in agents/dispatch); site-tools and the receiver read what it left
 	if [[ -n ${JB_CFG["organization"]["repo"]-} && -s ${SITE_JOBS:-/var/lib/site-tools/jobs}/org/table.json ]]; then JB_TB=(); json parse JB_TB < "${SITE_JOBS:-/var/lib/site-tools/jobs}/org/table.json"; fi
 	[[ $(json type JB_TB .projects 2> /dev/null) == object ]] && json parse JB_CFG["projects"] "$(json get JB_TB .projects)"
 	return 0
 }
 # ---- the one live organisation file (docs/design.md, "One live organisation file"). projects.json "organization": {"repo": "OWNER/NAME", "path": "organization.json", "branch": "main"}
-# names the owner's file in the site's repository. At most every "every" seconds (default 30) the head of the branch is read; a new commit's file must pass org/check, and then
-# org/table makes the live table from it, with each member's "may" from SITE_TABLE (the table the owner applied: a landing never gives a right). A file that fails is never
-# used: the last good one stays and the reason is left in $SITE_JOBS/org/alerts for the dispatcher to say in #it. A forge that cannot be read changes nothing.
-# Kept under $SITE_JOBS/org: organization.json (the last good file), version (its commit), table.json (the live table), applied (what the table was built with),
-# checked (when the forge was last asked), rejected (the last commit that failed), alerts/.
+# names the owner's file in the site's repository. Only the dispatcher's pass calls jb_org_refresh (a session start of site-tools never asks the forge: it reads what the pass left).
+# At most every "every" seconds (default 30) the forge is asked for the last commit of each path the record is made from (the file, the notes folder, WOW.md and roles/ when
+# organization.guides is set): a commit to any other file of the repository changes nothing and costs no fetch. When one of those commits is new, the file at the branch head must
+# pass org/check, and then org/table makes the live table from it, with each member's "may" from SITE_TABLE (the table the owner applied: a landing never gives a right). A file that
+# fails is never used: the last good one stays and the reason is left in $SITE_JOBS/org/alerts for the dispatcher to say in #it. A forge that cannot be read changes nothing.
+# Everything a refresh makes is made in $SITE_JOBS/org/work and moved into place with mv (atomic, same volume); a refresh that is killed leaves the last good record untouched,
+# and the next one removes work/ before it starts.
+# Kept under $SITE_JOBS/org: organization.json (the last good file), version (its commit), watched (the last commits of the watched paths, moved in last), table.json (the live table),
+# applied (what the table was built with), checked (when the forge was last asked), rejected (the last commit that failed), alerts/.
 # The guides are in the same record: the members' notes (HANDLE.md in projects.json organization.notes, default notes/) of the site's repository, read at the same commit as
 # the file, and the handbooks (roles/ROLE.md) and the WOW (WOW.md): from the folder organization.guides of the site's repository when it is set, else the Worca
 # package's own, as before #80 (worca#129). org/guides builds the bundle (guides.json, served by org_get with part=runner). A bundle org/guides refuses is not used, like a
@@ -36,7 +40,7 @@ jb_table() {
 # jb_org_guides REPO SHA ORG-FILE OUT: the bundle in OUT; 1 (the reason on stderr) when org/guides refuses, 2 when the forge could not be read
 declare -gA JB_OJ
 jb_org_guides() {
-	local repo=$1 sha=$2 t=$SITE_JOBS/org/tree.$$ dir to n i name rc=0 gd=${JB_CFG["organization"]["guides"]-} nd=${JB_CFG["organization"]["notes"]-notes}
+	local repo=$1 sha=$2 t=$SITE_JOBS/org/work/tree dir to n i name rc=0 gd=${JB_CFG["organization"]["guides"]-} nd=${JB_CFG["organization"]["notes"]-notes}
 	local -a dirs=("$nd:notes")
 	rm -rf "$t"; mkdir -p "$t/roles" "$t/notes"
 	# the handbooks and the WOW: the site's folder when it names one, else the package's (org/guides' default)
@@ -66,42 +70,71 @@ jb_org_guides() {
 	rm -rf "$t"
 	return $rc
 }
+# jb_org_key REPO BRANCH: JB_KEY is the last commit of each path the record is made from, in one line (a path with no commit is "-"); 1 when the forge could not be read
+# (JB_RS says why). The branch head is not used: a commit to another file of the repository leaves the key as it was.
+declare -g JB_KEY=""
+jb_org_key() {
+	local p c gd=${JB_CFG["organization"]["guides"]-}
+	local -a W=("${JB_CFG["organization"]["path"]-organization.json}" "${JB_CFG["organization"]["notes"]-notes}")
+	if [[ -n $gd ]]; then gd=${gd%/}; [[ $gd == . ]] && gd="" || gd+=/; W+=("${gd}WOW.md" "${gd}roles"); fi
+	JB_KEY=""
+	for p in "${W[@]}"; do
+		jb_api GET "/repos/$1/commits?sha=$2&path=$p&limit=1" || JB_RS=0
+		[[ $JB_RS == 200 ]] || return 1
+		JB_OJ=(); json parse JB_OJ "$JB_RB"
+		c=${JB_OJ[0]["sha"]-}
+		# the commit is used as a file name and in URLs: only a hex id is taken
+		[[ -z $c || $c =~ ^[0-9a-f]{7,64}$ ]] || { JB_RS=0; return 1; }
+		JB_KEY+="${c:--} "
+	done
+	return 0
+}
 # jb_org_refresh: returns 1 when the site names no organisation file
 jb_org_refresh() {
-	local d=$SITE_JOBS/org now=${EPOCHREALTIME%.*} last="" sha="" cur="" repo path br why tbl ap="" have="" rc
+	local d=$SITE_JOBS/org now=${EPOCHREALTIME%.*} w=$SITE_JOBS/org/work last="" sha="" cur="" have_key="" repo path br why tbl ap="" have="" rc
 	[[ -n ${JB_CFG["organization"]["repo"]-} ]] || return 1
 	repo=${JB_CFG["organization"]["repo"]} path=${JB_CFG["organization"]["path"]-organization.json} br=${JB_CFG["organization"]["branch"]-main}
 	mkdir -p "$d/alerts"
+	# what a killed refresh left is not used: the record is only what was moved out of work/
+	rm -rf "$w"
 	[[ -e $d/checked ]] && last=$(< "$d/checked")
 	[[ -e $d/version ]] && cur=$(< "$d/version")
+	[[ -e $d/watched ]] && have_key=$(< "$d/watched")
 	if [[ -z $last ]] || (( now - last >= ${JB_CFG["organization"]["every"]-30} )); then
 		printf '%s\n' "$now" > "$d/checked"
-		jb_api GET "/repos/$repo/branches/$br" || JB_RS=0
-		if [[ $JB_RS == 200 ]]; then
-			JB_OJ=(); json parse JB_OJ "$JB_RB"
-			sha=${JB_OJ["commit"]["id"]-}
-			# the commit is used as a file name and in URLs: only a hex id is taken
-			[[ $sha =~ ^[0-9a-f]{7,64}$ ]] || { sha=""; JB_RS=0; }
+		if ! jb_org_key "$repo" "$br"; then
+			jb_metric worca_org_unreachable "status=$JB_RS"
+		elif [[ $JB_KEY != "$have_key" || ! -s $d/guides.json || ! -s $d/organization.json ]]; then
+			jb_api GET "/repos/$repo/branches/$br" || JB_RS=0
+			if [[ $JB_RS == 200 ]]; then
+				JB_OJ=(); json parse JB_OJ "$JB_RB"
+				sha=${JB_OJ["commit"]["id"]-}
+				# the commit is used as a file name and in URLs: only a hex id is taken
+				[[ $sha =~ ^[0-9a-f]{7,64}$ ]] || { sha=""; JB_RS=0; }
+			fi
+			[[ -n $sha ]] || jb_metric worca_org_unreachable "status=$JB_RS"
 		fi
-		if [[ -n $sha && ( $sha != "$cur" || ! -s $d/guides.json ) ]]; then
+		if [[ -n $sha ]]; then
+			mkdir -p "$w"
 			jb_api GET "/repos/$repo/raw/$path?ref=$sha" || JB_RS=0
 			if [[ $JB_RS == 200 ]]; then
-				printf '%s\n' "$JB_RB" > "$d/candidate.$$"
+				printf '%s\n' "$JB_RB" > "$w/candidate"
 				rc=0
-				why=$("${JB_ORG_HERE}/../org/check" "$d/candidate.$$" 2>&1) || rc=1
+				why=$("${JB_ORG_HERE}/../org/check" "$w/candidate" 2>&1) || rc=1
 				# the guides of the same commit (handbooks, WOW, notes): the file and the guides are one record, both good or neither used
-				(( rc )) || { why=$(jb_org_guides "$repo" "$sha" "$d/candidate.$$" "$d/guides.cand.$$" 2>&1) && rc=0 || rc=$?; }
+				(( rc )) || { why=$(jb_org_guides "$repo" "$sha" "$w/candidate" "$w/guides.json" 2>&1) && rc=0 || rc=$?; }
 				if (( rc == 0 )); then
-					mv "$d/guides.cand.$$" "$d/guides.json"
-					mv "$d/candidate.$$" "$d/organization.json"
-					printf '%s\n' "$sha" > "$d/version"
+					# each file is moved in whole; version and watched go last, so a kill between the moves makes the next refresh do it again
+					printf '%s\n' "$sha" > "$w/version"; printf '%s\n' "$JB_KEY" > "$w/watched"
+					mv "$w/guides.json" "$d/guides.json"
+					mv "$w/candidate" "$d/organization.json"
+					mv "$w/version" "$d/version"
+					mv "$w/watched" "$d/watched"
 					cur=$sha
 				elif (( rc == 2 )); then
 					# the forge could not be read for the guides: nothing changes, it is tried again
-					rm -f "$d/candidate.$$" "$d/guides.cand.$$"
 					jb_metric worca_org_unreachable "status=guides"
 				else
-					rm -f "$d/guides.cand.$$" "$d/candidate.$$"
 					# once per commit: the reason, for #it
 					if [[ ! -e $d/rejected || $(< "$d/rejected") != "$sha" ]]; then
 						printf '%s\n' "$sha" > "$d/rejected"
@@ -111,7 +144,7 @@ jb_org_refresh() {
 				fi
 			fi
 		fi
-		if [[ -z $sha ]]; then jb_metric worca_org_unreachable "status=$JB_RS"; fi
+		rm -rf "$w"
 	fi
 	[[ -s $d/organization.json && -s $d/version ]] || return 0
 	# the live table: made again when there is none, the file is another commit, or the owner applied another table ($d/applied holds the commit, then the applied table)
@@ -120,11 +153,13 @@ jb_org_refresh() {
 	ap=$cur$'\n'$(< "$SITE_TABLE")
 	if [[ ! -s $d/table.json || $have != "$ap" ]]; then
 		if tbl=$("${JB_ORG_HERE}/../org/table" "$d/organization.json" "$SITE_TABLE" 2> /dev/null); then
-			printf '%s\n' "$tbl" > "$d/table.json.$$" && mv "$d/table.json.$$" "$d/table.json"
-			printf '%s\n' "$ap" > "$d/applied"
+			mkdir -p "$w"
+			printf '%s\n' "$tbl" > "$w/table.json"; printf '%s\n' "$ap" > "$w/applied"
+			mv "$w/table.json" "$d/table.json"
+			mv "$w/applied" "$d/applied"
+			rm -rf "$w"
 		fi
 	fi
-	jb_org_report site-tools
 	return 0
 }
 # jb_org_report PART: PART (site-tools, dispatcher, chat-receiver, runner) says which commit it runs on: the metric worca_org_version{part,commit}, and $d/parts/PART
