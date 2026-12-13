@@ -7,7 +7,7 @@
 # A stopped runner (SIGTERM) hands its job back with job_release; at start it hands back any job its key still holds (docs/design.md, "When a runner stops").
 # usage: runner [--once]   env: RUNNER_KEY_FILE (0600, one line), RUNNER_MCP_URL (required), RUNNER_COMMIT_MAIL (default claude-worker@noreply.localhost), RUNNER_WORK (default $HOME/work), RUNNER_CHAT (the chat sessions' folders and state, default $HOME/chat: it must outlive the runner),
 #        The guides (the WOW, the role handbooks and the members' notes) come from site-tools, org_get with part=runner (docs/design.md, "One live organisation file").
-#        RUNNER_READY_DIR (default $HOME/ready: the file agents/ready claude reads, named as the key file, written once site-tools has answered)
+#        RUNNER_READY_DIR (default $HOME/ready: the file agents/ready claude reads, named as the key file; it exists while site-tools answers the runner)
 #        HIBR_TLS_CAFILE, CLAUDE_BIN (the Claude adapter's program, over the settings' start); an engine's login or key comes from the container.
 #        The engine of a job (engine, model, effort, adapter, start: from the member's entry in the organisation file, put on the job by the dispatcher) is run only through
 #        engines/ADAPTER.lib (docs/design.md, "Engines"): nothing else in this file knows which engine it is.
@@ -17,13 +17,14 @@
 strict
 need sys
 need bytes
-declare -g ad hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind proj num title dir gd secret mins rc crc=0 out snap held="" cpid="" kf stopping=0 deadline=0 LASTTEST="" PATCH="" calln=0 callpid=""
+declare -g ad hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind proj num title dir gd secret mins rc crc=0 out snap held="" cpid="" kf stopping=0 deadline=0 LASTTEST="" PATCH="" calln=0 callpid="" rdy=0 ok
 # the MCP servers file of the job (with the job's key), or empty
 declare -g MCPF="" er=0
 declare -gA JOB J A G GN GT RA
 declare -g GVERSION=""
 for a in "$@"; do [[ $a == --once ]] && once=1; done
 here=${0%/*}
+. "$here/procstart.lib"
 for d in ~/.config/hibr/lib "$HIBR_SYSDIR/lib" "${XDG_DATA_HOME:-$HOME/.local/share}/hibr/lib"; do [[ -r $d/mcpc.hibr ]] && { . "$d/mcpc.hibr"; break; }; done
 declare -F mcpc_open > /dev/null || { echo "runner: lib/mcpc not found" >&2; exit 1; }
 url=${RUNNER_MCP_URL:?RUNNER_MCP_URL is required (the MCP server address)}
@@ -521,11 +522,21 @@ release
 # the first guides: site-tools may be restarting in the same release, so it is asked again until it answers (the platform stops a runner that waits for ever)
 until guides_load; do sleepms 2000; done
 echo "runner: guides from commit ${GVERSION:0:12}"
-# ready (agents/ready claude, docs/design.md, "Ready"): this runner is started and site-tools has just answered it. The file holds its process id: a runner that is gone is not ready.
-mkdir -p "${RUNNER_READY_DIR:-$HOME/ready}"
-printf '%s\n' "$$" > "${RUNNER_READY_DIR:-$HOME/ready}/${keyf##*/}"
+# ready (agents/ready claude, docs/design.md, "Ready"): the file exists while site-tools answers this runner. It holds the process id and its start time (procstart.lib): a runner that is gone is not ready.
+ready_set() {
+	local f=${RUNNER_READY_DIR:-$HOME/ready}/${keyf##*/}
+	if [[ $1 == 1 ]]; then
+		proc_start "$$"
+		mkdir -p "${f%/*}"
+		printf '%s %s\n' "$$" "$PROC_START" > "$f"
+	else rm -f "$f"; fi
+	rdy=$1
+}
 while true; do
-	if ! call job_next "{\"tier\":\"${RUNNER_TIER-product}\"}" 30 || [[ $out == none ]]; then
+	ok=1; call job_next "{\"tier\":\"${RUNNER_TIER-product}\"}" 30 || ok=0
+	# site-tools not answering (as in the kept files above) takes the file away; the next answer of any kind writes it again
+	if [[ $out == "no session"* || $out == "the call did not complete"* ]]; then [[ $rdy == 0 ]] || ready_set 0; else [[ $rdy == 1 ]] || ready_set 1; fi
+	if (( ! ok )) || [[ $out == none ]]; then
 		[[ $out == none ]] || echo "runner: $out"
 		[[ $once == 1 ]] && break
 		# asks again every 2 seconds: a chat message is taken within 5 seconds by the runner kept free for it (docs/design.md, "How runners are shared")

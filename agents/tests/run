@@ -310,7 +310,8 @@ moves() { local v; v=$(vmval "agent_ticket_moves_total{project=\"sandbox\",from=
 fdel() { local p=$1; ft := mcpc_text "$fh" file_delete "{\"path\":\"$p\"}"; fe=$MCPC_ISERR; }
 tfile() { local f; for f in "$T"/jobs/taken/*.sandbox.$1@*.json; do [[ -e $f ]] && echo "$f"; done; }
 # a runner in the background, to be sent SIGTERM
-runner_bg() { RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + ${P78:-1}))/mcp RUNNER_WORK=$T/work-r CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home RUNNER_STOP_SECONDS=${STOP78:-8} PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1 & RP=$!; }
+runner_bg() { # runner_bg [ARG]: ARG replaces --once (a name that is not --once: the runner keeps asking for jobs until it is stopped)
+	RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + ${P78:-1}))/mcp RUNNER_WORK=$T/work-r CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home RUNNER_STOP_SECONDS=${STOP78:-8} PATH=$T/bin "$HIBR" "$here/runner" "${1---once}" >> "$T/runner.log" 2>&1 & RP=$!; }
 srv78() {
 	SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_MATRIX_LIB=$here/../chat/matrix.lib \
 		PATH=$T/bin "$MCPBIN" serve http --tools "$here/site-tools.hibr" --listen 127.0.0.1:$((port + P78)) --tokens "$T/tokens" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/at78$$" > "$T/mcp78.log" 2>&1 &
@@ -3801,15 +3802,46 @@ check "85 2 claude is not ready before the runner has started and reached site-t
 ready85 claude
 check "85 2 claude is not ready when no runner is named" '[[ $rc85 != 0 ]]' "$rc85 $out85"
 runner work
-if [[ -r $T/home/ready/runner.r1 ]]; then read -r pid85 < "$T/home/ready/runner.r1"; fi
-check "85 2 a runner writes its ready file once site-tools has answered it" '[[ $pid85 =~ ^[0-9]+$ ]]' "$pid85"
+pid85="" st85=""
+if [[ -r $T/home/ready/runner.r1 ]]; then read -r pid85 st85 < "$T/home/ready/runner.r1"; fi
+check "85 2 a runner writes its ready file with its process id and start time once site-tools has answered it" '[[ $pid85 =~ ^[0-9]+$ && $st85 =~ ^[0-9]+$ ]]' "$pid85 $st85"
 ready85 claude runner.r1
 check "85 2 claude is not ready when the runner process is gone" '[[ $rc85 != 0 && $out85 == *"is not running"* ]]' "$rc85 $out85"
-printf '%s\n' "$$" > "$T/home/ready/runner.r1"
+. "$here/procstart.lib"
+proc_start "$$"
+printf '%s %s\n' "$$" "$PROC_START" > "$T/home/ready/runner.r1"
 ready85 claude runner.r1
 check "85 2 claude is ready when its runner is running" '[[ $rc85 == 0 && $out85 == ready ]]' "$rc85 $out85"
+printf '%s %s\n' "$$" "$((PROC_START + 1))" > "$T/home/ready/runner.r1"
+ready85 claude runner.r1
+check "85 2 claude is not ready when the process id is alive but is another process (another start time)" '[[ $rc85 != 0 && $out85 == *"is not running"* ]]' "$rc85 $out85"
+printf '%s %s\n' "$$" "$PROC_START" > "$T/home/ready/runner.r1"
 ready85 claude runner.r1 reviewer.v1
 check "85 2 claude is not ready until every runner is ready" '[[ $rc85 != 0 && $out85 == *"reviewer.v1"* ]]' "$rc85 $out85"
+rm -rf "$T/home/ready"
+# a runner that keeps asking for jobs, on its own site-tools (the second one, as in case 78): the file goes when site-tools stops answering and comes back when it answers
+# jobs queued by earlier cases are put aside, so the runner takes none
+mkdir -p "$T/queued85"
+for f in "$T"/jobs/queued/*.json; do [[ -e $f ]] || continue; copy "$f" "$T/queued85/${f##*/}"; rm -f "$f"; done
+P78=15
+srv78
+runner_bg loop
+for ((i = 0; i < 100; i++)); do [[ -r $T/home/ready/runner.r1 ]] && break; sleepms 200; done
+ready85 claude runner.r1
+check "85 4 a runner whose site-tools answers has its ready file, and claude is ready" '[[ $up78 == 1 && -r $T/home/ready/runner.r1 && $rc85 == 0 && $out85 == ready ]]' "$up78 $rc85 $out85 $(< "$T/runner.log")"
+kill "$S78"; wait "$S78" 2> /dev/null
+for ((i = 0; i < 100; i++)); do [[ -e $T/home/ready/runner.r1 ]] || break; sleepms 200; done
+ready85 claude runner.r1
+check "85 4 when site-tools stops answering the runner its ready file is removed and claude is not ready, while the process lives" '[[ ! -e $T/home/ready/runner.r1 && $rc85 != 0 && $out85 == "not ready: runner runner.r1 has not started"* ]] && kill -0 "$RP"' "$rc85 $out85"
+srv78
+for ((i = 0; i < 100; i++)); do [[ -r $T/home/ready/runner.r1 ]] && break; sleepms 200; done
+ready85 claude runner.r1
+check "85 4 when site-tools answers again the ready file is written again and claude is ready" '[[ $up78 == 1 && -r $T/home/ready/runner.r1 && $rc85 == 0 && $out85 == ready ]]' "$up78 $rc85 $out85"
+kill -TERM "$RP"
+for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+kill "$S78"; wait "$S78" 2> /dev/null
+P78=1
+for f in "$T"/queued85/*.json; do [[ -e $f ]] || continue; copy "$f" "$T/jobs/queued/${f##*/}"; rm -f "$f"; done
 rm -rf "$T/home/ready"
 # a post the receiver does not see
 keep85=$(< "$T/projects.json")

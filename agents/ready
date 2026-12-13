@@ -2,12 +2,13 @@
 # ready: the readiness signals of Worca's agents (docs/design.md, "Ready"). Exit 0 and one line "ready" only when the part works; exit 1 and the reason otherwise.
 #   ready site-tools        site-tools: the dispatcher has completed a full pass (the file $SITE_JOBS/ready, written by agents/dispatch at the end of each pass and removed at its start,
 #                           holds the time; older than READY_MAX_AGE seconds is not ready) AND the MCP server answers (server_status as an observer).
-#   ready claude NAME...    claude: every runner NAME (its key file's name) has started and site-tools answered it (agents/runner writes $RUNNER_READY_DIR/NAME then, with its
-#                           process id), and that process is still running. With no NAME: not ready (a check that expects nobody would always pass).
+#   ready claude NAME...    claude: every runner NAME (its key file's name) has started and site-tools answers it (agents/runner keeps $RUNNER_READY_DIR/NAME while it does, with its
+#                           process id and start time), and that same process is still running (a reused process id has another start time). With no NAME: not ready (a check that expects nobody would always pass).
 # env: SITE_JOBS, SITE_MCP_URL and SITE_READY_KEY_FILE (an observer key) for site-tools; READY_MAX_AGE (default 600); RUNNER_READY_DIR (default $HOME/ready) for claude.
 strict
 need sys
-declare -g what=${1-} t="" pid="" n h s d
+. "${0%/*}/procstart.lib"
+declare -g what=${1-} t="" pid="" st="" alive=0 n h s d
 declare -gr max=${READY_MAX_AGE:-600}
 no() { echo "not ready: $1"; exit 1; }
 case $what in
@@ -29,9 +30,11 @@ case $what in
 		(( $# > 0 )) || no "no runner is named"
 		for n in "$@"; do
 			[[ -r ${RUNNER_READY_DIR:-$HOME/ready}/$n ]] || no "runner $n has not started and reached site-tools"
-			pid=""
-			read -r pid < "${RUNNER_READY_DIR:-$HOME/ready}/$n" || true
-			[[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2> /dev/null || no "runner $n is not running"
+			pid="" st=""
+			read -r pid st < "${RUNNER_READY_DIR:-$HOME/ready}/$n" || true
+			alive=0
+			if [[ $pid =~ ^[0-9]+$ ]] && proc_start "$pid" && [[ $PROC_START == "$st" ]]; then alive=1; fi
+			(( alive )) || no "runner $n is not running"
 		done
 		;;
 	*) echo "usage: ready site-tools | ready claude NAME..." >&2; exit 2 ;;
