@@ -8,7 +8,7 @@
     { "name": "assistant", "may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "owner_word"], "tier": "assistant" },
     { "name": "product-manager", "may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "milestone_list", "question_answer", "question_escalate"], "tier": "product" },
     { "name": "architect", "may": ["ticket_read", "ticket_comment", "ticket_view", "milestone_list"], "tier": "product" },
-    { "name": "project-manager", "may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "ticket_ready", "milestone_list", "milestone_create", "ticket_milestone", "question_answer", "question_escalate"], "tier": "product", "title": "project manager", "aliases": ["PM"] },
+    { "name": "project-manager", "may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "ticket_ready", "ticket_close", "milestone_list", "milestone_create", "ticket_milestone", "question_answer", "question_escalate"], "tier": "product", "title": "project manager", "aliases": ["PM"] },
     { "name": "engineer", "may": ["ticket_read", "ticket_comment"], "tier": "product" },
     { "name": "qa", "may": ["ticket_read", "ticket_comment", "ticket_open"], "tier": "product", "aliases": ["tester"] }
   ],

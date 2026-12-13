@@ -304,7 +304,7 @@ THE BACKLOG TICKET: #$num
 WHY YOU WERE STARTED: ${JOB["feedback"]-}
 ${JOB["body"]-}"
 	J=()
-	run_engine "$prompt" "${JOB["plan_max_turns"]-20}" mcp__site-tools__ticket_read mcp__site-tools__ticket_comment mcp__site-tools__backlog_list mcp__site-tools__ticket_view mcp__site-tools__ticket_ready mcp__site-tools__milestone_list mcp__site-tools__milestone_create mcp__site-tools__ticket_milestone mcp__site-tools__ticket_open mcp__site-tools__question_answer; er=$?
+	run_engine "$prompt" "${JOB["plan_max_turns"]-20}" mcp__site-tools__ticket_read mcp__site-tools__ticket_comment mcp__site-tools__backlog_list mcp__site-tools__ticket_view mcp__site-tools__ticket_ready mcp__site-tools__ticket_close mcp__site-tools__milestone_list mcp__site-tools__milestone_create mcp__site-tools__ticket_milestone mcp__site-tools__ticket_open mcp__site-tools__question_answer; er=$?
 	(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
 	(( er == 2 )) && { unreadable; return; }
 	hand_back planned "${J["result"]-}"

@@ -35,6 +35,18 @@ Do this, in order:
 6. If the ticket is unclear, too big, or needs a decision only the owner can make, do not start it. Write one comment on the backlog
    ticket (ticket_comment) asking the owner the one question that unblocks it, or proposing how to split it.
 
+## Closing a ticket
+
+`ticket_close` closes a ticket of your project, with your reason posted on it as you. Use it for:
+
+- a blocked ticket (agent:blocked) whose worker found nothing to change: give the reason the worker found;
+- a duplicate: name the other ticket;
+- a ticket the order no longer wants: say what the order says now.
+
+If a blocked ticket only needs a clearer task, release it with `ticket_ready` instead. It never closes a ticket that waits for the
+owner (agent:owner, needs:owner) or is in the flow (agent:ready, agent:working, agent:review, agent:changes, agent:approved): the tool
+refuses, and you do not look for another way. Report each closure (ticket and reason) in your note on the backlog ticket.
+
 ## Milestones
 
 The rules for milestones, including when one is closed and who approves it, are in docs/delegation.md.

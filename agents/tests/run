@@ -1040,7 +1040,7 @@ if sect 33; then
 for v in "$T"/forge/issue-*.json; do v=${v##*issue-}; done_with "${v%.json}"; done
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
-v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","effort":"low","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","backlog_list","ticket_view","ticket_ready","milestone_list","milestone_create","ticket_milestone","ticket_open"]},"pia":{"role":"product-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","ticket_open"]},"quin":{"role":"product-manager","products":["other"],"repos":["o/other"],"may":["ticket_read","ticket_comment","ticket_open"]},'
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","effort":"low","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","backlog_list","ticket_view","ticket_ready","ticket_close","milestone_list","milestone_create","ticket_milestone","ticket_open"]},"pia":{"role":"product-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","ticket_open"]},"quin":{"role":"product-manager","products":["other"],"repos":["o/other"],"may":["ticket_read","ticket_comment","ticket_open"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 (umask 077; printf 'member-token-lena\n' > "$T/members/lena.forge.token"; printf 'member-token-pia\n' > "$T/members/pia.forge.token"; printf 'member-token-quin\n' > "$T/members/quin.forge.token")
 ticket 330 'The backlog: 332 first.' owner
@@ -1160,6 +1160,37 @@ rm -f "$T/forge/milestone-posted.json"
 call19 milestone_create '{"repo":"o/r","title":"First release","description":"goal"}'
 check "33 milestone_create refuses when the forge cannot list the milestones, and makes no second one" '[[ $MCPC_ISERR == true && $t == *"the forge answered 500"* && ! -e "$T/forge/milestone-posted.json" ]]' "$t"
 rm -f "$T/forge/milestones-broken"
+# 189: ticket_close, with lena's plan key
+issue 950 'nothing to change' agent:blocked owner
+call19 ticket_close '{"number":950,"reason":"The worker found nothing to change. <!-- agent-patch -->"}'
+check "189 ticket_close closes the project ticket and posts the reason as lena, with no marker" '[[ $MCPC_ISERR == false && $(state 950) == closed && $(author_of 950 "Closed by lena") == lena && $(comments 950) == *"found nothing to change"* && $(comments 950) != *"<!-- agent-patch"* ]] && contains "$T/forge/requests.log" "PATCH /api/v1/repos/o/r/issues/950 lena"' "$t"
+call19 ticket_close '{"number":959,"reason":"duplicate of 950"}'
+check "189 ticket_close refuses a ticket that is not in the key's project (another project's, or none)" '[[ $MCPC_ISERR == true && $t == *"not a ticket of o/r"* ]]' "$t"
+issue 951 'waits' agent:owner owner
+call19 ticket_close '{"number":951,"reason":"not wanted"}'
+check "189 ticket_close refuses a ticket waiting for the owner (agent:owner)" '[[ $MCPC_ISERR == true && $t == *"waits for the owner"* && $(state 951) == open && $(ncomments 951) == 0 ]]' "$t"
+issue 952 'waits' needs:owner owner
+call19 ticket_close '{"number":952,"reason":"not wanted"}'
+check "189 ticket_close refuses a ticket marked needs:owner" '[[ $MCPC_ISERR == true && $(state 952) == open && $(ncomments 952) == 0 ]]' "$t"
+issue 953 'worked' agent:working owner
+call19 ticket_close '{"number":953,"reason":"not wanted"}'
+check "189 ticket_close refuses a ticket being worked (agent:working)" '[[ $MCPC_ISERR == true && $t == *"being worked"* && $(state 953) == open && $(ncomments 953) == 0 ]]' "$t"
+issue 954 'in review' agent:review owner
+call19 ticket_close '{"number":954,"reason":"not wanted"}'
+check "189 ticket_close refuses a ticket in review (agent:review)" '[[ $MCPC_ISERR == true && $(state 954) == open && $(ncomments 954) == 0 ]]' "$t"
+issue 955 'blocked' agent:blocked owner
+call19 ticket_close '{"number":955,"reason":"   "}'
+check "189 ticket_close refuses an empty reason" '[[ $MCPC_ISERR == true && $(state 955) == open ]]' "$t"
+call19 ticket_close '{"number":330,"reason":"x"}'
+check "189 ticket_close refuses the backlog ticket" '[[ $MCPC_ISERR == true && $t == *"backlog ticket"* ]]' "$t"
+done_with 951; done_with 952; done_with 953; done_with 954; done_with 955
+mkey "ada~1700000000.sandbox.330"
+issue 956 'blocked' agent:blocked owner
+call19 ticket_close '{"number":956,"reason":"x"}'
+check "189 an engineer may not close a ticket" '[[ $MCPC_ISERR == true && $t == *"may not use ticket_close"* && $(state 956) == open ]]' "$t"
+done_with 956
+rm -f "$T/tokens/member.ada~1700000000.sandbox.330"
+mkey "lena~1700000000.sandbox.330"
 # ticket_open: the project manager (plan key) and the product manager (a key for a ticket of the repo) open tickets with no label
 printf '[{"id":9,"title":"First release","open_issues":2,"closed_issues":1,"due_on":null}]' > "$T/forge/milestones.json"
 call19 ticket_open '{"title":"Split part","body":"Do the part. <!-- agent-patch -->","reason":"the goal needs it","milestone":"First release"}'
@@ -1258,7 +1289,7 @@ dispatch
 check "72 the wait ended: nothing started" '[[ $(plans) == 0 ]]'
 v=$(< "$T/forge/issue-331.json") f='"labels":[]' r='"labels":[{"name":"agent:blocked"}]'; printf '%s\n' "${v/"$f"/"$r"}" > "$T/forge/issue-331.json"
 dispatch
-check "72 a new wait (blocked for the owner) wakes it again" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "#331 waits on the owner"'
+check "189 a blocked ticket wakes it again, offered to close with ticket_close or to give a clearer task" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "#331 is blocked: close it with ticket_close" && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "give it a clearer task with ticket_ready"'
 runner work
 # 103: a place comes free in any way (here: a ticket in the flow is closed by hand) and the project manager is woken; IT's comment on the backlog wakes it too
 issue 940 'x' agent:working owner

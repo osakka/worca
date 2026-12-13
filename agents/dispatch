@@ -1609,7 +1609,11 @@ pass() {
 			if [[ $BST == owner || $lbls == *" agent:blocked "* ]]; then
 				if [[ -z ${PMS["$proj.w$num"]-} ]]; then
 					PMS["$proj.w$num"]=1
-					[[ -n $bl && -n $hw && $num != "$bl" ]] && pm_wake "$proj" "#$num waits on the owner"
+					if [[ -n $bl && -n $hw && $num != "$bl" ]]; then
+							# a blocked ticket is offered to the project manager: close it (ticket_close) or give it a clearer task (ticket_ready), so none stays blocked unseen
+							if [[ $lbls == *" agent:blocked "* && $lbls != *" needs:owner "* && $lbls != *" agent:owner "* ]]; then pm_wake "$proj" "#$num is blocked: close it with ticket_close (nothing to change, a duplicate, no longer wanted) or give it a clearer task with ticket_ready"
+							else pm_wake "$proj" "#$num waits on the owner"; fi
+						fi
 				fi
 			else PMS["$proj.w$num"]=""; fi
 			# the backlog ticket is the project manager's, never in the flow
