@@ -4109,6 +4109,11 @@ site_reqs() { local l c=0; while IFS= read -r l; do [[ $l == *"/repos/o/site/"* 
 printf '' > "$T/forge/requests.log"
 live90 > /dev/null
 check "190 1 a refused commit is not fetched or checked again: only the last commits are asked, and the alert and the last good commit stay" '[[ $(site_reqs files) == 0 && $(site_reqs all) -gt 0 && $(< "$T/jobs/org/version") == "$c2" && -s "$T/jobs/org/alerts/$c5" ]]' "$(< "$T/forge/requests.log")"
+# #215: with no good record yet (guides.json gone) a refused commit is still skipped on the next refresh: the rejected file holds its key
+rm -f "$T/jobs/org/guides.json"
+printf '' > "$T/forge/requests.log"
+live90 > /dev/null
+check "215 2 a refused commit with no good record is not fetched again: only the last commits are asked" '[[ $(site_reqs files) == 0 && $(site_reqs all) -gt 0 ]]' "$(< "$T/forge/requests.log")"
 printf '%s\n' "$qa90" > "$T/forge/site-tree/roles/qa.md"
 printf '%s\n' "$c2" > "$T/forge/site-commit"
 # #129: without organization.guides the handbooks and the WOW are the package's own (as before #80), and the notes come from organization.notes
@@ -4165,6 +4170,15 @@ printf '%s\n' "$c9" > "$T/forge/site-commit"; rm -f "$T/forge/site-last"; printf
 live90 > /dev/null
 check "190 4 a notes folder name with a space or an ampersand is not asked for: the forge is not called and the commit stays" '[[ $(site_reqs all) == 0 && $(< "$T/jobs/org/version") == "$c2" ]]' "$(< "$T/forge/requests.log")"
 copy "$T/projects.g190" "$T/projects.json"
+# #215: a configured path with a ".." segment or a leading slash is not asked for either
+for bad215 in "../../x" "a/../b" "/abs"; do
+	v=$(< "$T/projects.json"); f='"every":0,"guides":"."'; r='"every":0,"guides":".","notes":"'$bad215'"'
+	printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+	printf '%s\n' "$c9" > "$T/forge/site-commit"; rm -f "$T/forge/site-last"; printf '' > "$T/forge/requests.log"
+	live90 > /dev/null
+	check "215 1 a notes folder $bad215 is not asked for: the forge is not called and the commit stays" '[[ $(site_reqs all) == 0 && $(< "$T/jobs/org/version") == "$c2" ]]' "$(< "$T/forge/requests.log")"
+	copy "$T/projects.g190" "$T/projects.json"
+done
 printf '%s\n' "$c2" > "$T/forge/site-commit"
 live90 > /dev/null
 # every part says its commit by its own name, and a difference that lasts more than 2 minutes is one alert for #it

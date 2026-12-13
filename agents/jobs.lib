@@ -32,7 +32,7 @@ jb_table() {
 # Everything a refresh makes is made in $SITE_JOBS/org/work and moved into place with mv (atomic, same volume); a refresh that is killed leaves the last good record untouched,
 # and the next one removes work/ before it starts.
 # Kept under $SITE_JOBS/org: organization.json (the last good file), version (its commit), watched (the last commits of the watched paths, moved in last), table.json (the live table),
-# applied (what the table was built with), checked (when the forge was last asked), rejected (the last commit that failed), alerts/.
+# applied (what the table was built with), checked (when the forge was last asked), rejected (the last commit that failed and the key it was seen with: a refresh with no good record yet still skips that key instead of fetching it again, #215), alerts/.
 # The guides are in the same record: the members' notes (HANDLE.md in projects.json organization.notes, default notes/) of the site's repository, read at the same commit as
 # the file, and the handbooks (roles/ROLE.md) and the WOW (WOW.md): from the folder organization.guides of the site's repository when it is set, else the Worca
 # package's own, as before #80 (worca#129). org/guides builds the bundle (guides.json, served by org_get with part=runner). A bundle org/guides refuses is not used, like a
@@ -73,12 +73,19 @@ jb_org_guides() {
 # jb_org_key REPO BRANCH: JB_KEY is the last commit of each path the record is made from, in one line (a path with no commit is "-"); 1 when the forge could not be read
 # (JB_RS says why). The branch head is not used: a commit to another file of the repository leaves the key as it was.
 declare -g JB_KEY=""
+# jb_org_paths: JB_WATCHED is the paths of the site's repository the record is made from (the file, the notes folder and, when organization.guides is set, WOW.md and roles/).
+# The one list: jb_org_key asks for the last commit of each, and jb_org_refresh checks each before it goes into a URL.
+declare -ga JB_WATCHED=()
+jb_org_paths() {
+	local gd=${JB_CFG["organization"]["guides"]-}
+	JB_WATCHED=("${JB_CFG["organization"]["path"]-organization.json}" "${JB_CFG["organization"]["notes"]-notes}")
+	if [[ -n $gd ]]; then gd=${gd%/}; [[ $gd == . ]] && gd="" || gd+=/; JB_WATCHED+=("${gd}WOW.md" "${gd}roles"); fi
+}
 jb_org_key() {
-	local p c gd=${JB_CFG["organization"]["guides"]-}
-	local -a W=("${JB_CFG["organization"]["path"]-organization.json}" "${JB_CFG["organization"]["notes"]-notes}")
-	if [[ -n $gd ]]; then gd=${gd%/}; [[ $gd == . ]] && gd="" || gd+=/; W+=("${gd}WOW.md" "${gd}roles"); fi
+	local p c
+	jb_org_paths
 	JB_KEY=""
-	for p in "${W[@]}"; do
+	for p in "${JB_WATCHED[@]}"; do
 		jb_api GET "/repos/$1/commits?sha=$2&path=$p&limit=1" || JB_RS=0
 		[[ $JB_RS == 200 ]] || return 1
 		JB_OJ=(); json parse JB_OJ "$JB_RB"
@@ -91,12 +98,13 @@ jb_org_key() {
 }
 # jb_org_refresh: returns 1 when the site names no organisation file
 jb_org_refresh() {
-	local d=$SITE_JOBS/org now=${EPOCHREALTIME%.*} w=$SITE_JOBS/org/work last="" sha="" cur="" have_key="" repo path br why tbl ap="" have="" rc p bad=""
+	local d=$SITE_JOBS/org now=${EPOCHREALTIME%.*} w=$SITE_JOBS/org/work last="" sha="" cur="" have_key="" repo path br why tbl ap="" have="" rc p bad="" rej=""
 	[[ -n ${JB_CFG["organization"]["repo"]-} ]] || return 1
 	repo=${JB_CFG["organization"]["repo"]} path=${JB_CFG["organization"]["path"]-organization.json} br=${JB_CFG["organization"]["branch"]-main}
-	# the file, notes and guides paths go into forge URLs unencoded: a name with a space, "&", "?" or "#" would break the query, so none is asked for
-	for p in "$path" "${JB_CFG["organization"]["notes"]-notes}" "${JB_CFG["organization"]["guides"]-.}"; do
-		[[ $p =~ ^[A-Za-z0-9._/-]+$ ]] || bad=1
+	# the watched paths go into forge URLs unencoded: a name with a space, "&", "?" or "#" would break the query, a ".." segment or a leading "/" leaves the folder, so none is asked for
+	jb_org_paths
+	for p in "${JB_WATCHED[@]}"; do
+		[[ $p =~ ^[A-Za-z0-9._/-]+$ && $p != /* && /$p/ != *"/../"* ]] || bad=1
 	done
 	mkdir -p "$d/alerts"
 	# what a killed refresh left is not used: the record is only what was moved out of work/
@@ -104,13 +112,14 @@ jb_org_refresh() {
 	[[ -e $d/checked ]] && last=$(< "$d/checked")
 	[[ -e $d/version ]] && cur=$(< "$d/version")
 	[[ -e $d/watched ]] && have_key=$(< "$d/watched")
+	[[ -e $d/rejected ]] && rej=$(< "$d/rejected")
 	if [[ -z $last ]] || (( now - last >= ${JB_CFG["organization"]["every"]-30} )); then
 		printf '%s\n' "$now" > "$d/checked"
 		if [[ -n $bad ]]; then
 			jb_metric worca_org_unreachable "status=badpath"
 		elif ! jb_org_key "$repo" "$br"; then
 			jb_metric worca_org_unreachable "status=$JB_RS"
-		elif [[ $JB_KEY != "$have_key" || ! -s $d/guides.json || ! -s $d/organization.json ]]; then
+		elif [[ $JB_KEY != "$have_key" ]] || { [[ ! -s $d/guides.json || ! -s $d/organization.json ]] && [[ $rej != *" $JB_KEY" ]]; }; then
 			jb_api GET "/repos/$repo/branches/$br" || JB_RS=0
 			if [[ $JB_RS == 200 ]]; then
 				JB_OJ=(); json parse JB_OJ "$JB_RB"
@@ -142,8 +151,9 @@ jb_org_refresh() {
 					jb_metric worca_org_unreachable "status=guides"
 				else
 					# once per commit: the reason, for #it
-					if [[ ! -e $d/rejected || $(< "$d/rejected") != "$sha" ]]; then
-						printf '%s\n' "$sha" > "$d/rejected"
+					rej=""; [[ -e $d/rejected ]] && rej=$(< "$d/rejected")
+					printf '%s %s\n' "$sha" "$JB_KEY" > "$d/rejected"
+					if [[ ${rej%% *} != "$sha" ]]; then
 						printf 'The organisation file at commit %s fails org/check, so it is not used; the last good one (%s) stays. Reason: %s\n' "${sha:0:12}" "${cur:0:12}" "${why:0:500}" > "$d/alerts/$sha"
 						jb_metric worca_org_rejected "commit=${sha:0:12}"
 					fi
