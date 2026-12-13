@@ -2776,6 +2776,7 @@ copy "$here/../recipes/package/worca@0.2.16-1.cbs" "$T/seed/$(rpath 16)"
 mkdir -p "$T/seed/org"
 printf '#!/usr/bin/hibr\nstrict\ns=$(< "${1:?}")\n[[ $s != *BREAKS* ]] || { echo "stand-in org/check: this file breaks the release"; exit 1; }\necho ok\n' > "$T/seed/org/check"
 fmode -s 755 "$T/seed/org/check"
+# the stand-in web/serve accepts only --check-shape (any other argument exits 2): that is what proves the gate never calls the file-reading --check
 # the stand-ins of the runner's guides (org/guides) and the portal's --check (web/serve) of the landed commit: they refuse a file or a config that holds a word (#129)
 printf '#!/usr/bin/hibr\nstrict\ns=$(< "${1:?}")\n[[ $s != *NOGUIDES* ]] || { echo "stand-in org/guides: no guides for this file"; exit 1; }\necho "{}"\n' > "$T/seed/org/guides"
 fmode -s 755 "$T/seed/org/guides"

@@ -25,16 +25,22 @@ for d in ~/.config/hibr/lib "$HIBR_SYSDIR/lib" "${XDG_DATA_HOME:-$HOME/.local/sh
 # --check-shape: the shape of the config only (JSON, the settings and their values, paths absolute). No file is read, so no secret is needed: the release
 # gate runs it where the secrets are not. Whether the files can be read is the start-up check below, which the platform rolls back on (ADR-0323).
 shape() { [[ $2 == /* ]] || die "$1 must be an absolute path (${2:-unset})"; }
+# refresh: how often an open page asks again, in seconds (the one setting; 0 turns it off; unset means 30)
+declare -g refresh=${WC[refresh]-30}
+[[ $refresh =~ ^[0-9]+$ ]] && (( refresh == 0 || (refresh >= 5 && refresh <= 3600) )) || die "refresh must be 0 (off) or a number of seconds from 5 to 3600 (${WC[refresh]-})"
 if [[ ${2-} == --check-shape ]]; then
 	shape forge.token_file "${WC[forge][token_file]-}"
 	if [[ -n ${WC[site_tools][url]-} ]]; then
+		[[ ${WC[site_tools][url]} == http://* || ${WC[site_tools][url]} == https://* ]] || die "site_tools.url must start with http:// or https:// (${WC[site_tools][url]})"
 		shape keep "${WC[keep]-}"
 		shape site_tools.key_file "${WC[site_tools][key_file]-}"
 	else
 		shape organization "${WC[organization]-}"
 		shape table "${WC[table]-}"
 	fi
-elif [[ -n ${WC[site_tools][url]-} ]]; then
+	echo "web/serve: config shape ok"; exit 0
+fi
+if [[ -n ${WC[site_tools][url]-} ]]; then
 	# the organisation from site-tools (site_tools), or, without it, from the config's two files as before #80 (worca#129)
 	declare -F mcpc_open > /dev/null || die "lib/mcpc not found"
 	[[ -d ${WC[keep]-} && -w ${WC[keep]-} ]] || die "keep is not a folder that can be written (${WC[keep]-unset}): the last good organisation is kept there"
@@ -42,13 +48,9 @@ elif [[ -n ${WC[site_tools][url]-} ]]; then
 else
 	for d in organization table; do [[ -r ${WC[$d]-} ]] || die "without site_tools, cannot read $d (${WC[$d]-unset})"; done
 fi
-[[ ${2-} == --check-shape || -r ${WC[forge][token_file]-} ]] || die "cannot read the forge token file"
-# refresh: how often an open page asks again, in seconds (the one setting; 0 turns it off; unset means 30)
-declare -g refresh=${WC[refresh]-30}
-[[ $refresh =~ ^[0-9]+$ ]] && (( refresh == 0 || (refresh >= 5 && refresh <= 3600) )) || die "refresh must be 0 (off) or a number of seconds from 5 to 3600 (${WC[refresh]-})"
-# --check: the settings are good, nothing is started (the release gate runs it, docs/design.md, "Releasing Worca")
+[[ -r ${WC[forge][token_file]-} ]] || die "cannot read the forge token file"
+# --check: the settings are good, nothing is started
 [[ ${2-} != --check ]] || { echo "web/serve: config ok"; exit 0; }
-[[ ${2-} != --check-shape ]] || { echo "web/serve: config shape ok"; exit 0; }
 
 # route options: every page and API route needs a login and, when set, the viewers group; --test opens them on loopback only
 declare -ga RO=()

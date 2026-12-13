@@ -78,6 +78,9 @@ check "165 --check-shape refuses a path that is not absolute and names it" '[[ $
 printf '{"organization":"/nowhere/o","table":"/nowhere/t","forge":{"url":"http://127.0.0.1:1","token_file":"/nowhere/token"},"listen":"127.0.0.1:1","refresh":"2"}\n' > "$T/conf-shape.json"
 out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-shape.json" --check-shape 2>&1); rc=$?
 check "165 --check-shape refuses a bad refresh" '[[ $rc == 1 && $out == *"refresh must be"* ]]' "$rc $out"
+printf '{"site_tools":{"url":"ftp://host/mcp","key_file":"/nowhere/key"},"keep":"/nowhere/keep","forge":{"url":"http://127.0.0.1:1","token_file":"/nowhere/token"},"listen":"127.0.0.1:1"}\n' > "$T/conf-shape.json"
+out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-shape.json" --check-shape 2>&1); rc=$?
+check "168 --check-shape refuses a site-tools url that is not http or https and names it" '[[ $rc == 1 && $out == *"site_tools.url must start with http"* ]]' "$rc $out"
 printf 'not json' > "$T/conf-shape.json"
 out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-shape.json" --check-shape 2>&1); rc=$?
 check "165 --check-shape refuses a config that is not JSON" '[[ $rc == 1 && $out == *"not JSON"* ]]' "$rc $out"
