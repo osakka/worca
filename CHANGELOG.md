@@ -4,6 +4,7 @@ Newest first. One entry per meaningful change, with the ticket.
 
 ## 2026-12-13
 
+- #214: `CLAUDE.md` holds the Documentation Map (every document, its job, its mutability rule) and the test commands.
 - #196: `web/tests/run` writes the stand-in forge's failure marker through one helper, `forge_fails`.
 - #178: the member page says `none` for empty products and skills and `nobody` for an empty team, labels the team `Direct reports`, shows the team as list items, and says `cannot be read: REASON` when the forge cannot give the notes file. Tests: web cases 178.
 - #176: the member page shows a picture (the `portrait` of the organisation file, else the initials), links to the team, shows the member's notes file as escaped text with a link to its history, and says why when there are no notes. Tests: web cases 176.
