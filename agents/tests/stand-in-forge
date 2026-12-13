@@ -40,7 +40,7 @@ setlabel() {
 	fi
 }
 handle() {
-	local line hdr cl=0 body="" m p auth="" n user r k cnt f id b q rest lim pg lf cb kv i j
+	local line hdr cl=0 body="" m p auth="" n user r k cnt f id b q rest lim pg lf cb kv i j down
 	local -a nums want
 	read -r line
 	m=${line%% *}; p=${line#* }; p=${p%% *}
@@ -85,6 +85,8 @@ handle() {
 				(( lim > 50 )) && lim=50
 				(( pg < 1 )) && pg=1
 			[[ -e $ST/endless ]] && pg=1
+			# the file "page2-down" makes page 2 of a list fail (worca#159)
+			down=0; [[ -e $ST/page2-down && $pg == 2 ]] && down=1
 			nums=()
 			for f in "$ST"/issue-*.json; do
 				json parse I < "$f"
@@ -108,7 +110,7 @@ handle() {
 			for ((i = (pg - 1) * lim; i < pg * lim && i < ${#nums[@]}; i++)); do
 				r="$r$([[ $r == "[" ]] || echo ,)$(< "$ST/issue-${nums[$i]}.json")"
 			done
-			reply 200 "$r]" ;;
+			if (( down )); then reply 500 '{"message":"page 2 is down"}'; else reply 200 "$r]"; fi ;;
 		"GET /milestones?"*) if [[ -e $ST/milestones-broken ]]; then reply 500 "{}"
 			elif [[ -e $ST/milestones.json ]]; then reply 200 "$(< "$ST/milestones.json")"; else reply 200 "[]"; fi ;;
 		"POST /api/v1/import/prometheus") printf '%s' "$body" > "$ST/vm.body"; reply 204 "" ;;

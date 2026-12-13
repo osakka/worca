@@ -331,10 +331,16 @@ jb_issues() {
 		if (( first )); then
 			# a full first page: ask for page 2 only now, so exactly 50 tickets are not taken for a long backlog
 			jb_api GET "/repos/$repo/issues?$q&page=2"
-			[[ $JB_RS == 200 ]] || return 0
-			JB_PG=(); json parse JB_PG "$JB_RB"
-			n := json len JB_PG .
-			(( n )) && JB_MORE=1
+			if [[ $JB_RS == 200 ]]; then
+				JB_PG=(); json parse JB_PG "$JB_RB"
+				n := json len JB_PG .
+				(( n )) && JB_MORE=1
+			else
+				# page 1 was read fine: keep it, and take the backlog for a long one (the pass then reads every page, and fails there if the forge is still down)
+				echo "jb_issues: $repo page 2 answered ${JB_RS:-nothing}, page 1 kept and the backlog taken as longer" >&2
+				JB_MORE=1
+				JB_RS=200
+			fi
 			break
 		fi
 		pg=$((pg + 1))

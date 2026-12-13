@@ -136,7 +136,7 @@ check "14 last landed: the newest closed ticket with its title, link and date" '
 check "14 the backlog ticket from the dispatcher projects file, none for a product without one" '[[ ${P[projects][0][backlog_number]} == 7 && ${P[projects][0][backlog_url]} == "http://127.0.0.1:$((port + 1))/acme/shell/issues/7" && ${P[projects][1][backlog_url]} == "" ]]' "$b"
 check "16 milestones: each open milestone with closed tickets out of all and the due date; none for a product without" '[[ $(json len P .projects.0.milestones) == 2 && ${P[projects][0][milestones][0][title]} == v1 && ${P[projects][0][milestones][0][closed]} == 1 && ${P[projects][0][milestones][0][total]} == 4 && ${P[projects][0][milestones][0][due]} == 2027-02-01 && ${P[projects][0][milestones][1][closed]} == 2 && ${P[projects][0][milestones][1][total]} == 2 && ${P[projects][0][milestones][1][due]} == "" && $(json len P .projects.1.milestones) == 0 ]]' "$b"
 n=0; k=0; z=0; while read -r v; do
-	[[ $v == "/api/v1/repos/acme/shell/issues?state=open&type=issues&limit=50" ]] && n=$((n + 1))
+	[[ $v == "/api/v1/repos/acme/shell/issues?state=open&type=issues&limit=50&page=1" ]] && n=$((n + 1))
 	[[ $v == "/api/v1/repos/acme/shell/issues?state=closed&type=issues&limit=5&sort=recentupdate" ]] && k=$((k + 1))
 	[[ $v == "/api/v1/repos/acme/shell/milestones?state=open&limit=50" ]] && z=$((z + 1))
 done < "$T/forge/reads.log"

@@ -269,8 +269,7 @@ wc_issues() {
 	local q="issues?state=$2&type=issues&limit=$3${4:+&sort=$4}" pg=1 b all=""
 	[[ $2 == open ]] || { wc_read "$1" "$q"; return; }
 	while :; do
-		# page 1 is asked for without a page, as the forge answers it by default
-		if (( pg == 1 )); then wc_fetch "$1" "$q" || return 1; else wc_fetch "$1" "$q&page=$pg" || return 1; fi
+		wc_fetch "$1" "$q&page=$pg" || return 1
 		WC_L=(); json parse WC_L "{\"l\":${WC_R[body]}}" 2> /dev/null || { WC_ERR="$1: not JSON"; return 1; }
 		b=${WC_R[body]#*\[}; b=${b%\]*}
 		[[ -z ${b//[[:space:]]/} ]] || all+="${all:+,}$b"
