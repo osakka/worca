@@ -4,6 +4,9 @@ Newest first. One entry per meaningful change, with the ticket.
 
 ## 2026-12-13
 
+- #196: `web/tests/run` writes the stand-in forge's failure marker through one helper, `forge_fails`.
+- #178: the member page says `none` for empty products and skills and `nobody` for an empty team, labels the team `Direct reports`, shows the team as list items, and says `cannot be read: REASON` when the forge cannot give the notes file. Tests: web cases 178.
+- #176: the member page shows a picture (the `portrait` of the organisation file, else the initials), links to the team, shows the member's notes file as escaped text with a link to its history, and says why when there are no notes. Tests: web cases 176.
 - #207: the strict-vars check in the dispatcher tests reads only the output of its own pass. Test: dispatcher case 205.
 - #207: a test pins that `last_is_stale` reads the dispatcher's last comment. Test: dispatcher case 207.
 - #207: the long line in the project manager handbook is wrapped.
