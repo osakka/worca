@@ -397,10 +397,27 @@ for v in odin owner; do
 	get "/api/wiki?as=$v"
 	check "106 $v sees the site documents as well as the product ones" '[[ $s == 200 && $b == *"\"path\":\"runbooks/net.md\""* && $b == *"\"product\":\"site\""* && $b == *"docs/guide.md"* ]]' "$b"
 done
-get /wiki
-check "106 the wiki page links each document and hides the site from anybody" '[[ $s == 200 && $b == *"href=\"/wiki/doc?repo=acme/shell&amp;path=docs/guide.md\""* && $b != *"runbooks"* && $b != *"acme/site"* && $b == *"href=\"/wiki\""* ]]' "$b"
-get "/wiki?as=odin"
+get "/wiki?open=shell,shell/docs,site,site/runbooks"
+check "106 the wiki page links each document and hides the site from anybody, even when its place is asked for" '[[ $s == 200 && $b == *"href=\"/wiki/doc?repo=acme/shell&amp;path=docs/guide.md\""* && $b != *"runbooks"* && $b != *"acme/site"* && $b != *"net.md"* && $b == *"href=\"/wiki\""* ]]' "$b"
+get "/wiki?as=odin&open=site,site/runbooks"
 check "106 the wiki page shows the site documents to the maintainer" '[[ $s == 200 && $b == *"runbooks/net.md"* ]]' "$b"
+# ---- the wiki as a tree (#133): products, then categories (the first folder), then documents; the place is in the address ----
+get /wiki
+check "133 the tree opens closed: the product with its count, no category or document, a link that opens it" '[[ $s == 200 && $b == *"class=\"tg closed\" href=\"/wiki?open=shell\" aria-expanded=\"false\">shell</a>"* && $b == *"2 documents"* && $b != *"guide.md"* && $b != *"README.md"* ]]' "$b"
+get "/wiki?open=shell"
+check "133 an open product lists its categories with a count each, the top-level documents together, and a link that closes it" '[[ $b == *"class=\"tg open\" href=\"/wiki\" aria-expanded=\"true\">shell</a>"* && $b == *"class=\"tg closed\" href=\"/wiki?open=shell,shell/docs\" aria-expanded=\"false\">docs</a>"* && $b == *">top level</a>"* && $b != *"guide.md"* ]]' "$b"
+get "/wiki?open=shell,shell/docs"
+check "133 an open category lists its documents as links; its link closes it and keeps the product open" '[[ $b == *"class=\"tg open\" href=\"/wiki?open=shell\" aria-expanded=\"true\">docs</a>"* && $b == *"<a href=\"/wiki/doc?repo=acme/shell&amp;path=docs/guide.md\">docs/guide.md</a>"* && $b != *"README.md"* ]]' "$b"
+get "/wiki?open=shell/docs"
+check "133 a category in an address whose product is closed shows nothing" '[[ $b != *"guide.md"* && $b != *">docs</a>"* ]]' "$b"
+get "/wiki?open=%3Cb%3E,../x,shell/../x"
+check "133 a place that is not a place of the tree in the address is dropped, not shown" '[[ $s == 200 && $b != *"<b>"* && $b == *">shell</a>"* ]]' "$s $b"
+get "/wiki?as=odin"
+check "133 the site product is in the maintainer tree, and in nobody else" '[[ $b == *">site</a>"* && $b == *"1 document"* ]]' "$b"
+get "/wiki?as=ada"
+check "133 the site product is not in the tree of a member: not its name, a count or a title" '[[ $b != *">site</a>"* && $b != *"acme/site"* && $b != *"runbooks"* ]]' "$b"
+get "/api/wiki?open=shell,shell/docs"
+check "133 the api carries the rows of the tree" '[[ $s == 200 && $b == *"\"rows\":[{\"depth\":\"d0\""* && $b == *"\"label\":\"docs/guide.md\""* ]]' "$b"
 get "/api/wiki/doc?repo=acme/shell&path=README.md"
 check "106 a document: its text, the last author and date, and an edit link to the forge" '[[ $s == 200 && $b == *"# Shell"* && $b == *"\"author\":\"Ada <Lind>\""* && $b == *"\"date\":\"2026-12-05\""* && $b == *"\"edit_url\":\"http://127.0.0.1:$((port + 1))/acme/shell/_edit/main/README.md\""* ]]' "$b"
 check "106 a relative link to another document works; a web address and an anchor are not document links" '[[ ${b#*\"links\":} == *"\"href\":\"/wiki/doc?repo=acme/shell&path=docs/guide.md\""* && ${b#*\"links\":} != *"example.org"* && ${b#*\"links\":} != *"path=\""* ]]' "$b"
@@ -428,6 +445,24 @@ get /api/wiki
 doc_list=$b
 get "/api/wiki/doc?repo=acme/shell&path=README.md"
 check "106 a document deleted on the forge is gone from the list and does not open" '[[ $doc_list != *"\"path\":\"README.md\""* && $s == 404 ]]' "$doc_list | $s"
+
+# ---- the one index of the documents (#133): read once, kept until the default branch moves ----
+printf '{"commit":{"id":"aaaaaaa1"}}' > "$F/acme_shell.branch.json"
+: > "$F/reads.log"
+get /api/wiki
+n=0; while read -r v; do [[ $v == "/api/v1/repos/acme/shell/git/trees/"* ]] && n=$((n + 1)); done < "$F/reads.log"
+first=$n first_b=$b
+printf '{"tree":[{"path":"docs/guide.md","type":"blob"},{"path":"docs/new.md","type":"blob"}],"truncated":false}' > "$F/acme_shell.tree.json"
+: > "$F/reads.log"
+get /api/wiki
+n=0; while read -r v; do [[ $v == "/api/v1/repos/acme/shell/git/trees/"* ]] && n=$((n + 1)); done < "$F/reads.log"
+check "133 the list of documents is read once: while the branch has not moved the tree is not read again" '(( first == 1 && n == 0 )) && [[ $b == "$first_b" && $b != *"new.md"* ]]' "first: $first, again: $n, $b"
+printf '{"commit":{"id":"bbbbbbb2"}}' > "$F/acme_shell.branch.json"
+get /api/wiki
+check "133 when the default branch moves the tree is read again and the new document shows" '[[ $b == *"docs/new.md"* ]]' "$b"
+get "/api/wiki?as=ada"
+check "133 the kept list never widens who sees what: the site stays out for a member" '[[ $b != *"runbooks"* && $b != *"acme/site"* ]]' "$b"
+rm -f "$F/acme_shell.branch.json"
 
 # ---- 6. the search (#127 part 2 of #106): documents, tickets, members and decisions in one index, read from the forge for every search ----
 mkdir -p "$F/acme_shell.files/docs/adr"

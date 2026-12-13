@@ -718,31 +718,128 @@ wc_branch() {
 	WC_BRANCH=${WC_L[l][default_branch]-}
 	[[ $WC_BRANCH =~ ^[A-Za-z0-9._/-]+$ ]] || { WC_ERR="$1: no usable default branch"; return 1; }
 }
-# wc_wiki LOGIN: {"repos":[{product, repo, branch, note, docs:[{path, href}]}]}: every repository of every product the login may see, with the
-# Markdown documents of its default branch. A site product (worked_by maintainer) is left out whole, for anyone but wc_viewer_site: it is
+# wc_docs REPO: the one index of the Markdown documents of REPO's default branch (the wiki's tree and the search read it, #127 and #133): the paths
+# in WC_DOCS, the branch in WC_BRANCH, WC_DOCS_NOTE "the list is cut short" when the forge cut the tree. The list is read once and kept in the folder
+# WC[keep] (a request runs in its own process) until the default branch moves: each request asks the forge for the branch's commit and reads the
+# tree again only when that differs from the kept one. Without keep, or when the forge cannot name the commit, the tree is read every time.
+# Only paths are kept, never who may see them: the caller decides that before it asks. Return 1 (WC_ERR) when the forge cannot be read.
+declare -ga WC_DOCS=()
+declare -g WC_DOCS_NOTE=""
+wc_docs() {
+	local f="" sha="" line k n hit="" cut=""
+	WC_DOCS=() WC_DOCS_NOTE="" WC_BRANCH=""
+	wc_branch "$1" || return 1
+	if [[ -n ${WC[keep]-} ]]; then
+		f=${WC[keep]}/docs.${1//\//_}
+		if wc_read "$1" "branches/$WC_BRANCH"; then sha=${WC_L[l][commit][id]-}; fi
+		[[ $sha =~ ^[0-9a-f]{7,64}$ ]] || sha=""
+		if [[ -n $sha && -r $f ]]; then
+			while IFS= read -r line; do
+				if [[ -z $hit ]]; then [[ $line == "$sha $WC_BRANCH" ]] || break; hit=yes; continue; fi
+				if [[ $line == "~"* ]]; then WC_DOCS_NOTE=${line#"~"}; else WC_DOCS+=("$line"); fi
+			done < "$f"
+			[[ -z $hit ]] || return 0
+			WC_DOCS=() WC_DOCS_NOTE=""
+		fi
+	fi
+	wc_read "$1" "git/trees/$WC_BRANCH?recursive=true&per_page=1000" || return 1
+	[[ ${WC_L[l][truncated]-false} == true ]] && cut="the list is cut short"
+	n=$(json len WC_L .l.tree)
+	for ((k = 0; k < n; k++)); do
+		if [[ ${WC_L[l][tree][$k][type]-} == blob ]] && wc_doc_path "${WC_L[l][tree][$k][path]-}"; then WC_DOCS+=("${WC_L[l][tree][$k][path]}"); fi
+	done
+	WC_DOCS_NOTE=$cut
+	if [[ -n $f && -n $sha ]]; then
+		{ printf '%s %s\n' "$sha" "$WC_BRANCH"; [[ -z $cut ]] || printf '~%s\n' "$cut"; for line in "${WC_DOCS[@]}"; do printf '%s\n' "$line"; done; } > "$f.$$" 2> /dev/null && mv "$f.$$" "$f" || true
+	fi
+}
+# the open places of the tree, from the address (?open=ID,ID): WC_OL in order, WC_OS as a set. An ID is a product ("shell") or a category ("shell/docs";
+# "shell/~" is the documents at the top of the repository); anything else is dropped. Naming a place that is not there (or not allowed) shows nothing.
+declare -ga WC_OL=()
+declare -gA WC_OS=()
+wc_wiki_open() {
+	local x
+	local -a T
+	WC_OL=() WC_OS=() T=()
+	IFS=, read -r -a T <<< "${1-}"
+	for x in "${T[@]}"; do
+		if [[ $x =~ ^[a-z][a-z0-9-]{0,31}(/[A-Za-z0-9._~-]{1,100})?$ ]]; then WC_OL+=("$x"); WC_OS[$x]=1; fi
+	done
+}
+# wc_wiki_toggle ID: the address that opens ID when it is closed, and closes it (with what is under it) when it is open
+wc_wiki_toggle() {
+	local x l="" on=""
+	for x in "${WC_OL[@]}"; do
+		if [[ $x == "$1" ]]; then on=yes; continue; fi
+		[[ $x == "$1"/* ]] && continue
+		l+="${l:+,}$x"
+	done
+	[[ -n $on ]] || l+="${l:+,}$1"
+	printf '/wiki%s' "${l:+?open=$l}"
+}
+# wc_wiki_row DEPTH ID LABEL COUNT HREF NOTE: adds a line of the tree (a place with an ID opens and closes; a document, ID empty, is a link) to WC_ROWS
+declare -g WC_ROWS=""
+wc_wiki_row() {
+	local st="" ex=""
+	if [[ -n $2 ]]; then st=closed ex=false; [[ -n ${WC_OS[$2]-} ]] && { st=open ex=true; }; fi
+	WC_ROWS+="${WC_ROWS:+,}{\"depth\":\"d$1\",\"node\":$(wc_js "${2:+yes}"),\"state\":\"$st\",\"expanded\":\"$ex\",\"label\":$(wc_js "$3"),\"count\":$(wc_js "$4"),\"href\":$(wc_js "$5"),\"note\":$(wc_js "$6")}"
+}
+# wc_docs_n N: "1 document", "5 documents"
+wc_docs_n() { (( $1 == 1 )) && printf '1 document' || printf '%s documents' "$1"; }
+# wc_wiki LOGIN [OPEN]: {"repos":[{product, repo, branch, note, docs:[{path, href}]}], "rows":[..]}: every repository of every product the login may see, with the
+# Markdown documents of its default branch (wc_docs), and the tree of them: the rows to show, each {depth (d0 product, d1 category, d2 document), node
+# ("yes" for a place that opens and closes), state, expanded, label, count, href (a document, or the address that toggles the place), note}.
+# A category is the first folder of a path ("~": documents at the top of the repository), merged across the repositories of a product. OPEN is the
+# ?open= of the address, see wc_wiki_open. A site product (worked_by maintainer) is left out whole, for anyone but wc_viewer_site: it is
 # not listed, not counted, not named, not even in an error. A repository the forge cannot read shows with a note and never fails the page.
 wc_wiki() {
-	local i j k n out="" p r docs note site=""
+	local i j n out="" p r docs note site="" x g pn tc
+	local -a CL
+	local -A CD CC
 	wc_viewer_site "$1" && site=yes
+	wc_wiki_open "${2-}"
+	WC_ROWS=""
+	# a place of a product the login may not see is dropped from the open places, so no link of the tree can carry its name
+	local -A VP
+	local -a KO
+	VP=() KO=()
+	for ((i = 0; i < $(json len WC_O .products); i++)); do
+		[[ ${WC_O[products][$i][worked_by]-engineer} != maintainer || -n $site ]] && VP[${WC_O[products][$i][name]}]=1
+	done
+	for x in "${WC_OL[@]}"; do [[ -n ${VP[${x%%/*}]-} ]] && KO+=("$x"); done
+	WC_OL=("${KO[@]}") WC_OS=()
+	for x in "${WC_OL[@]}"; do WC_OS[$x]=1; done
 	for ((i = 0; i < $(json len WC_O .products); i++)); do
 		[[ ${WC_O[products][$i][worked_by]-engineer} != maintainer || -n $site ]] || continue
-		p=${WC_O[products][$i][name]}
+		p=${WC_O[products][$i][name]} pn="" tc=0 CL=() CD=() CC=()
 		for ((j = 0; j < $(json len WC_O ".products[$i].repos"); j++)); do
 			r=${WC_O[products][$i][repos][$j]} docs="" note=""
-			if wc_branch "$r" && wc_read "$r" "git/trees/$WC_BRANCH?recursive=true&per_page=1000"; then
-				[[ ${WC_L[l][truncated]-false} == true ]] && note="the list is cut short"
-				n=$(json len WC_L .l.tree)
-				for ((k = 0; k < n; k++)); do
-					[[ ${WC_L[l][tree][$k][type]-} == blob ]] && wc_doc_path "${WC_L[l][tree][$k][path]-}" || continue
-					docs+="${docs:+,}{\"path\":$(wc_js "${WC_L[l][tree][$k][path]}"),\"href\":$(wc_js "/wiki/doc?repo=$r&path=${WC_L[l][tree][$k][path]}")}"
+			if wc_docs "$r"; then
+				note=$WC_DOCS_NOTE
+				for x in "${WC_DOCS[@]}"; do
+					docs+="${docs:+,}{\"path\":$(wc_js "$x"),\"href\":$(wc_js "/wiki/doc?repo=$r&path=$x")}"
+					g="~"; [[ $x == */* ]] && g=${x%%/*}
+					[[ -n ${CC[$g]+x} ]] || { CL+=("$g"); CC[$g]=0; CD[$g]=""; }
+					CC[$g]=$(( CC[$g] + 1 )) tc=$((tc + 1))
+					CD[$g]+="$r"$'\t'"$x"$'\n'
 				done
 			else
 				note="unreadable"
 			fi
+			[[ -z $note ]] || pn+="${pn:+; }$r: $note"
 			out+="${out:+,}{\"product\":$(wc_js "$p"),\"repo\":$(wc_js "$r"),\"branch\":$(wc_js "${WC_BRANCH-}"),\"note\":$(wc_js "$note"),\"docs\":[$docs]}"
 		done
+		wc_wiki_row 0 "$p" "$p" "$(wc_docs_n "$tc")" "$(wc_wiki_toggle "$p")" "$pn"
+		[[ -n ${WC_OS[$p]-} ]] || continue
+		for g in "${CL[@]}"; do
+			wc_wiki_row 1 "$p/$g" "${g/"~"/top level}" "$(wc_docs_n "${CC[$g]}")" "$(wc_wiki_toggle "$p/$g")" ""
+			[[ -n ${WC_OS[$p/$g]-} ]] || continue
+			while IFS=$'\t' read -r r x; do
+				[[ -n $x ]] && wc_wiki_row 2 "" "$x" "" "/wiki/doc?repo=$r&path=$x" ""
+			done <<< "${CD[$g]}"
+		done
 	done
-	printf '{"repos":[%s]}' "$out"
+	printf '{"repos":[%s],"rows":[%s]}' "$out" "$WC_ROWS"
 }
 # wc_resolve DIR TARGET: the repository path of a relative link TARGET found in a document of directory DIR, in WC_RES; return 1 when it is not a
 # link to a Markdown document of the same repository (another site, an anchor, a path above the root, a file of another kind)
@@ -847,20 +944,13 @@ wc_search_repo() {
 	local -a DP
 	local -A TT
 	DP=()
-	if wc_branch "$r"; then
+	if wc_docs "$r"; then
 		br=$WC_BRANCH
-		if wc_read "$r" "git/trees/$br?recursive=true&per_page=1000"; then
-			n=$(json len WC_L .l.tree)
-			for ((k = 0; k < n && ${#DP[@]} < WC_SEARCH_DOCS; k++)); do
-				if [[ ${WC_L[l][tree][$k][type]-} == blob ]] && wc_doc_path "${WC_L[l][tree][$k][path]-}"; then DP+=("${WC_L[l][tree][$k][path]}"); fi
-			done
-			for x in "${DP[@]}"; do
-				(( WC_SEARCH_N < WC_SEARCH_MAX )) || break
-				if wc_fetch "$r" "raw/$x?ref=$br"; then wc_hit document "$x" "$p · $r" "/wiki/doc?repo=$r&path=$x" "${WC_R[body]}"; fi
-			done
-		else
-			WC_SEARCH_ERR+="${WC_SEARCH_ERR:+,}$(wc_js "$WC_ERR")"
-		fi
+		DP=("${WC_DOCS[@]:0:$WC_SEARCH_DOCS}")
+		for x in "${DP[@]}"; do
+			(( WC_SEARCH_N < WC_SEARCH_MAX )) || break
+			if wc_fetch "$r" "raw/$x?ref=$br"; then wc_hit document "$x" "$p · $r" "/wiki/doc?repo=$r&path=$x" "${WC_R[body]}"; fi
+		done
 	else
 		WC_SEARCH_ERR+="${WC_SEARCH_ERR:+,}$(wc_js "$WC_ERR")"
 	fi

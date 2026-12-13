@@ -31,11 +31,12 @@ answer() {
 		b='[]' n=200; [[ -e $f ]] && b=$(< "$f")
 		[[ $b == BROKEN ]] && { b='{}' n=500; }
 	elif [[ $p =~ ^/api/v1/repos/([^/]+)/([^/]+)(/.*)?$ ]]; then
-		# the wiki's reads: ORG_REPO.repo.json (the repository), .tree.json (its tree), .files/PATH (a document; 404 when there is none) and
+		# the wiki's reads: ORG_REPO.repo.json (the repository), .branch.json (its default branch, with the commit; 404 when there is none), .tree.json (its tree), .files/PATH (a document; 404 when there is none) and
 		# .files/PATH.commits.json (the commits that touched it; [] when there is none) and .comments.json (the repository's issue comments)
 		f=$ST/${BASH_REMATCH[1]}_${BASH_REMATCH[2]} rest=${BASH_REMATCH[3]}
 		b='{}' n=404
 		if [[ -z $rest ]]; then [[ -e $f.repo.json ]] && { b=$(< "$f.repo.json"); n=200; }
+		elif [[ $rest == /branches/* ]]; then [[ -e $f.branch.json ]] && { b=$(< "$f.branch.json"); n=200; }
 		elif [[ $rest == /git/trees/* ]]; then [[ -e $f.tree.json ]] && { b=$(< "$f.tree.json"); n=200; }
 		elif [[ $rest == /raw/* ]]; then rest=${rest#/raw/}; [[ -e $f.files/$rest ]] && { b=$(< "$f.files/$rest"); n=200; }
 		elif [[ $rest == /issues/comments ]]; then

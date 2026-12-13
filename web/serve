@@ -128,8 +128,8 @@ api_queue() { loaded || return 0; o=$(wc_queue) || { webserve error 502 "$WC_ERR
 
 # the wiki: who is looking decides whether the site's own documents show (wc_viewer_site); the test mode has no login, so ?as=LOGIN stands in for it
 who() { if (( test )); then printf '%s' "${WS["query"]["as"]-}"; else printf '%s' "${WS["user"]-}"; fi; }
-page_wiki() { loaded || return 0; show wiki "$(wc_wiki "$(who)")"; }
-api_wiki() { loaded || return 0; api "$(wc_wiki "$(who)")"; }
+page_wiki() { loaded || return 0; show wiki "$(wc_wiki "$(who)" "${WS["query"]["open"]-}")"; }
+api_wiki() { loaded || return 0; api "$(wc_wiki "$(who)" "${WS["query"]["open"]-}")"; }
 # a document: 404 for no such document (or no right to it), 502 when the forge cannot be read
 page_doc() {
 	local rc=0
