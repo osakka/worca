@@ -95,6 +95,11 @@ if [[ $rc == 0 && $out != *"warning"* ]]; then ok "192 a prohibition counts in a
 printf '%s\n' 'Do not use `search`, then use `ticket_open`.' > "$T/roles79/engineer.md"
 out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex79.json" 2>&1); rc=$?
 if [[ $rc == 0 && $out == *"warning: "*"tells it to use ticket_open"* ]]; then ok "184 a tool named after a prohibition does not excuse a later instruction"; else bad "184 handbook instruction after prohibition" "rc=$rc $out"; fi
+# #202: a warning does not hide a real refusal in the same file: the refusal is printed, the exit is 1 and there is no ok line
+printf '%s\n' 'Open a ticket with `ticket_open`.' > "$T/roles79/engineer.md"
+printf '%s\n' "$(with '{ "name": "qa", "may": ["ticket_read"' '{ "name": "qa", "may": ["land_anything"')" > "$T/ex202.json"
+out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex202.json" 2>&1); rc=$?
+if [[ $rc == 1 && $out == *"warning: role engineer: "*"tells it to use ticket_open"* && $out == *"role qa: may names 'land_anything'"* && $out != *"ok: "* ]]; then ok "202 a warning and a real refusal in one file: both are printed, the file is refused"; else bad "202 warning with refusal" "rc=$rc $out"; fi
 rm -f "$T/roles79/engineer.md"
 # this repository's own handbooks pass with the example
 run "$ex"

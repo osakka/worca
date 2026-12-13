@@ -1,5 +1,6 @@
 #!/usr/bin/hibr
 # org/check: checks an organisation file before anything is made from it. Prints one line per problem; exit 0 only when there are none.
+# It also prints a line "warning: TEXT" for a finding that does not refuse the file; warnings never change the exit code.
 # The file is the only place a product, role or member is defined (docs/design.md), so a mistake here is a mistake everywhere: every
 # rule below has a failing example in org/tests/run.
 #   top level   owner, products, roles, members, and engines (optional: a file without it passes; see "Two steps" in docs/design.md)
