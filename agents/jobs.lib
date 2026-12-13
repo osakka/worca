@@ -243,6 +243,9 @@ jb_works_on() {
 # QA's approval then only says the change is ready for the owner, and agent:approved counts only when the owner set it
 # (unset means the owner lands: only an explicit false lets QA's approval land)
 jb_owner_lands() { [[ ${JB_CFG["projects"][$1]["owner_lands"]-true} != false ]]; }
+# what the dispatcher says on a ticket that QA approved on a project where only the owner lands (site-tools review:approve writes it; the dispatcher
+# reads it back to know the ticket waits only for that, and lands it once the project no longer needs the owner)
+JB_WAITS_LAND="QA approved this change. Landing on this repository publishes or deploys it, so it waits for the owner: set agent:approved to land it."
 # whether HANDLE's role may call TOOL
 jb_may() {
 	local h=$1 tool=$2 i

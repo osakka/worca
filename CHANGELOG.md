@@ -4,6 +4,7 @@ Newest first. One entry per meaningful change, with the ticket.
 
 ## 2026-12-13
 
+- #242: a ticket labelled `agent:owner` only because "QA approved, it waits for the owner to land" is landed on the next dispatcher pass once its project no longer needs the owner (`owner_lands` false, e.g. the product changed to `lands: qa`): it is set `agent:approved` and landed as a fresh QA approval is (`land_approved`, now shared with the `agent:approved` branch). It is told apart by its last comment, the dispatcher's own text, now kept once as `JB_WAITS_LAND` in `agents/jobs.lib`; a ticket with `needs:owner`, or waiting for any other reason, is left to `owner_step`. Test: agents case 242.
 - #241: fix for #231: the runtime requirement in the worca recipes is `package "hibr-mcpc"` (the package that ships `lib/mcpc.hibr`), not `"mcp"`, which has no recipe, so no release from 0.2.128 on could be installed. Changed in `worca@0.2.127` to `0.2.134`. The dispatcher writes the next recipe from the newest one (`agents/dispatch`), so the line has no other source. Item 2 (the release gate refusing unknown runtime packages) is #238.
 
 - #243: follow-up to #233 (items 1 and 2). The release derivation is tested on a fixture recipe folder with a known newest recipe (`web/tests/frame-release`, web case 243), not on the folder the page reads. The full release rule is only in `docs/design.md`; the #233 entry links to it. The footer check of case 233 is unchanged. Items 3 and 4 are not part of this change.

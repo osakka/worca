@@ -419,6 +419,21 @@ last_is_stale() {
 	done
 	return 1
 }
+# waits_only_to_land REPO NUM: the last comment is the dispatcher's own "QA approved, it waits for the owner to land" (JB_WAITS_LAND), so nothing else
+# (a capped review, an owner_yes ask, a question) holds the ticket
+waits_only_to_land() {
+	local n
+	jb_api GET "/repos/$1/issues/$2/comments?limit=100"
+	json parse LS "$JB_RB"
+	n := json len LS .
+	(( n > 0 )) && [[ ${LS[$((n - 1))]["user"]["login"]-} == "$worker" && ${LS[$((n - 1))]["body"]-} == "$JB_WAITS_LAND" ]]
+}
+# land_approved REPO NUM TITLE: an approved ticket lands when it has a finished patch; unfinished work (CUNF) is never landed and never reviewed
+land_approved() {
+	scan_comments "$1" "$2"
+	[[ -n $CPATCH && $CUNF == 0 ]] && land "$1" "$2" "$3"
+	return 0
+}
 scan_comments() {
 	local repo=$1 num=$2 n i cb login
 	jb_api GET "/repos/$repo/issues/$num/comments?limit=100"
@@ -1708,6 +1723,15 @@ pass() {
 			(( num > top )) && top=$num
 			seen "$proj" "$repo" "$num" "$lbls"
 			act=$ACT   # set by board_note (board_state), the one list of labels
+			# agent:owner without needs:owner has no act (the owner has no word to wait for), so it is looked at here: QA approved it while the owner had to land
+			# (its last comment says so, set by the dispatcher itself), and the project no longer needs the owner: it is approved and lands as a fresh QA approval does
+			if [[ -z $act && $lbls == *" agent:owner "* && $lbls != *" needs:owner "* ]] && ! jb_owner_lands "$proj" && [[ -z ${JB_BUSY["$proj.$num"]-} ]] && waits_only_to_land "$repo" "$num"; then
+				if [[ $live == 0 ]]; then echo "  $proj #$num \"$title\": the project no longer needs the owner to land -> WOULD approve"; continue; fi
+				echo "  $proj #$num: the project no longer needs the owner to land: approved"
+				jb_setlabel "$repo" "$num" agent:owner agent:approved
+				land_approved "$repo" "$num" "$title"
+				continue
+			fi
 			[[ -n $act ]] || continue
 			who=$(setter "$repo" "$num" "$act")
 			if [[ $act == "${JB_CFG["ready_label"]}" ]]; then
@@ -1724,7 +1748,7 @@ pass() {
 			if [[ $live == 0 ]]; then echo "  $proj #$num \"$title\": $act -> WOULD act"; continue; fi
 			case $act in
 				# unfinished work (CUNF) is never landed and never reviewed
-				agent:approved) scan_comments "$repo" "$num"; [[ -n $CPATCH && $CUNF == 0 ]] && land "$repo" "$num" "$title" ;;
+				agent:approved) land_approved "$repo" "$num" "$title" ;;
 				agent:owner) owner_step "$proj" "$repo" "$num" "$title" ;;
 				agent:review) scan_comments "$repo" "$num"; [[ $CUNF == 0 ]] || { echo "  $proj #$num: the last patch is unfinished work: not reviewed"; continue; }; jb_project_busy "$proj" && continue; queue_job review "$proj" "$repo" "$num" "$title" "$(spec "$body")" "" "" "$CPATCH" "$CROUNDS" ;;
 				agent:changes) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:changes agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;

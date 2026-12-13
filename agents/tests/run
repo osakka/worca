@@ -925,6 +925,28 @@ check "28 the owner's agent:approved lands it" '[[ $(state 28) == closed && $(co
 copy "$T/projects.keep" "$T/projects.json"
 
 fi # sect 28
+if sect 242; then
+# ---- 242. a ticket that waits for the owner only to land is landed on the pass after its project stops needing the owner ----
+copy "$T/projects.json" "$T/projects.keep"
+v=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":true'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+issue 242 '[[change]]' agent:ready owner
+round
+check "242 QA approved while the owner lands: the ticket waits for the owner" 'has_label 242 agent:owner && [[ $(state 242) == open ]]'
+dispatch
+check "242 it keeps waiting while the project needs the owner" 'has_label 242 agent:owner && [[ $(state 242) == open ]]'
+copy "$T/projects.keep" "$T/projects.json"
+dispatch
+d242=""; while IFS= read -r l242; do [[ $l242 == *"#242"* ]] && d242+="$l242"$'\n'; done < "$T/dispatch.log"
+check "242 the product now lands on QA: the ticket is landed on the next pass" '[[ $(state 242) == closed && $(comments 242) == *"Landed on main"* ]]' "$d242"
+# a ticket that waits for the owner for another reason (needs:owner), with the same last comment: never landed here
+issue 2421 'ask' agent:owner owner
+printf '{"number":2421,"title":"case 2421","body":"ask","state":"open","labels":[{"name":"agent:owner"},{"name":"needs:owner"}]}' > "$T/forge/issue-2421.json"
+printf '[{"id":7421,"body":"QA approved this change. Landing on this repository publishes or deploys it, so it waits for the owner: set agent:approved to land it.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-2421.json"
+dispatch
+check "242 a ticket marked needs:owner is not landed when the project stops needing the owner" 'has_label 2421 agent:owner && [[ $(state 2421) == open ]]'
+
+fi # sect 242
 if sect 29; then
 # ---- 29. a project that does not say who lands: the owner does ----
 v=$(< "$T/projects.json") f=',"owner_lands":false' r=''

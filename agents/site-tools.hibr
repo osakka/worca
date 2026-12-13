@@ -1051,7 +1051,7 @@ The text is in the change posted on this ticket: $SITE_FORGE/$repo/issues/$num
 To say yes, write \`${JB_CFG["projects"][$proj]["product"]-$proj}#$num go\` in chat or on this ticket. To ask for a change, write what to change: it goes back to the engineer."
 			elif jb_owner_lands "$proj"; then
 				jb_setlabel "$repo" "$num" agent:review agent:owner
-				jb_comment "$repo" "$num" "QA approved this change. Landing on this repository publishes or deploys it, so it waits for the owner: set agent:approved to land it."
+				jb_comment "$repo" "$num" "$JB_WAITS_LAND"
 			else jb_setlabel "$repo" "$num" agent:review agent:approved; fi ;;
 		review:changes)
 			st_say "$repo" "$num" "<!-- agent-review -->
