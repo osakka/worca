@@ -436,6 +436,16 @@ up "http://127.0.0.1:$((port + 6))/static/worca.css" || echo "second web did not
 R=(); R := fetch get "http://127.0.0.1:$((port + 6))/api/org" -t 10 2> /dev/null
 check "80 4 a web page that never had the organisation says so (503), it does not guess" '[[ ${R[status]-0} == 503 && ${R[body]-} == *"no organisation file yet"* ]]' "${R[status]-0} ${R[body]-}"
 
+# ---- the open tickets are read on every page (worca#137) ----
+v="" i=0
+for ((i = 1; i <= 50; i++)); do v+="${v:+,}{\"number\":$((100 + i)),\"title\":\"plain\",\"state\":\"open\",\"labels\":[]}"; done
+printf '[%s]' "$v" > "$T/forge/acme_shell.open.json"
+printf '[{"number":99,"title":"old but labelled","state":"open","labels":[{"name":"agent:ready"}]}]' > "$T/forge/acme_shell.open.page2.json"
+get /api/queue
+check "137 the queue reads page 2 of the open tickets when page 1 is full: an old labelled ticket shows" '[[ $s == 200 && $b == *"\"number\":99,"* ]]' "$s $b"
+printf '[]' > "$T/forge/acme_shell.open.page2.json"
+get /api/queue
+check "137 with exactly 50 open tickets the queue stops after the empty page 2" '[[ $s == 200 && $b != *"\"number\":99,"* ]]' "$s $b"
 stop
 echo "$passes passed, $fails failed (files in $T)"
 (( fails == 0 ))

@@ -294,7 +294,8 @@ jb_api() {
 # so no order is relied on). With labels, only tickets with any of them; with -u, only those opened by LOGIN. Callers that need every ticket give neither.
 # The forge's labels= filter keeps only tickets that carry ALL the labels given, so each label is asked for on its own and the answers are merged, each
 # ticket once (worca#110 asked for all at once, and the pass then saw no ticket at all).
-# With -1 only the first page is read, and JB_MORE=1 says there are more (the pass reads one page when the backlog is short).
+# With -1 only the first page is read, and JB_MORE=1 says there are more (the pass reads one page when the backlog is short; a full first page costs one
+# more request, for page 2, to tell exactly 50 tickets from a longer backlog).
 # Like jb_api: the status is in JB_RS (not 200 on a failed page). At JB_PAGES_MAX pages it stops: JB_CUT=1, said in the log (stderr), as the metric
 # worca_tickets_cut, and in JB_CUT_TEXT for the member.
 declare -g JB_CUT=0 JB_CUT_TEXT="" JB_PAGES_MAX=40 JB_MORE=0
@@ -327,7 +328,15 @@ jb_issues() {
 			done
 		fi
 		(( n < 50 )) && break
-		if (( first )); then JB_MORE=1; break; fi
+		if (( first )); then
+			# a full first page: ask for page 2 only now, so exactly 50 tickets are not taken for a long backlog
+			jb_api GET "/repos/$repo/issues?$q&page=2"
+			[[ $JB_RS == 200 ]] || return 0
+			JB_PG=(); json parse JB_PG "$JB_RB"
+			n := json len JB_PG .
+			(( n )) && JB_MORE=1
+			break
+		fi
 		pg=$((pg + 1))
 		if (( pg > JB_PAGES_MAX )); then
 			JB_CUT=1

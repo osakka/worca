@@ -262,7 +262,23 @@ wc_queue() {
 
 # wc_issues REPO STATE LIMIT [SORT]: the one forge read of REPO's issues of STATE (open, closed, all), at most LIMIT, parsed into WC_L as
 # {"l":[..]}; the queue, the projects page and the board all read through it (open, 50: the same read for the first two). Return 1 with WC_ERR ("REPO: why") when the forge cannot be read; the caller decides what that costs.
-wc_issues() { wc_read "$1" "issues?state=$2&type=issues&limit=$3${4:+&sort=$4}"; }
+# The open tickets are read on every page (a page is 50; page 2 is asked for only when page 1 is full, at most WC_PAGES_MAX pages), so a long backlog
+# does not hide the labelled tickets: the queue and the projects page count them as the dispatcher does (worca#137).
+declare -g WC_PAGES_MAX=40
+wc_issues() {
+	local q="issues?state=$2&type=issues&limit=$3${4:+&sort=$4}" pg=1 b all=""
+	[[ $2 == open ]] || { wc_read "$1" "$q"; return; }
+	while :; do
+		# page 1 is asked for without a page, as the forge answers it by default
+		if (( pg == 1 )); then wc_fetch "$1" "$q" || return 1; else wc_fetch "$1" "$q&page=$pg" || return 1; fi
+		WC_L=(); json parse WC_L "{\"l\":${WC_R[body]}}" 2> /dev/null || { WC_ERR="$1: not JSON"; return 1; }
+		b=${WC_R[body]#*\[}; b=${b%\]*}
+		[[ -z ${b//[[:space:]]/} ]] || all+="${all:+,}$b"
+		(( $(json len WC_L .l) >= $3 && pg < WC_PAGES_MAX )) || break
+		pg=$((pg + 1))
+	done
+	WC_L=(); json parse WC_L "{\"l\":[$all]}" 2> /dev/null || { WC_ERR="$1: not JSON"; return 1; }
+}
 # wc_read REPO QUERY: the one forge read of REPO's QUERY (a path under the repository), parsed into WC_L as {"l":[..]}; return 1 with WC_ERR as wc_issues does
 wc_read() {
 	wc_fetch "$1" "$2" || return 1

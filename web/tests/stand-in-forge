@@ -19,7 +19,11 @@ answer() {
 	elif [[ $p == /api/v1/repos/*/*/issues ]]; then
 		f=${p#/api/v1/repos/}; f=${f%/issues}; f=$ST/${f/\//_}
 		# ORG_REPO.STATE.json answers a read for that state, as the forge filters by state; otherwise ORG_REPO.json
-		b='[]' n=200; if [[ -n $st && -e $f.$st.json ]]; then b=$(< "$f.$st.json"); elif [[ -e $f.json ]]; then b=$(< "$f.json"); fi
+		# page=N (N over 1) answers ORG_REPO.STATE.pageN.json, [] when there is none
+		b='[]' n=200
+		if [[ "&$q&" =~ \&page=([2-9]|[1-9][0-9]+)\& ]]; then
+			[[ -e $f.$st.page${BASH_REMATCH[1]}.json ]] && b=$(< "$f.$st.page${BASH_REMATCH[1]}.json")
+		elif [[ -n $st && -e $f.$st.json ]]; then b=$(< "$f.$st.json"); elif [[ -e $f.json ]]; then b=$(< "$f.json"); fi
 		[[ $b == BROKEN ]] && { b='{}' n=500; }
 	elif [[ $p == /api/v1/repos/*/*/milestones ]]; then
 		# ORG_REPO.milestones.json answers the milestone list, [] when there is none
