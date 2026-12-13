@@ -114,6 +114,7 @@ get /static/refresh.js
 check "132 the shared script is public and takes its interval from the page" '[[ $s == 200 && $b == *"data-refresh"* ]]' "$s"
 check "132 the script says when the portal cannot be reached and keeps the last good view" '[[ $b == *"Cannot reach the portal"* && $b == *"Last updated"* && $b == *"r.ok"* ]]' "$b"
 check "152 the script keeps and restores the board scroll and the focus when it redraws a region" '[[ $b == *"scrollLeft"* && $b == *"activeElement"* && $b == *".focus("* ]]' "$b"
+check "155 the script finds a focused element again by one key helper, also without id or href, and keeps vertical scroll of every region" '[[ $b == *"function keyOf("* && $b == *"getElementsByTagName(e.tagName)"* && $b == *"scrollTop"* && $b != *"keyOf(el, a) ||"* ]]' "$b"
 check "152 the script waits longer after repeated failures and starts again after a good ask" '[[ $b == *"fails++"* && $b == *"fails = 0"* && $b == *"setTimeout(tick, wait())"* ]]' "$b"
 check "152 the config comment says refresh 0 turns off all auto-refresh" '[[ $(< "$here/core.lib") == *"0 turns off all auto-refresh"* ]]'
 get /queue

@@ -22,18 +22,25 @@
 			return r.text();
 		});
 	}
-	// a changed region is replaced, then the board's scroll and the focused link or field are put back
+	// how an element is found again after a redraw: its id, else its link target, else its tag and place among the same tags
+	function keyOf(el, e) {
+		if (e.id) return "#" + e.id;
+		if (e.getAttribute("href")) return e.getAttribute("href");
+		return e.tagName + "@" + Array.prototype.indexOf.call(el.getElementsByTagName(e.tagName), e);
+	}
+	// a changed region is replaced, then the scroll of everything inside it and the focused element are put back
 	function swap(el, html) {
-		var boards = el.querySelectorAll(".board"), left = [], a = document.activeElement, key = null, i;
-		for (i = 0; i < boards.length; i++) left.push(boards[i].scrollLeft);
-		if (a && a !== document.body && el.contains(a)) key = a.id ? "#" + a.id : a.getAttribute("href");
+		var all = el.getElementsByTagName("*"), pos = [], a = document.activeElement, key = null, i;
+		for (i = 0; i < all.length; i++) if (all[i].scrollLeft || all[i].scrollTop) pos.push([i, all[i].scrollLeft, all[i].scrollTop]);
+		if (a && a !== document.body && el.contains(a)) key = keyOf(el, a);
 		el.innerHTML = html;
-		boards = el.querySelectorAll(".board");
-		for (i = 0; i < boards.length && i < left.length; i++) boards[i].scrollLeft = left[i];
+		all = el.getElementsByTagName("*");
+		for (i = 0; i < pos.length; i++) {
+			if (all[pos[i][0]]) { all[pos[i][0]].scrollLeft = pos[i][1]; all[pos[i][0]].scrollTop = pos[i][2]; }
+		}
 		if (key) {
-			var all = el.querySelectorAll("a[href],button,input,select,textarea,[id]");
 			for (i = 0; i < all.length; i++) {
-				if ((key.charAt(0) === "#" ? "#" + all[i].id : all[i].getAttribute("href")) === key) { all[i].focus({ preventScroll: true }); break; }
+				if (keyOf(el, all[i]) === key) { all[i].focus({ preventScroll: true }); break; }
 			}
 		}
 	}
