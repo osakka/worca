@@ -96,6 +96,16 @@ handle() {
 			printf '!%s %s\n' "$a" "$body" >> "$ST/by-room"
 			printf '!%s:chat.test\t@%s:chat.test\t$ev%s\t%s\n' "$a" "$user" "$n" "$body" >> "$ST/events.tsv"
 			reply "200 OK" "{\"event_id\":\"\$ev$n\"}" ;;
+		"GET /joined_rooms")
+			# the rooms the user is in: the ones whose $ST/people-rN lists it (chat's own answer is {"joined_rooms":[ids]})
+			local jr="" pf pl
+			for pf in "$ST"/people-r*; do
+				[[ -s $pf ]] || continue
+				while IFS= read -r pl; do
+					[[ $pl == "@$user:chat.test" ]] && { jr+="${jr:+,}\"!r${pf##*/people-r}:chat.test\""; break; }
+				done < "$pf"
+			done
+			reply "200 OK" "{\"joined_rooms\":[$jr]}" ;;
 		"GET /sync")
 			# a sync made as a user (application service): its pending invites, one line "ROOM SENDER" each in $ST/invites-USER
 			local ir is out="" ev=""

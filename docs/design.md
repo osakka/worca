@@ -489,6 +489,20 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   - *A near miss is not a change:* on a ticket that waits for the owner's yes (`owner_step`), a plain `go` or `yes` as the whole comment is the yes (with more words after it, it is a change). A line that is clearly a yes but not in form
     (`worca 135 go`, `worca#135 yes`) is answered once on the ticket with "Did you mean `NAME#N go`?" and the ticket keeps waiting for the next word. Any other word of the owner
     still goes back to the engineer as a change.
+- **Passing the owner's words to another member (#96):** "tell odin this, it's not ok" is done by the same chat job and the one chat path; no second path. (The "this" that went
+  unlinked in #96's first case is the room text of "One Claude session per member and room", #89 and #90: the last messages before the owner's, which the job holds.)
+  - *The tool* `tell_member(to, lines)` (`agents/site-tools.hibr`; a role holds it in its `may`; a chat job only; the runner gives it to a job that was not itself passed on). It takes no
+    text, like `owner_word`: what is passed is the job's own message (the owner's words, as the receiver filed them), the last `lines` (default 6, at most 30) messages of the room text
+    the job holds (`history`), and the name of the member who passes. It leaves one file in `$SITE_JOBS/chat-pass`. A name that is no member (or the caller's own) is refused with
+    "ask the owner, in one question, who is meant", and nothing is written. The member then says in one line what it passed on and to whom (the chat rules say so).
+  - *The step* `pass_step` (`agents/dispatch`, in the chat loop after `talk`): finds the owner's direct room with that member (`direct_room_of`: the rooms the member is in, asked of chat as the member
+    through the application service, `GET /joined_rooms`, each judged by `mx_direct`, the one rule for a direct room) and writes one `chat-in` file there, with `jb_chat_in`, the same
+    writer as the receiver's, with `passed_by` set. The text starts "PASSED ON BY NAME", then the owner's words, then the talk they refer to (marked as data). `talk` takes it as a job of
+    its own (never batched with the owner's own messages), `queue_chat` puts `passed_by` in the job, and the receiving member answers the owner in its own direct chat, as for any message of the owner's.
+    With no direct room the first member says so in the room it was asked in; when chat cannot be asked the file waits and is tried again.
+  - *Only the owner starts it:* the tool exists only in a chat job, and only the owner's message starts one (see "Owner only"). The same words in a room, a ticket or a file start nothing.
+  - *Never an approval:* a job with `passed_by` has no way to record a word: `owner_word` refuses it (its check is on the job, not on the text).
+  - *One hop:* a job with `passed_by` is not given `tell_member` by the runner, and the tool refuses it too. The mark follows the message through a retry (`jb_reply`, `send_replies`).
 - **Bounds:** the request, the facts and the reply are cut to a fixed size; of the room, the name to 100 characters, the topic to 300, 20 people, and 30 messages of 300 characters each, so the room cannot push the tickets out of the facts.
 - **No reading of chat:** the dispatcher has no sync loop and handles no invite event; a member joins a room only when it first has to speak there (see "From its own account"). It reads a
   room's state and recent messages only as the member, to give a job the facts.

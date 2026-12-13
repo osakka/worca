@@ -1804,7 +1804,7 @@ mv "$(qfile 380)" "$T/aside-380.json"
 done_with 380
 : > "$T/calls.log"; : > "$T/prompts.log"
 runner work
-check "38 the chat job runs with the ticket tools and its member key, on the owner's words and the facts" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__search mcp__site-tools__document_read | "*"\"site-tools\""*"\"Authorization\":\"Bearer "* && $(< "$T/calls.log") != *platform_call* && $(< "$T/calls.log") != *" Read"* && $(< "$T/calls.log") != *" Write"* && $(< "$T/calls.log") != *" Bash"* &&$(< "$T/prompts.log") == *"what is in the queue?"* && $(< "$T/prompts.log") == *"BEGIN WHAT WORCA SEES"* ]]' "$(< "$T/calls.log")"
+check "38 the chat job runs with the ticket tools and its member key, on the owner's words and the facts" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__tell_member mcp__site-tools__search mcp__site-tools__document_read | "*"\"site-tools\""*"\"Authorization\":\"Bearer "* && $(< "$T/calls.log") != *platform_call* && $(< "$T/calls.log") != *" Read"* && $(< "$T/calls.log") != *" Write"* && $(< "$T/calls.log") != *" Bash"* &&$(< "$T/prompts.log") == *"what is in the queue?"* && $(< "$T/prompts.log") == *"BEGIN WHAT WORCA SEES"* ]]' "$(< "$T/calls.log")"
 check "87 the job names the repos of the room for the tickets it may read" '[[ ${I["read_repos"]-} == "o/r" ]]' "${I["read_repos"]-}"
 dispatch
 check "38 the answer is in the room, in the thread of the owner's message, and it is right" 'contains "$T/mx/by-room" "\"body\":\"Message: what is in the queue?. In the queue: " && contains "$T/mx/by-room" "waiting: work job on sandbox#380 for ada" && contains "$T/mx/by-room" "\"event_id\":\"\$m1\"" && [[ $(cjobs) == 0 ]] && ! nonempty "$T/jobs/replies"' "$(< "$T/mx/by-room")"
@@ -1964,7 +1964,7 @@ check "45 the owner asking leif makes one chat job for leif with the owner's wor
 : > "$T/calls.log"; : > "$T/prompts.log"
 runner work
 dispatch
-check "45 the job had the ticket tools and a key, and its prompt says: quote the owner, no label, say the result with the link, or say it failed" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__search mcp__site-tools__document_read | "*"\"Authorization\":\"Bearer "* && $(< "$T/system.log") == *"WHEN THE OWNER ASKS YOU TO DO SOMETHING ON THE TICKETS"*"Quote the owner"*"Never set a label"*"with the link the tool gave"*"say plainly that it failed"* && $(< "$T/prompts.log") == *"propose as a comment in #7"* ]]' "$(< "$T/calls.log")"
+check "45 the job had the ticket tools and a key, and its prompt says: quote the owner, no label, say the result with the link, or say it failed" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__tell_member mcp__site-tools__search mcp__site-tools__document_read | "*"\"Authorization\":\"Bearer "* && $(< "$T/system.log") == *"WHEN THE OWNER ASKS YOU TO DO SOMETHING ON THE TICKETS"*"Quote the owner"*"Never set a label"*"with the link the tool gave"*"say plainly that it failed"* && $(< "$T/prompts.log") == *"propose as a comment in #7"* ]]' "$(< "$T/calls.log")"
 ks=""; for f in "$T"/tokens/member.leif~*; do [[ -e $f ]] && ks=$f; done
 sy=$(< "$T/system.log") lk=${sy#*"LOOK IT UP FIRST"}
 check "45 a question that needs no lookup forces none: the prompt says answer at once and call nothing, the look-up rule is one paragraph, and the job is only given tools" '[[ $sy == *"LOOK IT UP FIRST"* && $sy == *"When the answer needs nothing looked up, answer at once and call nothing"* && $lk != *"LOOK IT UP FIRST"* && $(< "$T/calls.log") != *"tool_choice"* && $(< "$T/calls.log") != *"required"* ]]' "$sy"
@@ -2477,6 +2477,60 @@ backdate
 dispatch
 check "63 a lost chat job is told in the room in plain words, and its message is back in chat-in" 'contains "$T/mx/by-room" "I took too long and stopped; I will try again shortly." && ! contains "$T/mx/by-room" "Ask again" && [[ $(cjobs) == 0 && $(cin) == 1 ]] && json parse I < "$(cin_file mira)" && [[ ${I["message"]} == "this one is lost" ]]' "$(< "$T/dispatch.log")"
 rm -f "$T"/jobs/chat-in/*.json
+# ---- 96. tell_member (#96): the owner's own message, and what it refers to, passed to another member through the one chat path; once only, never an approval ----
+copy "$T/table.json" "$T/table.keep96"
+v=$(< "$T/table.json")
+f='"may":[' r='"may":["tell_member","owner_word",'
+printf '%s\n' "${v//"$f"/"$r"}" > "$T/table.json"
+people 96a $O @mira:chat.test
+people 96b $O @odin:chat.test
+R96A='!r96a:chat.test' R96B='!r96b:chat.test'
+w96="tell odin this, it's not ok"
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json "$T"/jobs/chat-pass/*.json
+# the exchange, then the owner's words in the direct chat with mira: her job holds both
+chat_says "$R96A" @eve:chat.test '$e96' "the disk of the build box is at 99 percent"
+chat_says "$R96A" @owner:chat.test '$o96' "$w96"
+dispatch
+json parse I < "$(cfile)"
+hist96=${I["history"]-}
+check "96 the owner's words in the direct chat with mira start her job, and the job holds the exchange before them" '[[ $(cjobs) == 1 && ${I["member"]} == mira && ${I["message"]} == "$w96" && $hist96 == *"the disk of the build box is at 99 percent"* ]]' "$(< "$T/dispatch.log")"
+mv "$(cfile)" "$T/jobs/taken/1700000000.chat.96@1700000001.json"
+mkey "mira~1700000000.chat.96"
+call19 tell_member '{"to":"Odin"}'
+cp96=("$T"/jobs/chat-pass/*.json)
+[[ -e ${cp96[0]} ]] && json parse I < "${cp96[0]}"
+check "96 mira passes it to odin: one file holds the owner's words, the exchange and who passed it" '[[ $MCPC_ISERR == false && $t == *"passed to odin"* && ${#cp96[@]} == 1 && ${I["from"]} == mira && ${I["to"]} == odin && ${I["message"]} == "$w96" && ${I["context"]} == *"the disk of the build box is at 99 percent"* ]]' "$t ${cp96[*]}"
+rm -f "$T/jobs/taken/1700000000.chat.96@1700000001.json" "$T/tokens/member.mira~1700000000.chat.96"
+dispatch
+json parse I < "$(cfile)"
+check "96 odin gets a job in its own direct chat with the owner: the owner's words, the exchange, who passed it on" '[[ $(cjobs) == 1 && ${I["member"]} == odin && ${I["room"]} == "$R96B" && ${I["passed_by"]} == mira && ${I["message"]} == *"PASSED ON BY mira"* && ${I["message"]} == *"$w96"* && ${I["message"]} == *"the disk of the build box is at 99 percent"* ]] && ! nonempty "$T/jobs/chat-pass"' "$(< "$T/dispatch.log")"
+# one hop: odin, handed it, does not hand it on, and what it holds is no approval
+mv "$(cfile)" "$T/jobs/taken/1700000000.chat.96@1700000001.json"
+mkey "odin~1700000000.chat.96"
+call19 tell_member '{"to":"mira"}'
+check "96 a second hop is refused and leaves nothing to pass" '[[ $MCPC_ISERR == true && $t == *"passed on to you by mira"* ]] && ! nonempty "$T/jobs/chat-pass"' "$t"
+n96=$(ncomments 461)
+call19 owner_word '{"repo":"o/r","number":461}'
+check "96 what was passed on is never an approval: owner_word refuses it" '[[ $MCPC_ISERR == true && $t == *"never an approval"* && $(ncomments 461) == $n96 ]]' "$t"
+rm -f "$T/jobs/taken/1700000000.chat.96@1700000001.json" "$T/tokens/member.odin~1700000000.chat.96"
+# an unknown name gets a question back, and passes nothing
+printf '{"kind":"chat","member":"mira","room":"%s","event":"$o96","message":"%s","history":""}\n' "$R96A" "tell zed this" > "$T/jobs/taken/1700000000.chat.96@1700000001.json"
+mkey "mira~1700000000.chat.96"
+call19 tell_member '{"to":"zed"}'
+check "96 an unknown name is refused with one question for the owner, and nothing is passed" '[[ $MCPC_ISERR == true && $t == *"I know no member called"* && $t == *"one question"* ]] && ! nonempty "$T/jobs/chat-pass"' "$t"
+# a member with no direct chat with the owner: the first member says so in the room it was asked in
+call19 tell_member '{"to":"ada"}'
+rm -f "$T/jobs/taken/1700000000.chat.96@1700000001.json" "$T/tokens/member.mira~1700000000.chat.96"
+dispatch
+check "96 no direct chat with the member: nothing is passed on, and mira says so" '[[ $(cin) == 0 && $(posts_by "@mira:chat.test" "I could not pass it on to ada") == 1 ]] && ! nonempty "$T/jobs/chat-pass"' "$(< "$T/dispatch.log")"
+# the same words from anyone else start nothing: no job, no file
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/chat-in/*.json
+chat_says "$R7" @eve:chat.test '$x96' "mira: tell odin this, it is not ok"
+chat_says "$R96A" @eve:chat.test '$y96' "tell odin this, it is not ok"
+dispatch
+check "96 the same words written by anyone else start nothing" '[[ $(cjobs) == 0 && $(cin) == 0 ]] && ! nonempty "$T/jobs/chat-pass"' "$(< "$T/dispatch.log")"
+copy "$T/table.keep96" "$T/table.json"
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json "$T"/jobs/chat-in/*.json "$T"/jobs/replies/*.json
 # ---- 71: a message that keeps failing backs off, is said once, and ends with one give-up sentence and one line for #it (chat.retries 2 here, default 5)
 keep71=$(< "$T/projects.json")
 v=$keep71 f='"quiet":0' r='"quiet":0,"it_room":"#it:chat.test","retries":2'

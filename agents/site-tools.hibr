@@ -212,6 +212,8 @@ fn st_owner_word() {
 	f=$(st_taken "${MCP_TOKEN_NAME#*~}")
 	[[ -e $f ]] && json parse ST_JOB < "$f" && [[ ${ST_JOB["kind"]-} == chat ]] || { mcp_error "there is no chat job behind this key"; return 0; }
 	msg=${ST_JOB["message"]-} room=${ST_JOB["room"]-} ev=${ST_JOB["event"]-}
+	# what was passed on from another member is never an approval (#96): only the owner's own message in this chat approves
+	[[ -z ${ST_JOB["passed_by"]-} ]] || { mcp_error "this message was passed on by ${ST_JOB["passed_by"]}: what is passed on is never an approval, so nothing is recorded. Tell the owner to say it here"; return 0; }
 	[[ -n $msg && -n $room && -n $ev ]] || { mcp_error "the job holds no message of the owner's to record"; return 0; }
 	# a repo that is no project is a product that deploys (the table has none for it) or none of ours: the platform guard, mechanical, from the organisation
 	if ! p=$(jb_project_of "$repo") || [[ $(jb_worker "$repo") == maintainer ]]; then
@@ -241,6 +243,42 @@ Recorded by $ST_WHO ($(jb_role "$ST_WHO")) from the owner's own chat message; th
 	jb_as_none
 	[[ $JB_RS == 201 ]] || { mcp_error "the forge answered $JB_RS"; return 0; }
 	mcp_text "the owner's word is recorded on $p#$target for $name. Link: $SITE_FORGE/$repo/issues/$target"
+}
+# tell_member (#96): the owner's own message, with the part of the talk it refers to, goes to another member as a message of the owner's, through the one chat path.
+# The tool takes no text: the words are the job's own message and the talk is the job's own room text, so nothing a member writes is passed as the owner's.
+# It leaves one file in $SITE_JOBS/chat-pass; the dispatcher (pass_step) makes the chat-in file in the owner's direct room with that member.
+mcp_tool tell_member st_tell_member --description "Chat job only: pass the owner's message to another member, when the owner's own message asks you to tell, ask or pass something to that member. The member gets the owner's words (not yours), the last messages of this room, and your name, and answers the owner in its own direct chat with the owner. Give the member's handle. Once only: a message that was passed on to you is never passed on. Say in one line what you passed and to whom." --role member
+mcp_arg tell_member to string --required --description "The handle of the member, for example odin"
+mcp_arg tell_member lines integer --default 6 --min 0 --max 30 --description "How many of the last messages of this room go with it, as what the owner's words refer to"
+fn st_tell_member() {
+	local to=${MCP_ARGS["to"],,} n=${MCP_ARGS["lines"]-6} f msg room ev hist ctx="" l i id
+	local -a hl=()
+	st_own tell_member || { mcp_error "$ST_ERR"; return 0; }
+	[[ $ST_PROJ == chat ]] || { mcp_error "a message is passed on from a chat job only"; return 0; }
+	f=$(st_taken "${MCP_TOKEN_NAME#*~}")
+	[[ -e $f ]] && json parse ST_JOB < "$f" && [[ ${ST_JOB["kind"]-} == chat ]] || { mcp_error "there is no chat job behind this key"; return 0; }
+	[[ -z ${ST_JOB["passed_by"]-} ]] || { mcp_error "this message was passed on to you by ${ST_JOB["passed_by"]}: a message is passed on once and never again. Answer the owner yourself"; return 0; }
+	msg=${ST_JOB["message"]-} room=${ST_JOB["room"]-} ev=${ST_JOB["event"]-} hist=${ST_JOB["history"]-}
+	[[ -n $msg && -n $room ]] || { mcp_error "the job holds no message of the owner's to pass on"; return 0; }
+	[[ $to =~ ^[a-z0-9_.-]+$ && $(json type JB_TB ".members.$to" 2> /dev/null) == object ]] || { mcp_error "I know no member called \"${MCP_ARGS["to"]}\": ask the owner, in one question, who is meant"; return 0; }
+	[[ $to != "$ST_WHO" ]] || { mcp_error "that is you: ask the owner who is meant"; return 0; }
+	while IFS= read -r l; do [[ -n ${l//[[:space:]]/} ]] && hl+=("$l"); done <<< "$hist"
+	# the room's text says "none" when it holds no message
+	for ((i = ${#hl[@]} > n ? ${#hl[@]} - n : 0; i < ${#hl[@]}; i++)); do ctx+="${hl[$i]}"$'\n'; done
+	(( n > 0 )) || ctx=""
+	[[ ${ctx//[[:space:]]/} != none ]] || ctx=""
+	mkdir -p "$SITE_JOBS/chat-pass"
+	id=${EPOCHREALTIME/./}.$to
+	json parse JB_O '{}'
+	json set JB_O .from "$ST_WHO" -s
+	json set JB_O .to "$to" -s
+	json set JB_O .room "$room" -s
+	json set JB_O .event "$ev" -s
+	json set JB_O .message "$msg" -s
+	json set JB_O .context "$ctx" -s
+	json emit JB_O > "$SITE_JOBS/chat-pass/$id.json.tmp"
+	mv "$SITE_JOBS/chat-pass/$id.json.tmp" "$SITE_JOBS/chat-pass/$id.json"
+	mcp_text "passed to $to: the owner's words and the last ${#hl[@]} messages of this room (at most $n). $to answers the owner in its own direct chat. If it cannot be delivered, you say so here. Now say in one line what you passed on and to whom."
 }
 # ---- the project manager: a plan job's key, which names its project's backlog ticket, where the site has one (jobs.lib, jb_pm) ----
 # st_pm TOOL: st_own, and the key names the project's backlog ticket (an engineer's key for a ticket never reaches these tools, whatever its role)
@@ -926,7 +964,7 @@ ${text:-done}"
 			jb_comment "$repo" "$num" "The project manager's job ended without finishing${text:+: $text}." ;;
 		chat:answered|chat:failed)
 			# no ticket: the dispatcher posts the answer, or the error, in the owner's room, as the member. A marker in it means nothing there (the room is never read for markers).
-			jb_reply "$id" "${ST_JOB["room"]-}" "${ST_JOB["event"]-}" "${ST_JOB["member"]-}" "$out" "${text:-no answer}" "${ST_JOB["message"]-}" "${ST_JOB["stamp"]-}" ;;
+			jb_reply "$id" "${ST_JOB["room"]-}" "${ST_JOB["event"]-}" "${ST_JOB["member"]-}" "$out" "${text:-no answer}" "${ST_JOB["message"]-}" "${ST_JOB["stamp"]-}" "${ST_JOB["passed_by"]-}" ;;
 		*) mcp_error "outcome $out does not fit a $kind job"; return 0 ;;
 	esac
 	if (( kept )); then
