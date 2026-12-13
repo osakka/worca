@@ -29,8 +29,6 @@ This is the first step of `refine` in docs/workflows.md, built in the dispatcher
    `ticket_ready` is refused for the whole project (a goal in hand holds every start, not only its own tickets: the owner may
    still start a ticket with `agent:ready`). After the approval the owner is not asked again.
 5. A goal is shaped once: while a goal is in hand no other goal starts, and each comment counts once.
-6. The project manager may close a ticket of its project that is not needed, with `ticket_close` and a reason (see "Waiting tickets" in
-   `docs/workflows.md`). It never closes a ticket that waits for the owner: only the owner does.
 
 Not built here: a goal passed on by the project manager, and a goal on a ticket other than the backlog ticket.
 
