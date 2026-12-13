@@ -569,6 +569,9 @@ if sect 9; then
 issue 9 '[[change]]' agent:ready owner
 dispatch
 runner work
+left=""
+for f in "$T"/work-r/*.in "$T"/work-r/*.sys; do [[ -e $f ]] && left+=" ${f##*/}"; done
+check "9 after a work job the prompt and system prompt files are gone from the work folder" '[[ -z $left ]] && contains "$T/runner.log" "runner: took "' "$left"
 dispatch
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
 t := mcpc_text "$h" job_next '{}'
