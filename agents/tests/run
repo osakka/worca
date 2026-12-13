@@ -2696,9 +2696,13 @@ copy "$T/table.keep96" "$T/table.json"
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json "$T"/jobs/chat-in/*.json "$T"/jobs/replies/*.json
 # ---- 197. room_say: a member says a text in the room of one of its own products, as itself, and in no other room ----
 copy "$T/table.json" "$T/table.keep197"
-v=$(< "$T/table.json")
-f='"may":[' r='"may":["room_say",'
-printf '%s\n' "${v//"$f"/"$r"}" > "$T/table.json"
+json parse TB197 < "$T/table.json"
+for h197 in mira ada; do
+	l197=""
+	for ((i = 0; i < $(json len TB197 ".members.$h197.may"); i++)); do l197+="\"${TB197[members][$h197][may][$i]}\","; done
+	json set TB197 ".members.$h197.may" "[${l197}\"room_say\"]"
+done
+json emit TB197 > "$T/table.json"
 rm -f "$T"/jobs/chat-say/*.json
 mkey "mira~1700000000.chat.197"
 call19 room_say '{"room":"#agents","text":"Team, lets kick off the sandbox work."}'
@@ -2720,6 +2724,9 @@ call19 room_say '{"room":"#agents","text":"hi"}'
 check "197 room_say is refused for a key that is not a chat job, and leaves nothing" '[[ $MCPC_ISERR == true && $t == *"chat job only"* ]] && ! nonempty "$T/jobs/chat-say"' "$t"
 rm -f "$T/tokens/member.ada~1700000000.sandbox.331"
 copy "$T/table.keep197" "$T/table.json"
+# ---- 200. roles/maintainer.md tells how a question for IT is passed on: tell_member, the words said to the owner, and the inbox ticket ----
+mt200=$(< "$here/../roles/maintainer.md")
+check "200 roles/maintainer.md names tell_member, the words IT is told and will answer here, and worca#64" '[[ $mt200 == *tell_member* && $mt200 == *"IT is told and will answer here"* && $mt200 == *"worca#64"* ]]' "$mt200"
 # ---- 71: a message that keeps failing backs off, is said once, and ends with one give-up sentence and one line for #it (chat.retries 2 here, default 5)
 keep71=$(< "$T/projects.json")
 v=$keep71 f='"quiet":0' r='"quiet":0,"it_room":"#it:chat.test","retries":2'

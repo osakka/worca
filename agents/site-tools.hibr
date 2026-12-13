@@ -223,7 +223,7 @@ st_names() {
 	done
 	return 1
 }
-mcp_tool owner_word st_owner_word --description "Chat job only: record the owner's approval in chat as the owner's word. The owner's own message (quoted, with the link to it) is written on the right ticket, as you, and the dispatcher reads it as the owner's. Give the ticket's repository and number: the owner's message must name that number (#38, or product#38). The words go on that ticket, whether or not it waits on the owner now.Refused for a product that deploys or is worked by a maintainer: the owner gives that approval on the ticket." --role member
+mcp_tool owner_word st_owner_word --description "Chat job only: record the owner's approval in chat as the owner's word. The owner's own message (quoted, with the link to it) is written on the right ticket, as you, and the dispatcher reads it as the owner's. Give the ticket's repository and number: the owner's message must name that number (#38, or product#38). The words go on that ticket, whether or not it waits on the owner now. Refused for a product that deploys or is worked by a maintainer: the owner gives that approval on the ticket." --role member
 mcp_arg owner_word repo string --required --description "The repository of the ticket the owner approved, OWNER/NAME (a project of this site)"
 mcp_arg owner_word number integer --required --min 1 --description "The ticket's number, as the owner's message names it"
 fn st_owner_word() {
