@@ -28,10 +28,6 @@ get() { R=(); R := fetch get "http://127.0.0.1:$port$1" -t 10 2> /dev/null; s=${
 echo "web tests in $T"
 printf '%s\n' "$(< "$here/../org/example.json")" > "$T/org.json"
 PATH=/nonexistent "$HIBR" "$here/../org/table" "$T/org.json" > "$T/table.json"
-# the table one-shot refuses an organisation file that fails org/check, and says which file and which rule
-printf 'not json' > "$T/org-bad.json"
-out=$(PATH=/nonexistent "$HIBR" "$here/../org/table" "$T/org-bad.json" 2>&1); rc=$?
-check "225 org/table refuses a file that fails org/check and names the file and the rule" '[[ $rc == 1 && $out == *"$T/org-bad.json does not pass org/check"* ]]' "$rc $out"
 printf 'read-token\n' > "$T/read.token"
 # a hostile title on an open ticket of acme/shell, an unlabelled ticket that must not show, a ready one, two closed ones (the newer one with a
 # hostile title; the older one still carries a label and must not show in the queue), and a project whose forge fails
@@ -55,6 +51,11 @@ for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 
 # the page runs in a zone that is not UTC (five hours ahead, a POSIX zone that needs no zone database), so the stamps below show UTC only if the page sets it (#181)
 TZ=XYZ-5 PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf.json" --test >> "$T/web.log" 2>&1 & PIDS+=($!)
 up "http://127.0.0.1:$port/static/worca.css" || { echo "web/serve did not start: $(< "$T/web.log")"; exit 1; }
+
+# ---- 0a. the table one-shot refuses an organisation file that fails org/check, and says which file and which rule (#225) ----
+printf 'not json' > "$T/org-bad.json"
+out=$(PATH=/nonexistent "$HIBR" "$here/../org/table" "$T/org-bad.json" 2>&1); rc=$?
+check "225 org/table refuses a file that fails org/check and names the file and the rule" '[[ $rc == 1 && $out == *"$T/org-bad.json does not pass org/check"* ]]' "$rc $out"
 
 # ---- 0. the organisation comes from site-tools only: a config with the files organization and table, and no site_tools, is refused ----
 out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf.json" --check 2>&1); rc=$?

@@ -6,8 +6,18 @@ Newest first. One entry per meaningful change, with the ticket.
 
 - #223: `org/tests/run` holds the Documentation Map in `CLAUDE.md` and the documents (every `.md` file and every `README`) to each other both ways: a document with no row fails, and a row that names a missing file, directory or pattern match fails. Tests: org cases "Documentation Map".
 - #224: the dispatcher wakes a project's manager when the project has free places and open tickets that do not wait on the owner, at most every `pm_idle_minutes` (projects.json, default 30); the reason reads "N places free, M open tickets". Before, a board with nothing in the flow was never woken. Tests: dispatcher case 224.
-- #225: follow-up to #221: `web/tests/run` builds its refresh configs with one helper (`conf_refresh`), names its section checks for what they test, and has a case for `org/table` refusing a file that fails `org/check`; the `wc_org` and `docs/design.md` text no longer speak of a file source for the portal. Tests: web case 225.
-- #221: **breaking.** The portal takes the organisation and its table from site-tools only (`org_get`, `part=web`). Its config must set `site_tools` (`url`, `key_file`) and `keep`; the settings `organization` and `table` (file paths) are gone with no alias, and `web/serve` (`--check`, `--check-shape`) refuses a config without `site_tools.url`, saying that the organisation comes from site-tools. Before restarting a portal, remove those two settings and add `site_tools` and `keep`. Tests: web case 221.
+- #227: follow-up to #225: the `org/table` refusal case sits in its own section in `web/tests/run`, the `wc_org` header is wrapped, and the portal sentence in `docs/design.md` is its own bullet. No behaviour change.
+- #225: follow-up to #221.
+  - `web/tests/run` builds its refresh configs with one helper (`conf_refresh`) and names its section checks for what they test.
+  - New case: `org/table` refuses a file that fails `org/check`.
+  - The `wc_org` and `docs/design.md` text no longer speak of a file source for the portal.
+  - Tests: web case 225.
+- #221: **breaking.** The portal takes the organisation and its table from site-tools only (`org_get`, `part=web`).
+  - Its config must set `site_tools` (`url`, `key_file`) and `keep`.
+  - The settings `organization` and `table` (file paths) are gone, with no alias.
+  - `web/serve` (`--check`, `--check-shape`) refuses a config without `site_tools.url`, saying that the organisation comes from site-tools.
+  - Before restarting a portal: remove those two settings and add `site_tools` and `keep`.
+  - Tests: web case 221.
 - #214: `CLAUDE.md` holds the Documentation Map (every document, its job, its mutability rule) and the test commands.
 - #196: `web/tests/run` writes the stand-in forge's failure marker through one helper, `forge_fails`.
 - #178: the member page says `none` for empty products and skills and `nobody` for an empty team, labels the team `Direct reports`, shows the team as list items, and says `cannot be read: REASON` when the forge cannot give the notes file. Tests: web cases 178.
