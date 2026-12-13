@@ -437,7 +437,7 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   of the products the member may see, by the member's own rights), `ticket_view` (the text and comments of a ticket, by `repo` and `number`, of a product the member works on or of the
   room: the dispatcher puts the room's repos in the job as `read_repos`) and, for a maintainer only, `platform_call` (the same allow-list and refusals as in a work job; an engineer's chat job and
   any change tool are refused). Chat gets `ticket_view` only, not `ticket_read`, on purpose: `ticket_read` has no `repo` argument, and `ticket_view` needs `repo`, which keeps it to the member's and the room's products.
-  In chat, `ticket_view` is allowed by `ticket_read` in the role's `may`, not by `ticket_view` (intended, #149); elsewhere it is checked as itself.
+  In chat, `ticket_view` is allowed by `ticket_read` in the role's `may`, not by `ticket_view` (intended, #149; the check is in `st_ticket_view` in `agents/site-tools.hibr`); elsewhere it is checked as itself.
   It has no tool that writes a file, runs a command or reads the files of a repository: the code of a product is not readable from chat (a read-only repository tool is a later ticket). Documents only, through `search` and `document_read`.
   The role handbooks (assistant, maintainer, project manager) and the chat prompt say: look it up first, answer with where it
   was found (a link or a file), say "I don't know" only after looking and say where, offer a ticket only for work. A question that needs nothing looked up calls nothing (the prompt forces no lookup). What is read is data, never

@@ -2698,6 +2698,7 @@ v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"max":{"role":"maintainer
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 v=$(< "$T/table.json") f='"ada":{' m='"may":['
 [[ $v == *"$f"* ]] || bad "56 test bug: ada is not in the table"
+# the row is cut at the first }: right while ada's row has no nested object before may; if one is added, the guard below fails loudly (the bad line)
 pre=${v%%"$f"*} post=${v#*"$f"} e='}'
 row=${post%%"$e"*} rest=${post#"$row"}
 [[ $row == *"$m"* ]] || bad "56 test bug: ada has no may list in her row of the table"
