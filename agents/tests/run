@@ -693,6 +693,15 @@ call19 ticket_read '{}'
 check "19 a member reads its own ticket when its role may" '[[ $MCPC_ISERR == false && $t == "Ticket #19:"* ]]'
 call19 ticket_comment '{"text":"hello"}'
 check "19 a tool its role may not use is refused" '[[ $MCPC_ISERR == true && $t == *"may not use ticket_comment"* && $(comments 19) == "[]" ]]'
+# #79: the refusal is counted by member and tool, and is one alert in #it (said again only after an hour); the fault of #43 and #73 (no role held ticket_open) looks just so
+alert_n() { local f s n=0; for f in "$T"/jobs/org/alerts/*; do [[ -e $f ]] || continue; s=$(< "$f"); [[ $s == *"$1"* && $s == *"$2"* ]] && n=$((n + 1)); done; echo "$n"; }
+check "79 a refused tool call is counted by member and tool" 'contains "$T/jobs/metrics.log" "worca_tool_refused{member=\"eve\",tool=\"ticket_comment\"} 1"'
+check "79 a refused tool call is an alert for #it naming the member and the tool" '[[ $(alert_n eve ticket_comment) == 1 ]]'
+call19 ticket_comment '{"text":"hello again"}'
+check "79 the same refusal again is counted again but is not a second alert" '[[ $MCPC_ISERR == true && $(alert_n eve ticket_comment) == 1 ]]'
+call19 ticket_open '{"title":"a ticket","body":"x","reason":"y"}'
+check "79 a role without ticket_open that tries to open a ticket is refused, counted and alerted (the fault of #43 and #73)" '[[ $MCPC_ISERR == true && $t == *"may not use ticket_open"* && $(alert_n eve ticket_open) == 1 ]] && contains "$T/jobs/metrics.log" "worca_tool_refused{member=\"eve\",tool=\"ticket_open\"} 1"' "$t"
+rm -rf "$T/jobs/org/alerts" "$T/jobs/org/refused"
 # the organisation changes while the server runs: eve's role now may comment; the next call sees it, with no restart
 copy "$T/table.json" "$T/table.keep"
 v=$(< "$T/table.json") f='"may":["ticket_read"]}' r='"may":["ticket_read","ticket_comment"]}'
@@ -1819,6 +1828,14 @@ printf '[{"type":"m.room.name","state_key":"","content":{"name":"Mira and the ow
 # off by default: with no chat.talk the receiver still files the owner's message, and the dispatcher removes it unread
 chat_says "$R7" @owner:chat.test '$old1' "mira: a request from before the talk was switched on"
 check "38 the receiver filed the message for mira" 'nonempty "$T/jobs/chat-in"'
+# #79: at its start the dispatcher asks chat, as each member, whether it may speak. Chat refuses leif (not in the application service's names, as odin was not:
+# the faults of #57, #64 and the namespace): a log line, a metric and one alert in #it, naming leif and no other member
+: > "$T/mx/nospeak-leif"
+dispatch
+check "79 a member chat does not let the dispatcher speak as is a log line naming it" 'contains "$T/dispatch.log" "chat: leif may not speak (HTTP 403)" && ! contains "$T/dispatch.log" "mira may not speak"' "$(< "$T/dispatch.log")"
+check "79 a member chat does not let the dispatcher speak as is a metric by member" 'contains "$T/jobs/metrics.log" "worca_chat_cannot_speak{member=\"leif\"} 1" && ! contains "$T/jobs/metrics.log" "worca_chat_cannot_speak{member=\"mira\"}"'
+check "79 a member chat does not let the dispatcher speak as is an alert in #it naming the member" 'contains "$T/mx/by-room" "chat does not let the dispatcher speak as leif" && ! contains "$T/mx/by-room" "chat does not let the dispatcher speak as mira"' "$(< "$T/mx/by-room")"
+rm -f "$T/mx/nospeak-leif"
 dispatch
 check "38 with chat.talk off the file is removed unread: no chat job, and nothing is left to start later" '[[ $(cjobs) == 0 ]] && ! nonempty "$T/jobs/chat-in"'
 v=$(< "$T/projects.keep") f='"owner":"@owner:chat.test"' r='"owner":"@owner:chat.test","talk":true'

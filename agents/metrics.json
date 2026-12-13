@@ -105,6 +105,10 @@
        "meaning": "each landed organisation file that failed org/check and was not used (the last good one stays; the reason is in #it)"},
       {"name": "worca_org_unreachable", "type": "counter", "labels": ["status"],
        "meaning": "each time the forge could not be asked for the organisation file's commit (the last good file is used), by the HTTP status (0: no answer), or \"guides\" when the handbooks, WOW or notes of that commit could not be read"},
+      {"name": "worca_tool_refused", "type": "counter", "labels": ["member", "tool"],
+       "meaning": "each tool call site-tools refused because the member's role may not use the tool; the first one for a member and tool in an hour is also an alert in #it (a handbook or the organisation file is wrong)"},
+      {"name": "worca_chat_cannot_speak", "type": "counter", "labels": ["member"],
+       "meaning": "each member chat would not let the dispatcher speak as, when the dispatcher starts (the member is not in the application service's names, or chat refused): one alert in #it naming the member"},
       {"name": "worca_org_differs", "type": "counter", "labels": ["parts"],
        "meaning": "each time the parts of Worca (site-tools, dispatcher, receiver, runners) have run on different organisation files for more than 2 minutes: one alert in #it, by the number of different commits"}
     ]},

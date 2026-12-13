@@ -70,8 +70,23 @@ if [[ $rc == 0 ]]; then ok "products in different organisations pass"; else bad 
 refuses "a bad tier" "$(with '"tier": "assistant"' '"tier": "boss"')" "role assistant: tier must be one of"
 refuses "a tool the server does not offer" "$(with '{ "name": "qa", "may": ["ticket_read"' '{ "name": "qa", "may": ["land_anything"')" "role qa: may names 'land_anything'"
 refuses "may that is not a list" "$(with '{ "name": "qa", "may": ["ticket_read", "ticket_comment", "ticket_open"]' '{ "name": "qa", "may": "ticket_read"')" "role qa: may must be a list"
-run "$(with '{ "name": "project-manager", "may": ["ticket_read", "ticket_comment"]' '{ "name": "project-manager", "may": ["ticket_read", "ticket_comment", "milestone_list", "milestone_create", "ticket_milestone"]')"
-if [[ $rc == 0 ]]; then ok "16 the milestone tools are accepted in a role may"; else bad "16 the milestone tools are accepted in a role may" "rc=$rc $out"; fi
+run "$ex"
+if [[ $rc == 0 && $ex == *'"milestone_create", "ticket_milestone"'* ]]; then ok "16 the milestone tools are accepted in a role may"; else bad "16 the milestone tools are accepted in a role may" "rc=$rc $out"; fi
+# #79: a handbook that tells a role to use a tool its may does not hold is refused, naming both (the example's engineer: its handbook is the repository's)
+mkdir -p "$T/roles79"
+printf '%s\n' 'Open a ticket with `ticket_open` and read with `search`.' > "$T/roles79/engineer.md"
+printf '%s\n' '<!-- DRAFT: not read' 'Use `ticket_open`.' > "$T/roles79/architect.md"
+printf '%s\n' "$ex" > "$T/ex79.json"
+out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex79.json" 2>&1); rc=$?
+if [[ $rc != 0 && $out == *"role engineer: its handbook ($T/roles79/engineer.md) tells it to use ticket_open, which its may does not hold"* && $out != *"role architect"* && $out != *"use search"* ]]; then ok "79 a handbook that names a tool its role may not use is refused, naming both; a draft and search are not"; else bad "79 handbook tool not in may" "rc=$rc $out"; fi
+# the same handbook with the tool in may passes (the fault of #43 and #73: no role had ticket_open)
+from79='{ "name": "engineer", "may": ["ticket_read", "ticket_comment"]' to79='{ "name": "engineer", "may": ["ticket_read", "ticket_comment", "ticket_open"]'
+printf '%s\n' "${ex/"$from79"/"$to79"}" > "$T/ex79.json"
+out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex79.json" 2>&1); rc=$?
+if [[ $rc == 0 ]]; then ok "79 the same handbook passes when may holds the tool"; else bad "79 handbook tool in may" "rc=$rc $out"; fi
+# this repository's own handbooks pass with the example
+run "$ex"
+if [[ $rc == 0 ]]; then ok "79 the repository handbooks and the example agree"; else bad "79 repository handbooks" "rc=$rc $out"; fi
 refuses "an unknown role key" "$(with '"tier": "assistant"' '"tier": "assistant", "x": 1')" "role assistant: unknown key x"
 
 # members

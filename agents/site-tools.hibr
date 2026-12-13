@@ -25,6 +25,22 @@ declare -gA ST_JOB
 
 # ---- member: only its own job's ticket. The key's name is HANDLE~JOBID and JOBID is EPOCH.PROJECT.NUMBER: all come from the key, never from the agent ----
 declare -g ST_REPO ST_NUM ST_WHO ST_PROJ ST_BL
+# st_may TOOL: the caller (ST_WHO) may call TOOL, by its role. A refusal is counted by member and tool (worca_tool_refused) and is one alert in #it (a file of the
+# organisation alerts the dispatcher posts), said again only after an hour for the same member and tool; ST_ERR says it to the agent.
+st_may() {
+	local d=$SITE_JOBS/org/refused last=0
+	jb_may "$ST_WHO" "$1" && return 0
+	ST_ERR="$ST_WHO's role may not use $1"
+	jb_metric worca_tool_refused "member=$ST_WHO" "tool=$1"
+	mkdir -p "$d" "$SITE_JOBS/org/alerts"
+	[[ ! -r $d/$ST_WHO.$1 ]] || read -r last < "$d/$ST_WHO.$1" || true
+	[[ $last =~ ^[0-9]+$ ]] || last=0
+	if (( EPOCHSECONDS - last >= 3600 )); then
+		printf '%s\n' "$EPOCHSECONDS" > "$d/$ST_WHO.$1"
+		printf 'IT alert: %s was refused the tool %s: its role may not use it. Its handbook or the organisation file is wrong.\n' "$ST_WHO" "$1" > "$SITE_JOBS/org/alerts/refused.$ST_WHO.$1.$EPOCHSECONDS"
+	fi
+	return 1
+}
 # st_own TOOL: the caller's member, project, repo and ticket from its key; it must be in the table, work on that repo, and its role may call TOOL
 fn st_own(str tool) {
 	local name=${MCP_TOKEN_NAME-} id p
@@ -38,13 +54,13 @@ fn st_own(str tool) {
 	if [[ $p == chat ]]; then
 		ST_REPO=""
 		[[ $(json type JB_TB ".members.$ST_WHO" 2> /dev/null) == object ]] || { ST_ERR="$ST_WHO is not in the organisation"; return 1; }
-		jb_may "$ST_WHO" "$tool" || { ST_ERR="$ST_WHO's role may not use $tool"; return 1; }
+		st_may "$tool" || return 1
 		return 0
 	fi
 	ST_REPO=${JB_CFG["projects"][$p]["repo"]-}
 	[[ -n $ST_REPO ]] || { ST_ERR="your key names no project here"; return 1; }
 	jb_works_on "$ST_WHO" "$ST_REPO" || { ST_ERR="$ST_WHO does not work on $ST_REPO"; return 1; }
-	jb_may "$ST_WHO" "$tool" || { ST_ERR="$ST_WHO's role may not use $tool"; return 1; }
+	st_may "$tool"
 }
 declare -g ST_ERR=""
 # server_status: {"version": this server's version, "table": sha256 of the table file it runs}. It reads the file at the call, as every tool does.

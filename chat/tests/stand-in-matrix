@@ -64,7 +64,9 @@ handle() {
 	elif [[ -n $tok && $auth == "Bearer $tok" ]]; then :
 	else reply "401 Unauthorized" '{"errcode":"M_UNKNOWN_TOKEN"}'; return; fi
 	case "$m $p" in
-		"GET /account/whoami") reply "200 OK" "{\"user_id\":\"@$user:chat.test\"}" ;;
+		"GET /account/whoami")
+			# a user with $ST/nospeak-USER is not in the application service's names: chat refuses to let the service be it
+			if [[ -e $ST/nospeak-$user ]]; then reply "403 Forbidden" '{"errcode":"M_EXCLUSIVE","error":"not in the namespace"}'; else reply "200 OK" "{\"user_id\":\"@$user:chat.test\"}"; fi ;;
 		"POST /join/%23"*"%3Achat.test"|"GET /directory/room/%23"*"%3Achat.test")
 			a=${p#*%23}; a=${a%%%3A*}
 			if [[ -s $ST/room-$a ]]; then reply "200 OK" "{\"room_id\":\"$(< "$ST/room-$a")\"}"; else reply "404 Not Found" '{"errcode":"M_NOT_FOUND"}'; fi ;;

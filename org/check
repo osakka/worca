@@ -32,7 +32,7 @@ app worca-org-check 1.0.0
 strict
 need sys
 declare -g file=${1:?usage: org/check FILE} HAVE_ENGINES heren i j k v t r p h want cov problems=0 line e m f
-declare -gA D TOOL SEEN EMOD EEFF ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN WORKER PORG SP POOLS PROOM
+declare -gA D TOOL HELD SEEN EMOD EEFF ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN WORKER PORG SP POOLS PROOM
 declare -ga ROLES=(assistant product-manager architect project-manager engineer qa maintainer) TIERS=(product maintainer assistant)
 declare -ga kk=() PP=() ENGINES=() NEEDED=(product-manager architect project-manager qa engineer)
 MARKUP='[<>&`]'
@@ -196,6 +196,7 @@ for ((i = 0; i < n; i++)); do
 		for ((j = 0; j < $(json len D ".roles[$i].may"); j++)); do
 			t=$(json get D ".roles[$i].may[$j]")
 			[[ -n ${TOOL[$t]-} ]] || bad "role $r: may names '$t', which Worca's MCP server does not offer"
+			HELD["$r/$t"]=1
 		done
 	else
 		bad "role $r: may must be a list of MCP tools"
@@ -219,6 +220,23 @@ for ((i = 0; i < n; i++)); do
 	fi
 	read -r -a k <<< "$(json keys D ".roles[$i]")"
 	for v in "${k[@]}"; do isin "$v" name may tier title aliases || bad "role $r: unknown key $v"; done
+done
+
+# handbooks: a tool a role's handbook (roles/ROLE.md, or WORCA_ROLES) names between backticks is one it is told to use, so its may holds it (search and
+# document_read are held by every member: org/table adds them). A draft handbook is not read by any job, so it is not checked.
+hb=${WORCA_ROLES:-$here/roles}
+for r in "${!ROLE[@]}"; do
+	[[ -f $hb/$r.md ]] || continue
+	IFS= read -r -d "" t < "$hb/$r.md" || true
+	[[ $t != "<!-- DRAFT"* ]] || continue
+	while [[ $t == *'`'*'`'* ]]; do
+		t=${t#*'`'}
+		v=${t%%'`'*}
+		t=${t#*'`'}
+		[[ -n ${TOOL[$v]-} && $v != search && $v != document_read && -z ${HELD["$r/$v"]-} && -z ${SEEN["$r/$v"]-} ]] || continue
+		SEEN["$r/$v"]=1
+		bad "role $r: its handbook ($hb/$r.md) tells it to use $v, which its may does not hold"
+	done
 done
 
 # members

@@ -1879,7 +1879,29 @@ pass_step() {
 		rm -f "$f"
 	done
 }
-chat_step() { org_step; projects; talk; pass_step; send_replies; chat_watch; chat_post_watch; probe_step; }
+# speak_check (#79): once after the dispatcher starts, each member in the table is asked of chat, through the application service as that member (whoami), whether it may
+# speak. A member chat refuses (403: not in the service's names, as Odin was not) is a log line, a metric and one alert in #it naming it. A member chat could not be asked
+# is asked again at the next step. Only while chat is on.
+declare -gA SPEAK_DONE
+speak_check() {
+	local h
+	local -a H
+	(( chat && live )) || return 0
+	read -r -a H <<< "$(json keys JB_TB .members 2> /dev/null || true)"
+	for h in "${H[@]}"; do
+		[[ -z ${SPEAK_DONE[$h]-} ]] || continue
+		mx_as get /_matrix/client/v3/account/whoami "$(member_id "$h")" || continue
+		if [[ $MX_RS == 200 ]]; then SPEAK_DONE[$h]=1
+		elif mx_retryable "$MX_RS"; then continue
+		else
+			SPEAK_DONE[$h]=1
+			echo "  chat: $h may not speak (HTTP $MX_RS)"
+			jb_metric worca_chat_cannot_speak "member=$h"
+			chat_alert "speak.$h" "IT alert: chat does not let the dispatcher speak as $h (HTTP $MX_RS): $h cannot answer in chat. Is $h in the application service's names?"
+		fi
+	done
+}
+chat_step() { org_step; speak_check; projects; talk; pass_step; send_replies; chat_watch; chat_post_watch; probe_step; }
 chat_loop() {
 	while kill -0 "$1" 2> /dev/null; do
 		chat_step
