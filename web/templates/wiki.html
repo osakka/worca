@@ -6,7 +6,7 @@
 {{#user}}<form method="post" action="/logout" class="who"><span>{{user}}</span><input type="hidden" name="csrf" value="{{csrf}}"><button>Log out</button></form>{{/user}}</header>
 <main>
 <h1>Wiki</h1>
-<p class="age">Document list read {{checked}}. The Markdown documents of each product, from its repositories' default branch; a document loads when you open it.</p>
+<p class="age">The Markdown documents of each product, from its repositories' default branch; a document loads when you open it.</p>
 <ul class="wtree plain">
 {{#rows}}<li class="{{depth}}">{{#node}}<a class="tg {{state}}" href="{{href}}" aria-expanded="{{expanded}}">{{label}}</a> <span class="n">{{count}}</span>{{#note}} <span class="err">{{note}}</span>{{/note}}{{/node}}{{^node}}<a href="{{href}}">{{label}}</a>{{/node}}</li>
 {{/rows}}</ul>
