@@ -406,6 +406,7 @@ talks_refuses "an st_talks line with no mcp_tool" "${tl}st_talks spare_tool none
 talks_refuses "an st_talks line repeated" "${tl}st_talks ticket_read none"$'\n' "st_talks ticket_read: listed twice"
 talks_refuses "an st_talks value outside the four" "${tl/"st_talks ticket_read none"/"st_talks ticket_read mail"}" "st_talks ticket_read: 'mail' is not one of"
 talks_refuses "an st_talks value with a second word" "${tl/"st_talks ticket_read none"/"st_talks ticket_read room ticket"}" "st_talks ticket_read: 'room ticket' is not one of"
+talks_refuses "an st_talks line with a trailing comment" "${tl/"st_talks ticket_read none"/"st_talks ticket_read none # reads only"}" "st_talks ticket_read: 'none # reads only' is not one of"
 talks_refuses "an st_talks line with no value" "${tl/"st_talks ticket_read none"/"st_talks ticket_read"}" "st_talks ticket_read: no value"
 talks_run "${tl/"st_talks ticket_read none"/"st_talks ticket_read room,ticket"}"
 if [[ $rc == 0 ]]; then ok "the value room,ticket passes"; else bad "room,ticket passes" "rc=$rc $out"; fi
