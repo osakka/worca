@@ -46,7 +46,7 @@
        "meaning": "each time a read of open tickets was cut at the page limit (40 pages of 50), so the oldest were not read"}
     ]},
     {"title": "Jobs", "metrics": [
-      {"name": "agent_job_outcome", "type": "counter", "labels": ["project", "kind", "outcome", "member", "role", "team", "model", "effort"],
+      {"name": "agent_job_outcome", "type": "counter", "labels": ["project", "kind", "outcome", "member", "role", "team", "model", "effort", "engine"],
        "meaning": "how each job ended",
        "headline": [
          {"title": "Landed, last 24 h", "show": "increase 24h", "where": "kind=land,outcome=landed"},
@@ -55,16 +55,16 @@
          {"title": "Landings per hour, by project", "show": "per hour", "by": "project", "where": "kind=land,outcome=landed"},
          {"title": "Work handed in per hour, by project", "show": "per hour", "by": "project", "where": "kind=work,outcome=committed"},
          {"title": "Landed in all, by project", "show": "total", "by": "project", "where": "kind=land,outcome=landed"}]},
-      {"name": "agent_job_seconds", "type": "summary", "labels": ["project", "kind", "member", "role", "team", "model", "effort"], "unit": "s",
+      {"name": "agent_job_seconds", "type": "summary", "labels": ["project", "kind", "member", "role", "team", "model", "effort", "engine"], "unit": "s",
        "meaning": "how long a job took, from taken to handed back (the panel shows the average)",
        "summaries": [{"title": "Average job length, last 24 h, by kind", "show": "average 24h", "by": "kind"}]},
-      {"name": "agent_tokens_in", "type": "counter", "labels": ["project", "kind", "member", "role", "team", "model", "effort"],
+      {"name": "agent_tokens_in", "type": "counter", "labels": ["project", "kind", "member", "role", "team", "model", "effort", "engine"],
        "meaning": "input tokens the jobs reported, not counting the cache"},
-      {"name": "agent_tokens_cache_read", "type": "counter", "labels": ["project", "kind", "member", "role", "team", "model", "effort"],
+      {"name": "agent_tokens_cache_read", "type": "counter", "labels": ["project", "kind", "member", "role", "team", "model", "effort", "engine"],
        "meaning": "input tokens the jobs read from the cache"},
-      {"name": "agent_tokens_cache_write", "type": "counter", "labels": ["project", "kind", "member", "role", "team", "model", "effort"],
+      {"name": "agent_tokens_cache_write", "type": "counter", "labels": ["project", "kind", "member", "role", "team", "model", "effort", "engine"],
        "meaning": "input tokens the jobs wrote to the cache"},
-      {"name": "agent_tokens_out", "type": "counter", "labels": ["project", "kind", "member", "role", "team", "model", "effort"],
+      {"name": "agent_tokens_out", "type": "counter", "labels": ["project", "kind", "member", "role", "team", "model", "effort", "engine"],
        "meaning": "output tokens the jobs reported",
        "summaries": [
          {"title": "Tokens out per hour, by project", "show": "per hour", "by": "project"},
@@ -72,7 +72,11 @@
       {"name": "agent_rounds_capped", "type": "counter", "labels": ["project"],
        "meaning": "a ticket stopped because it used up its review rounds (docs/delegation.md)"},
       {"name": "agent_releases", "type": "counter", "labels": ["project"],
-       "meaning": "each package recipe the dispatcher committed to main after a landing (docs/design.md, \"Releasing Worca\")"}
+       "meaning": "each package recipe the dispatcher committed to main after a landing (docs/design.md, \"Releasing Worca\")"},
+      {"name": "worca_engine_limit", "type": "gauge", "labels": ["engine", "window"],
+       "meaning": "when an engine's own limit window resets (Unix seconds), as the engine's last limit notice said; there while the reset is still ahead (docs/design.md, \"Engines\")"},
+      {"name": "worca_engine_limit_hit", "type": "counter", "labels": ["engine"],
+       "meaning": "each time an engine said its limit was reached and a job was queued again after the reset (docs/design.md, \"Engines\")"}
     ]},
     {"title": "The queue", "metrics": [
       {"name": "agent_queue_depth", "type": "gauge", "labels": [],
@@ -87,7 +91,7 @@
        "headline": [{"title": "Since the dispatcher's last pass", "show": "now"}]}
     ]},
     {"title": "The test box", "metrics": [
-      {"name": "agent_test_runs", "type": "counter", "labels": ["pool", "project", "kind", "member", "role", "team", "model", "effort"],
+      {"name": "agent_test_runs", "type": "counter", "labels": ["pool", "project", "kind", "member", "role", "team", "model", "effort", "engine"],
        "meaning": "each test run that reached a box"},
       {"name": "agent_test_wait_seconds", "type": "counter", "labels": ["pool"], "unit": "s",
        "meaning": "the seconds runs spent finding a box (not the time the command then ran)"},

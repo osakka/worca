@@ -5,7 +5,8 @@
 # rule below has a failing example in org/tests/run.
 #   top level   owner, products, roles, members, and engines (optional: a file without it passes; see "Two steps" in docs/design.md)
 #   engines     name (unique), adapter (one Worca has: a file agents/engines/ADAPTER.lib), start (the program that starts it), key (optional: the NAME of the key it
-#               uses, capital letters, digits and _; never the key), models (a non-empty list of: name, efforts (a non-empty list of words)). The only place that says
+#               uses, capital letters, digits and _; never the key), models (a non-empty list of: name, efforts (a non-empty list of words)), quota ("unlimited", or a
+#               non-empty list of windows: window (a number and m, h or d, each once), tokens (a whole number above 0)). The only place that says
 #               which engines, models and efforts exist: a new model is a changed line here (docs/design.md, "Engines")
 #   owner       the directory user whose word starts work and approves (never a member)
 #   products    name (unique), repos (org/name, each in one product only), room (#name), deploys (true when landing there deploys),
@@ -110,6 +111,25 @@ for ((i = 0; i < n; i++)); do
 		v=$(json get D ".engines[$i].key" 2> /dev/null)
 		[[ $t == string && $v =~ ^[A-Z][A-Z0-9_]{0,63}$ ]] || bad "engine $e: key must be the NAME of a key (capital letters, digits and _), never the key itself"
 	fi
+	# quota: "unlimited", or a non-empty list of windows {window, tokens}: how much of the engine the site may use in each window (docs/design.md, "Engines")
+	t=$(json type D ".engines[$i].quota" 2> /dev/null)
+	if [[ $t == string ]]; then
+		[[ $(json get D ".engines[$i].quota") == unlimited ]] || bad "engine $e: quota must be \"unlimited\" or a non-empty list of windows (window, tokens)"
+	elif [[ $t == array ]] && (( $(json len D ".engines[$i].quota") > 0 )); then
+		qseen=" "
+		for ((qi = 0; qi < $(json len D ".engines[$i].quota"); qi++)); do
+			qw=$(json get D ".engines[$i].quota[$qi].window" 2> /dev/null)
+			if [[ $(json type D ".engines[$i].quota[$qi].window" 2> /dev/null) != string || ! $qw =~ ^[1-9][0-9]{0,3}[mhd]$ ]]; then bad "engine $e: quota window must be a number and m, h or d (5h, 7d)"
+			elif [[ $qseen == *" $qw "* ]]; then bad "engine $e: quota window $qw is listed twice"
+			else qseen+="$qw "; fi
+			qt=$(json get D ".engines[$i].quota[$qi].tokens" 2> /dev/null)
+			[[ $(json type D ".engines[$i].quota[$qi].tokens" 2> /dev/null) == number && $qt =~ ^[1-9][0-9]{0,15}$ ]] || bad "engine $e: quota tokens must be a whole number above 0"
+			read -r -a kk <<< "$(json keys D ".engines[$i].quota[$qi]")"
+			for v in "${kk[@]}"; do isin "$v" window tokens || bad "engine $e: quota: unknown key $v"; done
+		done
+	else
+		bad "engine $e: quota must be \"unlimited\" or a non-empty list of windows (window, tokens)"
+	fi
 	if [[ $(json type D ".engines[$i].models" 2> /dev/null) == array ]] && (( $(json len D ".engines[$i].models") > 0 )); then
 		for ((j = 0; j < $(json len D ".engines[$i].models"); j++)); do
 			m=$(json get D ".engines[$i].models[$j].name" 2> /dev/null)
@@ -130,7 +150,7 @@ for ((i = 0; i < n; i++)); do
 		bad "engine $e: models must be a non-empty list"
 	fi
 	read -r -a kk <<< "$(json keys D ".engines[$i]")"
-	for v in "${kk[@]}"; do isin "$v" name adapter start key models || bad "engine $e: unknown key $v"; done
+	for v in "${kk[@]}"; do isin "$v" name adapter start key models quota || bad "engine $e: unknown key $v"; done
 done
 
 # products

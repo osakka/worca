@@ -464,7 +464,7 @@ check "1 the work prompt: the runner's rules first, then the WOW, the engineer h
 check "1 the review prompt: the QA handbook word for word, then the WOW and greta's notes, not ada's" '[[ $rv == "# The review bar"* && $rv == *WOW-MARK*"You are Greta Holm (greta), qa"*GRETA-LESSON*"TICKET #1"* && $rv != *ADA-LESSON* && $rv != *"YOUR HANDBOOK"* ]]' "$rv"
 # the token numbers (#48): a result without cache fields (ticket 1) shows 0 for both, never an error
 check "48 an older result without cache fields: the notes show 0 cache read and 0 cache write" '[[ $(comments 1) == *"Tokens: 1 in, 0 cache read, 0 cache write, 2 out, 1 turns."* && $(comments 1) == *"Tokens: 1 in, 0 cache read, 0 cache write, 2 out."* ]]' "$(comments 1)"
-check "48 the cache counters are counted as 0 for it" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\"} 0" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"\",effort=\"medium\"} 0"'
+check "48 the cache counters are counted as 0 for it" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"} 0" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"\",effort=\"medium\",engine=\"\"} 0"'
 # a result with cache fields (30 read, 400 written): four counters and four numbers on the ticket, for the patch and for the review
 issue 480 '[[change]] [[cache]]' agent:ready owner
 rounds 1
@@ -478,9 +478,9 @@ printf '%s\n' "$v" > "$T/table.json"
 issue 1110 '[[change]]' agent:ready owner
 rounds 1
 check "111 the work job was started with ada's model and effort, the review with greta's" 'contains "$T/engine.log" "model=claude-opus-5-5 effort=low" && contains "$T/engine.log" "model=claude-haiku-5-5 effort=max"'
-check "111 the numbers carry the model that ran, for work and for review" 'contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"claude-opus-5-5\",effort=\"low\"}" && contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"claude-haiku-5-5\",effort=\"max\"}"'
+check "111 the numbers carry the model that ran, for work and for review" 'contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"claude-opus-5-5\",effort=\"low\",engine=\"claude\"}" && contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"claude-haiku-5-5\",effort=\"max\",engine=\"claude\"}"'
 copy "$T/table.keep111" "$T/table.json"
-check "48 the four counters are counted for work and for review" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"high\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"high\"} 400" && contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"medium\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"medium\"} 400" && contains "$T/jobs/metrics.log" "agent_tokens_in{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\"} 1" && contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"\",effort=\"medium\"} 2"'
+check "48 the four counters are counted for work and for review" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"high\",engine=\"\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"high\",engine=\"\"} 400" && contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"medium\",engine=\"\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"medium\",engine=\"\"} 400" && contains "$T/jobs/metrics.log" "agent_tokens_in{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"} 1" && contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"\",effort=\"medium\",engine=\"\"} 2"'
 fi # sect 1
 if sect 2; then
 # ---- 2. ready set by someone untrusted: ignored ----
@@ -3093,7 +3093,7 @@ check "39 a work job ran a command in the box on its own change: the box read th
 check "39 the work and review jobs had the run tool and the box server; the runner logged each command" 'contains "$T/calls.log" "mcp__box__run" && contains "$T/calls.log" "run-tool.hibr" && contains "$T/runner.log" "test box: echo"'
 check "70 a work job got the delete tool and its server, with its own folder (case 70 below tests the tool itself)" 'contains "$T/calls.log" "mcp__files__file_delete" && contains "$T/calls.log" "file-tool.hibr" && contains "$T/calls.log" "FILES_DIR"'
 check "39 the review quotes what the box returned" '[[ $(comments 391) == *"Ran in the box: exit: 0"* ]]'
-check "39 the box holds nothing after a run, and site-tools counted the runs" '[[ -z $(ls -A "$T/box" 2> /dev/null) ]] && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\"}"'
+check "39 the box holds nothing after a run, and site-tools counted the runs" '[[ -z $(ls -A "$T/box" 2> /dev/null) ]] && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"}"'
 # a suite that fails on the base too (#50): the review ran it with the change and on the base (an empty patch), said "already failing on main" and gave no CHANGES
 issue 392 '[[box-base]] [[change]]' agent:ready owner
 rounds 2
@@ -3139,7 +3139,7 @@ a1=$(< "$T/p1") a2=$(< "$T/p2") a3=$(< "$T/p3")
 check "40 two runs at once in a pool of two boxes both run, one in each box" '[[ $a1 == *"exit: 0"* && $a2 == *"exit: 0"* && ( ( $a1 == *on-box1* && $a2 == *on-box2* ) || ( $a1 == *on-box2* && $a2 == *on-box1* ) ) ]]' "$a1 / $a2"
 check "40 a third run waits for a free box, then runs in one of the pool" '[[ $a3 == *"exit: 0"* && ( $a3 == *on-box1* || $a3 == *on-box2* ) ]]' "$a3"
 check "40 no run of the pool hibr went to the pool other" '[[ $a1$a2$a3 != *on-box3* ]]'
-check "40 the metrics: the wait was counted, and each run by pool, project and kind" 'contains "$T/jobs/metrics.log" "agent_test_busy{pool=\"hibr\"} 1" && contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\"} 1"'
+check "40 the metrics: the wait was counted, and each run by pool, project and kind" 'contains "$T/jobs/metrics.log" "agent_test_busy{pool=\"hibr\"} 1" && contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"} 1"'
 # the wait counts the time to find a box, not the time the command ran: a run of 3 seconds on a free box waited 0 or 1 seconds
 runin 3 "$T/p9"
 a9=$(< "$T/p9")
@@ -3817,7 +3817,7 @@ runner work
 read89
 s89=${SL[0]#session=}; s89=${s89%% *}; h89=${SL[0]##*sys=}
 check "89 1 the first turn of a room starts a new session with the room and its last 30 messages, once" '[[ ${#SL[@]} == 1 && ${SL[0]} == *"resumed=no"* && ${PL[0]} == *"ROOM-INFO"* && ${PL[0]} == *"THE LAST 30 MESSAGES OF THE ROOM"*"HISTORY-LINES"* && ${PL[0]} == *"THE TIME NOW"* ]]' "${SL[0]-} ${PL[0]-}"
-check "89 2 chat jobs record cache reads and writes, as work jobs do" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"chat\",kind=\"chat\",member=\"mira\",role=\"assistant\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"chat\",kind=\"chat\",member=\"mira\",role=\"assistant\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"\"} 400"'
+check "89 2 chat jobs record cache reads and writes, as work jobs do" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"chat\",kind=\"chat\",member=\"mira\",role=\"assistant\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"\",engine=\"\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"chat\",kind=\"chat\",member=\"mira\",role=\"assistant\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"\",engine=\"\"} 400"'
 mk89 8902 "second question" "" "eve: hello again"
 runner work
 read89
@@ -4388,21 +4388,61 @@ p2 "$T/pg2/err4" o/r
 check "162 a full read of every page fails with the page status when page 2 is down" '[[ $rs162 == 500 ]]' "$rs162"
 rm -f "$T/pg2/forge/page2-down"
 fi # sect 162
+if sect 244; then
+# ---- 244. usage against quota: the engine label on the numbers, and an engine at its limit ----
+# ada and greta run engine claude here (their entries in the table carry it, as org/table writes them)
+copy "$T/table.json" "$T/table.keep244"
+v=$(< "$T/table.json")
+v=${v/'"ada":{"role":"engineer","effort":"high",'/'"ada":{"role":"engineer","engine":"claude","adapter":"claude","start":"claude","effort":"high",'}
+v=${v/'"greta":{"role":"qa","effort":"medium",'/'"greta":{"role":"qa","engine":"claude","adapter":"claude","start":"claude","effort":"medium",'}
+printf '%s\n' "$v" > "$T/table.json"
+# the engine says its 5-hour limit is reached (reset 4102444800 = 2100-01-01 00:00 UTC): the job waits, the ticket says so, nothing is failed or blocked
+issue 2440 '[[change]] [[limit]]' agent:ready owner
+dispatch
+runner work
+lf244=$(echo "$T"/jobs/queued/*.sandbox.2440.json)
+nb244="" at244=""
+if [[ -e $lf244 ]]; then json parse LJ < "$lf244"; nb244=${LJ["not_before"]-}; at244=${LJ["attempts"]-}; fi
+check "244 a limit notice of the engine: the job is queued again, not before the reset, and it is not a try" '[[ $nb244 == 4102444800 && $at244 == 0 ]]' "$nb244 $at244"
+check "244 the ticket says the engine is at its limit until the reset time" '[[ $(comments 2440) == *"Engine claude is at its limit until 00:00 (UTC)"* ]]' "$(comments 2440)"
+check "244 a job stopped by a limit is not failed and not blocked" '! has_label 2440 agent:blocked && ! has_label 2440 agent:failed && has_label 2440 agent:working'
+check "244 the limit is counted for the engine, and the 5h window is kept with its reset" 'contains "$T/jobs/metrics.log" "worca_engine_limit_hit{engine=\"claude\"} 1" && contains "$T/jobs/engine-limits/claude@5h" "claude 5h 4102444800"'
+# while the reset is ahead, the runner does not take it again
+runner work
+check "244 the job waits: a runner before the reset finds nothing to take" '[[ -e $lf244 ]]'
+dispatch
+check "244 the dispatcher pushed worca_engine_limit for the engine and window, with the reset" '[[ $(vmval "worca_engine_limit{engine=\"claude\",window=\"5h\"}") == 4102444800 && $(vmval "worca_engine_limit_hit_total{engine=\"claude\"}") != none ]]'
+# the reset has passed: the engine answers, the job runs again and the ticket goes on to landing
+: > "$T/limit-over"
+v=$(< "$lf244")
+printf '%s\n' "${v/4102444800/1}" > "$lf244"
+rounds 1
+check "244 after the reset the same job ran again, was reviewed and landed" '[[ $(state 2440) == closed && $(comments 2440) == *"Landed on main"* ]]' "$(comments 2440)"
+check "244 every usage metric carries the engine label of the member" 'contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"claude\"} 2" && contains "$T/jobs/metrics.log" "agent_tokens_in{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"\",effort=\"medium\",engine=\"claude\"} 1" && contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"claude\"} 0" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"\",effort=\"medium\",engine=\"claude\"} 0"'
+# the weekly notice is the 7d window
+rm -f "$T/limit-over"
+issue 2441 '[[change]] [[limit7d]]' agent:ready owner
+dispatch
+runner work
+check "244 a weekly limit notice is the 7d window" 'contains "$T/jobs/engine-limits/claude@7d" "claude 7d 4102444800"'
+done_with 2441
+copy "$T/table.keep244" "$T/table.json"
+fi # sect 244
 
 # ---- whole run: what the cases above did together (the numbers they pushed), so only a run without a filter checks it ----
 if [[ -z $filter ]]; then
 # #112: every job number says who. work (ada) and review (greta) are checked above (no project manager on that table: team empty); plan and decide are lena's,
 # who is the project manager of sandbox, so her handle is the team; a chat job counts for a product, never for a project called chat
 # (the chat jobs of cases 78, 82 and 89 are written by hand, without metric_project: they keep the project they carry)
-check "112 a plan job's series carry member, role, team, model and effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"plan\",outcome=\"planned\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\"} 1"'
-check "112 a decide job's series carry member, role, team, model and effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"decide\",outcome=\"decided\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\"} 1"'
-check "112 a chat job counts for the product of its room, with its member and the team of that product (none on this table)" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"chat\",outcome=\"answered\",member=\"mira\",role=\"assistant\",team=\"\",model=\"\",effort=\"\"} 1"'
-check "112 a chat job in the room of a product with a project manager: that product and that team" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"moon\",kind=\"chat\",outcome=\"answered\",member=\"leif\",role=\"project-manager\",team=\"leif\",model=\"\",effort=\"high\"} 1"'
-check "112 the tokens of a chat job carry the same labels" 'contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"moon\",kind=\"chat\",member=\"leif\",role=\"project-manager\",team=\"leif\",model=\"\",effort=\"high\"} 2"'
+check "112 a plan job's series carry member, role, team, model and effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"plan\",outcome=\"planned\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\",engine=\"\"} 1"'
+check "112 a decide job's series carry member, role, team, model and effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"decide\",outcome=\"decided\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\",engine=\"\"} 1"'
+check "112 a chat job counts for the product of its room, with its member and the team of that product (none on this table)" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"chat\",outcome=\"answered\",member=\"mira\",role=\"assistant\",team=\"\",model=\"\",effort=\"\",engine=\"\"} 1"'
+check "112 a chat job in the room of a product with a project manager: that product and that team" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"moon\",kind=\"chat\",outcome=\"answered\",member=\"leif\",role=\"project-manager\",team=\"leif\",model=\"\",effort=\"high\",engine=\"\"} 1"'
+check "112 the tokens of a chat job carry the same labels" 'contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"moon\",kind=\"chat\",member=\"leif\",role=\"project-manager\",team=\"leif\",model=\"\",effort=\"high\",engine=\"\"} 2"'
 check "112 a chat job of a room with no product counts for no project, not for one called chat" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"\",kind=\"chat\",outcome=\"failed\",member=\"mira\""'
-check "112 the time and test numbers carry them too" 'contains "$T/jobs/metrics.log" "agent_job_seconds_count{project=\"sandbox\",kind=\"plan\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"review\",member=\"greta\""'
-check "112 a work job and a review job on a project with a project manager carry the team and the member effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"lena\",model=\"\",effort=\"high\"}" && contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"review\",outcome=\"approve\",member=\"greta\",role=\"qa\",team=\"lena\",model=\"\",effort=\"medium\"}"'
-check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
+check "112 the time and test numbers carry them too" 'contains "$T/jobs/metrics.log" "agent_job_seconds_count{project=\"sandbox\",kind=\"plan\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\",engine=\"\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"review\",member=\"greta\""'
+check "112 a work job and a review job on a project with a project manager carry the team and the member effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"lena\",model=\"\",effort=\"high\",engine=\"\"}" && contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"review\",outcome=\"approve\",member=\"greta\",role=\"qa\",team=\"lena\",model=\"\",effort=\"medium\",engine=\"\"}"'
+check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
 fi
 
 if sect 54; then

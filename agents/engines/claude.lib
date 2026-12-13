@@ -8,7 +8,9 @@
 #               allows 128 KiB for one argument), holds it to the time limit and stops it.
 # engine_read   IN: the engine's output text. OUT: returns 1 when it is not an answer; else J, flat:
 #               result (the answer), stop (end | turns: it stopped at the turn limit), failed (true when the engine reports its own error), model (the model that really ran, "" when it
-#               said none), input_tokens, cache_read_input_tokens, cache_creation_input_tokens, output_tokens, turns, session_id
+#               said none), input_tokens, cache_read_input_tokens, cache_creation_input_tokens, output_tokens, turns, session_id; and, only when the engine said its
+#               limit was reached: limit_reset (EPOCH seconds, when it resets) and limit_window (5h, 7d, or any: a word of lower case letters and digits). The runner
+#               holds the job and queues it again after the reset (docs/design.md, "Engines"); every adapter gives these two keys the same way.
 # The key is never here: an engine's key is named in the settings and reaches the engine through the container, not through the job.
 declare -ga ENG_ARGV=() ENG_TOOLS=()
 declare -g ENG_START="" ENG_TURNS=0 ENG_MCP="" ENG_SYSTEM="" ENG_SYSTEM_FILE="" ENG_RESUME="" ENG_MODEL="" ENG_EFFORT=""
@@ -42,4 +44,12 @@ engine_read() {
 	# the model the run reported (the first of its modelUsage), without a context suffix such as [1m], cut to the characters a label takes
 	mu=$(json keys ENG_RAW .modelUsage 2> /dev/null); mu=${mu%% *}; mu=${mu%%\[*}
 	json set J .model "${mu//[^A-Za-z0-9._-]/}" -s
+	# the engine's own usage-limit notice: an error answer whose text is "...limit reached|EPOCH" (EPOCH: when the window resets). limit_window is 7d for a weekly
+	# limit, 5h for the 5-hour one, any when the notice names none. Format of the notice: Claude Code's usage-limit text, not measured on this build (no real Claude run
+	# is possible in the tests; the test's stand-in gives this text).
+	if [[ ${ENG_RAW["is_error"]-false} == true && ${ENG_RAW["result"]-} =~ [Ll]imit\ reached\|([0-9]{9,11})$ ]]; then
+		json set J .limit_reset "${BASH_REMATCH[1]}" -n
+		case ${ENG_RAW["result"],,} in *weekly*|*7-day*) mu=7d ;; *5-hour*) mu=5h ;; *) mu=any ;; esac
+		json set J .limit_window "$mu" -s
+	fi
 }

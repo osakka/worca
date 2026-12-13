@@ -1869,6 +1869,18 @@ testbox_gauges() {
 		printf 'agent_test_box_memory_free_mib{pool="%s",box="%s"} %s\nagent_test_box_memory_limit_mib{pool="%s",box="%s"} %s\n' "$pool" "$box" "$(( limit - used ))" "$pool" "$box" "$limit"
 	done
 }
+# engine_limit_gauges: worca_engine_limit{engine,window} for each engine limit the engines last said (site-tools st_engine_limit, one file "ENGINE WINDOW UNTIL" per
+# engine and window): its reset time, while that is ahead. A reset that has passed gives no series.
+engine_limit_gauges() {
+	local f eng win reset
+	for f in "$SITE_JOBS"/engine-limits/*; do
+		[[ -e $f ]] || continue
+		read -r eng win reset < "$f" || true
+		case $reset in ""|*[!0-9]*) continue ;; esac
+		[[ -n $eng && -n $win ]] && (( reset > ${EPOCHREALTIME%.*} )) || continue
+		printf 'worca_engine_limit{engine="%s",window="%s"} %s\n' "$eng" "$win" "$reset"
+	done
+}
 pushmetrics() {
 	local body="" key line series val now f n q=0 t=0
 	declare -A SUM=()
@@ -1890,6 +1902,8 @@ pushmetrics() {
 	n=$(probe_gauges)
 	[[ -z $n ]] || body+="$n"$'\n'
 	n=$(testbox_gauges)
+	[[ -z $n ]] || body+="$n"$'\n'
+	n=$(engine_limit_gauges)
 	[[ -z $n ]] || body+="$n"$'\n'
 	[[ $live == 1 && -n ${VM_URL-} ]] || return 0
 	JB_R := fetch post "$VM_URL/api/v1/import/prometheus" -d "$body" -t 10

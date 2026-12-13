@@ -786,6 +786,8 @@ fn st_job_next() {
 		[[ -e $f ]] || continue
 		json parse ST_JOB < "$f"
 		[[ ${ST_JOB["kind"]} == "$want" || ( $want == work && ( ${ST_JOB["kind"]} == plan || ${ST_JOB["kind"]} == decide || ${ST_JOB["kind"]} == chat ) ) ]] || continue
+		# a job whose engine said its limit is reached waits for the reset (st_engine_limit)
+		(( ${ST_JOB["not_before"]-0} <= ${EPOCHREALTIME%.*} )) || continue
 		# a waiting chat job goes before any other job; the maintainer runner takes no chat job; the others wait while the kept runners are all that is free
 		if [[ $pass == chat ]]; then [[ ${ST_JOB["kind"]} == chat ]] || continue
 		else [[ ${ST_JOB["kind"]} != chat ]] || continue; fi
@@ -1125,7 +1127,9 @@ ${text:-done}"
 mcp_tool job_release st_job_release --description "Hand back a job you took and did not finish (the runner is stopping, or it starts and finds a job of an earlier run): it is queued again at once and does not count as a try. With id and secret: that job. Without them: every job this key still holds." --role runner --role reviewer
 mcp_arg job_release id string --pattern '^[0-9]+[.][a-z0-9-]+[.][0-9]+$' --description "The job id (leave out, with the secret, to hand back every job this key holds)"
 mcp_arg job_release secret string --pattern '^[0-9a-f]{32}$' --description "The job's secret, from job_next"
-mcp_arg job_release reason string --default stopped --enum stopped --description "Why: stopped (the runner was stopped)"
+mcp_arg job_release reason string --default stopped --enum stopped,limit --description "Why: stopped (the runner was stopped), or limit (the job's engine said its own limit is reached: needs id, secret, until and window; the job is queued again not before until, and the ticket says so)"
+mcp_arg job_release until integer --default 0 --min 0 --description "With reason limit: when the engine's limit resets (Unix seconds)"
+mcp_arg job_release window string --default any --pattern '^[a-z0-9]{1,16}$' --description "With reason limit: the limit's window as the engine named it (5h, 7d, or any)"
 mcp_arg job_release files_kept integer --default 0 --min 0 --max 1 --description "With an id: 1 when a work job's changed files could not be handed in before the runner was killed, and the runner keeps them: it hands them in at its next start with job_done kept 1; a note says so on the ticket"
 mcp_arg job_release files_lost integer --default 0 --min 0 --max 1 --description "With an id: 1 when a work job's changed files could not be handed in before the runner was killed (they are lost); a note says so on the ticket"
 # st_release_file FILE ID: the taken job in ST_JOB goes back to queued/ with its secret, taker and worker key cleared, and its member key revoked
@@ -1139,6 +1143,18 @@ st_release_file() {
 	jb_jl "$SITE_JOBS/queued/$2.json"
 	jb_metric agent_job_outcome "project=$JB_JP" "kind=${ST_JOB["kind"]}" outcome=released "${JB_JL[@]}"
 }
+# st_engine_limit: the taken job in ST_JOB stopped at its engine's limit (job_release reason limit). The job is queued again not before the reset (job_next skips it
+# until then: it is not a try, not failed, not blocked), the ticket says so, the hit is counted, and the dispatcher's gauge worca_engine_limit holds the reset (a file
+# per engine and window: "ENGINE WINDOW UNTIL", read by dispatch engine_limit_gauges).
+st_engine_limit() {
+	local reset=${MCP_ARGS["until"]} win=${MCP_ARGS["window"]-any} eng=${ST_JOB["engine"]:-claude} hm
+	TZ=UTC printf -v hm '%(%H:%M)T' "$reset"
+	json set ST_JOB .not_before "$reset" -n
+	mkdir -p "$SITE_JOBS/engine-limits"
+	printf '%s %s %s\n' "$eng" "$win" "$reset" > "$SITE_JOBS/engine-limits/$eng@$win"
+	jb_metric worca_engine_limit_hit "engine=$eng"
+	[[ ${ST_JOB["kind"]} == chat || -z ${ST_JOB["number"]-} ]] || jb_comment "${ST_JOB["repo"]}" "${ST_JOB["number"]}" "Engine $eng is at its limit until $hm (UTC). This job waits and is queued again after the reset; it is not failed and not blocked."
+}
 fn st_job_release() {
 	local id=${MCP_ARGS["id"]-} f n=0
 	mkdir -p "$SITE_JOBS/queued" "$SITE_JOBS/taken"
@@ -1150,6 +1166,10 @@ fn st_job_release() {
 			mkdir -p "$SITE_JOBS/kept"
 			json emit ST_JOB > "$SITE_JOBS/kept/${f##*/}"
 			jb_comment "${ST_JOB["repo"]}" "${ST_JOB["number"]}" "The runner was restarted and could not hand in the unfinished files of this job in the time it had (site-tools was not answering). The files are kept, and the runner hands them in after the restart, before it takes a job."
+		fi
+		if [[ ${MCP_ARGS["reason"]-stopped} == limit ]]; then
+			(( ${MCP_ARGS["until"]-0} > 0 )) || { mcp_error "reason limit needs until: the time the limit resets"; return 0; }
+			st_engine_limit
 		fi
 		st_release_file "$f" "$id"
 		# never silent: the runner could not hand in the changed files in the time it had, so the ticket says the work was lost

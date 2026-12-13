@@ -705,14 +705,16 @@ The board:
 
 Jobs:
 
-- `agent_job_outcome{project,kind,outcome,member,role,team,model,effort}` (counter; series `agent_job_outcome_total`): how each job ended
-- `agent_job_seconds{project,kind,member,role,team,model,effort}` (summary; series `agent_job_seconds_sum`, `agent_job_seconds_count`): how long a job took, from taken to handed back (the panel shows the average)
-- `agent_tokens_in{project,kind,member,role,team,model,effort}` (counter; series `agent_tokens_in_total`): input tokens the jobs reported, not counting the cache
-- `agent_tokens_cache_read{project,kind,member,role,team,model,effort}` (counter; series `agent_tokens_cache_read_total`): input tokens the jobs read from the cache
-- `agent_tokens_cache_write{project,kind,member,role,team,model,effort}` (counter; series `agent_tokens_cache_write_total`): input tokens the jobs wrote to the cache
-- `agent_tokens_out{project,kind,member,role,team,model,effort}` (counter; series `agent_tokens_out_total`): output tokens the jobs reported
+- `agent_job_outcome{project,kind,outcome,member,role,team,model,effort,engine}` (counter; series `agent_job_outcome_total`): how each job ended
+- `agent_job_seconds{project,kind,member,role,team,model,effort,engine}` (summary; series `agent_job_seconds_sum`, `agent_job_seconds_count`): how long a job took, from taken to handed back (the panel shows the average)
+- `agent_tokens_in{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_tokens_in_total`): input tokens the jobs reported, not counting the cache
+- `agent_tokens_cache_read{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_tokens_cache_read_total`): input tokens the jobs read from the cache
+- `agent_tokens_cache_write{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_tokens_cache_write_total`): input tokens the jobs wrote to the cache
+- `agent_tokens_out{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_tokens_out_total`): output tokens the jobs reported
 - `agent_rounds_capped{project}` (counter; series `agent_rounds_capped_total`): a ticket stopped because it used up its review rounds (docs/delegation.md)
 - `agent_releases{project}` (counter; series `agent_releases_total`): each package recipe the dispatcher committed to main after a landing (docs/design.md, "Releasing Worca")
+- `worca_engine_limit{engine,window}` (gauge; series `worca_engine_limit`): when an engine's own limit window resets (Unix seconds), as the engine's last limit notice said; there while the reset is still ahead (docs/design.md, "Engines")
+- `worca_engine_limit_hit{engine}` (counter; series `worca_engine_limit_hit_total`): each time an engine said its limit was reached and a job was queued again after the reset (docs/design.md, "Engines")
 
 The queue:
 
@@ -723,7 +725,7 @@ The queue:
 
 The test box:
 
-- `agent_test_runs{pool,project,kind,member,role,team,model,effort}` (counter; series `agent_test_runs_total`): each test run that reached a box
+- `agent_test_runs{pool,project,kind,member,role,team,model,effort,engine}` (counter; series `agent_test_runs_total`): each test run that reached a box
 - `agent_test_wait_seconds{pool}` (counter; series `agent_test_wait_seconds_total`): the seconds runs spent finding a box (not the time the command then ran)
 - `agent_test_busy{pool}` (counter; series `agent_test_busy_total`): once for each run that found every box busy (to alert on waiting and to resize a pool)
 - `agent_test_box_memory_free_mib{pool,box}` (gauge; series `agent_test_box_memory_free_mib`): the memory (in MiB) a box had free when site-tools last ran something on it (its limit minus what it holds; files under /tmp count as memory): alert before it reaches 0, because a full box refuses every run (#187)

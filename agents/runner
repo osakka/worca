@@ -146,7 +146,8 @@ trap on_term TERM
 # run the job's engine once in $dir: run_engine PROMPT MAXTURNS TOOLS... (the tools named, and always search and document_read of site-tools (#128): every
 # member has them, in every kind of job, and every job has a member key). The same limits for every engine, held here and
 # not in an adapter: the engine's own command line comes from its adapter (engines/NAME.lib, see there), and it is stopped with everything it started at the job's limit.
-# Returns 0 with the answer in J (the adapter's flat keys), 1 at the time limit, 2 when the engine gave no readable answer (see why). ENG_SYSTEM and ENG_RESUME (a chat job's
+# Returns 0 with the answer in J (the adapter's flat keys), 1 at the time limit, 2 when the engine gave no readable answer (see why), 3 when the engine said its limit is
+# reached (the job is already handed back, see limit_stop: the caller just returns). ENG_SYSTEM and ENG_RESUME (a chat job's
 # system prompt and session) are for this one run and used up here.
 run_engine() {
 	local pid
@@ -172,7 +173,21 @@ run_engine() {
 	wait "$pid" 2> /dev/null
 	crc=$?
 	engine_read "$(< "$work/$id.out")" || return 2
+	# the engine said its own limit is reached (the adapter's limit_reset): the job is handed back to wait for the reset, and nothing of this run is used
+	[[ -z ${J["limit_reset"]-} ]] || { limit_stop; return 3; }
 	return 0
+}
+# limit_stop: the engine is at its limit until J[limit_reset]. job_release with reason limit queues the job again, not before then (site-tools says so on the ticket and counts it);
+# it is not a try and not a failure. Not handed back (site-tools away): the job stays held, and a stop or the next start hands it back as usual.
+limit_stop() {
+	json parse RA '{}'
+	json set RA .reason limit -s
+	json set RA .id "$id" -s
+	json set RA .secret "$secret" -s
+	json set RA .until "${J["limit_reset"]}" -n
+	json set RA .window "${J["limit_window"]-any}" -s
+	if call job_release "$(json emit RA)" 30; then held=""; else echo "runner: job_release for $id: $out"; fi
+	echo "runner: $id $kind -> the engine is at its limit until ${J["limit_reset"]}"
 }
 # the job's answer was not readable: what the engine said into the log, the job failed with one plain sentence
 unreadable() { why; J=(); hand_back failed "the engine gave no readable answer (exit $crc); its error output is in the runner container log (runner lines for job $id)"; }
@@ -273,6 +288,7 @@ $(< "$work/$id.patch")"
 	local -a rt=(Read Grep Glob mcp__site-tools__ticket_open)
 	[[ ${JOB["test_box"]-} == true ]] && { rt+=(mcp__box__run); prompt+=$'\n\nTESTS: your run tool (box run) runs a command on a sealed copy of the repository with this change applied. Run the tests the change touches, and say in your review exactly what you ran and what came out.'; }
 	run_engine "$prompt" "${JOB["review_max_turns"]-20}" "${rt[@]}"; er=$?
+	(( er == 3 )) && return
 	(( er == 1 )) && { hand_back changes $'The review did not finish within the time limit.\n\nVERDICT: CHANGES'; return; }
 	(( er == 2 )) && { why; J=(); hand_back changes $'The review could not be produced (unreadable output).\n\nVERDICT: CHANGES'; return; }
 	text=${J["result"]-}
@@ -294,6 +310,7 @@ WHY YOU WERE STARTED: ${JOB["feedback"]-}
 ${JOB["body"]-}"
 		J=()
 		run_engine "$prompt" "${JOB["plan_max_turns"]-20}" Read Grep Glob mcp__site-tools__ticket_read mcp__site-tools__ticket_view mcp__site-tools__milestone_list; er=$?
+		(( er == 3 )) && return
 		(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
 		(( er == 2 )) && { unreadable; return; }
 		hand_back planned "${J["result"]-}"
@@ -306,9 +323,10 @@ WHY YOU WERE STARTED: ${JOB["feedback"]-}
 ${JOB["body"]-}"
 	J=()
 	run_engine "$prompt" "${JOB["plan_max_turns"]-20}" mcp__site-tools__ticket_read mcp__site-tools__ticket_comment mcp__site-tools__backlog_list mcp__site-tools__ticket_view mcp__site-tools__ticket_ready mcp__site-tools__ticket_close mcp__site-tools__milestone_list mcp__site-tools__milestone_create mcp__site-tools__ticket_milestone mcp__site-tools__ticket_open mcp__site-tools__question_answer; er=$?
+	(( er == 3 )) && return
 	(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
 	(( er == 2 )) && { unreadable; return; }
-	hand_back planned "${J["result"]-}"
+hand_back planned "${J["result"]-}"
 }
 # a manager decides an engineer's question (docs/delegation.md): its handbook, the question (and what was passed up), the ticket; the repository to read
 # only; it answers with question_answer or passes it up with question_escalate, once
@@ -324,6 +342,7 @@ ${JOB["body"]-}
 ${JOB["feedback"]-}"
 	J=()
 	run_engine "$prompt" "${JOB["plan_max_turns"]-20}" Read Grep Glob mcp__site-tools__ticket_read mcp__site-tools__ticket_view mcp__site-tools__ticket_comment mcp__site-tools__question_answer mcp__site-tools__question_escalate mcp__site-tools__ticket_open; er=$?
+	(( er == 3 )) && return
 	(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
 	(( er == 2 )) && { unreadable; return; }
 	hand_back decided "${J["result"]-}"
@@ -407,6 +426,7 @@ ${JOB["message"]-}"
 		[[ -n ${JOB["passed_by"]-} ]] || ct+=(mcp__site-tools__tell_member)
 		[[ $role == maintainer ]] && ct+=(mcp__site-tools__platform_call)
 		run_engine "$prompt" "${JOB["chat_max_turns"]}" "${ct[@]}"; er=$?
+		(( er == 3 )) && return
 		(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
 		# a session that cannot be resumed (its files are on another runner, or gone) is replaced once by a new one, as for a room never seen
 		# an error from the engine is never an answer: after the one new session, the job fails and why puts the error in the log
@@ -494,6 +514,7 @@ TICKET #$num: $title
 ${JOB["body"]-}$tb"
 	J=()
 	run_engine "$prompt" "${JOB["max_turns"]-30}" "${tools[@]}"; er=$?
+	(( er == 3 )) && return
 	(( er == 1 )) && { stopped "stopped at the time limit of $mins minutes"; return; }
 	(( er == 2 )) && { unreadable; return; }
 	[[ ${J["stop"]-} == turns ]] && { stopped "stopped at the turn limit of ${JOB["max_turns"]-30} turns"; return; }

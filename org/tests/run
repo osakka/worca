@@ -160,6 +160,15 @@ refuses "an adapter that is a path" "$(with '"adapter": "claude"' '"adapter": ".
 refuses "a key that is a key and not its name" "$(with '"key": "ANTHROPIC_API_KEY"' '"key": "sk-ant-0123456789abcdef"')" "engine claude: key must be the NAME of a key"
 refuses "an engine named twice" "$(with '"engines": [' '"engines": [{ "name": "claude", "adapter": "claude", "start": "claude", "models": [{ "name": "m", "efforts": ["low"] }] },')" "engine claude: the name is used twice"
 refuses "a model with no efforts" "$(with '"name": "claude-haiku-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"]' '"name": "claude-haiku-5-5", "efforts": []')" "model claude-haiku-5-5: efforts must be a non-empty list"
+refuses "an engine with no quota" "$(with '"quota": "unlimited",' '')" "engine claude: quota must be"
+refuses "a quota that is a word other than unlimited" "$(with '"quota": "unlimited"' '"quota": "plenty"')" "engine claude: quota must be"
+refuses "a quota that is an empty list" "$(with '"quota": "unlimited"' '"quota": []')" "engine claude: quota must be"
+refuses "a quota window that is not a time" "$(with '"quota": "unlimited"' '"quota": [{ "window": "weekly", "tokens": 100 }]')" "engine claude: quota window must be"
+refuses "a quota window listed twice" "$(with '"quota": "unlimited"' '"quota": [{ "window": "5h", "tokens": 100 }, { "window": "5h", "tokens": 200 }]')" "engine claude: quota window 5h is listed twice"
+refuses "quota tokens that are not a whole number above 0" "$(with '"quota": "unlimited"' '"quota": [{ "window": "5h", "tokens": 0 }]')" "engine claude: quota tokens must be"
+refuses "quota tokens given as text" "$(with '"quota": "unlimited"' '"quota": [{ "window": "5h", "tokens": "100" }]')" "engine claude: quota tokens must be"
+refuses "an unknown key of a quota window" "$(with '"quota": "unlimited"' '"quota": [{ "window": "5h", "tokens": 100, "cap": 1 }]')" "engine claude: quota: unknown key cap"
+run "$(with '"quota": "unlimited"' '"quota": [{ "window": "5h", "tokens": 1000000 }, { "window": "7d", "tokens": 20000000 }]')"
 refuses "an unknown key of an engine" "$(with '"start": "claude",' '"start": "claude", "token": "x",')" "engine claude: unknown key token"
 refuses "an effort that the model does not know" "$(with '"name": "claude-haiku-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"]' '"name": "claude-haiku-5-5", "efforts": ["medium"]')" "member mira: effort must be one of"
 refuses "an effort without a model" "$(with '"model": "claude-sonnet-5-5", "effort": "high", "job_description": "Checks' '"effort": "high", "job_description": "Checks')" "member greta: effort needs a model"
@@ -287,7 +296,7 @@ f='"start": "claude",' r='"start": "claude-next",'
 printf '%s\n' "${ex/"$f"/"$r"}" > "$T/h1.json"
 live=$(tab "$T/h1.json"); held=$(tab "$T/h1.json" "$T/ap-ex.json"); tab "$T/h1.json" > "$T/ap-h1.json"; now=$(tab "$T/h1.json" "$T/ap-h1.json")
 if [[ $live == *'"start":"claude-next"'* && $held == "$base" && $now == "$live" && $live != "$base" ]]; then ok "table: a landed change of an engine's start is inert until applied, and live once applied"; else bad "held engines start" "held: $held"; fi
-v=${ex/'"engines": ['/'"engines": [{ "name": "other", "adapter": "claude", "start": "other-bin", "models": [{ "name": "m1", "efforts": ["low"] }] },'}
+v=${ex/'"engines": ['/'"engines": [{ "name": "other", "adapter": "claude", "start": "other-bin", "quota": "unlimited", "models": [{ "name": "m1", "efforts": ["low"] }] },'}
 v=${v/'"personality": "Smallest change that works; writes the test first.", "engine": "claude",'/'"personality": "Smallest change that works; writes the test first.", "engine": "other",'}
 v=${v/'"model": "claude-sonnet-5-5", "effort": "high", "job_description": "Builds'/'"model": "m1", "effort": "low", "job_description": "Builds'}
 printf '%s\n' "$v" > "$T/h2.json"

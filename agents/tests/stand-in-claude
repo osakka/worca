@@ -149,6 +149,12 @@ json set J .result "$res" -s
 [[ -z $sysp ]] || json set J .session_id "$sid" -s
 # [[iserror]] in the prompt: Claude's error answer, as Claude gives it (is_error true, the error text as the result)
 if [[ $prompt == *"[[iserror]]"* ]]; then json parse J '{"type":"result","is_error":true,"num_turns":1,"usage":{"input_tokens":1,"output_tokens":2}}'; json set J .result "STANDIN-ERROR-TEXT" -s; [[ -z $sysp ]] || json set J .session_id "$sid" -s; fi
+# [[limit]] / [[limit7d]] in the prompt: Claude's usage-limit notice (an error answer whose text ends "limit reached|EPOCH", EPOCH 4102444800 = 2100-01-01 00:00 UTC), the 5-hour or the
+# weekly one; not once the test has made TEST_DIR/limit-over (the limit has reset). The text is the stand-in's copy of the notice, not measured on a real Claude run.
+if [[ ( $prompt == *"[[limit]]"* || $prompt == *"[[limit7d]]"* ) && ! -e ${TEST_DIR-/nonexistent}/limit-over ]]; then
+	json parse J '{"type":"result","is_error":true,"num_turns":1,"usage":{"input_tokens":1,"output_tokens":2}}'
+	if [[ $prompt == *"[[limit7d]]"* ]]; then json set J .result "Claude weekly limit reached|4102444800" -s; else json set J .result "Claude 5-hour limit reached|4102444800" -s; fi
+fi
 [[ $prompt != *"[[turns]]"* ]] || json set J .subtype error_max_turns -s
 # --model given: the run reports that model as the one that ran (modelUsage), and TEST_DIR/engine.log keeps the model and effort it was started with, one line per run
 [[ -z ${TEST_DIR-} ]] || printf 'model=%s effort=%s\n' "${model:-none}" "${effort:-none}" >> "$TEST_DIR/engine.log"
