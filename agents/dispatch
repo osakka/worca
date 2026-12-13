@@ -1884,7 +1884,8 @@ pass_step() {
 }
 # speak_check (#79): once after the dispatcher starts, each member in the table is asked of chat, through the application service as that member (whoami), whether it may
 # speak. A member chat refuses (403: not in the service's names, as Odin was not) is a log line, a metric and one alert in #it naming it. A member chat could not be asked
-# is asked again at the next step. Only while chat is on.
+# is asked again at the next step. Only while chat is on. A member that gets any other answer chat will not change (401, 404) is judged the same way: marked done and not asked
+# again until the dispatcher restarts, so a fix made later is noticed at the next start, not before.
 declare -gA SPEAK_DONE
 speak_check() {
 	local h

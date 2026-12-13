@@ -84,6 +84,15 @@ from79='{ "name": "engineer", "may": ["ticket_read", "ticket_comment"]' to79='{ 
 printf '%s\n' "${ex/"$from79"/"$to79"}" > "$T/ex79.json"
 out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex79.json" 2>&1); rc=$?
 if [[ $rc == 0 ]]; then ok "79 the same handbook passes when may holds the tool"; else bad "79 handbook tool in may" "rc=$rc $out"; fi
+# #184: a tool named right after "do not use" or "never use" is a prohibition: it passes with the tool not in may; the same tool as an instruction is refused
+printf '%s\n' 'Do not use `ticket_open`, and never use `ticket_open` either.' > "$T/roles79/engineer.md"
+printf '%s\n' "$ex" > "$T/ex79.json"
+out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex79.json" 2>&1); rc=$?
+if [[ $rc == 0 ]]; then ok "184 a handbook that says not to use a tool is not refused for naming it"; else bad "184 handbook prohibition" "rc=$rc $out"; fi
+printf '%s\n' 'Do not use `search`, then use `ticket_open`.' > "$T/roles79/engineer.md"
+out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex79.json" 2>&1); rc=$?
+if [[ $rc != 0 && $out == *"tells it to use ticket_open"* ]]; then ok "184 a tool named after a prohibition does not excuse a later instruction"; else bad "184 handbook instruction after prohibition" "rc=$rc $out"; fi
+rm -f "$T/roles79/engineer.md"
 # this repository's own handbooks pass with the example
 run "$ex"
 if [[ $rc == 0 ]]; then ok "79 the repository handbooks and the example agree"; else bad "79 repository handbooks" "rc=$rc $out"; fi

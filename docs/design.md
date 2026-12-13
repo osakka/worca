@@ -17,7 +17,10 @@ owner keeps control; inside it, staff act freely.
 
 ## The organisation file: the owner and three lists, nothing else
 Checked by `org/check` before anything is made from it (every rule, with a failing example, in org/tests/run; org/example.json is a
-complete small organisation).
+complete small organisation). The example's roles carry the tools the handbooks name, so it passes with the repository's handbooks. No test here reads the site's live
+organisation file: it is checked only when a file lands (the landed commit's `org/check`, see "Releasing Worca"; site-tools runs it again when it fetches the file).
+A handbook (`roles/ROLE.md`) that puts a tool name between backticks tells its role to use it, so the role's `may` must hold the tool. A prohibition is written
+"do not use `tool`" or "never use `tool`": a tool named straight after those words is not counted. Any other way of saying it is refused.
 ```json
 { "owner": "owner",
   "products": [ { "name": "shell", "repos": ["org/shell", "org/shell-apps"], "room": "#shell", "deploys": false } ],
@@ -384,6 +387,12 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   file per member addressed to `$SITE_JOBS/chat-in`, its name starting with the time (digits), so messages are taken in the order they came; each starts a chat job on its role's handbook. There is no exception: every member of the table,
   a maintainer too (Odin, with `roles/maintainer.md`), is joined, addressed, queued, answered and posted by this one path (#66). A maintainer is in the table with no repos
   unless a product is worked by a maintainer, so it talks in chat and gets no ticket work.
+- **Whether chat lets the dispatcher speak as a member (#79, `speak_check`):** once after the dispatcher starts, each member of the live table is asked of chat (`whoami`
+  as that member). A 403 (the member is not in the application service's names, as Odin was not) is a log line, the metric `worca_chat_cannot_speak{member}` and one alert in #it;
+  agents/tests/run covers it with a member chat refuses (`nospeak-leif`). A member that is missing from the table is never asked: that side is the organisation file, which
+  `org/check` and `org/table` read; the dispatcher speaks only as members of the table. Any other refusal (401, 404) is judged the same way and not asked again until the
+  dispatcher restarts. Refusal alerts of a tool (`worca_tool_refused`) are files in `$SITE_JOBS/org/alerts` that only the dispatcher posts; at most 50 wait there, so chat off or a
+  dispatcher that is down cannot fill the disk. Further refusals are still counted.
 - **From its own account, through the application service (#56):** the dispatcher posts the answer as the member (`@HANDLE` on the owner's
   server) with the application service token (`Authorization: Bearer`, `?user_id=@HANDLE:server`; `SITE_CHAT_AS_TOKEN_FILE`, the same
   secret as chat's `CHAT_AS_TOKEN`; `member_say` in `agents/dispatch`, `mx_say_as` in `chat/matrix.lib`). No member has a chat password and none

@@ -702,6 +702,13 @@ check "79 the same refusal again is counted again but is not a second alert" '[[
 call19 ticket_open '{"title":"a ticket","body":"x","reason":"y"}'
 check "79 a role without ticket_open that tries to open a ticket is refused, counted and alerted (the fault of #43 and #73)" '[[ $MCPC_ISERR == true && $t == *"may not use ticket_open"* && $(alert_n eve ticket_open) == 1 ]] && contains "$T/jobs/metrics.log" "worca_tool_refused{member=\"eve\",tool=\"ticket_open\"} 1"' "$t"
 rm -rf "$T/jobs/org/alerts" "$T/jobs/org/refused"
+# #184: with 50 refusal alerts waiting (chat off, dispatcher down) a new refusal is counted but makes no 51st file
+mkdir -p "$T/jobs/org/alerts"
+for ((i = 0; i < 50; i++)); do printf 'IT alert: waiting\n' > "$T/jobs/org/alerts/refused.zed.t$i.1"; done
+call19 ticket_comment '{"text":"capped"}'
+al184=("$T"/jobs/org/alerts/refused.*)
+check "184 refusal alerts waiting for the dispatcher stop at 50, and the refusal is still counted" '[[ $MCPC_ISERR == true && ${#al184[@]} == 50 && $(alert_n eve ticket_comment) == 0 ]] && contains "$T/jobs/metrics.log" "worca_tool_refused{member=\"eve\",tool=\"ticket_comment\"} 3"' "${#al184[@]}"
+rm -rf "$T/jobs/org/alerts" "$T/jobs/org/refused"
 # the organisation changes while the server runs: eve's role now may comment; the next call sees it, with no restart
 copy "$T/table.json" "$T/table.keep"
 v=$(< "$T/table.json") f='"may":["ticket_read"]}' r='"may":["ticket_read","ticket_comment"]}'

@@ -31,7 +31,7 @@
 app worca-org-check 1.0.0
 strict
 need sys
-declare -g file=${1:?usage: org/check FILE} HAVE_ENGINES heren i j k v t r p h want cov problems=0 line e m f
+declare -g file=${1:?usage: org/check FILE} HAVE_ENGINES heren i j k v t r p h want cov problems=0 line e m f pre
 declare -gA D TOOL HELD SEEN EMOD EEFF ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN WORKER PORG SP POOLS PROOM
 declare -ga ROLES=(assistant product-manager architect project-manager engineer qa maintainer) TIERS=(product maintainer assistant)
 declare -ga kk=() PP=() ENGINES=() NEEDED=(product-manager architect project-manager qa engineer)
@@ -223,16 +223,19 @@ for ((i = 0; i < n; i++)); do
 done
 
 # handbooks: a tool a role's handbook (roles/ROLE.md, or WORCA_ROLES) names between backticks is one it is told to use, so its may holds it (search and
-# document_read are held by every member: org/table adds them). A draft handbook is not read by any job, so it is not checked.
+# document_read are held by every member: org/table adds them; a tool named straight after "not use " or "never use " is a prohibition and is not counted). A draft handbook is not read by any job, so it is not checked.
 hb=${WORCA_ROLES:-$here/roles}
 for r in "${!ROLE[@]}"; do
 	[[ -f $hb/$r.md ]] || continue
 	IFS= read -r -d "" t < "$hb/$r.md" || true
 	[[ $t != "<!-- DRAFT"* ]] || continue
 	while [[ $t == *'`'*'`'* ]]; do
+		pre=${t%%'`'*}
 		t=${t#*'`'}
 		v=${t%%'`'*}
 		t=${t#*'`'}
+		# a tool named right after "not use " or "never use " is a prohibition, not an instruction
+		[[ $pre != *"not use " && $pre != *"never use " ]] || continue
 		[[ -n ${TOOL[$v]-} && $v != search && $v != document_read && -z ${HELD["$r/$v"]-} && -z ${SEEN["$r/$v"]-} ]] || continue
 		SEEN["$r/$v"]=1
 		bad "role $r: its handbook ($hb/$r.md) tells it to use $v, which its may does not hold"
