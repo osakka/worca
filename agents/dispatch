@@ -364,14 +364,19 @@ add_tokens() {
 	[[ -n $tout && -z ${tout//[0-9]/} ]] && CTOUT=$((CTOUT + tout))
 	return 0
 }
-# last_is_stale REPO NUM: the last comment is the dispatcher's own "approved change no longer applies" note (the only agent:ready it may set itself)
+# last_is_stale REPO NUM: the dispatcher's own last comment is its "approved change no longer applies" note (the only agent:ready it may set itself).
+# Comments of others after it (the owner's go, the project manager) do not undo it: #205 (#154 stood still because the owner's word came after the note)
 last_is_stale() {
-	local n
+	local n i
 	jb_api GET "/repos/$1/issues/$2/comments?limit=100"
 	json parse LS "$JB_RB"
 	n := json len LS .
-	(( n > 0 )) || return 1
-	[[ ${LS[$((n - 1))]["user"]["login"]-} == "$worker" && ${LS[$((n - 1))]["body"]-} == "The approved change no longer applies"* ]]
+	for ((i = n - 1; i >= 0; i--)); do
+		[[ ${LS[$i]["user"]["login"]-} == "$worker" ]] || continue
+		[[ ${LS[$i]["body"]-} == "The approved change no longer applies"* ]]
+		return
+	done
+	return 1
 }
 scan_comments() {
 	local repo=$1 num=$2 n i cb login
@@ -1901,7 +1906,7 @@ direct_room_of() {
 # one chat-in file for the other member in the owner's direct room with it: the same file as the receiver makes for an owner's message, marked passed_by, so it is taken and
 # answered by the one chat path. With no direct room, the first member says so in the room it was asked in. Chat not reached: the file stays and is tried again.
 pass_step() {
-	local f from to room ev msg ctx id text line
+	local f from to room ev msg ctx id text line ow_re ow_nc ow_tail
 	(( chat && live )) || return 0
 	for f in "$SITE_JOBS"/chat-pass/*.json; do
 		[[ -e $f ]] || continue

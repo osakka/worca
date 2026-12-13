@@ -388,7 +388,7 @@ st_shape_held() {
 	while read -r k v; do [[ $k == "$ST_PROJ.shape" && -n $v ]] && return 0; done < "$SITE_JOBS/pm-seen"
 	return 1
 }
-mcp_tool ticket_ready st_ticket_ready --description "Start the next ticket: assigns the engineer, posts your note on the ticket (its acceptance criteria and what the engineer must know) and marks it agent:ready, which starts the engineer. Refused when the project already has per_project tickets in the flow (default 1; ready, working, review, changes, approved: a ticket that waits, with agent:question, agent:owner or agent:blocked, does not count; see docs/delegation.md), and for a ticket that already carries an agent label. A ticket that carries only agent:blocked is released: the note says why and what is different now, and agent:blocked is taken off. It is released once: blocked again, it is split or asked about. Refused while a goal is being shaped or waits for the owner's approval." --role member
+mcp_tool ticket_ready st_ticket_ready --description "Start the next ticket: assigns the engineer, posts your note on the ticket (its acceptance criteria and what the engineer must know) and marks it agent:ready, which starts the engineer. Refused when the project already has per_project tickets in the flow (default 1; ready, working, review, changes, approved: a ticket that waits, with agent:question, agent:owner or agent:blocked, does not count; see docs/delegation.md), and for a ticket that already carries an agent label. A ticket that carries only agent:blocked is released: the note says why and what is different now, and agent:blocked is taken off. It is released once: blocked again, it is split or asked about. Refused while a goal is being shaped or waits for the owner's approval. The answer names per_project, the tickets in the flow and the free places: read them there, never guess." --role member
 mcp_arg ticket_ready number integer --required --min 1 --description "The ticket"
 mcp_arg ticket_ready engineer string --required --pattern '^[a-z][a-z0-9-]*$' --description "The engineer's handle: an engineer of this project"
 mcp_arg ticket_ready note string --required --description "For the engineer: the acceptance criteria and anything it must know, Markdown"
@@ -463,7 +463,7 @@ $note"
 	jb_api POST "/repos/$ST_REPO/issues/$num/labels" "{\"labels\":[$id]}"
 	jb_as_none
 	[[ $JB_RS == 200 ]] || { mcp_error "the forge answered $JB_RS for the label"; return 0; }
-	mcp_text "#$num is ready for $eng: the dispatcher starts it on its next pass${oid:+ (the owner must say yes before it lands)}"
+	mcp_text "#$num is ready for $eng: the dispatcher starts it on its next pass${oid:+ (the owner must say yes before it lands)}. per_project ${JB_CFG["per_project"]-1}, in the flow now $((nf + 1)), free places $((${JB_CFG["per_project"]-1} - nf - 1))"
 }
 mcp_tool ticket_close st_ticket_close --description "Close a ticket of your project that is not needed: its worker found nothing to change (agent:blocked, say why), it duplicates another (name it), or the order no longer wants it. The reason is posted on the ticket as you, then the ticket is closed. Refused for the backlog ticket, a ticket that waits for the owner (agent:owner, needs:owner), a ticket in the flow ($JB_FLOW_TEXT) and a ticket that is not open in your project. Report each closure in your note on the backlog ticket." --role member
 mcp_arg ticket_close number integer --required --min 1 --description "The ticket"

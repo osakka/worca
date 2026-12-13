@@ -1109,6 +1109,7 @@ printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 ticket 334 '[[change]]' mallory; ticket 335 '[[change]]' mallory; ticket 336 '[[change]]' mallory
 call19 ticket_ready '{"number":334,"engineer":"ada","note":"one more"}'
 check "58 per_project 3: a second ticket is accepted" '[[ $MCPC_ISERR == false ]] && has_label 334 agent:ready' "$t"
+check "205 the answer names per_project 3, 2 in the flow and 1 free place" '[[ $t == *"per_project 3, in the flow now 2, free places 1"* ]]' "$t"
 call19 ticket_ready '{"number":335,"engineer":"ada","note":"a third"}'
 check "58 per_project 3: a third ticket is accepted with two in the flow" '[[ $MCPC_ISERR == false ]] && has_label 335 agent:ready' "$t"
 call19 ticket_ready '{"number":336,"engineer":"ada","note":"a fourth"}'
@@ -1601,6 +1602,13 @@ issue 344 '[[change]]' agent:ready claude-worker
 dispatch
 check "58 agent:ready set by the dispatcher account without a stale note is ignored" 'has_label 344 agent:ready && [[ $(comments 344) != *"Picked up by the dispatcher"* ]]' "$(< "$T/dispatch.log")"
 done_with 344
+# #205: the owner's word after the stale note does not undo it: the dispatcher's own ready is still taken on the next pass
+issue 3441 '[[change]]' agent:ready claude-worker
+printf '[{"id":9301,"body":"The approved change no longer applies to main (main moved since the review). Marking this ready again.","user":{"login":"claude-worker"}},{"id":9302,"body":"go","user":{"login":"owner"}}]' > "$T/forge/comments-3441.json"
+dispatch
+f=""; for v in "$T"/jobs/queued/*.sandbox.3441.json; do [[ -e $v ]] && f=$v; done
+check "205 a conflict redo after the owner's go is taken by an engineer on the next pass" '[[ -n $f ]] && [[ $(< "$T/dispatch.log") != *"#3441: agent:ready set by"* ]]' "$(< "$T/dispatch.log")"
+done_with 3441
 # #65: a rework whose earlier patch no longer applies to main is redone from main (no block, no try), with the old patch as reference text;
 # stale twice in a row is blocked. A hand-written comment history stands in for a ticket that landed first and moved main.
 issue 345 '[[change]]' agent:changes owner
@@ -2631,6 +2639,7 @@ check "96 mira passes it to odin: one file holds the owner's words, the exchange
 rm -f "$T/jobs/taken/1700000000.chat.96@1700000001.json" "$T/tokens/member.mira~1700000000.chat.96"
 dispatch
 json parse I < "$(cfile)"
+check "205 passing the owner's words runs under strict vars: no undeclared variable in the pass" '[[ $(< "$T/dispatch.log") != *"is not declared"* ]]' "$(< "$T/dispatch.log")"
 check "96 odin gets a job in its own direct chat with the owner: the owner's words, the exchange, who passed it on" '[[ $(cjobs) == 1 && ${I["member"]} == odin && ${I["room"]} == "$R96B" && ${I["passed_by"]} == mira && ${I["message"]} == *"PASSED ON BY mira"* && ${I["message"]} == *"$w96"* && ${I["message"]} == *"the disk of the build box is at 99 percent"* ]] && ! nonempty "$T/jobs/chat-pass"' "$(< "$T/dispatch.log")"
 # the room text it was handed is data: every line of it starts with a bar, no line of it starts like the owner's words, and the owner's own words come last
 # ow96 is the owner line that pass_step in agents/dispatch (the text+= line for "THE OWNER'S WORDS TO $from:") writes; loose96 below compares against it. Change the format there, and ow96 and loose96 here, together.

@@ -90,7 +90,7 @@ backlog ticket. Read them (`ticket_read`). Then, once:
   and ends by asking the owner to approve the set once, here or in chat.
 - After the owner approves, the owner is not asked again: you start the tickets in the written order, inside the approved milestones.
 
-Fill every free place in one job: free places = `per_project` minus the tickets in the flow (step 3). Repeat steps 4 and 5 and call
+Fill every free place in one job: free places = `per_project` minus the tickets in the flow (step 3). The answer of every `ticket_ready` names `per_project`, the tickets in the flow and the free places: read the limit there, never guess it. Repeat steps 4 and 5 and call
 ticket_ready once per ticket, until the places are full or no ticket is free. A ticket is not free when the order puts it after one that
 waits, when it touches the same files as a ticket in the flow or one you just started (start only one of the two), or when no engineer
 is left: give each ticket a different engineer while there are enough, and share one only when there are not. Never start more than

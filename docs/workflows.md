@@ -63,8 +63,8 @@ approved changes like anything else in the file.
   project manager's `merge` job, whose `changes` sends it back to `ready` and counts as a review round). `stale` (the patch no longer
   applies to main, because another ticket landed first) sends it back to `agent:ready` with a comment; the engineer redoes the work
   from the new main. That is not a try. Stale twice in a row, it is marked `agent:blocked`, so it cannot loop. The dispatcher sets
-  that `agent:ready` itself, so it counts from the dispatcher's own account, but only when the last comment on the ticket is its own
-  "approved change no longer applies" note; any other `agent:ready` from the dispatcher is ignored.
+  that `agent:ready` itself, so it counts from the dispatcher's own account, but only when the last comment of its own account on the ticket is its
+  "approved change no longer applies" note (words of the owner after it do not undo it); any other `agent:ready` from the dispatcher is ignored.
   The same rule holds on the rework path: when the earlier patch no longer applies to main as a rework job starts, the job does the
   rework from main, with the review's feedback and the old patch as reference text (what was done before). That is not a try and
   not a block; the patch it hands back says "Redone from the new main". If the next rework is stale again, the job fails and the
