@@ -4,6 +4,7 @@ Newest first. One entry per meaningful change, with the ticket.
 
 ## 2026-12-13
 
+- #223: `org/tests/run` holds the Documentation Map in `CLAUDE.md` and the documents (every `.md` file and every `README`) to each other both ways: a document with no row fails, and a row that names a missing file, directory or pattern match fails. Tests: org cases "Documentation Map".
 - #224: the dispatcher wakes a project's manager when the project has free places and open tickets that do not wait on the owner, at most every `pm_idle_minutes` (projects.json, default 30); the reason reads "N places free, M open tickets". Before, a board with nothing in the flow was never woken. Tests: dispatcher case 224.
 - #225: follow-up to #221: `web/tests/run` builds its refresh configs with one helper (`conf_refresh`), names its section checks for what they test, and has a case for `org/table` refusing a file that fails `org/check`; the `wc_org` and `docs/design.md` text no longer speak of a file source for the portal. Tests: web case 225.
 - #221: **breaking.** The portal takes the organisation and its table from site-tools only (`org_get`, `part=web`). Its config must set `site_tools` (`url`, `key_file`) and `keep`; the settings `organization` and `table` (file paths) are gone with no alias, and `web/serve` (`--check`, `--check-shape`) refuses a config without `site_tools.url`, saying that the organisation comes from site-tools. Before restarting a portal, remove those two settings and add `site_tools` and `keep`. Tests: web case 221.

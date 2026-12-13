@@ -410,5 +410,60 @@ talks_refuses "an st_talks line with no value" "${tl/"st_talks ticket_read none"
 talks_run "${tl/"st_talks ticket_read none"/"st_talks ticket_read room,ticket"}"
 if [[ $rc == 0 ]]; then ok "the value room,ticket passes"; else bad "room,ticket passes" "rc=$rc $out"; fi
 
+# #223: the Documentation Map in CLAUDE.md and the documents in the tree hold each other both ways (WOW Part IV, Part V). A document is every
+# .md file and every file named README. A row is the first backticked word of a line of the map: a file, a directory (ends in /) or a pattern (has *).
+declare -g DF="" cm map_res
+declare -ga MAPROWS
+walk_docs() { local e; for e in "$1"/*; do if [[ -d $e ]]; then walk_docs "$e"; elif [[ $e == *.md || ${e##*/} == README ]]; then DF+="${e#"$here"/}"$'\n'; fi; done; }
+# docmap TEXT FILES: map_res is empty when every file has a row and every row names something that exists; FILES is one path per line
+docmap() {
+	local line p f hit in=0
+	map_res=""; MAPROWS=()
+	while IFS= read -r line; do
+		if [[ $line == "## "* ]]; then
+			if [[ $line == "## Documentation Map" ]]; then in=1; else in=0; fi
+			continue
+		fi
+		[[ $in == 1 && $line == '| `'* ]] || continue
+		p=${line#'| `'}; MAPROWS+=("${p%%'`'*}")
+	done <<< "$1"
+	(( ${#MAPROWS[@]} > 0 )) || { map_res="no rows found in the Documentation Map"; return; }
+	for p in "${MAPROWS[@]}"; do
+		hit=0
+		if [[ $p == */ ]]; then
+			[[ -d $here/$p ]] && hit=1
+		elif [[ $p == *"*"* ]]; then
+			while IFS= read -r f; do [[ -n $f && $f == $p ]] && hit=1; done <<< "$2"
+		else
+			[[ -e $here/$p ]] && hit=1
+		fi
+		(( hit == 1 )) || map_res+=" row-names-missing-file:$p"
+	done
+	while IFS= read -r f; do
+		[[ -n $f ]] || continue
+		hit=0
+		for p in "${MAPROWS[@]}"; do
+			if [[ $p == */ ]]; then [[ $f == "$p"* ]] && hit=1; else [[ $f == $p ]] && hit=1; fi
+		done
+		(( hit == 1 )) || map_res+=" document-without-row:$f"
+	done <<< "$2"
+}
+walk_docs "$here"
+cm=$(< "$here/CLAUDE.md")
+[[ $DF == *$'CLAUDE.md\n'* && $DF == *$'agents/tests/README\n'* ]] || { echo "test bug: the document walk did not find CLAUDE.md and agents/tests/README"; exit 2; }
+docmap "$cm" "$DF"
+if [[ -z $map_res ]]; then ok "every document has a row in the Documentation Map and every row names a file that exists"; else bad "the Documentation Map and the documents agree" "$map_res"; fi
+docmap "$cm" "${DF}docs/unlisted.md"$'\n'
+if [[ $map_res == *"document-without-row:docs/unlisted.md"* ]]; then ok "a document with no row in the map is refused"; else bad "a document with no row is refused" "$map_res"; fi
+mrow=$'| `docs/gone.md` | nothing | never |\n'
+docmap "${cm/'| `README.md`'/"$mrow| \`README.md\`"}" "$DF"
+if [[ $map_res == *"row-names-missing-file:docs/gone.md"* ]]; then ok "a row that names a missing file is refused"; else bad "a row for a missing file is refused" "$map_res"; fi
+mrow=$'| `nowhere/` | nothing | never |\n'
+docmap "${cm/'| `README.md`'/"$mrow| \`README.md\`"}" "$DF"
+if [[ $map_res == *"row-names-missing-file:nowhere/"* ]]; then ok "a row that names a missing directory is refused"; else bad "a row for a missing directory is refused" "$map_res"; fi
+mrow=$'| `nowhere/*.md` | nothing | never |\n'
+docmap "${cm/'| `README.md`'/"$mrow| \`README.md\`"}" "$DF"
+if [[ $map_res == *"row-names-missing-file:nowhere/*.md"* ]]; then ok "a pattern row that matches no document is refused"; else bad "a pattern row with no match is refused" "$map_res"; fi
+
 echo "$passes passed, $fails failed (files in $T)"
 (( fails == 0 ))
