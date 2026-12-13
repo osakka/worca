@@ -122,11 +122,13 @@ MX_STATE=$T/mx hibr "$here/../chat/tests/stand-in-matrix" $((port + 7)) > "$T/mx
 PIDS+=($!)
 # the test box (agents/testbox.hibr) on port+9, its key for site-tools; TESTBOX_TEST=1: no drop to nobody (the suite is not root)
 mkdir -p "$T/tbtok"; umask 077; bytes rand 16 > "$T/tbtok/site-tools.st"; umask 022
-TESTBOX_TEST=1 TESTBOX_DIR=$T/box PATH=$T/bin "$MCPBIN" serve http --tools "$here/testbox.hibr" --listen 127.0.0.1:$((port + 9)) --tokens "$T/tbtok" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/tb$$" > "$T/box.log" 2>&1 &
+# each box reads its memory from a folder of its own, cg (box), cg2, cg3, as the container's cgroup: 100 MiB of 2048 MiB (case 39 fills one to test a full box)
+for i in "" 2 3; do mkdir -p "$T/cg$i"; printf '%s\n' $((100 * 1048576)) > "$T/cg$i/memory.current"; printf '%s\n' $((2048 * 1048576)) > "$T/cg$i/memory.max"; done
+TESTBOX_TEST=1 TESTBOX_DIR=$T/box TESTBOX_CGROUP=$T/cg PATH=$T/bin "$MCPBIN" serve http --tools "$here/testbox.hibr" --listen 127.0.0.1:$((port + 9)) --tokens "$T/tbtok" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/tb$$" > "$T/box.log" 2>&1 &
 PIDS+=($!)
 # two more boxes with folders of their own: box2 is the second box of the pool hibr, box3 the only box of the pool other (case 40)
 for i in 2 3; do
-	TESTBOX_TEST=1 TESTBOX_DIR=$T/box$i PATH=$T/bin "$MCPBIN" serve http --tools "$here/testbox.hibr" --listen 127.0.0.1:$((port + 8 + i)) --tokens "$T/tbtok" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/tb$$-$i" > "$T/box$i.log" 2>&1 &
+	TESTBOX_TEST=1 TESTBOX_DIR=$T/box$i TESTBOX_CGROUP=$T/cg$i PATH=$T/bin "$MCPBIN" serve http --tools "$here/testbox.hibr" --listen 127.0.0.1:$((port + 8 + i)) --tokens "$T/tbtok" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/tb$$-$i" > "$T/box$i.log" 2>&1 &
 	PIDS+=($!)
 done
 # the platform gateway's stand-in (agents/tests/stand-in-gateway) on port+16: site-tools' login to it is the key file platform.login (case 56)
@@ -269,14 +271,16 @@ wait_for() { local i; for ((i = 0; i < 40; i++)); do [[ -e $1 ]] && contains "$1
 now_ms() { local t=${EPOCHREALTIME/./}; echo $((t / 1000)); }
 # runin SECONDS FILE: test_run with a command that says which box it is in and holds it SECONDS; the answer goes in FILE, whether it was an error in FILE.err
 runin() {
-	local a p k c
+	local a p k c cmd
 	p=$T/box k=$T/box2 c=$T/box3
 	json parse TA '{}'
 	json set TA .id "${JOB["id"]}" -s
 	json set TA .secret "${JOB["secret"]}" -s
 	json set TA .bundle "$snap" -s
-	json set TA .command "[[ -d $p/lock ]] && echo on-box1; [[ -d $k/lock ]] && echo on-box2; [[ -d $c/lock ]] && echo on-box3; sleepms $(( $1 * 1000 ))" -s
-	json set TA .timeout 60 -n
+	cmd="[[ -d $p/lock ]] && echo on-box1; [[ -d $k/lock ]] && echo on-box2; [[ -d $c/lock ]] && echo on-box3; sleepms $(( $1 * 1000 ))"
+	[[ -z ${3-} ]] || cmd=$3
+	json set TA .command "$cmd" -s
+	json set TA .timeout "${4:-60}" -n
 	a := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test -w 120
 	t := mcpc_text "$a" test_run "$(json emit TA)"
 	printf '%s' "$t" > "$2"
@@ -2962,6 +2966,44 @@ runin 1 "$T/p8"
 a8=$(< "$T/p8")
 check "40 all boxes busy and the wait over: it says all 2 boxes of hibr are busy" '[[ $(< "$T/p8.err") == true && $a8 == "all 2 boxes of hibr are busy" ]]' "$a8"
 wait "$r1" "$r2"
+# (#187) a run leaves nothing: the command writes in its work folder and its TMPDIR; afterwards the folder, the run folder and the lock are gone,
+# whether the command succeeded, failed, or was killed at its time limit
+leave='echo "W=$TMPDIR"; echo x > "$TMPDIR/left"; echo y > left-in-src'
+runin 0 "$T/q1" "$leave"
+a=$(< "$T/q1"); w=${a#*W=}; w=${w%%$'\n'*}
+check "187 a run that leaves files behind leaves nothing after it ends: not its work folder, nor the box's run folder and lock" '[[ $a == *"exit: 0"* && -n $w && $w == /tmp/tbw.*/tmp && ! -e $w && ! -e ${w%/tmp} && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$a"
+runin 0 "$T/q2" "$leave; exit 3"
+a=$(< "$T/q2"); w=${a#*W=}; w=${w%%$'\n'*}
+check "187 a failed run cleans up too" '[[ $a == *"exit: 3"* && -n $w && $w == /tmp/tbw.*/tmp && ! -e $w && ! -e ${w%/tmp} && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$a"
+runin 0 "$T/q3" "$leave; sleepms 30000" 1
+a=$(< "$T/q3"); w=${a#*W=}; w=${w%%$'\n'*}
+check "187 a run killed at its time limit cleans up too" '[[ $a == *"killed at the time limit"* && -n $w && $w == /tmp/tbw.*/tmp && ! -e $w && ! -e ${w%/tmp} && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$a"
+# a full box (within 5% of its limit) says why and starts nothing; it was asked after the run, so the gauge has the numbers
+printf '%s\n' $((2000 * 1048576)) > "$T/cg/memory.current"
+runin 0 "$T/q4" "echo should-not-run > $T/q4.ran"
+a=$(< "$T/q4")
+check "187 a full box answers that it is out of memory, with the numbers, and runs nothing" '[[ $(< "$T/q4.err") == true && $a == "the box is out of memory: 2000 MiB of 2048 MiB" && ! -e $T/q4.ran && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$a"
+check "187 site-tools kept what the full box said, for the metric" '[[ $(< "$T/jobs/testbox-memory/hibr@127.0.0.1:$((port + 9))") == "hibr 127.0.0.1:$((port + 9)) 2000 2048" ]]'
+printf '%s\n' $((100 * 1048576)) > "$T/cg/memory.current"
+# a call that was cut off left a run folder with files: the next run removes it, with no lock held by anyone
+mkdir -p "$T/box/run.4242/deep"; echo x > "$T/box/run.4242/deep/file"
+runin 0 "$T/q6" "echo after-stale-folder"
+a=$(< "$T/q6")
+check "187 a run folder left by a cut-off call is removed by the next run" '[[ $a == *"exit: 0"* && $a == *after-stale-folder* && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$a"
+# a lock of a run that is gone (a dead pid) with its run folder: the next run takes the lock over, and nothing is left
+mkdir -p "$T/box/lock" "$T/box/run.4243"; echo 999999 > "$T/box/lock/pid"; echo x > "$T/box/run.4243/file"
+runin 0 "$T/q7" "echo after-stale-lock"
+a=$(< "$T/q7")
+check "187 a stale lock and its run folder are gone after the next run" '[[ $a == *"exit: 0"* && $a == *after-stale-lock* && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$a"
+# an error before the command starts (a bundle that is not base64) leaves no run folder and no lock
+h2 := mcpc_open "http://127.0.0.1:$((port + 9))/mcp" -t "$T/tbtok/site-tools.st" -n test -w 120
+t := mcpc_text "$h2" run '{"bundle":"!!not base64!!","command":"true"}'
+iserr=$MCPC_ISERR
+mcpc_close "$h2"
+check "187 a run that fails before the command starts leaves no run folder and no lock" '[[ $iserr == true && $t == *"not base64"* && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$t"
+runin 0 "$T/q5" "echo again"
+a=$(< "$T/q5")
+check "187 the box that had room again runs, and its numbers are kept again" '[[ $a == *"exit: 0"* && $(< "$T/jobs/testbox-memory/hibr@127.0.0.1:$((port + 9))") == "hibr 127.0.0.1:$((port + 9)) 100 2048" ]]' "$a"
 mcpc_close "$h"
 copy "$T/projects.keep" "$T/projects.json"
 
@@ -4113,6 +4155,7 @@ fi # sect 54
 if [[ -z $filter ]]; then
 json parse CJ < "$here/metrics.json"
 allstates=1; for ((i = 0; i < $(json len CJ .states); i++)); do [[ $(tk "${CJ[states][$i][name]}") == none ]] && allstates=0; done
+check "187 the dispatcher pushed each box's free memory and limit as gauges (box one: 100 of 2048 MiB held)" '[[ $(vmval "agent_test_box_memory_free_mib{pool=\"hibr\",box=\"127.0.0.1:$((port + 9))\"}") == 1948 && $(vmval "agent_test_box_memory_limit_mib{pool=\"hibr\",box=\"127.0.0.1:$((port + 9))\"}") == 2048 ]]'
 check "54 the series Worca emits are exactly the series the catalogue names (every emitted metric has a panel)" 'series_match "$here/metrics.json"'
 check "54 the test sees a metric the catalogue names but Worca does not emit" '! series_match "$T/metrics-renamed.json" > /dev/null'
 check "54 the label rules give exactly the states of the catalogue, and dispatch pushes each of them" 'rules_match "$here/metrics.json" && [[ $allstates == 1 ]]'

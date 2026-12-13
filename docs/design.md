@@ -601,6 +601,14 @@ more tool, `run(command)` (agents/run-tool.hibr). It holds nothing: it leaves th
 from its folder (git data made outside the folder and removed after) and sends the base bundle and the change to site-tools `test_run`.
 site-tools, the only thing on `testing` besides the box, forwards it to `agents/testbox.hibr`, which applies the change to a fresh copy,
 runs the command with a time limit and returns the exit code and output. One run at a time per box; nothing persists between runs.
+
+**A full box (#187).** In the box, files under /tmp are memory, so what a run leaves there counts against the container's memory limit; at the
+limit every call failed at once and the reviewers saw an empty answer. Cause: likely, not measured (the boxes were restarted before anyone
+could read them). Now every call of `run` ends with its folders and its lock removed, whether it succeeded, failed, was refused or timed out
+(`tb_clean`); the next run first sweeps what a cut-off call left. A box within 5% of its memory limit (read from the container's cgroup) does
+not start a run and answers "the box is out of memory: N MiB of M MiB". After each run site-tools asks the box's `memory` tool and keeps the
+answer in `$SITE_JOBS/testbox-memory`; the dispatcher pushes it as the gauges `agent_test_box_memory_free_mib` and `agent_test_box_memory_limit_mib`
+(list under "Metrics"), so IT can alert before a box is full. A reviewer that could not run the tests saying "cannot review" is a follow-up ticket.
 The rule for its `base` argument is in the handbooks (roles/qa.md, roles/engineer.md).
 
 **Pools (#30).** Boxes are declared in pools, one pool per test image (the toolchain a product's tests need), each with the number of
@@ -682,6 +690,8 @@ The test box:
 - `agent_test_runs{pool,project,kind,member,role,team,model,effort}` (counter; series `agent_test_runs_total`): each test run that reached a box
 - `agent_test_wait_seconds{pool}` (counter; series `agent_test_wait_seconds_total`): the seconds runs spent finding a box (not the time the command then ran)
 - `agent_test_busy{pool}` (counter; series `agent_test_busy_total`): once for each run that found every box busy (to alert on waiting and to resize a pool)
+- `agent_test_box_memory_free_mib{pool,box}` (gauge; series `agent_test_box_memory_free_mib`): the memory (in MiB) a box had free when site-tools last ran something on it (its limit minus what it holds; files under /tmp count as memory): alert before it reaches 0, because a full box refuses every run (#187)
+- `agent_test_box_memory_limit_mib{pool,box}` (gauge; series `agent_test_box_memory_limit_mib`): the memory limit (in MiB) of that box, as it said it when site-tools last ran something on it
 
 The platform:
 

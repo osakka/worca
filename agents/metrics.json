@@ -92,7 +92,11 @@
       {"name": "agent_test_wait_seconds", "type": "counter", "labels": ["pool"], "unit": "s",
        "meaning": "the seconds runs spent finding a box (not the time the command then ran)"},
       {"name": "agent_test_busy", "type": "counter", "labels": ["pool"],
-       "meaning": "once for each run that found every box busy (to alert on waiting and to resize a pool)"}
+       "meaning": "once for each run that found every box busy (to alert on waiting and to resize a pool)"},
+      {"name": "agent_test_box_memory_free_mib", "type": "gauge", "labels": ["pool", "box"], "unit": "mbytes",
+       "meaning": "the memory (in MiB) a box had free when site-tools last ran something on it (its limit minus what it holds; files under /tmp count as memory): alert before it reaches 0, because a full box refuses every run (#187)"},
+      {"name": "agent_test_box_memory_limit_mib", "type": "gauge", "labels": ["pool", "box"], "unit": "mbytes",
+       "meaning": "the memory limit (in MiB) of that box, as it said it when site-tools last ran something on it"}
     ]},
     {"title": "The platform", "metrics": [
       {"name": "agent_platform_calls", "type": "counter", "labels": ["project", "tool"],

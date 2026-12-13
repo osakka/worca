@@ -3,7 +3,9 @@
 # empty environment (proved 2026-12-07). site-tools is its only caller (role site-tools); jobs reach it only through site-tools' test_run.
 # run(bundle, patch, command, timeout): the repository at the job's base (a git bundle, base64) and the job's change (a binary git diff) are
 # put in a fresh folder under /tmp; the command runs there with hibr -c, as nobody (uid 65534), in its own process group, killed at the
-# time limit; the exit code and the output's last OUT_MAX bytes come back; the folder is removed. One run at a time: a second caller is
+# time limit; the exit code and the output's last OUT_MAX bytes come back. Whatever way a call ends (done, failed, timed out, refused), tb_clean removes
+# its folders and its lock, and the next run sweeps what a cut-off one left (#187). A box within 5% of its memory limit (tb_full) answers "the box is out
+# of memory: N MiB of M MiB" instead of starting; the tool `memory` reports "USED LIMIT" in MiB for site-tools' metric. One run at a time: a second caller is
 # answered "busy: ..." (how test_run uses that: docs/design.md, "Running tests"). Keep the lock check first in tb_run.
 # Settings: TESTBOX_DIR (default /tmp/testbox), TESTBOX_MAX_SECONDS (default 900). TESTBOX_TEST=1 skips the drop to nobody, for the suite only.
 declare -gr TB_VERSION=1.0.0
@@ -21,33 +23,83 @@ tb_sweep() {
 	done
 	for f in /tmp/* /tmp/.[!.]*; do [[ -e $f && $keep != *" $f "* ]] && rm -rf "$f"; done
 }
+# tb_mem: the box's memory in MiB, in TB_USED and TB_LIMIT, from the container's cgroup (v2: memory.current, memory.max). Files in /tmp are
+# assumed to be memory here (tmpfs; not measured, #187), so this is also how full /tmp is. Returns 1 when there is no limit to read (TESTBOX_CGROUP: the folder, for the suite).
+declare -g TB_USED=0 TB_LIMIT=0
+tb_mem() {
+	local cg=${TESTBOX_CGROUP:-/sys/fs/cgroup} u l
+	[[ -r $cg/memory.current && -r $cg/memory.max ]] || return 1
+	u=$(< "$cg/memory.current") l=$(< "$cg/memory.max")
+	case $u in ""|*[!0-9]*) return 1 ;; esac
+	case $l in ""|*[!0-9]*) return 1 ;; esac
+	# memory.current counts page cache that the kernel can drop (inactive_file in memory.stat): that is not "full"
+	local k v
+	if [[ -r $cg/memory.stat ]]; then
+		while read -r k v; do [[ $k == inactive_file ]] && { case $v in ""|*[!0-9]*) ;; *) (( v <= u )) && u=$(( u - v )) ;; esac; break; }; done < "$cg/memory.stat"
+	fi
+	TB_USED=$(( u / 1048576 )) TB_LIMIT=$(( l / 1048576 ))
+}
+# tb_full: 0 when the box is within 5% of its limit (nothing can be written safely); the numbers are in TB_USED and TB_LIMIT
+tb_full() {
+	tb_mem && (( TB_USED * 100 >= TB_LIMIT * 95 ))
+}
+# tb_clean: what one run made is gone however it ended: its folders, and the lock if this run holds it. Runs after every call of tb_run.
+declare -g TB_D="" TB_W="" TB_HELD=0
+tb_clean() {
+	[[ -z $TB_D ]] || rm -rf "$TB_D"
+	[[ -z $TB_W ]] || rm -rf "$TB_W"
+	(( TB_HELD )) && rm -rf "$TB_DIR/lock"
+	TB_D="" TB_W="" TB_HELD=0
+	return 0
+}
+mcp_tool memory tb_memory --description "The box's memory in use and its limit, in MiB: 'USED LIMIT'. Errors when the box has no limit to read." --read-only --role site-tools
+fn tb_memory() {
+	tb_mem || { mcp_error "the box has no memory limit to read"; return 0; }
+	mcp_text "$TB_USED $TB_LIMIT"
+}
 mcp_tool run tb_run --description "Run COMMAND (hibr -c) in a fresh copy of the repository: the bundle checked out, the patch applied. Returns the exit code and the output." --role site-tools
 mcp_arg run bundle string --required --description "The repository: a git bundle, base64, whose branch 'bundle' is the base"
 mcp_arg run patch string --default "" --description "The change on top of the base: git diff --binary output (empty: the base as it is)"
 mcp_arg run command string --required --description "The command, run with hibr -c in the repository's top folder"
 mcp_arg run timeout integer --default 600 --min 1 --max 3600 --description "Seconds before the command and everything it started are killed"
 fn tb_run() {
+	TB_D="" TB_W="" TB_HELD=0
+	tb_run_in
+	# every way out of tb_run_in, an error too, leaves nothing of this run (#187)
+	tb_clean
+}
+# tb_out_of_memory: the answer when the box has no room left: what it holds, and what the limit is
+tb_out_of_memory() {
+	if tb_mem; then mcp_error "the box is out of memory: $TB_USED MiB of $TB_LIMIT MiB"; else mcp_error "the box cannot write its work folder $TB_DIR"; fi
+}
+tb_run_in() {
 	local b=${MCP_ARGS["bundle"]} p=${MCP_ARGS["patch"]-} c=${MCP_ARGS["command"]} t=${MCP_ARGS["timeout"]} d pid deadline rc out killed=0
 	(( t <= TB_MAX )) || t=$TB_MAX
-	mkdir -p "$TB_DIR"
+	mkdir -p "$TB_DIR" 2> /dev/null || { tb_out_of_memory; return 0; }
 	# one run at a time: mkdir is atomic; a lock whose run is gone (a call cut off at the server's time limit) is taken over
 	if ! mkdir "$TB_DIR/lock" 2> /dev/null; then
 		local lp; lp=$(< "$TB_DIR/lock/pid") 2> /dev/null
 		if [[ -n $lp ]] && kill -0 "$lp" 2> /dev/null; then mcp_error "busy: another run is in progress, try again shortly"; return 0; fi
-		rm -rf "$TB_DIR/lock" "$TB_DIR"/run.*; mkdir "$TB_DIR/lock" 2> /dev/null || { mcp_error "busy: another run is in progress, try again shortly"; return 0; }
+		rm -rf "$TB_DIR/lock"; mkdir "$TB_DIR/lock" 2> /dev/null || { if [[ -d $TB_DIR/lock ]]; then mcp_error "busy: another run is in progress, try again shortly"; else tb_out_of_memory; fi; return 0; }
 	fi
+	TB_HELD=1
+	# what a run that was cut off left (its folders here, and everything else under /tmp) goes before this one starts, so a full box recovers by itself
+	rm -rf "$TB_DIR"/run.*
+	tb_sweep
+	if tb_full; then tb_out_of_memory; return 0; fi
 	# mcp_mypid returns its value (:=); mcp serves with umask 077, so every folder and file nobody must read is opened up by hand
 	local me
 	me := mcp_mypid
-	printf '%s\n' "$me" > "$TB_DIR/lock/pid"
+	printf '%s\n' "$me" > "$TB_DIR/lock/pid" || { tb_out_of_memory; return 0; }
 	d=$TB_DIR/run.$me
-	rm -rf "$d"; mkdir -p "$d"
-	bytes unb64 "$b" > "$d/repo.bundle" || { rm -rf "$d" "$TB_DIR/lock"; mcp_error "the bundle is not base64"; return 0; }
+	TB_D=$d TB_W=/tmp/tbw.$me
+	rm -rf "$d"; mkdir -p "$d" || { tb_out_of_memory; return 0; }
+	bytes unb64 "$b" > "$d/repo.bundle" || { mcp_error "the bundle is not base64"; return 0; }
 	[[ -z $p ]] || printf '%s\n' "${p%$'\n'}" > "$d/change.patch"
 	# the run: in a child that gives up root for good, in its own process group, with an environment of its own. Root keeps $d (the
 	# bundle and patch, readable by all) and opens the output file before the drop; nobody works in a folder of its own under /tmp (the only
 	# place nobody may write, proved 2026-12-07), which root removes after
-	local w=/tmp/tbw.$me
+	local w=$TB_W
 	fmode -s 755 "$TB_DIR" "$d"; fmode -s 644 "$d/repo.bundle"; [[ ! -e $d/change.patch ]] || fmode -s 644 "$d/change.patch"
 	rm -rf "$w"
 	(
@@ -77,7 +129,6 @@ fn tb_run() {
 	tb_sweep
 	out=$(< "$d/out")
 	(( ${#out} <= OUT_MAX )) || out="[the first $(( ${#out} - OUT_MAX )) characters are cut]"$'\n'"${out: -OUT_MAX}"
-	rm -rf "$d" "$w" "$TB_DIR/lock"
 	(( killed )) && { mcp_text "exit: killed at the time limit of $t seconds"$'\n'"$out"; return 0; }
 	mcp_text "exit: $rc"$'\n'"$out"
 }

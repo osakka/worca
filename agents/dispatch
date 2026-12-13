@@ -1707,6 +1707,17 @@ The engineer stopped at its time or turn limit $CUNFN times in a row; the unfini
 		else echo "  $proj: project manager (${PMS["$proj.pend"]}) -> WOULD start"; fi
 	done
 }
+# testbox_gauges: how full each test box was when site-tools last ran something on it (#187). site-tools keeps one file per box,
+# "POOL BOX USED LIMIT" in MiB (agents/site-tools.hibr, st_box_memory); the dispatcher cannot reach the boxes itself. No file: no gauge.
+testbox_gauges() {
+	local f pool box used limit
+	for f in "$SITE_JOBS"/testbox-memory/*; do
+		[[ -e $f ]] || continue
+		read -r pool box used limit < "$f" || true
+		[[ -n $limit ]] || continue
+		printf 'agent_test_box_memory_free_mib{pool="%s",box="%s"} %s\nagent_test_box_memory_limit_mib{pool="%s",box="%s"} %s\n' "$pool" "$box" "$(( limit - used ))" "$pool" "$box" "$limit"
+	done
+}
 pushmetrics() {
 	local body="" key line series val now f n q=0 t=0
 	declare -A SUM=()
@@ -1726,6 +1737,8 @@ pushmetrics() {
 	for f in "$SITE_JOBS"/taken/*.json; do [[ -e $f ]] && t=$((t + 1)); done
 	body="${body}agent_queue_depth $q"$'\n'"agent_running $t"$'\n'"agent_capacity ${JB_CFG["max_concurrent"]-5}"$'\n'"agent_dispatcher_last_pass_seconds ${EPOCHREALTIME%.*}"$'\n'
 	n=$(probe_gauges)
+	[[ -z $n ]] || body+="$n"$'\n'
+	n=$(testbox_gauges)
 	[[ -z $n ]] || body+="$n"$'\n'
 	[[ $live == 1 && -n ${VM_URL-} ]] || return 0
 	JB_R := fetch post "$VM_URL/api/v1/import/prometheus" -d "$body" -t 10
