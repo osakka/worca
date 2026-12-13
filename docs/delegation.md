@@ -82,13 +82,15 @@ with what it has.
   owner opened; a ticket that starts waiting on the owner (`agent:owner` or `agent:blocked`), once per wait; a ticket that leaves the flow in any
   other way (it waits, is closed by hand, loses its label), which frees a place; and a comment of IT (`feedback_from`) on the backlog ticket, where the order is
   changed; and, when none of these has come, the project having free places and open tickets that do not wait on the owner, at most once every
-  `pm_idle_minutes` (projects.json, a whole number of minutes, 1 or more, default 30; the dispatcher refuses to start on any other value; the reason says
-  "N places free, M open tickets"). The handbook (roles/project-manager.md) says what it does then: one plan job fills every free place (`per_project`), one
-  ticket per free engineer, never two on the same files, and the reply says which it started and why the others wait. The dispatcher wakes it once per wait
-  and decides nothing else: the project manager decides what is free (it
-  skips tickets the order puts after the waiting one, and tickets on the same files), and if none is, it starts nothing and says why in
-  its one-line reply on the backlog ticket. The tests prove the wake, not the choice. A ticket that waits (`agent:question`, `agent:owner`, `agent:blocked`)
-  does not count toward `per_project`. The project manager may answer a waiting `agent:question` ticket of its project with
+  `pm_idle_minutes` (projects.json, a whole number of minutes, 1 or more, default 30; empty means the default; the dispatcher refuses to
+  start on any other value; the reason says "N places free, M open tickets").
+  The handbook (roles/project-manager.md) says what it does then: one plan job fills every free place (`per_project`),
+  one ticket per free engineer, never two on the same files, and the reply says which it started and why the others wait.
+  The dispatcher wakes it once per wait and decides nothing else: the project manager decides what is free
+  (it skips tickets the order puts after the waiting one, and tickets on the same files),
+  and if none is, it starts nothing and says why in its one-line reply on the backlog ticket.
+  The tests prove the wake, not the choice.
+  A ticket that waits (`agent:question`, `agent:owner`, `agent:blocked`) does not count toward `per_project`. The project manager may answer a waiting `agent:question` ticket of its project with
   `question_answer` and `number`, or say that an answer already on it is enough; the ticket goes on at once. The owner's reply works as before.
 - **All five project managers and product managers switched on**, each team with its backlog ticket.
 - **Test step in the same batch**, so engineers and QA run the tests: without it most tickets still end stuck.

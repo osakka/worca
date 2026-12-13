@@ -203,16 +203,19 @@ save_pm() {
 	for k in "${!PMS[@]}"; do [[ -n ${PMS[$k]} ]] && out+="$k ${PMS[$k]}"$'\n'; done
 	printf '%s' "$out" > "$SITE_JOBS/pm-seen.new" && mv "$SITE_JOBS/pm-seen.new" "$SITE_JOBS/pm-seen"
 }
-# pm_idle_wake PROJ REPO BACKLOG FLOW: a project with free places and open tickets that do not wait on the owner wakes its project manager, at most once every
-# pm_idle_minutes (projects.json, default PM_IDLE_MINUTES), so a board with nothing in the flow is never left alone (no event wakes it). PMS["PROJ.idle"]: when it was last
-# woken or last looked at with a good read (a plan job queued for any reason sets it too). The first pass only records it. FLOW is this pass's flow (",12,14"). Not called when a read was cut.
+# pm_idle_wake PROJ REPO BACKLOG FLOW: a project with free places and open tickets that do not wait on the owner wakes its project manager,
+# at most once every pm_idle_minutes (projects.json; empty or missing means PM_IDLE_MINUTES), so a board with nothing in the flow is never
+# left alone (no event wakes it).
+# PMS["PROJ.idle"]: when it was last woken or last looked at with a good read (a plan job queued for any reason sets it too).
+# The first pass only records it.
+# FLOW is this pass's flow (",12,14"). Not called when a read was cut.
 declare -gr PM_IDLE_MINUTES=30
 pm_idle_wake() {
 	local proj=$1 repo=$2 bl=$3 now=${EPOCHREALTIME%.*} free n nl i k num lbls open=0 last=${PMS["$1.idle"]-}
 	local -a fl
 	local -A IT=()
 	[[ -n $last ]] || { PMS["$proj.idle"]=$now; return 0; }
-	(( now - last >= ${JB_CFG["pm_idle_minutes"]-$PM_IDLE_MINUTES} * 60 )) || return 0
+	(( now - last >= ${JB_CFG["pm_idle_minutes"]:-$PM_IDLE_MINUTES} * 60 )) || return 0
 	read -r -a fl <<< "${4//,/ }"
 	free=$(( ${JB_CFG["per_project"]-1} - ${#fl[@]} ))
 	(( free > 0 )) || return 0

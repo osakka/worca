@@ -4,6 +4,7 @@ Newest first. One entry per meaningful change, with the ticket.
 
 ## 2026-12-13
 
+- #234: follow-up to #229: an empty `pm_idle_minutes` in projects.json now means the default (30); before, the empty string was an arithmetic error and the project manager was never woken. The comment in `agents/dispatch` and the paragraph in `docs/delegation.md` are wrapped one sentence per line. Tests: dispatcher case 224.
 - #223: `org/tests/run` holds the Documentation Map in `CLAUDE.md` and the documents (every `.md` file and every `README`) to each other both ways: a document with no row fails, and a row that names a missing file, directory or pattern match fails. Tests: org cases "Documentation Map".
 - #224: the dispatcher wakes a project's manager when the project has free places and open tickets that do not wait on the owner, at most every `pm_idle_minutes` (projects.json, default 30); the reason reads "N places free, M open tickets". Before, a board with nothing in the flow was never woken. Tests: dispatcher case 224.
 - #227: follow-up to #225: the `org/table` refusal case sits in its own section in `web/tests/run`, the `wc_org` header is wrapped, and the portal sentence in `docs/design.md` is its own bullet. No behaviour change.

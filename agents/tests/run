@@ -1385,6 +1385,22 @@ for v in abc 0; do
 	check "224 pm_idle_minutes $v is refused, naming the key" '[[ $rc != 0 ]] && contains "$T/dispatch.log" "pm_idle_minutes in projects.json must be a whole number of minutes, 1 or more, no leading zero (got \"$v\")"' "$rc $(< "$T/dispatch.log")"
 	copy "$T/projects.keep224" "$T/projects.json"
 done
+# an empty pm_idle_minutes means the default: the dispatcher starts and the idle project is woken (the empty string was an arithmetic error before)
+printf '{"number":953,"title":"case 953","body":"idle","state":"open","labels":[]}' > "$T/forge/issue-953.json"
+printf '[]' > "$T/forge/timeline-953.json"
+printf '[]' > "$T/forge/comments-953.json"
+r='"per_project":1,"pm_idle_minutes":"",'
+f='"per_project":1,'
+w=$(< "$T/projects.json")
+printf '%s\n' "${w/"$f"/"$r"}" > "$T/projects.json"
+dispatch
+runner work
+printf 'sandbox.idle 1\n' >> "$T/jobs/pm-seen"
+dispatch
+check "224 an empty pm_idle_minutes uses the default and wakes the idle project" '[[ $(plans) == 1 ]]' "$(< "$T/dispatch.log")"
+runner work
+copy "$T/projects.keep224" "$T/projects.json"
+done_with 953
 # ---- 102. a goal: the product manager, then the architect, then the project manager, then the owner's one approval; only then a ticket may start ----
 # ava is the architect of o/r (a table entry and a forge token, as the generator keeps them)
 v=$(< "$T/table.json") f='{"members":{' r='{"members":{"ava":{"role":"architect","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_view","milestone_list"]},'
