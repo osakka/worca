@@ -794,7 +794,8 @@ requeue_stale() {
 # The rules (who counts, who it is for, quotes, queued messages, errors) are written once: see docs/design.md, "Talking with a member in chat".
 # The limits (chat_max_turns, chat_minutes and their defaults) are set in queue_chat; the sizes below are in characters,
 # so one message or answer cannot fill a prompt or a room:
-declare -gr CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=4000 CHAT_RETRY_SECONDS=60 CHAT_REPLY_PAUSE=5 CHAT_REPLY_PAUSE_MAX=120 CHAT_REPLY_GIVE_UP=600   # the facts given to the job, a reply posted, the wait before a failed message is tried again; a reply chat did not take: the first pause, the longest pause, and when it is given up (seconds)
+declare -gr CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=4000 CHAT_RETRIES=5 CHAT_WAIT_ALERT=300 CHAT_REPLY_PAUSE=5 CHAT_REPLY_PAUSE_MAX=120 CHAT_REPLY_GIVE_UP=600   # the facts given to the job, a reply posted, the tries of a failed message (projects.json chat.retries), the seconds an owner's message may wait for an answer or an apology before IT is told; a reply chat did not take: the first pause, the longest pause, and when it is given up (seconds)
+declare -gra CHAT_BACKOFF=(60 120 300 600 1800)   # the seconds a failed message waits before its 1st, 2nd, ... retry (the last holds for any later one)
 declare -gr CHAT_BATCH_MAX=50   # the owner's messages one job takes together (talk); the rest wait for the next
 declare -gr CHAT_QUIET=5   # seconds a member's newest message must be old before talk takes any of them: messages sent one after the other are one request (projects.json chat.quiet overrides)
 declare -gr CHAT_HISTORY_MAX=30 CHAT_RECENT_LEN=300   # the room's last messages given to the job (the runner uses them once, for a new session): how many, and characters of each
@@ -1287,7 +1288,7 @@ talk() {
 		[[ -e $f ]] || continue
 		json parse JB_K < "$f"
 		rid=${JB_K["room"]-} ev=${JB_K["event"]-} h=${JB_K["member"]-} req=${JB_K["message"]-}
-		if [[ ${JB_CFG["chat"]["talk"]-} != true || -z $rid || -z $h || -z $req ]]; then rm -f "$f"; continue; fi
+		if [[ ${JB_CFG["chat"]["talk"]-} != true || -z $rid || -z $h || -z $req ]]; then rm -f "$f" "$SITE_JOBS/chat-wait/${f##*/}"; continue; fi
 		[[ -z ${CT_SKIP[$h]-} ]] || continue
 		# a member's messages wait until the newest has been alone for the quiet time
 		if (( now - ${newest[$h]-0} < q )); then CT_SKIP[$h]=1; continue; fi
@@ -1357,9 +1358,9 @@ chat_sorry() {
 	esac
 }
 # send_replies: posts the answers and errors of chat jobs (left in $SITE_JOBS/replies) as the member; a failed job's message goes back to chat-in to be tried
-# again after CHAT_RETRY_SECONDS (docs/design.md, "Errors are said in the room").
+# again after the back-off, at most chat.retries times, the room told at the first failure and at the end (docs/design.md, "Errors are said in the room").
 send_replies() {
-	local f t h rid ev msg stamp ok st root
+	local f t h rid ev msg stamp ok st root key n fail say giveup wait cap=${JB_CFG["chat"]["retries"]-$CHAT_RETRIES} CHAT_TRIES
 	# not gated on chat.talk: only chat jobs leave replies, and none exist while talk is off
 	(( chat && live )) || return 0
 	for f in "$SITE_JOBS"/replies/*.json; do
@@ -1368,9 +1369,28 @@ send_replies() {
 		(( ${JB_K["next"]-0} > ${EPOCHREALTIME%.*} )) && continue
 		h=${JB_K["member"]-} rid=${JB_K["room"]-} ev=${JB_K["event"]-} msg=${JB_K["message"]-} stamp=${JB_K["stamp"]-} t=${JB_K["text"]-}
 		(( ${#t} > CHAT_REPLY_MAX )) && t="${t:0:CHAT_REPLY_MAX} [cut]"
-		[[ ${JB_K["outcome"]-} == answered ]] || { echo "  chat: $h could not answer: $t"; t=$(chat_sorry "$t"); }
+		# a failed message is tried again after CHAT_BACKOFF[tries so far], at most CHAT_RETRIES (chat.retries) times; the room is told once, at the first failure,
+		# and once when the tries are used up. The count of failures is kept per message (the member and its first stamp) in $SITE_JOBS/chat-fail.
+		key="" fail=0 say=1 giveup=0 wait=${CHAT_BACKOFF[0]}
+		[[ $cap =~ ^[0-9]+$ ]] || cap=$CHAT_RETRIES
+		CHAT_TRIES=$((cap + 1))
+		if [[ -n $stamp ]]; then key=$h.${stamp//[^0-9]/}; fi
+		if [[ ${JB_K["outcome"]-} != answered ]]; then
+			echo "  chat: $h could not answer: $t"
+			if [[ -n $msg && -n $key ]]; then
+				n=0
+				[[ ! -r $SITE_JOBS/chat-fail/$key ]] || read -r n < "$SITE_JOBS/chat-fail/$key" || true
+				[[ $n =~ ^[0-9]+$ ]] || n=0
+				fail=$((n + 1))
+				wait=${CHAT_BACKOFF[$(( fail - 1 < ${#CHAT_BACKOFF[@]} ? fail - 1 : ${#CHAT_BACKOFF[@]} - 1 ))]}
+				if (( fail > cap )); then giveup=1 t="I could not answer this; IT has been told"
+				elif (( fail > 1 )); then say=0
+				else t=$(chat_sorry "$t"); fi
+			else t=$(chat_sorry "$t"); fi
+		fi
 		ok=0
-		if reply_root "$rid" "$ev" "$h" && member_say "$h" "$rid" "$t" "$REPLY_ROOT"; then ok=1
+		if (( ! say )); then ok=1   # a retry that failed again: the room was told once already
+		elif reply_root "$rid" "$ev" "$h" && member_say "$h" "$rid" "$t" "$REPLY_ROOT"; then ok=1
 		else
 			st=$MX_RS root=$REPLY_ROOT
 			if reply_wait "$f"; then echo "  chat: reply not posted (HTTP $st), trying again"; continue; fi
@@ -1383,12 +1403,72 @@ send_replies() {
 		if (( ! ok )); then
 			echo "  chat: reply dropped (HTTP $MX_RS)"
 			member_say "$h" "$rid" "$(chat_sorry "reply dropped")" "" || true
+			[[ -z $key ]] || rm -f "$SITE_JOBS/chat-fail/$key"
+			chat_wait_clear "$rid" "$ev" "$h"
 			rm -f "$f"
 			continue
 		fi
-		[[ ${JB_K["outcome"]-} == answered || -z $msg ]] || jb_chat_in "$SITE_JOBS/chat-in" "${stamp:-${EPOCHREALTIME/./}}.retry.$h.json" "$rid" "$ev" "$h" "$msg" $(( ${EPOCHREALTIME%.*} + CHAT_RETRY_SECONDS ))
-		[[ ${JB_K["outcome"]-} != answered ]] || probe_posted "${f##*/}"
+		if [[ ${JB_K["outcome"]-} == answered ]]; then
+			# an answer that works says nothing of the failures before it
+			[[ -z $key ]] || rm -f "$SITE_JOBS/chat-fail/$key"
+			chat_wait_clear "$rid" "$ev" "$h"
+			probe_posted "${f##*/}"
+		else
+			if (( say )); then chat_wait_clear "$rid" "$ev" "$h"; fi
+			if (( giveup )); then
+				rm -f "$SITE_JOBS/chat-fail/$key"
+				chat_alert "gaveup.$key" "IT alert: $h could not answer the owner's message in $rid after $CHAT_TRIES tries; the owner was told, and the message is not tried again."
+			elif [[ -n $msg ]]; then
+				mkdir -p "$SITE_JOBS/chat-fail"
+				printf '%s\n' "$fail" > "$SITE_JOBS/chat-fail/$key"
+				jb_chat_in "$SITE_JOBS/chat-in" "${stamp:-${EPOCHREALTIME/./}}.retry.$h.json" "$rid" "$ev" "$h" "$msg" $(( ${EPOCHREALTIME%.*} + wait ))
+			fi
+		fi
 		rm -f "$f"
+	done
+}
+# chat_alert NAME TEXT: one line for #it, on the alert path of org_step (a file in $SITE_JOBS/org/alerts, posted once, kept until posted)
+chat_alert() {
+	mkdir -p "$SITE_JOBS/org/alerts"
+	printf '%s\n' "$2" > "$SITE_JOBS/org/alerts/chat.$1.$EPOCHSECONDS"
+}
+# chat_wait_clear ROOM EVENT MEMBER: the room has now heard from the member about EVENT (an answer, or an apology): the owner's messages that waited for it
+# (files in $SITE_JOBS/chat-wait, one per message filed by the receiver) are done: that event for any member, and the member's earlier ones in the same room
+# (a job takes the oldest first). An alert already said in #it for one of them is cleared with one line.
+chat_wait_clear() {
+	local f n lim=0 w
+	local -A W
+	for f in "$SITE_JOBS"/chat-wait/*.json; do
+		[[ -e $f ]] || continue
+		json parse W < "$f"
+		[[ ${W["event"]-} == "$2" && ${W["member"]-} == "$3" ]] && { n=${f##*/}; lim=${n%%.*}; }
+	done
+	for f in "$SITE_JOBS"/chat-wait/*.json; do
+		[[ -e $f ]] || continue
+		n=${f##*/}
+		json parse W < "$f"
+		if [[ ${W["event"]-} == "$2" || ${W["member"]-} == "$3" && ${W["room"]-} == "$1" && ${n%%.*} -le $lim ]]; then
+			[[ -z ${W["alerted"]-} ]] || chat_alert "answered.${n%.json}" "IT alert cleared: the owner's message to ${W["member"]-} in ${W["room"]-} has been answered."
+			rm -f "$f"
+		fi
+	done
+}
+# chat_watch: an owner's message that has had neither an answer nor an apology in the room for CHAT_WAIT_ALERT seconds is one alert in #it, whatever the cause
+# (not queued, not taken, job lost, answer not posted); chat_wait_clear clears it. Only while chat.talk is on.
+chat_watch() {
+	local f n t w
+	local -A W
+	[[ ${JB_CFG["chat"]["talk"]-} == true ]] || return 0
+	for f in "$SITE_JOBS"/chat-wait/*.json; do
+		[[ -e $f ]] || continue
+		n=${f##*/} t=${n%%.*}
+		json parse W < "$f"
+		[[ -z ${W["alerted"]-} ]] || continue
+		(( EPOCHSECONDS - t / 1000000 >= CHAT_WAIT_ALERT )) || continue
+		chat_alert "waiting.${n%.json}" "IT alert: the owner's message to ${W["member"]-} in ${W["room"]-} has had no answer and no apology for $((CHAT_WAIT_ALERT / 60)) minutes."
+		json set W .alerted 1 -n
+		json emit W > "$f.tmp"
+		mv "$f.tmp" "$f"
 	done
 }
 # reply_wait FILE: after a failed post (status MX_RS), the reply FILE (parsed in JB_K) waits: returns 0 when chat may answer differently later (no answer, 429, 5xx)
@@ -1697,7 +1777,7 @@ probe_gauges() {
 	fi
 	printf '%s' "$out"
 }
-chat_step() { org_step; projects; talk; send_replies; probe_step; }
+chat_step() { org_step; projects; talk; send_replies; chat_watch; probe_step; }
 chat_loop() {
 	while kill -0 "$1" 2> /dev/null; do
 		chat_step

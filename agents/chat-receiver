@@ -15,10 +15,11 @@ SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 . "$here/jobs.lib"
 . "${SITE_MATRIX_LIB:-$here/matrix.lib}"
 [[ -r $HS ]] || { echo "chat-receiver: cannot read the HS token file" >&2; exit 1; }
-declare -g IN=$SITE_JOBS/chat-in TXN=$SITE_JOBS/chat-txn REF=$SITE_JOBS/chat-ref JOIN=$SITE_JOBS/chat-join PROBE=$SITE_JOBS/chat-probe
+declare -g IN=$SITE_JOBS/chat-in TXN=$SITE_JOBS/chat-txn REF=$SITE_JOBS/chat-ref JOIN=$SITE_JOBS/chat-join PROBE=$SITE_JOBS/chat-probe WAIT=$SITE_JOBS/chat-wait
 declare -gr REF_DAYS=7  # see docs/design.md (chat)
 declare -gr JOIN_EVERY=3   # seconds between two passes of join_loop: a first join is made within 10 s, a failed one tried again
-mkdir -p "$IN" "$TXN" "$REF" "$JOIN"
+declare -gr JOIN_ALERT=60   # seconds after the owner's invite that a member who has not joined is an alert in #it
+mkdir -p "$IN" "$TXN" "$REF" "$JOIN" "$WAIT"
 webserve limit body 4194304
 
 reply() { webserve reply "$1" "$2" -t application/json; }
@@ -34,7 +35,12 @@ token_ok() {
 }
 # ---- joining: chat passes a room's messages on only once the member has joined it, so a member invited by the owner joins at once (docs/design.md, "The receiver")
 # the member is to join the room: one file in $JOIN "MEMBER ROOM", left until the join worked
-join_want() { printf '%s %s\n' "$1" "$2" > "$JOIN/$1.$(mx_pe "$2")"; }
+join_want() { printf '%s %s %s\n' "$1" "$2" "$EPOCHSECONDS" > "$JOIN/$1.$(mx_pe "$2")"; }
+# one line for #it, on the alert path of the dispatcher (a file in $SITE_JOBS/org/alerts, posted once)
+join_alert() {
+	mkdir -p "$SITE_JOBS/org/alerts"
+	printf '%s\n' "$2" > "$SITE_JOBS/org/alerts/join.$1.$EPOCHSECONDS"
+}
 # the rooms the owner invited member $1 to before the receiver knew (a sync as the member, through the application service), into JOIN
 join_catch_up() {
 	local m=$1 owner=${JB_CFG["chat"]["owner"]-} room k s
@@ -56,8 +62,8 @@ join_catch_up() {
 }
 # one pass: look once for old invites of each member, then join every member in JOIN; each join or failure is one log line, a failure stays for the next pass
 join_pass() {
-	local owner f m r
-	local -a mem=()
+	local owner f m r t a
+	local -a mem=() w=()
 	jb_table 2> /dev/null || return 0
 	owner=${JB_CFG["chat"]["owner"]-}
 	[[ -n $owner && -n ${JB_CFG["chat"]["url"]-} ]] || return 0
@@ -68,14 +74,22 @@ join_pass() {
 	done
 	for f in "$JOIN"/*; do
 		[[ -e $f ]] || continue
-		m="" r=""
-		read -r m r < "$f" || true
+		m="" r="" t="" a=""
+		w=()
+		read -r -a w < "$f" || true
+		m=${w[0]-} r=${w[1]-} t=${w[2]-} a=${w[3]-}
 		[[ -n $m && -n $r ]] || continue
 		if mx_join_as "@$m:${owner#*:}" "$r"; then
 			rm -f "$f"
 			echo "chat: joined $m in $r" >&2
+			[[ -z $a ]] || join_alert "${f##*/}.cleared" "IT alert cleared: $m has joined $r."
 		else
 			echo "chat: cannot join $m in $r (HTTP $MX_RS), will try again" >&2
+			# not joined JOIN_ALERT seconds after the invite: one alert for this invite (the file is written again by the next invite)
+			if [[ $t =~ ^[0-9]+$ && -z $a ]] && (( EPOCHSECONDS - t >= JOIN_ALERT )); then
+				join_alert "${f##*/}" "IT alert: $m has not joined $r $JOIN_ALERT seconds after the owner's invite."
+				printf '%s %s %s alerted\n' "$m" "$r" "$t" > "$f"
+			fi
 		fi
 	done
 }
@@ -225,6 +239,8 @@ event() {
 			for m in "${MX_TO[@]}"; do
 				fn=${EPOCHREALTIME/./}.$txn.$i.$m.json
 				jb_chat_in "$IN" "$fn" "$room" "$ev" "$m" "$req"
+				# the dispatcher tells IT when this message has no answer or apology after 5 minutes (chat_watch); the same name, no text
+				jb_chat_in "$WAIT" "$fn" "$room" "$ev" "$m" ""
 				n=$((n + 1))
 			done
 			to=${MX_TO[*]}
