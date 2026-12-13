@@ -2696,9 +2696,12 @@ if sect 56; then
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
 v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"max":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","platform_call"]},"mia":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
-v=$(< "$T/table.json") f='"ada":{"role":"engineer","effort":"high","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]}' r='"ada":{"role":"engineer","effort":"high","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","platform_call"]}'
-[[ $v == *"$f"* ]] || bad "56 test bug: ada is not in the table as expected"
-printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+v=$(< "$T/table.json") f='"ada":{' m='"may":['
+[[ $v == *"$f"* ]] || bad "56 test bug: ada is not in the table"
+pre=${v%%"$f"*} post=${v#*"$f"}
+[[ $post == *"$m"* ]] || bad "56 test bug: ada has no may list in the table"
+r='"may":["platform_call",'
+printf '%s\n' "$pre$f${post/"$m"/"$r"}" > "$T/table.json"
 v=$(< "$T/projects.keep") f='{"forge":' r='{"platform_gateway":"http://127.0.0.1:'$((port + 16))'/mcp","platform_tools":["listDeployments","getDeployment","getSystemLogs","deleteDeployment"],"forge":'
 v=${v/"$f"/"$r"} f='"owner_lands":false}' r='"owner_lands":false,"worker":"maintainer"}'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
