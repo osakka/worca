@@ -30,7 +30,7 @@ jb_table() {
 # Kept under $SITE_JOBS/org: organization.json (the last good file), version (its commit), table.json (the live table), applied (what the table was built with),
 # checked (when the forge was last asked), rejected (the last commit that failed), alerts/.
 # The guides are in the same record: the members' notes (HANDLE.md in projects.json organization.notes, default notes/) of the site's repository, read at the same commit as
-# the file, and the handbooks (roles/ROLE.md) and the manifesto (manifesto.md): from the folder organization.guides of the site's repository when it is set, else the Worca
+# the file, and the handbooks (roles/ROLE.md) and the WOW (WOW.md): from the folder organization.guides of the site's repository when it is set, else the Worca
 # package's own, as before #80 (worca#129). org/guides builds the bundle (guides.json, served by org_get with part=runner). A bundle org/guides refuses is not used, like a
 # file org/check refuses.
 # jb_org_guides REPO SHA ORG-FILE OUT: the bundle in OUT; 1 (the reason on stderr) when org/guides refuses, 2 when the forge could not be read
@@ -39,12 +39,12 @@ jb_org_guides() {
 	local repo=$1 sha=$2 t=$SITE_JOBS/org/tree.$$ dir to n i name rc=0 gd=${JB_CFG["organization"]["guides"]-} nd=${JB_CFG["organization"]["notes"]-notes}
 	local -a dirs=("$nd:notes")
 	rm -rf "$t"; mkdir -p "$t/roles" "$t/notes"
-	# the handbooks and the manifesto: the site's folder when it names one, else the package's (org/guides' default)
+	# the handbooks and the WOW: the site's folder when it names one, else the package's (org/guides' default)
 	# (the folder is a path in the repository; "." is its top)
 	if [[ -n $gd ]]; then
 		gd=${gd%/}; [[ $gd == . ]] && gd="" || gd+=/
-		jb_api GET "/repos/$repo/raw/${gd}manifesto.md?ref=$sha" || JB_RS=0
-		case $JB_RS in 200) printf '%s\n' "$JB_RB" > "$t/manifesto.md" ;; 404) ;; *) rm -rf "$t"; return 2 ;; esac
+		jb_api GET "/repos/$repo/raw/${gd}WOW.md?ref=$sha" || JB_RS=0
+		case $JB_RS in 200) printf '%s\n' "$JB_RB" > "$t/WOW.md" ;; 404) ;; *) rm -rf "$t"; return 2 ;; esac
 		dirs+=("${gd}roles:roles") gd=yes
 	fi
 	for dir in "${dirs[@]}"; do
@@ -89,7 +89,7 @@ jb_org_refresh() {
 				printf '%s\n' "$JB_RB" > "$d/candidate.$$"
 				rc=0
 				why=$("${JB_ORG_HERE}/../org/check" "$d/candidate.$$" 2>&1) || rc=1
-				# the guides of the same commit (handbooks, manifesto, notes): the file and the guides are one record, both good or neither used
+				# the guides of the same commit (handbooks, WOW, notes): the file and the guides are one record, both good or neither used
 				(( rc )) || { why=$(jb_org_guides "$repo" "$sha" "$d/candidate.$$" "$d/guides.cand.$$" 2>&1) && rc=0 || rc=$?; }
 				if (( rc == 0 )); then
 					mv "$d/guides.cand.$$" "$d/guides.json"

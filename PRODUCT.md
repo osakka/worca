@@ -42,7 +42,7 @@ How members and changes are held to account is in the WOW (#97). This file does 
 | dispatcher | starts a ready ticket's job as its assigned member; lands a change after QA; posts state changes to chat |
 | runner | runs one member's job on its engine, in a private scratch clone |
 | MCP server | the members' only way to the forge, git changes and chat; acts as the member; refuses tools outside the role |
-| manifesto and role files | how every member works and talks; how each role works |
+| `WOW.md` and role files | how every member works and talks (the WOW, for every product); how each role works |
 | stand-ins and tests | a fake forge, chat server and model, so everything is proven without the real ones |
 
 ## How a change is checked

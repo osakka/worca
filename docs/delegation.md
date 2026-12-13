@@ -51,7 +51,7 @@ If they differ, it goes one level up with both positions written out. Nobody neg
 
 ## Always the owner's, never delegated
 Anything that cannot be undone, anything that widens access or exposure, spending money, publishing outside the site, changes to the
-organisation, the manifesto or a member's notes, and approving a milestone.
+organisation, the WOW (`WOW.md`) or a member's notes, and approving a milestone.
 
 **A question reaches the owner only by rule:** access, money, publishing outside the site, or a decision a manager's handbook says
 it may not make. A missing fact is never passed up: the manager reads the tickets the question names (`ticket_view`, any ticket of
@@ -75,7 +75,7 @@ with what it has.
 ## What changes
 - **Organisation file (owner approves the plan):** product managers and project managers get `question_answer` and
   `question_escalate`; project managers get the milestone tools (#16) and `review_decide`; engineers' question tool takes a kind.
-- **Manifesto and handbooks (owner approves):** "ask one question and stop" becomes "ask your product or project manager". Each
+- **The WOW and handbooks (owner approves):** "ask one question and stop" becomes "ask your product or project manager". Each
   manager's handbook says what it decides and when it escalates.
 - **Dispatcher:** routes by `agents/routing.json`. Managers wake on questions, escalations, stuck reviews and empty milestones. The
   project manager also wakes on: a landing; the owner's comment on the backlog ticket or on a ticket not yet in the flow; a ticket the

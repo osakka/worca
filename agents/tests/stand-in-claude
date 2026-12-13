@@ -12,9 +12,8 @@ declare -gA BC BR
 declare -g want="" mcpcfg="" tools=0 tl="" sysp="" resumed="" model="" effort="" sid sn
 for a in "$@"; do
 	if [[ -n $want ]]; then
-		[[ $want == p ]] && prompt=$a
 		[[ $want == mcp ]] && mcpcfg=$a
-		[[ $want == sys ]] && sysp=$a
+		[[ $want == sysfile ]] && { IFS= read -r -d "" sysp < "$a" || true; }
 		[[ $want == resume ]] && resumed=$a
 		[[ $want == model ]] && model=$a
 		[[ $want == effort ]] && effort=$a
@@ -23,9 +22,9 @@ for a in "$@"; do
 	fi
 	if (( tools )) && [[ $a != -* ]]; then tl+=" $a"; continue; fi
 	case $a in
-		-p) want=p ;;
+		-p) ;;
 		--output-format|--max-turns|--permission-mode|--tools) want=skip ;;
-		--append-system-prompt) want=sys ;;
+		--append-system-prompt-file) want=sysfile ;;
 		--resume) want=resume ;;
 		--model) want=model ;;
 		--effort) want=effort ;;
@@ -35,9 +34,11 @@ for a in "$@"; do
 		*) echo "error: unknown option '$a'" >&2; exit 1 ;;
 	esac
 done
+# the prompt comes on standard input, as the real claude -p takes it when it is given no argument
+IFS= read -r -d "" prompt || true
 # every prompt is kept for the tests (TEST_DIR/prompts.log, one after another, each ended by a line ===END===)
 [[ -z ${TEST_DIR-} ]] || printf '%s\n===END===\n' "$prompt" >> "$TEST_DIR/prompts.log"
-# a chat job gives its handbook and rules as the system prompt (--append-system-prompt): the stand-in answers from both. It keeps sessions like Claude: a new one gets an id (sess-N) and a file
+# a chat job gives its handbook and rules as the system prompt (--append-system-prompt-file): the stand-in answers from both. It keeps sessions like Claude: a new one gets an id (sess-N) and a file
 # TEST_DIR/sess.ID; --resume of an id with no file fails as Claude's does. TEST_DIR/sessions.log has one line per run: the session, whether it was resumed, the model, and a hash of the system prompt.
 if [[ -n $sysp ]]; then
 	[[ -n ${TEST_DIR-} ]] || { echo "stand-in-claude: a chat run needs TEST_DIR" >&2; exit 1; }

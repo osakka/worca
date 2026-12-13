@@ -104,7 +104,7 @@
       {"name": "worca_org_rejected", "type": "counter", "labels": ["commit"],
        "meaning": "each landed organisation file that failed org/check and was not used (the last good one stays; the reason is in #it)"},
       {"name": "worca_org_unreachable", "type": "counter", "labels": ["status"],
-       "meaning": "each time the forge could not be asked for the organisation file's commit (the last good file is used), by the HTTP status (0: no answer), or \"guides\" when the handbooks, manifesto or notes of that commit could not be read"},
+       "meaning": "each time the forge could not be asked for the organisation file's commit (the last good file is used), by the HTTP status (0: no answer), or \"guides\" when the handbooks, WOW or notes of that commit could not be read"},
       {"name": "worca_org_differs", "type": "counter", "labels": ["parts"],
        "meaning": "each time the parts of Worca (site-tools, dispatcher, receiver, runners) have run on different organisation files for more than 2 minutes: one alert in #it, by the number of different commits"}
     ]},

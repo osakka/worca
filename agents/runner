@@ -6,7 +6,7 @@
 # then job_done. A new MCP session for every step, so a long Claude run never holds one. Claude is stopped at the job's time limit, with everything it started.
 # A stopped runner (SIGTERM) hands its job back with job_release; at start it hands back any job its key still holds (docs/design.md, "When a runner stops").
 # usage: runner [--once]   env: RUNNER_KEY_FILE (0600, one line), RUNNER_MCP_URL (required), RUNNER_COMMIT_MAIL (default claude-worker@noreply.localhost), RUNNER_WORK (default $HOME/work), RUNNER_CHAT (the chat sessions' folders and state, default $HOME/chat: it must outlive the runner),
-#        The guides (the manifesto, the role handbooks and the members' notes) come from site-tools, org_get with part=runner (docs/design.md, "One live organisation file").
+#        The guides (the WOW, the role handbooks and the members' notes) come from site-tools, org_get with part=runner (docs/design.md, "One live organisation file").
 #        HIBR_TLS_CAFILE, CLAUDE_BIN (the Claude adapter's program, over the settings' start); an engine's login or key comes from the container.
 #        The engine of a job (engine, model, effort, adapter, start: from the member's entry in the organisation file, put on the job by the dispatcher) is run only through
 #        engines/ADAPTER.lib (docs/design.md, "Engines"): nothing else in this file knows which engine it is.
@@ -32,7 +32,7 @@ mkdir -p "$work"
 # the unfinished files of a job that could not be handed in when the runner was stopped (see on_term): they must outlive the runner's container, so they are under its home
 declare -g KEPT=${RUNNER_KEPT:-$HOME/kept}
 mkdir -p -m 700 "$KEPT"
-# the guides (org/guides): the project manager's and QA's handbooks are their jobs' prompts; the manifesto and a member's notes are added
+# the guides (org/guides): the project manager's and QA's handbooks are their jobs' prompts; the WOW and a member's notes are added
 # to every job once the owner has approved them (until then they are empty and the prompts are exactly the handbooks and the ticket)
 # They come from site-tools (org_get, part=runner), the one place the organisation is served from, and are asked for again at every job: a change lands within a minute, no deploy.
 # An answer that cannot be used leaves the last good guides in place (in memory; a new runner has none, so at its start it asks until it gets some).
@@ -46,11 +46,11 @@ guides_load() {
 	G=(); json parse G "${GT[guides]}"
 	GVERSION=${GT[version]-}
 }
-# guide ROLE [SKIP]: the manifesto, ROLE's handbook (left out with SKIP: it is the prompt already) and the job's member, for the end of
+# guide ROLE [SKIP]: the WOW, ROLE's handbook (left out with SKIP: it is the prompt already) and the job's member, for the end of
 # the job's rules; empty while none is approved
 guide() {
 	local m=${JOB["member"]-} g=""
-	[[ -z ${G[manifesto]-} ]] || g+=$'\n\nHOW THIS ORGANISATION WORKS (the manifesto of the owner; it wins over your personality and your handbook):\n'"${G[manifesto]}"
+	[[ -z ${G[wow]-} ]] || g+=$'\n\nHOW THIS ORGANISATION WORKS (the WOW of the owner; it wins over your personality and your handbook):\n'"${G[wow]}"
 	[[ -n ${2-} || -z ${G[handbooks][$1]-} ]] || g+=$'\n\nYOUR HANDBOOK:\n'"${G[handbooks][$1]}"
 	[[ -z $m || -z ${G[members][$m]-} ]] || g+=$'\n\nWHO YOU ARE:\n'"${G[members][$m]}"
 	printf '%s' "$g"
@@ -148,11 +148,16 @@ trap on_term TERM
 # system prompt and session) are for this one run and used up here.
 run_engine() {
 	local pid
-	ENG_PROMPT=$1 ENG_TURNS=$2 ENG_TOOLS=("${@:3}" mcp__site-tools__search mcp__site-tools__document_read)
+	ENG_TURNS=$2 ENG_TOOLS=("${@:3}" mcp__site-tools__search mcp__site-tools__document_read)
 	ENG_START=${JOB["start"]-} ENG_MODEL=${JOB["model"]-} ENG_EFFORT=${JOB["effort"]-} ENG_MCP=$MCPF
+	# The prompt goes in on standard input and the system prompt in a file, never as a command-line argument: Linux allows 128 KiB for one argument,
+	# and the rules, a long ticket and a patch must meet no limit.
+	printf '%s' "$1" > "$work/$id.in"
+	ENG_SYSTEM_FILE=""
+	[[ -z $ENG_SYSTEM ]] || { ENG_SYSTEM_FILE=$work/$id.sys; printf '%s' "$ENG_SYSTEM" > "$ENG_SYSTEM_FILE"; }
 	engine_argv
 	ENG_SYSTEM="" ENG_RESUME=""
-	( setpgrp; export MCP_TOOL_TIMEOUT=1300000; cd "$dir" && exec "${ENG_ARGV[@]}" < /dev/null > "$work/$id.out" 2> "$work/$id.err" ) &
+	( setpgrp; export MCP_TOOL_TIMEOUT=1300000; cd "$dir" && exec "${ENG_ARGV[@]}" < "$work/$id.in" >"$work/$id.out" 2> "$work/$id.err" ) &
 	pid=$!
 	cpid=$pid
 	deadline=$(( ${EPOCHREALTIME%.*} + mins * 60 ))

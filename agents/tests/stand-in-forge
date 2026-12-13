@@ -116,7 +116,7 @@ handle() {
 			# the site's repository (o/site) with the owner's organisation file: its branch head is $ST/site-commit, the file at it $ST/site-file; the file site-down makes the forge fail (case 90)
 			"GET /api/v1/repos/o/site/branches/main") if [[ -e $ST/site-down ]]; then reply 503 '{"message":"down on purpose"}'; else reply 200 "{\"commit\":{\"id\":\"$(< "$ST/site-commit")\"}}"; fi ;;
 			"GET /api/v1/repos/o/site/raw/organization.json?ref="*) if [[ -e $ST/site-down ]]; then reply 503 '{"message":"down on purpose"}'; else reply 200 "$(< "$ST/site-file")" text/plain; fi ;;
-			# the rest of the site's repository (manifesto.md, roles/, notes/): the files under $ST/site-tree; a folder is listed as the forge lists it
+			# the rest of the site's repository (WOW.md, roles/, notes/): the files under $ST/site-tree; a folder is listed as the forge lists it
 			"GET /api/v1/repos/o/site/raw/"*) f=${p#/api/v1/repos/o/site/raw/}; f=${f%%\?*}
 				if [[ -e $ST/site-down ]]; then reply 503 '{"message":"down on purpose"}'
 				elif [[ -f $ST/site-tree/$f ]]; then reply 200 "$(< "$ST/site-tree/$f")" text/plain; else reply 404 '{"message":"not found"}'; fi ;;

@@ -1,19 +1,18 @@
 #!/usr/bin/hibr
 # org/guides: the one file the runner reads for how members work, made from an organisation file that passes org/check.
 #   org/guides ORG-FILE NOTES-DIR [GUIDES-DIR]
-#     -> {"manifesto": TEXT, "handbooks": {ROLE: TEXT}, "members": {HANDLE: TEXT}}   (one line)
-# GUIDES-DIR (default: this repository) holds manifesto.md and roles/ROLE.md. NOTES-DIR is the site's: one HANDLE.md per member
+#     -> {"wow": TEXT, "handbooks": {ROLE: TEXT}, "members": {HANDLE: TEXT}}   (one line)
+# GUIDES-DIR (default: this repository) holds WOW.md and roles/ROLE.md. NOTES-DIR is the site's: one HANDLE.md per member
 # with what that member has learned (a member may have none).
 # A file whose first line is the DRAFT marker is left out, so no job reads text the owner has not approved. "members" stays empty
-# until the manifesto is approved: who a member is (name, role, personality, job description, from the organisation file) and its
+# until the WOW is approved: who a member is (name, role, personality, job description, from the organisation file) and its
 # notes reach its jobs only from then on.
 # Refused: a notes file for a handle that is not a generated member, a missing or draft handbook for a role whose job prompt it is
-# (project-manager, qa), and a result over 60000 bytes (a deployment file holds at most 64 KiB).
+# (project-manager, qa). The size has no limit: the bundle is built inside the container at each start, not kept in a deployment file.
 app worca-org-guides 1.0.0
 strict
-need bytes
 declare -g org=${1:?usage: org/guides ORG-FILE NOTES-DIR [GUIDES-DIR]} notes=${2:?usage: org/guides ORG-FILE NOTES-DIR [GUIDES-DIR]} dir
-declare -g here=${0%/*}/.. f t h r m i n out
+declare -g here=${0%/*}/.. f t h r m i out
 declare -gA O B MEM
 dir=${3:-$here}
 DRAFT='<!-- DRAFT'
@@ -23,7 +22,7 @@ approved() { [[ -f $1 ]] || return 1; IFS= read -r -d "" t < "$1"; [[ $t != "$DR
 
 "$here/org/check" "$org" > /dev/null 2>&1 || fail "$org does not pass org/check"
 json parse O < "$org"
-json parse B '{"manifesto":"","handbooks":{},"members":{}}'
+json parse B '{"wow":"","handbooks":{},"members":{}}'
 for f in "$dir"/roles/*.md; do
 	r=${f##*/}; r=${r%.md}
 	approved "$f" && json set B ".handbooks.$r" "$t" -s
@@ -37,8 +36,8 @@ for f in "$notes"/*.md; do
 	h=${f##*/}; h=${h%.md}
 	[[ -n ${MEM[$h]-} ]] || fail "$f: $h is not a generated member of $org"
 done
-if approved "$dir/manifesto.md"; then
-	json set B .manifesto "$t" -s
+if approved "$dir/WOW.md"; then
+	json set B .wow "$t" -s
 	for ((i = 0; i < $(json len O .members); i++)); do
 		h=${O[members][$i][handle]}
 		[[ -n ${MEM[$h]-} ]] || continue
@@ -49,6 +48,4 @@ if approved "$dir/manifesto.md"; then
 	done
 fi
 out=$(json emit B)
-n := bytes len "$out"
-(( n <= 60000 )) || fail "the result is $n bytes, over 60000"
 printf '%s\n' "$out"
