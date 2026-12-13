@@ -22,6 +22,10 @@ here=${0%/*}
 json parse WC < "$conf" || { echo "web/serve: $conf is not JSON" >&2; exit 1; }
 die() { echo "web/serve: $1" >&2; exit 1; }
 for d in ~/.config/hibr/lib "$HIBR_SYSDIR/lib" "${XDG_DATA_HOME:-$HOME/.local/share}/hibr/lib"; do [[ -r $d/mcpc.hibr ]] && { . "$d/mcpc.hibr"; break; }; done
+# Two steps (docs/design.md, "accepted first"): a config without site_tools but with organization (and table, file paths) still works from those files and
+# warns; the next release requires site_tools. With neither, the start is refused.
+declare -g from_files=0
+[[ -z ${WC[site_tools][url]-} && -n ${WC[organization]-} ]] && from_files=1
 # --check-shape: the shape of the config only (JSON, the settings and their values, paths absolute). No file is read, so no secret is needed: the release
 # gate runs it where the secrets are not. Whether the files can be read is the start-up check below, which the platform rolls back on (ADR-0323).
 shape() { [[ $2 == /* ]] || die "$1 must be an absolute path (${2:-unset})"; }
@@ -30,16 +34,26 @@ declare -g refresh=${WC[refresh]-30}
 [[ $refresh =~ ^[0-9]+$ ]] && (( refresh == 0 || (refresh >= 5 && refresh <= 3600) )) || die "refresh must be 0 (off) or a number of seconds from 5 to 3600 (${WC[refresh]-})"
 if [[ ${2-} == --check-shape ]]; then
 	shape forge.token_file "${WC[forge][token_file]-}"
-	[[ ${WC[site_tools][url]-} == http://* || ${WC[site_tools][url]-} == https://* ]] || die "site_tools.url must start with http:// or https:// (${WC[site_tools][url]:-unset}): the organisation comes from site-tools (org_get), not from a file"
-	shape keep "${WC[keep]-}"
-	shape site_tools.key_file "${WC[site_tools][key_file]-}"
+	if (( from_files )); then
+		shape organization "${WC[organization]-}"; shape table "${WC[table]-}"
+	else
+		[[ ${WC[site_tools][url]-} == http://* || ${WC[site_tools][url]-} == https://* ]] || die "site_tools.url must start with http:// or https:// (${WC[site_tools][url]:-unset}): the organisation comes from site-tools (org_get), not from a file"
+		shape keep "${WC[keep]-}"
+		shape site_tools.key_file "${WC[site_tools][key_file]-}"
+	fi
 	echo "web/serve: config shape ok"; exit 0
 fi
-# the organisation comes from site-tools (org_get): no organisation or table file is read
-[[ -n ${WC[site_tools][url]-} ]] || die "site_tools.url is not set: the organisation comes from site-tools (org_get), not from a file"
-declare -F mcpc_open > /dev/null || die "lib/mcpc not found"
-[[ -d ${WC[keep]-} && -w ${WC[keep]-} ]] || die "keep is not a folder that can be written (${WC[keep]-unset}): the last good organisation is kept there"
-[[ -r ${WC[site_tools][key_file]-} ]] || die "cannot read the site-tools key file (${WC[site_tools][key_file]-unset})"
+if (( from_files )); then
+	echo "warning: site_tools is not set: the organisation is read from the files organization and table; the next release requires site_tools (url, key_file) and keep" >&2
+	[[ -r ${WC[organization]} ]] || die "cannot read the organization file (${WC[organization]})"
+	[[ -r ${WC[table]-} ]] || die "cannot read the table file (${WC[table]-unset})"
+else
+	# the organisation comes from site-tools (org_get)
+	[[ -n ${WC[site_tools][url]-} ]] || die "site_tools.url is not set: the organisation comes from site-tools (org_get), not from a file"
+	declare -F mcpc_open > /dev/null || die "lib/mcpc not found"
+	[[ -d ${WC[keep]-} && -w ${WC[keep]-} ]] || die "keep is not a folder that can be written (${WC[keep]-unset}): the last good organisation is kept there"
+	[[ -r ${WC[site_tools][key_file]-} ]] || die "cannot read the site-tools key file (${WC[site_tools][key_file]-unset})"
+fi
 [[ -r ${WC[forge][token_file]-} ]] || die "cannot read the forge token file"
 # --check: the settings are good, nothing is started
 [[ ${2-} != --check ]] || { echo "web/serve: config ok"; exit 0; }

@@ -152,8 +152,12 @@ One place changes the organisation: the owner's file in the site's repository on
   - `projects.json` `organization`: turns on the live file. Without it, `org_get` answers from the file site-tools already has (`organization_file` in `projects.json`) and the applied table
     (`SITE_TABLE`); the runner's guides are made from that file with `org/guides` (the package's WOW and handbooks, no members' notes), and the version is the file's sha256.
     The readers are the same; only the source of the file differs. `search` and `document_read` read the same two files.
-  - The portal has no file source of its own: it asks `org_get` (`part=web`) and reads neither file (#221).
-  - The portal's config: `site_tools` (`url`, `key_file`) and `keep`. Both are required (#221): the portal reads no `organization.json` and no table file, and `web/serve` (`--check`, `--check-shape`) refuses a config without `site_tools.url`, saying that the organisation comes from site-tools.
+  - The portal asks `org_get` (`part=web`) for the organisation (#221).
+  - The portal's config: `site_tools` (`url`, `key_file`) and `keep`. They come in two steps (#231), so a release never needs a config the site has not yet applied:
+    - Step one, the release after 0.2.127: a config with no `site_tools` but with `organization` and `table` (file paths) still works from those files, and `web/serve` prints `warning: site_tools is not set ...`.
+    - Step two, the release after that: `site_tools` and `keep` are required and the file settings are removed; `web/serve` (`--check`, `--check-shape`) refuses a config without `site_tools.url`, saying that the organisation comes from site-tools. IT applies the config between the two releases.
+    - A config with neither is refused in both steps.
+  - The worca package recipe declares the `mcp` package (the client, `lib/mcpc`) that `web/serve` loads when `site_tools` is set (#231).
   - To turn them on: add `organization` to `projects.json` (once the owner has decided where the live file is read from and has given the dispatcher the read it needs), and `site_tools` and `keep`
     to the portal's config. Nothing has to roll back.
 - **The limits stay with the owner (#130 decided: "yes with the limits").** The held settings, all of them in this one list, in the live table:

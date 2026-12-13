@@ -33,6 +33,7 @@ package "worca" {
         }
         runtime {
             package "hibr"
+            package "mcp"
         }
     }
 

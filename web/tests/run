@@ -57,14 +57,24 @@ printf 'not json' > "$T/org-bad.json"
 out=$(PATH=/nonexistent "$HIBR" "$here/../org/table" "$T/org-bad.json" 2>&1); rc=$?
 check "225 org/table refuses a file that fails org/check and names the file and the rule" '[[ $rc == 1 && $out == *"$T/org-bad.json does not pass org/check"* ]]' "$rc $out"
 
-# ---- 0. the organisation comes from site-tools only: a config with the files organization and table, and no site_tools, is refused ----
+# ---- 0. two steps (#231): without site_tools but with organization and table the files are used and a warning is printed; with neither, it is refused ----
 out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf.json" --check 2>&1); rc=$?
 check "221 --check says ok for a config with site_tools and keep" '[[ $rc == 0 && $out == *ok* ]]' "$rc $out"
 printf '{"organization":"%s","table":"%s","forge":{"url":"http://127.0.0.1:%s","token_file":"%s"},"listen":"127.0.0.1:%s"}\n' "$T/org.json" "$T/table.json" $((port + 1)) "$T/read.token" $((port + 7)) > "$T/conf-bad.json"
 out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-bad.json" --check 2>&1); rc=$?
-check "221 --check refuses a config with organization and table files and no site_tools, and names the setting" '[[ $rc == 1 && $out == *"site_tools.url is not set"* ]]' "$rc $out"
+check "231 --check accepts organization and table files with no site_tools, and warns" '[[ $rc == 0 && $out == *"warning: site_tools is not set"* && $out == *ok* ]]' "$rc $out"
 out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-bad.json" --check-shape 2>&1); rc=$?
+check "231 --check-shape accepts it too" '[[ $rc == 0 && $out == *shape* ]]' "$rc $out"
+printf '{"forge":{"url":"http://127.0.0.1:%s","token_file":"%s"},"listen":"127.0.0.1:%s"}\n' $((port + 1)) "$T/read.token" $((port + 7)) > "$T/conf-none.json"
+out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-none.json" --check 2>&1); rc=$?
+check "221 --check refuses a config with neither site_tools nor organization, and names the setting" '[[ $rc == 1 && $out == *"site_tools.url is not set"* ]]' "$rc $out"
+out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-none.json" --check-shape 2>&1); rc=$?
 check "221 --check-shape refuses it too, and names the rule" '[[ $rc == 1 && $out == *"site_tools.url must start with http"* ]]' "$rc $out"
+printf '{"organization":"%s","table":"%s","forge":{"url":"http://127.0.0.1:%s","token_file":"%s"},"listen":"127.0.0.1:%s"}\n' "$T/org.json" "$T/table.json" $((port + 1)) "$T/read.token" $((port + 5)) > "$T/conf-files.json"
+PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-files.json" --test >> "$T/web-files.log" 2>&1 & PIDS+=($!)
+up "http://127.0.0.1:$((port + 5))/static/worca.css" || echo "the web page from files did not start: $(< "$T/web-files.log")"
+R=(); R := fetch get "http://127.0.0.1:$((port + 5))/members" -t 10 2> /dev/null
+check "231 the page started from the files shows the organisation" '[[ ${R[status]-0} == 200 && ${R[body]-} == *"Ada"* ]]' "${R[status]-} ${R[body]-}"
 conf_refresh "$T/conf-45.json" 45 $((port + 7))
 PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-45.json" --test >> "$T/web-refresh.log" 2>&1 & PIDS+=($!)
 up "http://127.0.0.1:$((port + 7))/static/worca.css" || echo "the web page with refresh 45 did not start: $(< "$T/web-refresh.log")"
