@@ -50,23 +50,22 @@ for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 
 TZ=XYZ-5 PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf.json" --test >> "$T/web.log" 2>&1 & PIDS+=($!)
 up "http://127.0.0.1:$port/static/worca.css" || { echo "web/serve did not start: $(< "$T/web.log")"; exit 1; }
 
-# ---- 0. the settings of before #80 (worca#129): a config with the files organization and table, and no site_tools ----
-printf '{"organization":"%s","table":"%s","forge":{"url":"http://127.0.0.1:%s","token_file":"%s"},"listen":"127.0.0.1:%s","refresh":45}\n' "$T/org.json" "$T/table.json" $((port + 1)) "$T/read.token" $((port + 7)) > "$T/conf-old.json"
-out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-old.json" --check 2>&1); rc=$?
-check "129 --check says ok for the old config (files, no site_tools) and starts nothing" '[[ $rc == 0 && $out == *ok* ]]' "$rc $out"
+# ---- 0. the organisation comes from site-tools only: a config with the files organization and table, and no site_tools, is refused ----
 out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf.json" --check 2>&1); rc=$?
-check "129 --check says ok for the new config (site_tools and keep)" '[[ $rc == 0 && $out == *ok* ]]' "$rc $out"
-printf '{"organization":"%s/missing.json","table":"%s","forge":{"url":"http://127.0.0.1:%s","token_file":"%s"},"listen":"127.0.0.1:%s"}\n' "$T" "$T/table.json" $((port + 1)) "$T/read.token" $((port + 7)) > "$T/conf-bad.json"
+check "129 --check says ok for the config (site_tools and keep)" '[[ $rc == 0 && $out == *ok* ]]' "$rc $out"
+printf '{"organization":"%s","table":"%s","forge":{"url":"http://127.0.0.1:%s","token_file":"%s"},"listen":"127.0.0.1:%s"}\n' "$T/org.json" "$T/table.json" $((port + 1)) "$T/read.token" $((port + 7)) > "$T/conf-bad.json"
 out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-bad.json" --check 2>&1); rc=$?
-check "129 --check fails, and says why, when the old config names a file that is not there" '[[ $rc == 1 && $out == *"cannot read organization"* ]]' "$rc $out"
-PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-old.json" --test >> "$T/web-old.log" 2>&1 & PIDS+=($!)
-up "http://127.0.0.1:$((port + 7))/static/worca.css" || echo "the web page on the old config did not start: $(< "$T/web-old.log")"
-R=(); R := fetch get "http://127.0.0.1:$((port + 7))/api/org" -t 10 2> /dev/null
-check "129 the web page starts on the old config and shows the organisation from its two files" '[[ ${R[status]-0} == 200 && ${R[body]-} == *'"'"'"name":"recipes"'"'"'* ]]' "${R[status]-0} ${R[body]-}"
+check "221 --check refuses a config with organization and table files and no site_tools, and names the setting" '[[ $rc == 1 && $out == *"site_tools.url is not set"* ]]' "$rc $out"
+out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-bad.json" --check-shape 2>&1); rc=$?
+check "221 --check-shape refuses it too, and names the rule" '[[ $rc == 1 && $out == *"site_tools.url must start with http"* ]]' "$rc $out"
+printf '%s\n' "$(< "$T/conf.json")" > "$T/conf-45.json"; v=$(< "$T/conf-45.json"); printf '%s\n' "${v/127.0.0.1:$port/127.0.0.1:$((port + 7))}" > "$T/conf-45.json"
+v=$(< "$T/conf-45.json"); printf '%s\n' "${v%\}}, \"refresh\": 45}" > "$T/conf-45.json"
+PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-45.json" --test >> "$T/web-old.log" 2>&1 & PIDS+=($!)
+up "http://127.0.0.1:$((port + 7))/static/worca.css" || echo "the web page with refresh 45 did not start: $(< "$T/web-old.log")"
 R=(); R := fetch get "http://127.0.0.1:$((port + 7))/queue" -t 10 2> /dev/null
 check "132 the refresh interval is the portal setting: 45 in the config is 45 on the page" '[[ ${R[body]-} == *"data-refresh=\"45\""* ]]' "${R[body]-}"
 for v in 0 4 3601 soon; do
-	printf '{"organization":"%s","table":"%s","forge":{"url":"http://127.0.0.1:%s","token_file":"%s"},"listen":"127.0.0.1:%s","refresh":"%s"}\n' "$T/org.json" "$T/table.json" $((port + 1)) "$T/read.token" $((port + 7)) "$v" > "$T/conf-r.json"
+	printf '%s\n' "$(< "$T/conf.json")" > "$T/conf-r.json"; w=$(< "$T/conf-r.json"); printf '%s\n' "${w%\}}, \"refresh\": \"$v\"}" > "$T/conf-r.json"
 	out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-r.json" --check 2>&1); rc=$?
 	if [[ $v == 0 ]]; then
 		check "132 --check accepts refresh 0 (off)" '[[ $rc == 0 ]]' "$rc $out"
@@ -83,7 +82,7 @@ check "165 --check still refuses the same config, as the start-up does" '[[ $rc 
 printf '{"site_tools":{"url":"http://127.0.0.1:1/mcp","key_file":"/nowhere/key"},"keep":"/nowhere/keep","forge":{"url":"http://127.0.0.1:1","token_file":"token"},"listen":"127.0.0.1:1"}\n' > "$T/conf-shape.json"
 out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-shape.json" --check-shape 2>&1); rc=$?
 check "165 --check-shape refuses a path that is not absolute and names it" '[[ $rc == 1 && $out == *"forge.token_file must be an absolute path"* ]]' "$rc $out"
-printf '{"organization":"/nowhere/o","table":"/nowhere/t","forge":{"url":"http://127.0.0.1:1","token_file":"/nowhere/token"},"listen":"127.0.0.1:1","refresh":"2"}\n' > "$T/conf-shape.json"
+printf '{"site_tools":{"url":"http://127.0.0.1:1/mcp","key_file":"/nowhere/key"},"keep":"/nowhere/keep","forge":{"url":"http://127.0.0.1:1","token_file":"/nowhere/token"},"listen":"127.0.0.1:1","refresh":"2"}\n' > "$T/conf-shape.json"
 out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-shape.json" --check-shape 2>&1); rc=$?
 check "165 --check-shape refuses a bad refresh" '[[ $rc == 1 && $out == *"refresh must be"* ]]' "$rc $out"
 printf '{"site_tools":{"url":"ftp://host/mcp","key_file":"/nowhere/key"},"keep":"/nowhere/keep","forge":{"url":"http://127.0.0.1:1","token_file":"/nowhere/token"},"listen":"127.0.0.1:1"}\n' > "$T/conf-shape.json"

@@ -2,8 +2,7 @@
 # document to stdout, built only from the organisation file, the table and the forge; nothing here changes anything.
 # Needs: need fetch, need bytes; WC (the parsed config, below), and org/check next to it.
 #   CONFIG (JSON; paths only, no secrets):
-#     { "site_tools": {"url": "http://HOST:PORT/mcp", "key_file": "/path"},   (the organisation file and its table come from site-tools, org_get)
-#       (or, without site_tools, as before #80: "organization": "/path/organization.json" and "table": "/path/table.json", read from those files; worca#129)
+#     { "site_tools": {"url": "http://HOST:PORT/mcp", "key_file": "/path"},   (the organisation file and its table come from site-tools, org_get; no file is read)
 #       "keep": "/folder",                            (where the last good organisation is kept, for when site-tools cannot answer)
 #       "forge": { "url": "https://forge", "token_file": "/path/read.token" },   (a token that reads issues and repositories only)
 #       "listen": "127.0.0.1:8443", "tls": ["/path/cert", "/path/key"], "sessions": "/path/sessions",
@@ -81,13 +80,6 @@ declare -g WC_OTXT="" WC_TTXT=""
 declare -gA WC_G WC_O2 WC_T2
 wc_org() {
 	local t="" why=""
-	# without site_tools: the two files of the config, as before #80 (worca#129: a release never fails on the settings the site runs today)
-	if [[ -z ${WC[site_tools][url]-} ]]; then
-		json parse WC_O < "${WC[organization]-}" 2> /dev/null || { WC_ERR="cannot read the organisation file"; return 1; }
-		json parse WC_T < "${WC[table]-}" 2> /dev/null || { WC_ERR="cannot read the table"; return 1; }
-		WC_OTXT=$(< "${WC[organization]}") WC_TTXT=$(< "${WC[table]}")
-		return 0
-	fi
 	wc_mcp org_get '{"part":"web"}' && t=$WC_MT || why=$WC_MWHY
 	if [[ -z $why ]]; then
 		WC_G=(); WC_O2=(); WC_T2=()
