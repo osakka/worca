@@ -2698,10 +2698,11 @@ v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"max":{"role":"maintainer
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 v=$(< "$T/table.json") f='"ada":{' m='"may":['
 [[ $v == *"$f"* ]] || bad "56 test bug: ada is not in the table"
-pre=${v%%"$f"*} post=${v#*"$f"}
-[[ $post == *"$m"* ]] || bad "56 test bug: ada has no may list in the table"
+pre=${v%%"$f"*} post=${v#*"$f"} e='}'
+row=${post%%"$e"*} rest=${post#"$row"}
+[[ $row == *"$m"* ]] || bad "56 test bug: ada has no may list in her row of the table"
 r='"may":["platform_call",'
-printf '%s\n' "$pre$f${post/"$m"/"$r"}" > "$T/table.json"
+printf '%s\n' "$pre$f${row/"$m"/"$r"}$rest" > "$T/table.json"
 v=$(< "$T/projects.keep") f='{"forge":' r='{"platform_gateway":"http://127.0.0.1:'$((port + 16))'/mcp","platform_tools":["listDeployments","getDeployment","getSystemLogs","deleteDeployment"],"forge":'
 v=${v/"$f"/"$r"} f='"owner_lands":false}' r='"owner_lands":false,"worker":"maintainer"}'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
