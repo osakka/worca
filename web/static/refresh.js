@@ -22,26 +22,45 @@
 			return r.text();
 		});
 	}
-	// how an element is found again after a redraw: its id, else its link target, else its tag and place among the same tags
-	function keyOf(el, e) {
+	// how an element is found again after a redraw: its id, else its link target, name or aria-label, else its first data-*
+	// attribute, else its tag and place among the same tags (n, counted by keys())
+	function keyOf(e, n) {
+		var j, at;
 		if (e.id) return "#" + e.id;
 		if (e.getAttribute("href")) return e.getAttribute("href");
-		return e.tagName + "@" + Array.prototype.indexOf.call(el.getElementsByTagName(e.tagName), e);
+		if (e.getAttribute("name")) return e.tagName + "[name=" + e.getAttribute("name") + "]";
+		if (e.getAttribute("aria-label")) return e.tagName + "[aria-label=" + e.getAttribute("aria-label") + "]";
+		for (j = 0; j < e.attributes.length; j++) {
+			at = e.attributes[j];
+			if (at.name.indexOf("data-") === 0) return e.tagName + "[" + at.name + "=" + at.value + "]";
+		}
+		return e.tagName + "@" + n;
+	}
+	// the keys of all elements inside el, in one pass
+	function keys(el) {
+		var all = el.getElementsByTagName("*"), seen = {}, out = [], i, t;
+		for (i = 0; i < all.length; i++) {
+			t = all[i].tagName;
+			seen[t] = (seen[t] || 0) + 1;
+			out.push(keyOf(all[i], seen[t] - 1));
+		}
+		return out;
 	}
 	// a changed region is replaced, then the scroll of everything inside it and the focused element are put back
 	function swap(el, html) {
-		var all = el.getElementsByTagName("*"), pos = [], a = document.activeElement, key = null, i;
-		for (i = 0; i < all.length; i++) if (all[i].scrollLeft || all[i].scrollTop) pos.push([i, all[i].scrollLeft, all[i].scrollTop]);
-		if (a && a !== document.body && el.contains(a)) key = keyOf(el, a);
+		var all = el.getElementsByTagName("*"), ks = keys(el), pos = [], a = document.activeElement, key = null, i;
+		for (i = 0; i < all.length; i++) {
+			if (all[i].scrollLeft || all[i].scrollTop) pos.push([ks[i], all[i].scrollLeft, all[i].scrollTop]);
+			if (all[i] === a && a !== document.body) key = ks[i];
+		}
 		el.innerHTML = html;
 		all = el.getElementsByTagName("*");
-		for (i = 0; i < pos.length; i++) {
-			if (all[pos[i][0]]) { all[pos[i][0]].scrollLeft = pos[i][1]; all[pos[i][0]].scrollTop = pos[i][2]; }
-		}
-		if (key) {
-			for (i = 0; i < all.length; i++) {
-				if (keyOf(el, all[i]) === key) { all[i].focus({ preventScroll: true }); break; }
+		ks = keys(el);
+		for (i = 0; i < all.length; i++) {
+			for (var j = 0; j < pos.length; j++) {
+				if (pos[j][0] === ks[i]) { all[i].scrollLeft = pos[j][1]; all[i].scrollTop = pos[j][2]; pos.splice(j, 1); break; }
 			}
+			if (key !== null && ks[i] === key) { all[i].focus({ preventScroll: true }); key = null; }
 		}
 	}
 	// only a region whose markup differs is redrawn; the rest of the page, the scroll and the focus stay as they are
