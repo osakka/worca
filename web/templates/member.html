@@ -7,12 +7,12 @@
 <main>
 <h1><span class="pic r-{{role}}">{{#portrait}}<img src="{{portrait}}" alt="">{{/portrait}}{{^portrait}}{{initials}}{{/portrait}}</span> {{name}} <span class="sub">{{handle}}</span></h1>
 <dl>
-<dt>Reports to</dt><dd>{{#reports_to}}<a href="/members/{{handle}}">{{name}}</a>{{/reports_to}}{{^reports_to}}the owner ({{reports_to_owner}}){{/reports_to}}</dd>
-<dt>Reports to them</dt><dd>{{#reports}}<a href="/members/{{handle}}">{{name}}</a> {{/reports}}{{^reports}}nobody{{/reports}}</dd>
-<dt>Same products</dt><dd>{{#colleagues}}<a href="/members/{{handle}}">{{name}}</a> {{/colleagues}}{{^colleagues}}nobody else{{/colleagues}}</dd>
+<dt>Reports to</dt><dd>{{#reports_to}}<a href="/members/{{handle}}">{{name}}</a>{{/reports_to}}{{^reports_to}}the owner{{/reports_to}}</dd>
+<dt>Direct reports</dt><dd><ul class="plain">{{#reports}}<li><a href="/members/{{handle}}">{{name}}</a></li>{{/reports}}</ul>{{^reports}}nobody{{/reports}}</dd>
+<dt>Same products</dt><dd><ul class="plain">{{#colleagues}}<li><a href="/members/{{handle}}">{{name}}</a></li>{{/colleagues}}</ul>{{^colleagues}}nobody else{{/colleagues}}</dd>
 <dt>Role</dt><dd>{{role}}</dd>
-<dt>Products</dt><dd>{{#products}}{{.}} {{/products}}</dd>
-<dt>Skills</dt><dd>{{#skills}}{{.}} {{/skills}}</dd>
+<dt>Products</dt><dd><ul class="plain">{{#products}}<li>{{.}}</li>{{/products}}</ul>{{^products}}none{{/products}}</dd>
+<dt>Skills</dt><dd><ul class="plain">{{#skills}}<li>{{.}}</li>{{/skills}}</ul>{{^skills}}none{{/skills}}</dd>
 <dt>Personality</dt><dd>{{personality}}</dd>
 <dt>Job description</dt><dd>{{job_description}}</dd>
 <dt>Engine</dt><dd>{{engine}}</dd>

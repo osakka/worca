@@ -147,7 +147,23 @@ check "176 someone who may not read the site repository gets no text and is told
 get "/members/ada?as=owner"
 check "176 the member page: initials, links to the team, the notes as escaped text and a history link" '[[ $s == 200 && $b == *">AL<"* && $b == *"href=\"/members/tomas\">Tomas Reyne</a>"* && $b == *"<pre>Quote tests plainly. &lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;q&quot;"* && $b != *"<script>alert"* && $b == *"/acme/site/commits/branch/main/notes/ada.md\">History"* ]]' "$s $b"
 get "/members/tomas"
-check "176 the member page for someone without the right says why the notes are not shown, and that tomas reports to the owner" '[[ $b == *"No notes shown: not shown to you"* && $b == *"the owner (owner)"* ]]' "$b"
+check "176 the member page for someone without the right says why the notes are not shown, and that tomas reports to the owner" '[[ $b == *"No notes shown: not shown to you"* && $b == *"<dd>the owner</dd>"* && $b != *"the owner (owner)"* ]]' "$b"
+v=$(< "$T/org.json")
+pat='"members": ['; new='"members": [ { "handle": "odin", "name": "Odin", "role": "maintainer" },'
+printf '%s\n' "${v/"$pat"/"$new"}" > "$T/org.json"
+get "/api/members/ada?as=odin"
+MB=(); json parse MB "$b" 2> /dev/null
+check "178 the maintainer reads the notes of a member, with the link to their history" '[[ ${MB[memory]} == "Quote tests plainly."* && ${MB[memory_note]} == "" && ${MB[memory_history]} == *"/acme/site/commits/branch/main/notes/ada.md" ]]' "$b"
+get "/members/odin?as=odin"
+check "178 the member page says none for empty products and skills, and nobody for an empty team" '[[ $s == 200 && $b == *"<dt>Products</dt><dd><ul class=\"plain\"></ul>none</dd>"* && $b == *"<dt>Skills</dt><dd><ul class=\"plain\"></ul>none</dd>"* && $b == *"</ul>nobody</dd>"* ]]' "$s $b"
+printf '%s\n' "$v" > "$T/org.json"
+get "/members/tomas?as=owner"
+check "178 the team label is Direct reports, and the team links are list items" '[[ $b == *"<dt>Direct reports</dt>"* && $b != *"Reports to them"* && $b == *"<li><a href=\"/members/elena\">"*"</a></li>"* ]]' "$b"
+printf 'BROKEN' > "$T/forge/acme_site.files/notes/elena.md"
+get "/api/members/elena?as=owner"
+MB=(); json parse MB "$b" 2> /dev/null
+check "178 a notes file the forge cannot give says it cannot be read, with the reason" '[[ $s == 200 && ${MB[memory]} == "" && ${MB[memory_note]} == "cannot be read: "* && ${MB[memory_history]} == "" ]]' "$b"
+rm -f "$T/forge/acme_site.files/notes/elena.md"
 v=$(< "$T/org.json")
 printf '%s\n' "${v/\"handle\": \"ada\",/\"handle\": \"ada\", \"portrait\": \"/static/portraits/ada.png\",}" > "$T/org.json"
 get "/members/ada?as=owner"
