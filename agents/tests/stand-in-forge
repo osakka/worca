@@ -80,10 +80,10 @@ handle() {
 				[[ $q == *"&"* ]] && q=${q#*&} || q=""
 			done
 			[[ $lim =~ ^[0-9]+$ ]] || lim=30
-				[[ $pg =~ ^[0-9]+$ ]] || pg=1
-				(( lim < 1 )) && lim=30
-				(( lim > 50 )) && lim=50
-				(( pg < 1 )) && pg=1
+			[[ $pg =~ ^[0-9]+$ ]] || pg=1
+			(( lim < 1 )) && lim=30
+			(( lim > 50 )) && lim=50
+			(( pg < 1 )) && pg=1
 			[[ -e $ST/endless ]] && pg=1
 			# the file "page2-down" makes page 2 of a list fail (worca#159)
 			down=0; [[ -e $ST/page2-down && $pg == 2 ]] && down=1
@@ -95,7 +95,7 @@ handle() {
 				if (( ${#want[@]} )); then
 					lf=","; b=1; cnt := json len I .labels
 					for ((k = 0; k < cnt; k++)); do lf="$lf${I["labels"][$k]["name"]},"; done
-						for r in "${want[@]}"; do [[ $lf == *",$r,"* ]] || b=0; done
+					for r in "${want[@]}"; do [[ $lf == *",$r,"* ]] || b=0; done
 					(( b )) || continue
 				fi
 				k=${f##*issue-}; nums+=("${k%.json}")
@@ -103,8 +103,8 @@ handle() {
 			# insertion sort, descending by number
 			for ((i = 1; i < ${#nums[@]}; i++)); do
 				k=${nums[$i]}
-				for ((j = i - 1; j >= 0 && nums[j] < k; j--)); do nums[j+1]=${nums[$j]}; done
-				nums[j+1]=$k
+				for ((j = i - 1; j >= 0 && nums[j] < k; j--)); do (( nums[j + 1] = nums[j] )); done
+				(( nums[j + 1] = k ))
 			done
 			r="["
 			for ((i = (pg - 1) * lim; i < pg * lim && i < ${#nums[@]}; i++)); do

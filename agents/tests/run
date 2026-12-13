@@ -1360,6 +1360,7 @@ issue 1465 'x' agent:question mallory
 issue 1466 'x' agent:owner mallory
 issue 1467 'x' agent:blocked mallory
 issue 1468 'x' agent:working mallory
+ticket 1469 'x' trudy
 printf '{"number":1468,"title":"case 1468","body":"x","state":"open","labels":[{"name":"agent:working"},{"name":"agent:review"}]}' > "$T/forge/issue-1468.json"
 dispatch
 check "141 with many open tickets the pass sees one ticket in each agent state" '[[ $(tk ready) == $((r0 + 1)) && $(tk working) == $((w0 + 1)) && $(tk approved) == $((a0 + 1)) && $(tk changes) == $((c0 + 1)) && $(tk owner) == $((o0 + 1)) && $(tk other) == $((x0 + 2)) ]]' "$(tk ready) $(tk working) $(tk approved) $(tk changes) $(tk owner) $(tk other)"
@@ -1373,17 +1374,24 @@ check "141 one label keeps the tickets that carry it, among others too" '[[ $b =
 R := fetch get "$A/issues?state=open&type=issues&limit=50&labels=agent%3Aworking,agent%3Aready" -H "Authorization: token owner-token" -t 10
 check "141 labels no ticket carries together give an empty list" '[[ ${R["body"]} == "[]" ]]' "${R["body"]}"
 R := fetch get "$A/issues?state=open&type=issues&limit=50&created_by=nobody" -H "Authorization: token owner-token" -t 10
-check "141 created_by= keeps only the tickets of that user" '[[ ${R["body"]} == "[]" ]]' "${R["body"]}"
+check "141 created_by= with a user who has no tickets gives an empty list" '[[ ${R["body"]} == "[]" ]]' "${R["body"]}"
+R := fetch get "$A/issues?state=open&type=issues&limit=50&created_by=mallory" -H "Authorization: token owner-token" -t 10
+b=${R["body"]}; n59='"number":1459'; n69='"number":1469'
+check "141 created_by=mallory returns her tickets and leaves out the ticket of another user" '[[ $b == *"$n59"* && $b != *"$n69"* ]]' "$b"
+R := fetch get "$A/issues?state=open&type=issues&limit=2&page=1" -H "Authorization: token owner-token" -t 10
+json parse JR "${R["body"]}"
+p1a=${JR[0]["number"]}; p1b=${JR[1]["number"]}
 R := fetch get "$A/issues?state=open&type=issues&limit=2&page=2" -H "Authorization: token owner-token" -t 10
 json parse JR "${R["body"]}"
 check "141 limit and page: the second page of 2 has 2 tickets, newest first" '[[ $(json len JR .) == 2 && ${JR[0]["number"]} -gt ${JR[1]["number"]} ]]' "${R["body"]}"
+check "141 limit and page: page 2 skips the tickets of page 1 and goes on below them" '[[ ${JR[0]["number"]} != "$p1a" && ${JR[0]["number"]} != "$p1b" && ${JR[1]["number"]} != "$p1a" && ${JR[1]["number"]} != "$p1b" && ${JR[0]["number"]} -lt $p1b ]]' "page 1: $p1a $p1b; page 2: ${JR[0]["number"]} ${JR[1]["number"]}"
 R := fetch get "$A/issues?state=open&type=issues" -H "Authorization: token owner-token" -t 10
 json parse JR "${R["body"]}"
 check "141 without a limit a page has 30 tickets" '[[ $(json len JR .) == 30 ]]' "$(json len JR .)"
 R := fetch get "$A/issues?state=open&type=issues&limit=500" -H "Authorization: token owner-token" -t 10
 json parse JR "${R["body"]}"
 check "141 a limit above 50 is 50" '[[ $(json len JR .) == 50 ]]' "$(json len JR .)"
-for ((i = 1410; i < 1469; i++)); do done_with "$i"; done
+for ((i = 1410; i < 1470; i++)); do done_with "$i"; done
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
 # ---- 119. a ticket the project manager marks owner_yes: after the review approves, nothing lands until the owner says yes; anything else the owner writes goes back to the engineer ----
 # (in this case because it needs lena, the project manager of sandbox, set up above; the plan jobs the earlier cases left are gone first)

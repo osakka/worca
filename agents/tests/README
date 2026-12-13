@@ -1,10 +1,13 @@
 agents/tests: the tests of the agents (run) and the stand-ins they talk to (stand-in-forge, stand-in-claude, stand-in-gateway).
 
 What stand-in-forge copies from the real forge (Gitea), by what the list of open tickets (GET /issues?...) does.
-"Checked" means: written from the forge's documented behaviour and from what the real forge did when it went wrong (worca#141: 0.2.48 asked for all
-agent labels in one labels= query; the forge answered with the tickets that carry ALL of them, the stand-in with the tickets that carry ANY, so
-the tests passed and the live pass saw nothing for 45 minutes). Anything not on this list is NOT known to be like the forge: check it before
-you trust a test that depends on it, and add it here when you have.
+"Checked" means NOT run against a real Gitea: nothing here was compared with a running forge.
+It means: written from the forge's documented behaviour and from what the real forge did when it went wrong
+(worca#141: 0.2.48 asked for all agent labels in one labels= query; the forge answered with the tickets
+that carry ALL of them, the stand-in with the tickets that carry ANY, so the tests passed and the live
+pass saw nothing for 45 minutes).
+Anything not on this list is NOT known to be like the forge: check it before you trust a test that depends on it,
+and add it here when you have.
 
 Copied from the forge, and tested (run, case 141):
 - labels=a,b  comma-separated, ":" as %3A; keeps only the tickets with ALL the labels given. One label keeps the tickets that carry it.
