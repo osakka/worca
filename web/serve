@@ -30,6 +30,9 @@ else
 	for d in organization table; do [[ -r ${WC[$d]-} ]] || die "without site_tools, cannot read $d (${WC[$d]-unset})"; done
 fi
 [[ -r ${WC[forge][token_file]-} ]] || die "cannot read the forge token file"
+# refresh: how often an open page asks again, in seconds (the one setting; 0 turns it off; unset means 30)
+declare -g refresh=${WC[refresh]-30}
+[[ $refresh =~ ^[0-9]+$ ]] && (( refresh == 0 || (refresh >= 5 && refresh <= 3600) )) || die "refresh must be 0 (off) or a number of seconds from 5 to 3600 (${WC[refresh]-})"
 # --check: the settings are good, nothing is started (the release gate runs it, docs/design.md, "Releasing Worca")
 [[ ${2-} != --check ]] || { echo "web/serve: config ok"; exit 0; }
 
@@ -55,7 +58,7 @@ webserve static /static "$here/static"
 
 # one helper per answer: the function's JSON into a map, then a page or the JSON as it is
 declare -gA M
-show() { M=(); json parse M "$2"; json set M .user "${WS["user"]-}" -s; json set M .csrf "${WS["csrf"]-}" -s; webserve page "$here/templates/$1.html" M; }
+show() { M=(); json parse M "$2"; json set M .user "${WS["user"]-}" -s; json set M .csrf "${WS["csrf"]-}" -s; json set M .refresh "$refresh" -s; webserve page "$here/templates/$1.html" M; }
 api() { M=(); json parse M "$1"; webserve json M; }
 loaded() { wc_load || { webserve error 503 "$WC_ERR"; return 1; }; }
 

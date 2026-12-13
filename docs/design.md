@@ -87,6 +87,11 @@ The organisation file's `engines` list is the only place that says which engines
   left out. Rows are epics: a forge milestone by title across the repositories, then "no epic". A card is number and title (linked to the
   forge), repository, assignee and age; the age is the time since the ticket was last updated (closed, for done), as the forge does not
   record when a label was set. An unreadable repository is named on the page. Moving a card waits for the one status gate (#13).
+- **Pages that update themselves (#132):** the home page, the queue and a team's board ask again while they are open, by one shared file, `web/static/refresh.js`
+  (no page has its own). A page opts in with `<main data-refresh="N">` and marks what may change with `data-live="NAME"`; the script asks the same page
+  again (the same reader, no second path), redraws only a region whose markup differs (so the reader's scroll and place stay), shows "Last updated TIME", and,
+  when the portal cannot be reached, says so and keeps the last good view. N is the web config's `refresh` (seconds, 5 to 3600; 0 is off; unset is 30), checked by `--check`.
+  The ask is in one function, `ask()`: when the stream (#109, after itdlabs/hibr#711) comes, only that function changes.
 - **Search (#127, part 2 of #106):** a box on every page of `web/serve` sends `?q=WORDS` to `/search` (and `/api/search`). The one index is `wc_search` in
   `web/core.lib`: it reads the documents (the product repositories' Markdown on the default branch), the tickets (open and closed, at most 500 a repository), the members
   and the decisions from the forge and the organisation file for every search, and keeps no copy, so a landing, a change or a deletion shows at once and the MCP tools of part 3 can

@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="30">
-<title>Worca</title><link rel="stylesheet" href="/static/worca.css"></head><body>
+<title>Worca</title><link rel="stylesheet" href="/static/worca.css"><script src="/static/refresh.js" defer></script></head><body>
 <a class="skip" href="#main">Skip to the page</a>
 <header><a class="brand" href="/">Worca</a><nav><a href="/">Organisation</a><a href="/chart">Chart</a><a href="/members">Members</a><a href="/projects">Projects</a><a href="/board">Board</a><a href="/queue">Queue</a><a href="/wiki">Wiki</a></nav>
 <form method="get" action="/search" class="find"><input type="search" name="q" placeholder="Search" aria-label="Search" maxlength="100" required></form>
 {{#user}}<form method="post" action="/logout" class="who"><span>{{user}}</span><input type="hidden" name="csrf" value="{{csrf}}"><button>Log out</button></form>{{/user}}</header>
-<main id="main">
+<main id="main" data-refresh="{{refresh}}">
 <h1>Organisation</h1>
+<div data-live="home">
 <p class="lead">Owner <b>{{owner}}</b> · {{members}} members · {{projects}} projects</p>
 <section class="now" aria-labelledby="now-h">
 <h2 id="now-h">What is happening</h2>
@@ -24,4 +24,5 @@
 {{/products}}</tbody></table>
 <h2>Roles</h2>
 <ul class="roles">{{#roles}}<li>{{name}} <span class="n">{{count}}</span></li>{{/roles}}</ul>
+</div>
 </main></body></html>
