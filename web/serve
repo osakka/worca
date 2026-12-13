@@ -100,7 +100,7 @@ page_home() { loaded || return 0; show home "$(wc_home)"; }
 page_members() { loaded || return 0; show members "$(wc_members)"; }
 page_member() {
 	loaded || return 0
-	o=$(wc_member "${WS["param"]["handle"]}") || { webserve error 404 "no such member"; return 0; }
+	o=$(wc_member "${WS["param"]["handle"]}" "$(who)") || { webserve error 404 "no such member"; return 0; }
 	show member "$o"
 }
 page_queue() { loaded || return 0; o=$(wc_queue) || { webserve error 502 "$WC_ERR"; return 0; }; show queue "$o"; }
@@ -110,7 +110,7 @@ api_chart() { loaded || return 0; api "$(wc_chart)"; }
 api_projects() { loaded || return 0; api "$(wc_projects)"; }
 api_org() { loaded || return 0; api "$(wc_overview)"; }
 api_members() { loaded || return 0; api "$(wc_members)"; }
-api_member() { loaded || return 0; o=$(wc_member "${WS["param"]["handle"]}") || { webserve error 404 "no such member"; return 0; }; api "$o"; }
+api_member() { loaded || return 0; o=$(wc_member "${WS["param"]["handle"]}" "$(who)") || { webserve error 404 "no such member"; return 0; }; api "$o"; }
 # /board?project=NAME: that product's team board, narrowed to it (the picker on the pages sends this); /board/HANDLE?project=NAME&limit=N|all
 page_boards() {
 	local h p=${WS["query"]["project"]-}

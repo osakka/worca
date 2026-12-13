@@ -16,7 +16,7 @@
 #       "projects": "/path/projects.json" }   (optional: the dispatcher's file; its "pm" backlog tickets are linked on /projects)
 # A name that comes from a URL is checked against org/check's rule for its kind before it is looked up; ticket text is never trusted.
 declare -gA WC WC_O WC_T WC_R WC_L WC_P WC_Q
-declare -g WC_ERR=""
+declare -g WC_ERR="" WC_NT="" WC_NH="" WC_NW=""
 # the Worca states the pages show, in flow order (the one list: the projects page counts them, the board makes them its columns): the
 # agent:STATE labels of org/labels.json except "approved" (a moment between the owner's word and the landing, not a place a ticket
 # waits; web/tests/run compares this list with the file);
@@ -169,23 +169,29 @@ wc_members() {
 	printf '{"members":[%s]}' "$out"
 }
 
+# wc_initials I: the first letter of the first and of the last word of member number I's name, upper case (the picture's stand-in)
+wc_initials() {
+	local -a W
+	local ini
+	read -r -a W <<< "${WC_O[members][$1][name]}"
+	ini=${W[0]-}; ini=${ini:0:1}
+	(( ${#W[@]} < 2 )) || ini+=${W[${#W[@]}-1]:0:1}
+	printf '%s' "${ini^^}"
+}
 # wc_person I: the chart's fields for member number I, as the inside of a JSON object (no braces): handle, name, role, title (the member's
 # own, else the role's), portrait ("" when none), initials (first letter of the first and last word of the name), product_list (text),
 # lead ("yes" for a project manager: a box with a row under it; "" otherwise)
 wc_person() {
-	local i=$1 r t pl="" j first="" last="" ini lead=""
-	local -a W
+	local i=$1 r t pl="" j ini lead=""
 	r=${WC_O[members][$i][role]}
 	t=$(wc_title "$i")
 	for ((j = 0; j < $(json len WC_O ".members[$i].products"); j++)); do pl+="${pl:+, }${WC_O[members][$i][products][$j]}"; done
 	[[ $pl == "*" ]] && pl="all"
-	read -r -a W <<< "${WC_O[members][$i][name]}"
-	first=${W[0]-} last=${W[${#W[@]}-1]-}
-	ini=${first:0:1}; (( ${#W[@]} < 2 )) || ini+=${last:0:1}
+	ini=$(wc_initials "$i")
 	[[ $r == project-manager ]] && lead=yes
 	printf '"handle":%s,"name":%s,"role":%s,"title":%s,"portrait":%s,"initials":%s,"product_list":%s,"lead":%s' \
 		"$(wc_js "${WC_O[members][$i][handle]}")" "$(wc_js "${WC_O[members][$i][name]}")" "$(wc_js "$r")" "$(wc_js "$t")" \
-		"$(wc_js "${WC_O[members][$i][portrait]-}")" "$(wc_js "${ini^^}")" "$(wc_js "$pl")" "$(wc_js "$lead")"
+		"$(wc_js "${WC_O[members][$i][portrait]-}")" "$(wc_js "$ini")" "$(wc_js "$pl")" "$(wc_js "$lead")"
 }
 
 # wc_chart: {"owner", "direct", "legend", "people", "nodes"}:
@@ -229,13 +235,58 @@ wc_chart() {
 	fi
 	printf '{"owner":%s,"direct":%s,"legend":[%s],"people":[%s],"nodes":[%s]}' "$(wc_js "${WC_O[owner]}")" "$(wc_js "$direct")" "$lg" "$out" "$nd"
 }
-# wc_member HANDLE: {handle, name, role, products, skills, personality, engine, model, effort, job_description ("" when left out),
-# repos:[..], may:[..]} or return 1 (WC_ERR) when unknown
+# wc_notes HANDLE LOGIN: the member's notes file (docs/design.md, "Where things live": HANDLE.md in the site repository's notes folder, the one place
+# the runner's guides read it from) in WC_NT, with the link to its history on the forge in WC_NH; when there is no text, WC_NW says why.
+# The site repository's files are the site's own documents, so only wc_viewer_site LOGIN reads them (as the wiki does). Needs wc_load.
+wc_notes() {
+	local repo=${WC_P[organization][repo]-} dir=${WC_P[organization][notes]-notes} br=${WC_P[organization][branch]-} f
+	WC_NT="" WC_NH="" WC_NW=""
+	f=$dir/$1.md
+	if [[ -z $repo ]]; then WC_NW="not set: projects.json has no organization.repo, so the site repository is not known"; return 0; fi
+	if ! wc_viewer_site "${2-}"; then WC_NW="not shown to you: the notes are in the site repository, which only the owner and the maintainer may read"; return 0; fi
+	wc_doc_path "$f" || { WC_NW="not set: the notes folder $dir is not a plain folder name"; return 0; }
+	if [[ -n $br ]]; then WC_BRANCH=$br; else wc_branch "$repo" || { WC_NW="cannot be read: $WC_ERR"; return 0; }; fi
+	if wc_fetch "$repo" "raw/$f?ref=$WC_BRANCH"; then
+		WC_NT=${WC_R[body]}
+		WC_NH="${WC[forge][url]}/$repo/commits/branch/$WC_BRANCH/$f"
+		[[ -n ${WC_NT//[$' \t\r\n']/} ]] || { WC_NT=""; WC_NW="the notes file is empty (nothing learned yet)"; }
+	elif [[ ${WC_R[status]-0} == 404 ]]; then WC_NW="no notes file yet ($f in $repo)"
+	else WC_NW="cannot be read: $WC_ERR"; fi
+	return 0
+}
+# wc_links LIST...: a JSON array of {handle, name} for the members at those numbers of the organisation file's list
+wc_links() {
+	local x out=""
+	for x in "$@"; do out+="${out:+,}{\"handle\":$(wc_js "${WC_O[members][$x][handle]}"),\"name\":$(wc_js "${WC_O[members][$x][name]}")}"; done
+	printf '[%s]' "$out"
+}
+# wc_member HANDLE [LOGIN]: {handle, name, role, products, skills, personality, engine, model, effort, job_description ("" when left out),
+# repos:[..], may:[..], portrait ("" when none: the page shows initials), initials, reports_to:[{handle, name}] (empty when it is the owner),
+# reports_to_owner (the owner's handle, or ""), reports:[{handle, name}], colleagues:[{handle, name}] (the others who share a product; "*" is every
+# product), memory (the notes file's text, "" when none), memory_note (why there is none, "" otherwise), memory_history (the forge's link, "" when none)}
+# or return 1 (WC_ERR) when unknown. The picture is the organisation file's portrait, the one source (docs/design.md, "Reporting lines" and the chart).
 wc_member() {
-	local h=$1 i j k ps sk rp="" my=""
+	local h=$1 i j k m ps sk rp="" my="" rt up="" dn="" co="" ro="" n pi
+	local -a UP=() DN=() CO=()
 	wc_name handle "$h" || { WC_ERR="no such member"; return 1; }
-	for ((i = 0; i < $(json len WC_O .members); i++)); do
+	n=$(json len WC_O .members)
+	for ((i = 0; i < n; i++)); do
 		[[ ${WC_O[members][$i][handle]} == "$h" ]] || continue
+		rt=${WC_O[members][$i][reports_to]-}
+		for ((m = 0; m < n; m++)); do
+			(( m != i )) || continue
+			[[ ${WC_O[members][$m][handle]} == "$rt" ]] && UP+=("$m")
+			[[ ${WC_O[members][$m][reports_to]-} == "$h" ]] && DN+=("$m")
+			for ((j = 0; j < $(json len WC_O ".members[$i].products"); j++)); do
+				for ((k = 0; k < $(json len WC_O ".members[$m].products"); k++)); do
+					pi=${WC_O[members][$i][products][$j]}
+					if [[ $pi == "${WC_O[members][$m][products][$k]}" || $pi == "*" || ${WC_O[members][$m][products][$k]} == "*" ]]; then CO+=("$m"); break 2; fi
+				done
+			done
+		done
+		[[ $rt == owner ]] && ro=${WC_O[owner]}
+		up=$(wc_links ${UP[@]+"${UP[@]}"}) dn=$(wc_links ${DN[@]+"${DN[@]}"}) co=$(wc_links ${CO[@]+"${CO[@]}"})
+		wc_notes "$h" "${2-}"
 		ps="" sk=""
 		for ((j = 0; j < $(json len WC_O ".members[$i].products"); j++)); do ps+="${ps:+,}$(wc_js "${WC_O[members][$i][products][$j]}")"; done
 		for ((j = 0; j < $(json len WC_O ".members[$i].skills"); j++)); do sk+="${sk:+,}$(wc_js "${WC_O[members][$i][skills][$j]}")"; done
@@ -243,10 +294,12 @@ wc_member() {
 			for ((k = 0; k < $(json len WC_T ".members.$h.repos"); k++)); do rp+="${rp:+,}$(wc_js "${WC_T[members][$h][repos][$k]}")"; done
 			for ((k = 0; k < $(json len WC_T ".members.$h.may"); k++)); do my+="${my:+,}$(wc_js "${WC_T[members][$h][may][$k]}")"; done
 		fi
-		printf '{"handle":%s,"name":%s,"role":%s,"products":[%s],"skills":[%s],"personality":%s,"engine":%s,"model":%s,"effort":%s,"job_description":%s,"repos":[%s],"may":[%s]}' \
+		printf '{"handle":%s,"name":%s,"role":%s,"products":[%s],"skills":[%s],"personality":%s,"engine":%s,"model":%s,"effort":%s,"job_description":%s,"repos":[%s],"may":[%s],"portrait":%s,"initials":%s,"reports_to":%s,"reports_to_owner":%s,"reports":%s,"colleagues":%s,"memory":%s,"memory_note":%s,"memory_history":%s}' \
 			"$(wc_js "$h")" "$(wc_js "${WC_O[members][$i][name]}")" "$(wc_js "${WC_O[members][$i][role]}")" "$ps" "$sk" \
 			"$(wc_js "${WC_O[members][$i][personality]}")" "$(wc_js "${WC_O[members][$i][engine]}")" \
-			"$(wc_js "${WC_O[members][$i][model]-}")" "$(wc_js "${WC_O[members][$i][effort]-}")" "$(wc_js "${WC_O[members][$i][job_description]-}")" "$rp" "$my"
+			"$(wc_js "${WC_O[members][$i][model]-}")" "$(wc_js "${WC_O[members][$i][effort]-}")" "$(wc_js "${WC_O[members][$i][job_description]-}")" "$rp" "$my" \
+			"$(wc_js "${WC_O[members][$i][portrait]-}")" "$(wc_js "$(wc_initials "$i")")" "$up" "$(wc_js "$ro")" "$dn" "$co" \
+			"$(wc_js "$WC_NT")" "$(wc_js "$WC_NW")" "$(wc_js "$WC_NH")"
 		return 0
 	done
 	WC_ERR="no such member"; return 1

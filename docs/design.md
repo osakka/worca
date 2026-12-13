@@ -71,8 +71,13 @@ The organisation file's `engines` list is the only place that says which engines
 - Not built yet (the next tickets of #111): the three lists on the member page, the engine that does not answer (the job says so and waits; it never changes engine by itself),
   the Codex and OpenAI-format adapters, and the cost per engine and model. Each further engine needs from the owner an account and key, a cost limit, and a yes to our tickets and code being sent to that company.
 - A member may also have a `title` (plain text, at most 60 characters) and a `portrait` (an https URL or a path under
-  `/static/portraits/`). Both are optional and only shown on the chart: the title replaces the role's title (one table,
-  `WC_ROLE_TITLES` in `web/core.lib`), and the portrait fills the box's square slot (the initials show when there is none).
+  `/static/portraits/`). Both are optional: the title replaces the role's title (one table,
+  `WC_ROLE_TITLES` in `web/core.lib`), and the portrait fills the picture's square slot (the initials show when there is none).
+  The portrait in the organisation file is the one source of a member's picture, shown on the chart and on the member page (`portrait`, `initials` in `/api/members/HANDLE`).
+- The member page (`/members/HANDLE`, `/api/members/HANDLE`) also shows the team (`reports_to`, `reports`, `colleagues`: who the member reports to, who reports to them, who shares a product;
+  each a link to that member, from `reports_to` and `products` of the file) and the memory: the member's notes file `HANDLE.md` in the site repository's notes folder
+  (`organization.repo`, `notes` and `branch` of `projects.json`, the place the runner's guides read from; no second copy), as text, with a link to its history on the forge (`memory`, `memory_note`, `memory_history`).
+  The notes are the site repository's own file, so only the owner and the maintainer see them; anyone else, a missing file or a forge that cannot be read gets a line that says why.
 - The web UI (`web/serve`; pages and `/api` routes share `web/core.lib`) also has `/projects`: a card per product with its
   repositories, room, team (titles as on the chart), landing rule, open tickets per Worca state (the `agent:` states of `org/labels.json` except `approved`) and the last closed ticket. Each
   repository is read from the forge for its open tickets, its latest closed ones and its open milestones (what is read, and how many

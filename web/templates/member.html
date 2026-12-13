@@ -5,8 +5,11 @@
 <form method="get" action="/search" class="find"><input type="search" name="q" placeholder="Search" aria-label="Search" maxlength="100" required></form>
 {{#user}}<form method="post" action="/logout" class="who"><span>{{user}}</span><input type="hidden" name="csrf" value="{{csrf}}"><button>Log out</button></form>{{/user}}</header>
 <main>
-<h1>{{name}} <span class="sub">{{handle}}</span></h1>
+<h1><span class="pic r-{{role}}">{{#portrait}}<img src="{{portrait}}" alt="">{{/portrait}}{{^portrait}}{{initials}}{{/portrait}}</span> {{name}} <span class="sub">{{handle}}</span></h1>
 <dl>
+<dt>Reports to</dt><dd>{{#reports_to}}<a href="/members/{{handle}}">{{name}}</a>{{/reports_to}}{{^reports_to}}the owner ({{reports_to_owner}}){{/reports_to}}</dd>
+<dt>Reports to them</dt><dd>{{#reports}}<a href="/members/{{handle}}">{{name}}</a> {{/reports}}{{^reports}}nobody{{/reports}}</dd>
+<dt>Same products</dt><dd>{{#colleagues}}<a href="/members/{{handle}}">{{name}}</a> {{/colleagues}}{{^colleagues}}nobody else{{/colleagues}}</dd>
 <dt>Role</dt><dd>{{role}}</dd>
 <dt>Products</dt><dd>{{#products}}{{.}} {{/products}}</dd>
 <dt>Skills</dt><dd>{{#skills}}{{.}} {{/skills}}</dd>
@@ -18,4 +21,6 @@
 <dt>Repositories</dt><dd>{{#repos}}<code>{{.}}</code> {{/repos}}{{^repos}}none{{/repos}}</dd>
 <dt>Tools it may call</dt><dd>{{#may}}<code>{{.}}</code> {{/may}}{{^may}}none{{/may}}</dd>
 </dl>
+<h2>Memory</h2>
+{{#memory}}<pre>{{memory}}</pre><p><a href="{{memory_history}}">History of the notes</a></p>{{/memory}}{{^memory}}<p>No notes shown: {{memory_note}}</p>{{/memory}}
 </main></body></html>

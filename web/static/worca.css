@@ -44,6 +44,8 @@ th{font-weight:600;color:var(--mute);font-size:.85rem}code{font-size:.85rem}a{co
 a.box:hover{border-color:var(--rc);outline:1px solid var(--rc)}
 .pic{flex:none;width:3rem;height:3rem;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:4px;background:var(--rc);color:var(--on-rc);font-weight:700}
 .pic img{width:100%;height:100%;object-fit:cover}
+h1 .pic{display:inline-flex;vertical-align:middle}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .txt{display:flex;flex-direction:column;min-width:0;line-height:1.25;font-size:.8rem}.txt b{font-size:.9rem;overflow-wrap:anywhere}.txt span{color:var(--mute);overflow-wrap:anywhere}
 .r-owner{--rc:#1b1f23}.r-project-manager{--rc:#1f6f5c}.r-product-manager{--rc:#7c3aed}.r-architect{--rc:#b45309}.r-engineer{--rc:#1d4ed8}.r-qa{--rc:#be185d}.r-assistant{--rc:#0e7490}.r-maintainer{--rc:#4d7c0f}
 @media (prefers-color-scheme:dark){.r-owner{--rc:#9aa3ab;--on-rc:#15181b}}
