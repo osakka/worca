@@ -1445,6 +1445,7 @@ rm -f "$T/tokens/member.lena~1700000000.sandbox.330"
 v=$(< "$T/forge/issue-3310.json") f='{"name":"agent:ready"}'; printf '%s\n' "${v/"$f"/}" > "$T/forge/issue-3310.json"
 done_with 3310
 check "102 the handbooks say it: the product manager, the architect and the project manager each have a goal part" 'contains "$T/guides/roles/product-manager.md" "## A goal" && contains "$T/guides/roles/architect.md" "## A goal" && contains "$T/guides/roles/project-manager.md" "## A goal" && contains "$T/guides/roles/project-manager.md" "Start no ticket"'
+check "210 the project manager handbook no longer lists ticket_close as missing, and says whose the missing tools are" '! contains "$T/guides/roles/project-manager.md" "worca#189" && contains "$T/guides/roles/project-manager.md" "All of them are this role" && contains "$T/guides/roles/project-manager.md" "closes a ticket of your project"'
 runner work
 check "103 the handbook tells it to fill every free place and say why the others wait" 'contains "$T/guides/roles/project-manager.md" "Fill every free place" && contains "$T/guides/roles/project-manager.md" "same files as"'
 # ---- 93. waiting tickets (docs/workflows.md, "Waiting tickets"): a ticket that waits holds no place; the project manager releases a blocked ticket and answers a waiting question ----
