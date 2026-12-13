@@ -35,6 +35,7 @@ declare -g refresh=${WC[refresh]-30}
 if [[ ${2-} == --check-shape ]]; then
 	shape forge.token_file "${WC[forge][token_file]-}"
 	if (( from_files )); then
+		[[ -n ${WC[table]-} ]] || die "organization is set, so table is needed too: without site_tools the organisation is read from the two files organization and table"
 		shape organization "${WC[organization]-}"; shape table "${WC[table]-}"
 	else
 		[[ ${WC[site_tools][url]-} == http://* || ${WC[site_tools][url]-} == https://* ]] || die "site_tools.url must start with http:// or https:// (${WC[site_tools][url]:-unset}): the organisation comes from site-tools (org_get), not from a file"

@@ -154,8 +154,8 @@ One place changes the organisation: the owner's file in the site's repository on
     The readers are the same; only the source of the file differs. `search` and `document_read` read the same two files.
   - The portal asks `org_get` (`part=web`) for the organisation (#221).
   - The portal's config: `site_tools` (`url`, `key_file`) and `keep`. They come in two steps (#231), so a release never needs a config the site has not yet applied:
-    - Step one, the release after 0.2.127: a config with no `site_tools` but with `organization` and `table` (file paths) still works from those files, and `web/serve` prints `warning: site_tools is not set ...`.
-    - Step two, the release after that: `site_tools` and `keep` are required and the file settings are removed; `web/serve` (`--check`, `--check-shape`) refuses a config without `site_tools.url`, saying that the organisation comes from site-tools. IT applies the config between the two releases.
+    - Step one, release 0.2.127: a config with no `site_tools` but with `organization` and `table` (file paths) still works from those files, and `web/serve` prints `warning: site_tools is not set ...`.
+    - Step two, the release after 0.2.127: `site_tools` and `keep` are required and the file settings are removed; `web/serve` (`--check`, `--check-shape`) refuses a config without `site_tools.url`, saying that the organisation comes from site-tools. IT applies the config between the two releases.
     - A config with neither is refused in both steps.
   - The worca package recipe declares the `mcp` package (the client, `lib/mcpc`) that `web/serve` loads when `site_tools` is set (#231).
   - To turn them on: add `organization` to `projects.json` (once the owner has decided where the live file is read from and has given the dispatcher the read it needs), and `site_tools` and `keep`
