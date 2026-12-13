@@ -2841,6 +2841,8 @@ check "129 a release whose portal --check fails on the site config is not publis
 printf '{"organization":"x"}\n' > "$T/web-config.json"
 v=$(< "$T/projects.json") f=",\"web_config\":\"$T/web-config.json\""
 printf '%s\n' "${v/"$f"/}" > "$T/projects.json"
+v=$(< "$T/projects.json")
+check "138 the setup removed web_config from projects.json, so the next check cannot pass for the wrong reason" '[[ $v != *web_config* ]]'
 issue 618 '[[change]]' agent:ready owner
 rounds 1
 check "138 a release without web_config in projects.json is refused: no recipe, no count, and the ticket says why" '[[ $(state 618) == closed && $(comments 618) == *"not published"* && $(comments 618) == *"names no web_config"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 618)"
