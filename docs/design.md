@@ -224,8 +224,10 @@ organisation file: `"release": {"recipes": "recipes/package", "package": "worca"
 product without one gets no recipe.
 
 After each landing of such a project (`land()` in `agents/dispatch`, right after "landed as COMMIT"), the dispatcher:
-0. runs the landed commit's `org/check` on the site's organisation file (`organization_file` in `projects.json`, see "Two steps") and the start-up checks of the runner's guides and the portal; if one refuses, or the file cannot be read,
-   it stops here: nothing is published and the ticket says why;
+0. runs the release gate of the **landed commit**, `agents/release-check` from that commit (never the dispatcher's own copy), with the site's settings:
+   `organization_file`, `web_config`, and whether `organization` is set (see "Two steps"). The gate decides what is refused, which settings are needed and what only warns
+   (a line `warning: TEXT` on its output is said on the ticket). If it refuses, or the landed commit has no `agents/release-check`, the dispatcher stops here:
+   nothing is published and the ticket says why. So a landing that fixes the gate is judged by the fixed gate;
 1. takes the next version: 0.2.N, one more than the highest recipe in the folder;
 2. fetches the forge's archive of the landed commit (`FORGE/REPO/archive/COMMIT.tar.gz`, no token, as the package source does) and
    measures its sha256;
@@ -235,7 +237,11 @@ After each landing of such a project (`land()` in `agents/dispatch`, right after
 
 The recipe commit is not a landing: nothing reads pushes to main, so it starts no plan, no deploy and no further recipe. If any
 step fails, the ticket gets a comment saying why; the landing stands, and the next landing writes the next version. This is the
-only release path: no one writes a recipe by hand, and no other job publishes. The package source on the platform reads the folder.
+only release path: no one writes a recipe by hand, and no other job publishes.
+
+The running dispatcher keeps only what a landing cannot change: the archive is measured, the recipe is the last one with five lines changed, and the commit is
+the landed one. Everything else about the gate lives in the landed `agents/release-check`. A refused release is therefore fixed by landing a fix, never by a push
+from the owner or IT: the fix is judged by its own gate (#170). The package source on the platform reads the folder.
 
 ## How runners are shared
 Chat and ticket work use the same runners and the same queue; `st_job_next` in `agents/site-tools.hibr` is the one place that chooses (no second queue).

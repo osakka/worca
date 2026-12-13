@@ -662,7 +662,8 @@ owner_step() {
 # only the version, the commit (in the url and in the metadata), the sha256 of that commit's forge archive, and the changelog text changed. The last recipe
 # is the template, so there is no second copy of it here. It is pushed as the landing's own identity, to the same main. Nothing reads main pushes, so the
 # commit starts no plan, no deploy and no further recipe: this runs only from land(), never from a recipe commit.
-# Before anything is written, the landed commit's org/check must pass the site's organisation file (projects.json organization_file): a release that fails on
+# Before anything is written, the landed commit's own agents/release-check (never this file's copy, #170) must pass on the site's settings; this file keeps only
+# what a landing cannot change: the archive is measured, the recipe is the last one with five lines changed, the commit is the landed one. A release that fails on
 # the site's settings would crash the runners (docs/design.md, "Two steps"). The runner's guides (org/guides) and the portal's --check (projects.json web_config) are run on
 # the site's settings too (#129).
 # A failure is said on the ticket and nothing is undone: the landing stands, and the next landing writes the next version.
@@ -672,40 +673,28 @@ rel_fail() {
 	jb_comment "$1" "$2" "Landed, but the release recipe was not written: $3. The landing stands and nothing was undone. The next landing writes the next version."
 }
 release() {
-	local repo=$1 num=$2 commit=$3 rdir pkg orgf webc chk pre f n best=-1 ver ind l out="" nv=0 nu=0 ns=0 nc=0 nl=0 sha url path line tree blob rc
+	local repo=$1 num=$2 commit=$3 rdir pkg orgf webc guides chk pre f n best=-1 ver ind l out="" nv=0 nu=0 ns=0 nc=0 nl=0 sha url path line tree blob rc
 	rdir=${JB_CFG[projects][$proj][release][recipes]-}
 	pkg=${JB_CFG[projects][$proj][release][package]-}
 	[[ -n $rdir && -n $pkg ]] || return 0
-	# the gate (docs/design.md, "Two steps"): the new org/check, the one in the landed commit, must pass the organisation file the site runs today
+	# the gate (docs/design.md, "Releasing Worca"): the landed commit's own agents/release-check decides what is refused, which settings are needed and what only
+	# warns, so a landing that fixes the gate is judged by the fixed gate (#170). Only what a landing cannot change is kept here. "organization" set: the guides
+	# gate is skipped (the live file's guides are read from the forge, which a gate cannot check). It is run by the interpreter, so it needs no execute bit.
 	orgf=${JB_CFG[organization_file]-}
-	if [[ -z $orgf || ! -r $orgf ]]; then rel_fail "$repo" "$num" "the site's organisation file is not given or cannot be read (organization_file in projects.json: '$orgf'), so the new org/check cannot be run on it; nothing is published"; return 0; fi
-	rm -rf "$LD.chk"; mkdir -p "$LD.chk"
-	if ! lg --work-tree="$LD.chk" checkout -q "$commit" -- . 2> "$LD.err"; then rel_fail "$repo" "$num" "the landed commit could not be unpacked to run org/check: $(< "$LD.err")"; rm -rf "$LD.chk"; return 0; fi
-	if [[ ! -x $LD.chk/org/check ]]; then rel_fail "$repo" "$num" "the landed commit has no org/check to run on the site's organisation file"; rm -rf "$LD.chk"; return 0; fi
-	if ! chk=$("$LD.chk/org/check" "$orgf" 2>&1); then
-		rel_fail "$repo" "$num" "the new org/check refuses the site's organisation file, so this release would crash the runners and is not published: $chk"
-		rm -rf "$LD.chk"; return 0
-	fi
-	# the start-up of the parts that run the site's settings (#129): the runner waits at its start until it gets its guides, which site-tools makes with org/guides from the
-	# organisation file when projects.json names no "organization" (the live file's guides are read from the forge, which a gate cannot check); the portal's --check-shape reads
-	# its config (projects.json web_config, a path) and no file it names (#165: the secrets are not here). A part whose check fails stops the release, as org/check does; a projects.json that names no web_config only gets a warning on the ticket.
-	# When "organization" is set, the guides gate is skipped: only org/check ran above on the file.
-	if [[ -z ${JB_CFG["organization"]["repo"]-} ]]; then
-		mkdir -p "$LD.chk/no-notes"
-		if [[ ! -x $LD.chk/org/guides ]] || ! chk=$("$LD.chk/org/guides" "$orgf" "$LD.chk/no-notes" 2>&1); then
-			rel_fail "$repo" "$num" "the new runner could not get its guides on the site's organisation file, so this release would leave the runners waiting and is not published: ${chk:-org/guides is missing}"
-			rm -rf "$LD.chk"; return 0
-		fi
-	fi
 	webc=${JB_CFG[web_config]-}
-	if [[ -z $webc ]]; then
-		# step one of "Two steps": a site without web_config is not refused (#165); the release goes on, with a warning
-		jb_comment "$repo" "$num" "Warning: projects.json names no web_config, so the portal's config shape was not checked for this release. The release goes on. Name a copy of the portal's config (without its secret files) as web_config to have it checked."
-	elif ! chk=$("$LD.chk/web/serve" "$webc" --check-shape 2>&1); then
-		rel_fail "$repo" "$num" "the new web/serve --check-shape refuses the site's portal config ($webc), so this release would crash the portal and is not published: $chk"
+	guides=0
+	[[ -n ${JB_CFG["organization"]["repo"]-} ]] || guides=1
+	rm -rf "$LD.chk"; mkdir -p "$LD.chk"
+	if ! lg --work-tree="$LD.chk" checkout -q "$commit" -- . 2> "$LD.err"; then rel_fail "$repo" "$num" "the landed commit could not be unpacked to run its release gate: $(< "$LD.err")"; rm -rf "$LD.chk"; return 0; fi
+	if [[ ! -f $LD.chk/agents/release-check ]]; then rel_fail "$repo" "$num" "the landed commit has no agents/release-check (its release gate), so nothing is published"; rm -rf "$LD.chk"; return 0; fi
+	if ! chk=$(/usr/bin/hibr "$LD.chk/agents/release-check" "$orgf" "$webc" "$guides" 2>&1); then
+		rel_fail "$repo" "$num" "the release gate of the landed commit (agents/release-check) refuses this release, so it is not published: $chk"
 		rm -rf "$LD.chk"; return 0
 	fi
 	rm -rf "$LD.chk"
+	while IFS= read -r line; do
+		[[ $line == "warning: "* ]] && jb_comment "$repo" "$num" "Warning: ${line#warning: }"
+	done <<< "$chk"
 	pre=$rdir/$pkg@0.2.
 	# the next version: one more than the highest 0.2.N recipe in the folder (as the landing left it)
 	if ! lg ls-tree --name-only "$commit" -- "$rdir/" > "$LD.ls" 2> "$LD.err"; then rel_fail "$repo" "$num" "the recipe folder cannot be read: $(< "$LD.err")"; return 0; fi

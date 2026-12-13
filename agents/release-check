@@ -1,0 +1,30 @@
+#!/usr/bin/hibr
+# agents/release-check: the release gate (docs/design.md, "Releasing Worca" and "Two steps"). The dispatcher runs this file from the LANDED commit,
+# never its own copy, so a landing that fixes or changes the gate is judged by that gate.
+#   agents/release-check ORG-FILE WEB-CONFIG GUIDES
+#     ORG-FILE    the site's organisation file (organization_file in projects.json); empty when the site gives none
+#     WEB-CONFIG  the portal's config (web_config in projects.json); empty when the site gives none
+#     GUIDES      1 to also run org/guides (projects.json names no "organization"), 0 to skip it
+# Exit 0: the release may go on; a line "warning: TEXT" on stdout is said on the ticket. Exit 1: the release is refused; the output says why.
+app worca-release-check 1.0.0
+strict
+declare -g org=${1-} webc=${2-} guides=${3-0} here=${0%/*}/.. chk
+fail() { echo "$*"; exit 1; }
+[[ -n $org && -r $org ]] || fail "the site's organisation file is not given or cannot be read (organization_file in projects.json: '$org'), so the new org/check cannot be run on it"
+[[ -x $here/org/check ]] || fail "the landed commit has no org/check to run on the site's organisation file"
+if ! chk=$("$here/org/check" "$org" 2>&1); then fail "the new org/check refuses the site's organisation file, so this release would crash the runners: $chk"; fi
+# the runner waits at its start until it gets its guides (made with org/guides from the organisation file); the portal's --check-shape reads its config
+# and no file it names (#165: the secrets are not here)
+if [[ $guides == 1 ]]; then
+	mkdir -p "$here/no-notes"
+	if [[ ! -x $here/org/guides ]] || ! chk=$("$here/org/guides" "$org" "$here/no-notes" 2>&1); then
+		fail "the new runner could not get its guides on the site's organisation file, so this release would leave the runners waiting: ${chk:-org/guides is missing}"
+	fi
+fi
+if [[ -z $webc ]]; then
+	# step one of "Two steps": a site without web_config is not refused (#165)
+	echo "warning: projects.json names no web_config, so the portal's config shape was not checked for this release. The release goes on. Name a copy of the portal's config (without its secret files) as web_config to have it checked."
+elif ! chk=$("$here/web/serve" "$webc" --check-shape 2>&1); then
+	fail "the new web/serve --check-shape refuses the site's portal config ($webc), so this release would crash the portal: $chk"
+fi
+echo ok
