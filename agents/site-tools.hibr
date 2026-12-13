@@ -38,7 +38,7 @@ st_may() {
 	[[ $last =~ ^[0-9]+$ ]] || last=0
 	if (( EPOCHSECONDS - last >= 3600 )); then
 		# the dispatcher posts and removes these files; with chat off or the dispatcher down they would pile up, so at 50 waiting no more are made (the metric still counts every refusal).
-		# The hour is stamped either way, so the alerts directory is read once an hour per member and tool; so after the cap clears, an alert for that member and tool waits for the hour to pass.
+		# The hour is stamped either way, so the alerts directory is read once an hour per member and tool. After the cap clears, an alert for that member and tool waits for the hour to pass.
 		local -a waiting=("$SITE_JOBS"/org/alerts/refused.*)
 		[[ -e ${waiting[0]} ]] || waiting=()
 		printf '%s\n' "$EPOCHSECONDS" > "$d/$ST_WHO.$1"
