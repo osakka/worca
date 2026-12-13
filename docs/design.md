@@ -462,7 +462,7 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   - *Two paths, on purpose (#151):* `owner_go` records nothing on a ticket that does not wait on the owner ("not recorded", answered in the room). The member tool `owner_word` (`st_owner_word`
     in `agents/site-tools.hibr`) instead writes the words on the backlog ticket when the named ticket does not wait, to wake the project manager; the ticket for #143 asked for this difference.
     The message of one event is handled once, whichever copy the receiver filed first: `owner_go` keeps one file per handled event in `$SITE_JOBS/chat-go`, so a copy handled in a later pass or after a restart is skipped, and removes it only when its reply failed
-    and the message is put back.
+    and the message is put back. Each mark holds the time it was made, and `talk` removes the marks older than a day (`chat_go_prune`), so the folder does not grow without bound.
   - *A near miss is not a change:* on a ticket that waits for the owner's yes (`owner_step`), a plain `go` or `yes` as the whole comment is the yes (with more words after it, it is a change). A line that is clearly a yes but not in form
     (`worca 135 go`, `worca#135 yes`) is answered once on the ticket with "Did you mean `NAME#N go`?" and the ticket keeps waiting for the next word. Any other word of the owner
     still goes back to the engineer as a change.

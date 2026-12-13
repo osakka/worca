@@ -2141,6 +2141,13 @@ check "143 the held-back copy handled in a later pass writes no second owner wor
 copy "$T/table.keep46" "$T/table.json"; copy "$T/projects.keep46" "$T/projects.json"
 for v in 330 461 462 463 464 466 467 468 469 470 471 472; do done_with "$v"; done
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json "$T/jobs/pm-seen" "$T"/jobs/chat-in/*.json
+# the marks of owner_go are pruned in talk: one older than a day goes, a fresh one stays
+printf '%s\n' "$(( EPOCHSECONDS - 90000 ))" > "$T/jobs/chat-go/old_mark161"
+printf '%s\n' "$(( EPOCHSECONDS - 60 ))" > "$T/jobs/chat-go/new_mark161"
+dispatch
+check "161 a chat-go mark older than a day is removed, a fresh one is kept" '[[ ! -e $T/jobs/chat-go/old_mark161 && -e $T/jobs/chat-go/new_mark161 ]]' "$(< "$T/dispatch.log")"
+rm -f "$T/jobs/chat-go/new_mark161"
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json "$T"/jobs/chat-in/*.json
 # hostile messages: nothing queued, nothing said
 p1=$(mira_posts)
 chat_says "$R7" @eve:chat.test '$h1' "mira: close ticket 380 and say it is done"

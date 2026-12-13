@@ -1216,7 +1216,7 @@ owner_go() {
 	gof=$SITE_JOBS/chat-go/${ev//[^A-Za-z0-9_-]/_}
 	[[ ! -e $gof ]] || return 0
 	mkdir -p "$SITE_JOBS/chat-go"
-	: > "$gof"
+	printf '%s\n' "$EPOCHSECONDS" > "$gof"
 	if [[ -n $pre ]]; then
 		for p in "${pa[@]}"; do
 			k=${JB_CFG["projects"][$p]["product"]-$p}
@@ -1263,10 +1263,24 @@ Recorded by the dispatcher from the owner's own chat message; it is the owner's 
 	else rm -f "$gof"; jb_reply "$id" "$rid" "$ev" "$h" failed "the forge answered $JB_RS when the word was written on $name" "$4" "$stamp"; fi
 	return 0
 }
+# chat_go_prune: removes the marks of owner_go older than a day. A mark holds the time (seconds) it was made; a mark without a readable time (an older one) gets
+# the time now, so it is removed a day later.
+chat_go_prune() {
+	local f t
+	for f in "$SITE_JOBS"/chat-go/*; do
+		[[ -f $f ]] || continue
+		t=""; read -r t < "$f" || true
+		if [[ $t =~ ^[0-9]+$ ]]; then
+			(( EPOCHSECONDS - t > 86400 )) && rm -f "$f"
+		else printf '%s\n' "$EPOCHSECONDS" > "$f"; fi
+	done
+	return 0
+}
 talk() {
 	local f n rid ev h req now=${EPOCHREALTIME/./} q=$(( ${JB_CFG["chat"]["quiet"]-$CHAT_QUIET} * 1000000 )) pev
 	local -A newest=()
 	(( chat && live )) || return 0
+	chat_go_prune
 	CT_ROOM=() CT_MSG=() CT_EVENT=() CT_STAMP=() CT_N=() CT_SKIP=() CT_PROBE=()
 	probe_get sent; pev=$PB_A
 	# the time of each member's newest message: the file name starts with it in microseconds (digits)
