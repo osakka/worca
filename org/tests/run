@@ -245,6 +245,41 @@ refuses "a role alias that is not plain words" "$(with '"aliases": ["PM"]' '"ali
 refuses "role aliases that are not a list" "$(with '"aliases": ["PM"]' '"aliases": "PM"')" "role project-manager: aliases must be a list"
 TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"
 if [[ ${TP[members][tomas][name]-} == "Tomas Reyne" && ${TP[members][tomas][titles][0]-} == "project manager" && ${TP[members][tomas][titles][1]-} == "project managers" && ${TP[members][tomas][titles][2]-} == PM && ${TP[members][ada][titles][0]-} == engineer && ${TP[members][ada][titles][1]-} == engineers && ${TP[members][greta][titles][2]-} == tester ]]; then ok "table: each member has its full name and its role words (title, title plus s, aliases; the title is the role name without - when the file gives none)"; else bad "table names and titles" "$(json emit TP)"; fi
+# #130: with the owner-applied table, the settings that decide what runs are the applied table's, not the file's: a landed change of each is inert until the owner applies it
+# (the table in place then differs from the file's, so the plan has a table-write line with the new sha), and applied it takes effect
+tab() { PATH=/nonexistent "$HIBR" "$here/org/table" "$@"; }
+tab "$T/ex.json" > "$T/ap-ex.json"
+base=$(< "$T/ap-ex.json")
+# the engines setting (start of the engine) and a member's engine, model and effort
+f='"start": "claude",' r='"start": "claude-next",'
+printf '%s\n' "${ex/"$f"/"$r"}" > "$T/h1.json"
+live=$(tab "$T/h1.json"); held=$(tab "$T/h1.json" "$T/ap-ex.json"); tab "$T/h1.json" > "$T/ap-h1.json"; now=$(tab "$T/h1.json" "$T/ap-h1.json")
+if [[ $live == *'"start":"claude-next"'* && $held == "$base" && $now == "$live" && $live != "$base" ]]; then ok "table: a landed change of an engine's start is inert until applied, and live once applied"; else bad "held engines start" "held: $held"; fi
+v=${ex/'"engines": ['/'"engines": [{ "name": "other", "adapter": "claude", "start": "other-bin", "models": [{ "name": "m1", "efforts": ["low"] }] },'}
+v=${v/'"personality": "Smallest change that works; writes the test first.", "engine": "claude",'/'"personality": "Smallest change that works; writes the test first.", "engine": "other",'}
+v=${v/'"model": "claude-sonnet-5-5", "effort": "high", "job_description": "Builds'/'"model": "m1", "effort": "low", "job_description": "Builds'}
+printf '%s\n' "$v" > "$T/h2.json"
+live=$(tab "$T/h2.json"); held=$(tab "$T/h2.json" "$T/ap-ex.json"); tab "$T/h2.json" > "$T/ap-h2.json"; now=$(tab "$T/h2.json" "$T/ap-h2.json")
+if [[ $live == *'"engine":"other","adapter":"claude","start":"other-bin","model":"m1","effort":"low"'* && $held == "$base" && $now == "$live" ]]; then ok "table: a landed change of a member's engine, model and effort is inert until applied, and live once applied"; else bad "held member engine" "held: $held"; fi
+# a member the applied table lacks runs Claude whatever the file says
+printf '{"members":{}}\n' > "$T/ap-none.json"
+held=$(tab "$T/h2.json" "$T/ap-none.json")
+if [[ $held == *'"ada":{"name":"Ada Lind","role":"member","engine":"claude","adapter":"claude","start":"claude","titles"'* ]]; then ok "table: a member the applied table lacks runs Claude, not the file's engine"; else bad "held engine of a new member" "$held"; fi
+# a project's test_pool and release (an existing project), and a new project's worker
+declare -a HK=(test_pool release) HR=('"test_pool": "c-python"' '"release": {"recipes": "recipes/package", "package": "worca"}') HW=('"test_pool":"c-python"' '"release":{"recipes":"recipes/package","package":"worca"}')
+for hi in 0 1; do
+	k=${HK[$hi]} r=${HR[$hi]} w=${HW[$hi]}
+	f='"room": "#shell", "deploys": false' n="$f, $r"
+	printf '%s\n' "${ex/"$f"/"$n"}" > "$T/h3.json"
+	live=$(tab "$T/h3.json"); held=$(tab "$T/h3.json" "$T/ap-ex.json"); tab "$T/h3.json" > "$T/ap-h3.json"; now=$(tab "$T/h3.json" "$T/ap-h3.json")
+	if [[ $live == *"$w"* && $held == "$base" && $now == "$live" ]]; then ok "table: a landed project $k is inert until applied, and live once applied"; else bad "held project $k" "held: $held"; fi
+done
+# a project's worker: the file has a new project worked by a maintainer; with the applied table that lacks it, it has the defaults (engineer, no pool, no release); applied, it is the maintainer's
+tab "$T/mx.json" > "$T/ap-mx.json"
+TP=(); json parse TP "$(tab "$T/mx.json" "$T/ap-ex.json")"
+held=${TP[projects][site][repo]-}/${TP[projects][site][worker]-none}
+TP=(); json parse TP "$(tab "$T/mx.json" "$T/ap-mx.json")"
+if [[ $held == acme/site/none &&${TP[projects][site][worker]-} == maintainer ]]; then ok "table: a landed project worker is inert until applied, and live once applied"; else bad "held project worker" "held: $held"; fi
 # org/guides: the bundle the runner reads. This repository's handbooks, with a draft WOW and a draft engineer handbook: the
 # handbooks word for word, drafts left out, no member text until the WOW is approved
 declare -gA GU

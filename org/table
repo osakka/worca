@@ -3,7 +3,7 @@
 # that says, for each generated member: its role, who it reports to, the products and repos it works on, and the tools it may call (its role's "may").
 # Every member is in it, a maintainer too (chat takes its members from here); a maintainer has repos only for the products worked by a maintainer, so with none it gets no ticket work (org/plan leaves its accounts alone). The output is the same for the same file, so the generator can
 # compare it with the copy in place and write it only when it differs.
-#   org/table ORG-FILE [APPLIED-TABLE]   (with APPLIED-TABLE, the owner-applied table, each member's role, "may", products and repos, and each project's owner_lands, are that table's for the same handle or project; a member it lacks is a "member" with none, a project it lacks is the owner's: the live table, docs/design.md "One live organisation file") -> {"members":{"HANDLE":{"name":FULL NAME,"role":R,"engine":E,"adapter":A,"start":S[,"model":M][,"effort":F],"titles":[the words chat takes for the role: its title, the title plus s, its aliases],"reports_to":M,"products":[..],"repos":[..],"may":[..]}, ..},
+#   org/table ORG-FILE [APPLIED-TABLE]   (with APPLIED-TABLE, the owner-applied table, each member's role, "may", products, repos, engine, adapter, start, model and effort, and each project's owner_lands, worker, test_pool and release, are that table's for the same handle or project; a member it lacks is a "member" with none, a project it lacks is the owner's: the live table, docs/design.md "One live organisation file") -> {"members":{"HANDLE":{"name":FULL NAME,"role":R,"engine":E,"adapter":A,"start":S[,"model":M][,"effort":F],"titles":[the words chat takes for the role: its title, the title plus s, its aliases],"reports_to":M,"products":[..],"repos":[..],"may":[..]}, ..},
 #                           "projects":{"NAME":{"repo":"org/NAME","product":P,"room":"#room","owner_lands":B[,"worker":ROLE][,"test_pool":POOL][,"release":{"recipes":DIR,"package":NAME}]}, ..}}  (one line)
 # projects: one per repo of every product whose landing does not deploy (deploys: those are not the dispatcher's until a release gate
 # exists); owner_lands is true unless the product says "lands": "qa"; worker is the role that does its work jobs (the product's worked_by),
@@ -71,7 +71,12 @@ for ((m = 0; m < $(json len O .members); m++)); do
 	# changed, only from the table the owner applied; a member that table lacks is a plain "member" with no tools, products or repos. Names, titles and the rest are live.
 	if [[ -n $applied ]]; then
 		may="" r=member prods="" repos=""
+		# the settings that decide what runs are held too (engine, adapter, start, model, effort): a member the applied table lacks runs Claude, as with no engines setting
+		w=",\"engine\":\"claude\",\"adapter\":\"claude\",\"start\":\"claude\""
 		if [[ $(json type A ".members.$h" 2> /dev/null) == object ]]; then
+			w=",\"engine\":\"${A[members][$h][engine]-claude}\",\"adapter\":\"${A[members][$h][adapter]-claude}\",\"start\":\"${A[members][$h][start]-claude}\""
+			[[ -z ${A[members][$h][model]-} ]] || w+=",\"model\":\"${A[members][$h][model]}\""
+			[[ -z ${A[members][$h][effort]-} ]] || w+=",\"effort\":\"${A[members][$h][effort]}\""
 			r=${A[members][$h][role]}
 			for ((j = 0; j < $(json len A ".members.$h.may"); j++)); do may+="${may:+,}\"${A[members][$h][may][$j]}\""; done
 			for ((j = 0; j < $(json len A ".members.$h.products"); j++)); do prods+="${prods:+,}\"${A[members][$h][products][$j]}\""; done
@@ -92,7 +97,16 @@ for ((i = 0; i < $(json len O .products); i++)); do
 	for ((j = 0; j < $(json len O ".products[$i].repos"); j++)); do
 		r=${O[products][$i][repos][$j]}
 		# who lands is a limit too: with an applied table, a project it has keeps its owner_lands, and a new one is the owner's
-		if [[ -n $applied ]]; then k=true; [[ $(json type A ".projects.${r#*/}" 2> /dev/null) == object ]] && k=${A[projects][${r#*/}][owner_lands]-true}; fi
+		# and so are worker, test_pool and release (what runs the work and where releases go): a new project has the defaults (engineer, the default pool, no release)
+		if [[ -n $applied ]]; then
+			k=true w=""
+			if [[ $(json type A ".projects.${r#*/}" 2> /dev/null) == object ]]; then
+				k=${A[projects][${r#*/}][owner_lands]-true}
+				[[ -z ${A[projects][${r#*/}][worker]-} ]] || w=",\"worker\":\"${A[projects][${r#*/}][worker]}\""
+				[[ -z ${A[projects][${r#*/}][test_pool]-} ]] || w+=",\"test_pool\":\"${A[projects][${r#*/}][test_pool]}\""
+				[[ -z ${A[projects][${r#*/}][release][recipes]-} ]] || w+=",\"release\":{\"recipes\":\"${A[projects][${r#*/}][release][recipes]}\",\"package\":\"${A[projects][${r#*/}][release][package]}\"}"
+			fi
+		fi
 		pr+="${pr:+,}\"${r#*/}\":{\"repo\":\"$r\",\"product\":\"$p\",\"room\":\"${O[products][$i][room]}\",\"owner_lands\":$k$w}"
 	done
 done

@@ -3415,6 +3415,23 @@ tb90=$(< "$T/jobs/org/table.json") lf90='"owner_lands":false' lt90='"owner_lands
 check "90 5 a landed change that lets QA land a product gives no such right: the project stays the owner's to land" '[[ $(< "$T/jobs/org/version") == "$c6" && $tb90 == *"$lt90"* && $tb90 != *"$lf90"* ]]' "$tb90"
 printf '%s' "$v" > "$T/forge/site-file"; printf '%s\n' "$c2" > "$T/forge/site-commit"
 live90 > /dev/null
+# #130: what decides what runs is a limit too: a landed change of an engine's start (and a project's release) is inert until the owner applies it, then it is live
+printf '%s\n' 'declare -gA JB_CFG' '. "$JOBSLIB"' 'jb_org_refresh || true' 'jb_table' 'echo "${JB_TB[members][ada][start]-none}|${JB_TB[projects][r][release][package]-none}|${JB_TB[projects][shell][release][package]-none}"' > "$T/eng90.hibr"
+eng90() { JOBSLIB=$here/jobs.lib SITE_TABLE=$T/table90.json SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_FORGE=$forge JB_TOKEN=worker-token PATH=$T/bin "$HIBR" "$T/eng90.hibr" 2>> "$T/live90.err"; }
+c8=8888888888888888888888888888888888888888
+o='"start": "claude",' n='"start": "claude-next",'
+v8=${ex90/"$o"/"$n"}
+o='"deploys": false }' n='"deploys": false, "release": {"recipes": "recipes/package", "package": "worca"} }'
+v8=${v8/"$o"/"$n"}
+printf '%s' "$v8" > "$T/forge/site-file"; printf '%s\n' "$c8" > "$T/forge/site-commit"
+out90=$(eng90)
+check "130 1 a landed change of an engine start and of a project release is inert until the owner applies it" '[[ $(< "$T/jobs/org/version") == "$c8" && $out90 == "claude|none|none" ]]' "$out90"
+printf '{"members":{"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"],"engine":"claude","adapter":"claude","start":"claude-next"}},"projects":{"shell":{"repo":"acme/shell","product":"shell","room":"#shell","owner_lands":true,"release":{"recipes":"recipes/package","package":"worca"}}}}\n' > "$T/table90.json"
+out90=$(eng90)
+check "130 2 once the owner has applied the table the start and the release are live" '[[ $out90 == "claude-next|none|worca" ]]' "$out90"
+printf '{"members":{"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]}}}\n' > "$T/table90.json"
+printf '%s' "$v" > "$T/forge/site-file"; printf '%s\n' "$c2" > "$T/forge/site-commit"
+live90 > /dev/null
 # the guides are in the same record, read at the same commit (the site's roles/, WOW.md and notes/)
 check "90 8 the guides come with the file, from the same commit: the WOW and a member's notes are in them" 'contains "$T/jobs/org/guides.json" "WOW-MARK" && contains "$T/jobs/org/guides.json" "ADA-LESSON"'
 # a landed handbook that is a draft (the QA handbook is the review job prompt) is refused: the last good guides and file stay, the reason is left for #it

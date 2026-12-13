@@ -179,6 +179,17 @@ plan "$ex" "$(sub "$cv" '"role\":\"qa\"' '"role\":\"engineer\"')"
 expect "16b a table in place that differs from the file's is written again, the action naming its sha256" "table-write $tsha"
 plan "$ex" "$(sub "$cv" '"table": ' '"tableX": ')"
 expect "16c no table in place: it is written" "table-write $tsha"
+# #130: a change of a setting that decides what runs shows as its own table-write line (the sha of the new table), so the owner's approval covers it
+declare -ga HS=("an engine start" "a member effort" "a project release")
+declare -ga HF=('"start": "claude",' '"effort": "high", "job_description": "Builds' '"room": "#shell", "deploys": false')
+declare -ga HT=('"start": "claude-next",' '"effort": "low", "job_description": "Builds' '"room": "#shell", "deploys": false, "release": {"recipes": "recipes/package", "package": "worca"}')
+for ((k = 0; k < 3; k++)); do
+	d=$(sub "$ex" "${HF[$k]}" "${HT[$k]}")
+	printf '%s\n' "$d" > "$T/hs.json"
+	g=$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/hs.json"); h := bytes sha256 "$g"
+	plan "$d" "$cv"
+	expect "16f a landed change of ${HS[$k]} is a table-write line of its own" "table-write $h"
+done
 # the table itself (org/table)
 declare -gA TB
 TB=(); json parse TB "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"
