@@ -44,7 +44,8 @@ FORGE_STATE=$T/forge PATH=/nonexistent "$HIBR" "$here/tests/stand-in-forge" $((p
 mkdir -p "$T/mj"
 ST_JOBS=$T/mj ST_ORG=$T/org.json ST_TABLE=$T/table.json ST_CALLS=$T/st.calls PATH=/nonexistent "$MCPBIN" serve http --tools "$here/tests/stand-in-site-tools" --listen 127.0.0.1:$((port + 2)) --tokens "$T/tokens" --call-timeout 30 --state "${XDG_RUNTIME_DIR:-/tmp}/web-st$$" >> "$T/st.log" 2>&1 & STPID=$!; PIDS+=("$STPID")
 for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 2))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && break; sleepms 200; done
-PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf.json" --test >> "$T/web.log" 2>&1 & PIDS+=($!)
+# the page runs in a zone that is not UTC (five hours ahead, a POSIX zone that needs no zone database), so the stamps below show UTC only if the page sets it (#181)
+TZ=XYZ-5 PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf.json" --test >> "$T/web.log" 2>&1 & PIDS+=($!)
 up "http://127.0.0.1:$port/static/worca.css" || { echo "web/serve did not start: $(< "$T/web.log")"; exit 1; }
 
 # ---- 0. the settings of before #80 (worca#129): a config with the files organization and table, and no site_tools ----
@@ -180,7 +181,7 @@ check "177 a job field the record does not hold says it is not recorded, and a c
 check "177 /api/members/ada: each tool has its description and roles from the server, and one the server does not register says so" '[[ $(json len MB .tools) == 4 && ${MB[tools][0][name]} == ticket_read && ${MB[tools][0][description]} == "Read the ticket you are working on." && ${MB[tools][0][role]} == engineer && ${MB[tools][0][served]} == member && ${MB[tools][2][description]} == "no description" && ${MB[tools][2][served]} == "member, reviewer" && ${MB[tools][3][name]} == document_read && ${MB[tools][3][description]} == "not registered on the server" && ${MB[tools_note]} == "" ]]' "$b"
 get "/members/ada?as=owner"
 check "177 the member page: now and the last jobs with links, and the member written text escaped" '[[ $s == 200 && $b == *"Running: work job on <a href=\"http://127.0.0.1:$((port + 1))/acme/shell/issues/4\">shell#4</a>, since 2023-11-14 22:13 UTC"* && $b == *">shell#4</a>: work, outcome committed, time taken 1h 2m, tokens 10 in, 40 out, 20 cache read, 30 cache write, ended 2023-11-14 22:15 UTC"* && $b == *"no ticket: chat, outcome answered, time taken not recorded, tokens not recorded, ended not recorded"* && $b == *"outcome &lt;script&gt;alert(1)&lt;/script&gt;"* && $b != *"<script>alert"* && $b != *"<b>x</b>"* ]]' "$s $b"
-check "177 the member page lists the tools with the description, the role and the server roles, escaped" '[[ $b == *"<code>ticket_comment</code>: Add a &lt;b&gt;note&lt;/b&gt; &amp; &quot;more&quot;."* && $b == *"(from the role engineer; served to member)"* && $b == *"<code>document_read</code>: not registered on the server"* && $b != *"<b>note</b>"* ]]' "$b"
+check "177 the member page lists the tools with the description, the role and the server roles, escaped" '[[ $b == *"<code>ticket_comment</code>: Add a &lt;b&gt;note&lt;/b&gt; &amp; &quot;more&quot;."* && $b == *"(member role: engineer; registered for: member)"* && $b == *"<code>document_read</code>: not registered on the server"* && $b != *"<b>note</b>"* && $b == *"The member role is the role that gives the member the tool."* && $b == *"show <em>not recorded</em> for them"* ]]' "$b"
 get "/api/members/tomas"
 MB=(); json parse MB "$b" 2> /dev/null
 check "177 a member with no jobs is idle, and the list says it is empty" '[[ ${MB[now]} == Idle &&$(json len MB .jobs) == 0 && ${MB[jobs_note]} == "" ]]' "$b"
@@ -194,6 +195,11 @@ get "/members/elena"
 check "177 the member page says why the jobs and the tool descriptions are not shown" '[[ $b == *"No jobs shown: site-tools: the jobs cannot be read"* && $b == *"No descriptions: site-tools: no tools list"* ]]' "$b"
 rm -f "$T/mj/elena.json" "$T/mj/TOOLS-FAIL" "$T/mj/ada.json"
 check "177 the page asked site-tools for the member by handle and for the tools of the role member" '[[ $(< "$T/st.calls") == *"jobs=ada"* && $(< "$T/st.calls") == *"tools=member"* ]]' ""
+# one session per page load (#181): web/tests/session-count runs core.lib with counting stand-ins for mcpc (o open, t call, c close)
+out=$(PATH=/nonexistent "$HIBR" "$here/tests/session-count" "$here" "$T/session.log" 2>&1)
+check "181 two calls between wc_mcp_begin and wc_mcp_end open one session and close it once" '[[ $out == *"between: ottc"* ]]' "$out"
+check "181 when the session cannot be opened, both calls carry the same reason and no second open is tried" '[[ $out == *"refused: o | site-tools: refused | site-tools: refused"* ]]' "$out"
+check "181 a call outside begin and end still opens and closes its own session" '[[ $out == *"alone: otcotc"* ]]' "$out"
 
 # ---- 3. the queue: only agent tickets, the forge's text escaped ----
 get /api/queue

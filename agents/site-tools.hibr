@@ -1084,8 +1084,8 @@ fn st_job_release() {
 	mcp_text "released $n jobs"
 }
 # ---- a member's jobs and the tools list (#177, for the web page of a member; read-only, observer) ----
-# st_job_numbers HANDLE: THE one calculation of a member's job numbers, from the jobs' own records (taken/ for now, done/ for the last 20); the web page and
-# the counts of #61 and #62 take it from here, not a second copy. {"now":{"state":"idle"} or {"state":"running","kind","project","repo","number","since":EPOCH},
+# st_job_numbers HANDLE: THE one calculation of a member's job numbers, from the jobs' own records (taken/ for now, done/ for the last 20); the web page takes it
+# from here (through member_jobs); any other list of job numbers must use it too, not a second copy. {"now":{"state":"idle"} or {"state":"running","kind","project","repo","number","since":EPOCH},
 # "jobs":[{kind, project, repo, number (null for a chat job: it has no ticket), outcome ("" when the record has none), ended, seconds, tokens:{in, out,
 # cache_read, cache_write} or null}]}, newest first. A record from before job_done kept the result holds no outcome, time or tokens: they are "" / null, never guessed.
 declare -gA ST_JN

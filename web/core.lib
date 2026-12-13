@@ -38,15 +38,35 @@ wc_js() { local s=$1; s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s
 
 # wc_mcp TOOL ARGS_JSON: the one call of the web page to site-tools (WC[site_tools] {url, key_file}, an observer key); the answer text is in WC_MT.
 # Return 1 with WC_MWHY ("site-tools: why") when it cannot be reached, does not complete, or answers with an error.
-declare -g WC_MT="" WC_MWHY=""
+declare -g WC_MT="" WC_MWHY="" WC_MH="" WC_MFAIL=""
+# wc_mcp_begin / wc_mcp_end: one session for the calls between them (a page that asks site-tools twice opens one session, not two). Without them,
+# each wc_mcp call opens and closes its own. When the session cannot be opened, every call in between answers with that reason and opens nothing.
+# State: WC_MH is the open handle, WC_MFAIL the reason it could not be opened; at most one of them is set, and both are empty outside begin and end.
+# wc_mcp sets "own" only when it began a session itself, and then it ends that session before it returns. Tested by web/tests/session-count.
+wc_mcp_begin() {
+	local h
+	WC_MH="" WC_MFAIL=""
+	[[ -n ${WC[site_tools][url]-} ]] || { WC_MFAIL="site-tools: not configured"; return 0; }
+	h := mcpc_open "${WC[site_tools][url]}" -t "${WC[site_tools][key_file]}" -n web -w 30 || { WC_MFAIL="site-tools: $MCPC_ERR"; return 0; }
+	WC_MH=$h
+}
+wc_mcp_end() {
+	[[ -z $WC_MH ]] || mcpc_close "$WC_MH"
+	WC_MH="" WC_MFAIL=""
+}
 wc_mcp() {
-	local h t rc
+	local h t rc own=0
 	WC_MT="" WC_MWHY=""
-	[[ -n ${WC[site_tools][url]-} ]] || { WC_MWHY="site-tools: not configured"; return 1; }
-	h := mcpc_open "${WC[site_tools][url]}" -t "${WC[site_tools][key_file]}" -n web -w 30 || { WC_MWHY="site-tools: $MCPC_ERR"; return 1; }
+	if [[ -n $WC_MH ]]; then h=$WC_MH
+	elif [[ -n $WC_MFAIL ]]; then WC_MWHY=$WC_MFAIL; return 1
+	else
+		wc_mcp_begin
+		[[ -z $WC_MFAIL ]] || { WC_MWHY=$WC_MFAIL; WC_MFAIL=""; return 1; }
+		h=$WC_MH own=1
+	fi
 	t := mcpc_text "$h" "$1" "$2"
 	rc=$?
-	mcpc_close "$h"
+	(( ! own )) || wc_mcp_end
 	if (( rc != 0 )); then WC_MWHY="site-tools: the call did not complete: $MCPC_ERR"; return 1
 	elif [[ $MCPC_ISERR != false ]]; then WC_MWHY="site-tools: $t"; return 1; fi
 	WC_MT=$t
@@ -380,8 +400,10 @@ wc_member() {
 			for ((k = 0; k < $(json len WC_T ".members.$h.repos"); k++)); do rp+="${rp:+,}$(wc_js "${WC_T[members][$h][repos][$k]}")"; done
 			for ((k = 0; k < $(json len WC_T ".members.$h.may"); k++)); do my+="${my:+,}$(wc_js "${WC_T[members][$h][may][$k]}")" MYA+=("${WC_T[members][$h][may][$k]}"); done
 		fi
+		wc_mcp_begin
 		wc_member_jobs "$h"
 		wc_member_tools "${WC_O[members][$i][role]}" ${MYA[@]+"${MYA[@]}"}
+		wc_mcp_end
 		printf '{"handle":%s,"name":%s,"role":%s,"products":[%s],"skills":[%s],"personality":%s,"engine":%s,"model":%s,"effort":%s,"job_description":%s,"repos":[%s],"may":[%s],"portrait":%s,"initials":%s,"reports_to":%s,"reports_to_owner":%s,"reports":%s,"colleagues":%s,"memory":%s,"memory_note":%s,"memory_history":%s,%s,"jobs":[%s],"jobs_note":%s,"tools":[%s],"tools_note":%s}' \
 			"$(wc_js "$h")" "$(wc_js "${WC_O[members][$i][name]}")" "$(wc_js "${WC_O[members][$i][role]}")" "$ps" "$sk" \
 			"$(wc_js "${WC_O[members][$i][personality]}")" "$(wc_js "${WC_O[members][$i][engine]}")" \

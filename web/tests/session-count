@@ -1,0 +1,53 @@
+#!/usr/bin/hibr
+# web/tests/session-count: how many sessions to site-tools web/core.lib opens (#181). Run by web/tests/run.
+# usage: session-count WEBDIR LOGFILE
+# mcpc is replaced by three stand-ins that write one letter each to LOGFILE: o (open), t (a tool call), c (close). A non-empty file LOGFILE.fail makes the open refuse.
+# Prints three lines, "between: LOG", "refused: LOG | WHY | WHY" and "alone: LOG".
+strict
+need sys
+need fetch
+need bytes
+need webserve
+declare -gA WC
+declare -g here=${1:?usage: session-count WEBDIR LOGFILE} LOG=${2:?usage: session-count WEBDIR LOGFILE} w1 w2
+declare -g MCPC_ERR="" MCPC_ISERR=false
+. "$here/core.lib"
+json parse WC '{"site_tools":{"url":"http://127.0.0.1:1/mcp","key_file":"/nonexistent"}}'
+fn mcpc_open(url, ...rest) {
+	printf 'o' >> "$LOG"
+	[[ ! -s $LOG.fail ]] || { MCPC_ERR="refused"; return 1; }
+	ret "h1"
+}
+fn mcpc_text(h, tool, args = "{}") {
+	printf 't' >> "$LOG"
+	MCPC_ISERR=false
+	ret "answer of $tool"
+}
+fn mcpc_close(h) {
+	printf 'c' >> "$LOG"
+	return 0
+}
+
+# two calls between begin and end: one session
+: > "$LOG"
+wc_mcp_begin
+wc_mcp member_jobs '{}'
+wc_mcp tools_list '{}'
+wc_mcp_end
+echo "between: $(< "$LOG")"
+
+# the session cannot be opened: both calls answer with the reason, and the page does not try again
+: > "$LOG"; printf 'x' > "$LOG.fail"
+wc_mcp_begin
+w1="" w2=""
+wc_mcp member_jobs '{}' || w1=$WC_MWHY
+wc_mcp tools_list '{}' || w2=$WC_MWHY
+wc_mcp_end
+echo "refused: $(< "$LOG") | $w1 | $w2"
+: > "$LOG.fail"
+
+# no begin: each call opens and closes its own, as before
+: > "$LOG"
+wc_mcp member_jobs '{}'
+wc_mcp tools_list '{}'
+echo "alone: $(< "$LOG")"
