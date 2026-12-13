@@ -274,6 +274,14 @@ for hi in 0 1; do
 	live=$(tab "$T/h3.json"); held=$(tab "$T/h3.json" "$T/ap-ex.json"); tab "$T/h3.json" > "$T/ap-h3.json"; now=$(tab "$T/h3.json" "$T/ap-h3.json")
 	if [[ $live == *"$w"* && $held == "$base" && $now == "$live" ]]; then ok "table: a landed project $k is inert until applied, and live once applied"; else bad "held project $k" "held: $held"; fi
 done
+# a quote in a held value is escaped: the table still parses and carries the value (the last ap-h3.json has a release)
+f='"package":"worca"' r='"package":"wo\"rca"'
+v=$(< "$T/ap-h3.json"); v=${v/"$f"/"$r"}
+f='"effort":"high"' r='"effort":"hi\"gh"'
+v=${v/"$f"/"$r"}
+printf '%s\n' "$v" > "$T/ap-q.json"
+TP=(); json parse TP "$(tab "$T/h3.json" "$T/ap-q.json")"
+if [[ ${TP[projects][shell][release][package]-} == 'wo"rca' && ${TP[members][viktor][effort]-} == 'hi"gh' ]]; then ok "table: a quote in a held value is escaped, the table still parses"; else bad "held value with a quote" "$(tab "$T/h3.json" "$T/ap-q.json")"; fi
 # a project's worker: the file has a new project worked by a maintainer; with the applied table that lacks it, it has the defaults (engineer, no pool, no release); applied, it is the maintainer's
 tab "$T/mx.json" > "$T/ap-mx.json"
 TP=(); json parse TP "$(tab "$T/mx.json" "$T/ap-ex.json")"

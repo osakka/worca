@@ -19,6 +19,8 @@ declare -gA O MAY CALLS ADAPTER START A
 # every member may search and read documents (#128), whatever its role lists: added to each role's list below, so no role and no member sets it
 declare -ga DEFAULT_TOOLS=(search document_read)
 here=${0%/*}/..
+# jesc TEXT: TEXT as it goes between the quotes of a JSON string (backslash and quote escaped); used for the values read from the applied table
+jesc() { local s=$1; s=${s//"$bs"/"$bs$bs"}; s=${s//"$q"/"$bs$q"}; printf '%s' "$s"; }
 "$here/org/check" "$org" > /dev/null 2>&1 || { echo "org/table: $org does not pass org/check" >&2; exit 1; }
 json parse O < "$org"
 [[ -z $applied ]] || json parse A < "$applied" || { echo "org/table: cannot read the applied table $applied" >&2; exit 1; }
@@ -74,16 +76,16 @@ for ((m = 0; m < $(json len O .members); m++)); do
 		# the settings that decide what runs are held too (engine, adapter, start, model, effort): a member the applied table lacks runs Claude, as with no engines setting
 		w=",\"engine\":\"claude\",\"adapter\":\"claude\",\"start\":\"claude\""
 		if [[ $(json type A ".members.$h" 2> /dev/null) == object ]]; then
-			w=",\"engine\":\"${A[members][$h][engine]-claude}\",\"adapter\":\"${A[members][$h][adapter]-claude}\",\"start\":\"${A[members][$h][start]-claude}\""
-			[[ -z ${A[members][$h][model]-} ]] || w+=",\"model\":\"${A[members][$h][model]}\""
-			[[ -z ${A[members][$h][effort]-} ]] || w+=",\"effort\":\"${A[members][$h][effort]}\""
+			w=",\"engine\":\"$(jesc "${A[members][$h][engine]-claude}")\",\"adapter\":\"$(jesc "${A[members][$h][adapter]-claude}")\",\"start\":\"$(jesc "${A[members][$h][start]-claude}")\""
+			[[ -z ${A[members][$h][model]-} ]] || w+=",\"model\":\"$(jesc "${A[members][$h][model]}")\""
+			[[ -z ${A[members][$h][effort]-} ]] || w+=",\"effort\":\"$(jesc "${A[members][$h][effort]}")\""
 			r=${A[members][$h][role]}
-			for ((j = 0; j < $(json len A ".members.$h.may"); j++)); do may+="${may:+,}\"${A[members][$h][may][$j]}\""; done
-			for ((j = 0; j < $(json len A ".members.$h.products"); j++)); do prods+="${prods:+,}\"${A[members][$h][products][$j]}\""; done
-			for ((j = 0; j < $(json len A ".members.$h.repos"); j++)); do repos+="${repos:+,}\"${A[members][$h][repos][$j]}\""; done
+			for ((j = 0; j < $(json len A ".members.$h.may"); j++)); do may+="${may:+,}\"$(jesc "${A[members][$h][may][$j]}")\""; done
+			for ((j = 0; j < $(json len A ".members.$h.products"); j++)); do prods+="${prods:+,}\"$(jesc "${A[members][$h][products][$j]}")\""; done
+			for ((j = 0; j < $(json len A ".members.$h.repos"); j++)); do repos+="${repos:+,}\"$(jesc "${A[members][$h][repos][$j]}")\""; done
 		fi
 	fi
-	out+="${out:+,}\"$h\":{\"name\":\"$n\",\"role\":\"$r\"$w,\"titles\":[${CALLS[$t]}],\"reports_to\":\"${O[members][$m][reports_to]}\",\"products\":[$prods],\"repos\":[$repos],\"may\":[$may]}"
+	out+="${out:+,}\"$h\":{\"name\":\"$n\",\"role\":\"$(jesc "$r")\"$w,\"titles\":[${CALLS[$t]}],\"reports_to\":\"${O[members][$m][reports_to]}\",\"products\":[$prods],\"repos\":[$repos],\"may\":[$may]}"
 done
 # the dispatcher's projects
 declare -g pr=""
@@ -102,9 +104,9 @@ for ((i = 0; i < $(json len O .products); i++)); do
 			k=true w=""
 			if [[ $(json type A ".projects.${r#*/}" 2> /dev/null) == object ]]; then
 				k=${A[projects][${r#*/}][owner_lands]-true}
-				[[ -z ${A[projects][${r#*/}][worker]-} ]] || w=",\"worker\":\"${A[projects][${r#*/}][worker]}\""
-				[[ -z ${A[projects][${r#*/}][test_pool]-} ]] || w+=",\"test_pool\":\"${A[projects][${r#*/}][test_pool]}\""
-				[[ -z ${A[projects][${r#*/}][release][recipes]-} ]] || w+=",\"release\":{\"recipes\":\"${A[projects][${r#*/}][release][recipes]}\",\"package\":\"${A[projects][${r#*/}][release][package]}\"}"
+				[[ -z ${A[projects][${r#*/}][worker]-} ]] || w=",\"worker\":\"$(jesc "${A[projects][${r#*/}][worker]}")\""
+				[[ -z ${A[projects][${r#*/}][test_pool]-} ]] || w+=",\"test_pool\":\"$(jesc "${A[projects][${r#*/}][test_pool]}")\""
+				[[ -z ${A[projects][${r#*/}][release][recipes]-} ]] || w+=",\"release\":{\"recipes\":\"$(jesc "${A[projects][${r#*/}][release][recipes]}")\",\"package\":\"$(jesc "${A[projects][${r#*/}][release][package]}")\"}"
 			fi
 		fi
 		pr+="${pr:+,}\"${r#*/}\":{\"repo\":\"$r\",\"product\":\"$p\",\"room\":\"${O[products][$i][room]}\",\"owner_lands\":$k$w}"

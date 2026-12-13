@@ -138,9 +138,12 @@ One place changes the organisation: the owner's file in the site's repository on
   - The portal's config: `site_tools` (`url`, `key_file`) and `keep`. Without `site_tools`, the config names the two files, `organization` and `table`, and the portal reads them at every request.
   - To turn them on: add `organization` to `projects.json` (once the owner has decided where the live file is read from and has given the dispatcher the read it needs), and `site_tools` and `keep`
     to the portal's config. Nothing has to roll back.
-- **The limits stay with the owner (#130 decided: "yes with the limits").** The held settings, all of them in this one list: in the live table, each member's role, `may` (the tools its role may call), products and repos,
-  and its `engine`, `adapter`, `start`, `model` and `effort` (so the `engines` setting: which program a member's job starts, with which model), and each project's `owner_lands`, `worker`, `test_pool` and `release`,
-  come from `SITE_TABLE`, the table the owner applied with the generator, never from the landed file (`org/table` with its second argument). A member the applied table lacks is a plain member with none, running Claude;
+- **The limits stay with the owner (#130 decided: "yes with the limits").** The held settings, all of them in this one list, in the live table:
+  - each member's role, `may` (the tools its role may call), products and repos;
+  - each member's `engine`, `adapter`, `start`, `model` and `effort` (so the `engines` setting: which program a member's job starts, with which model);
+  - each project's `owner_lands`, `worker`, `test_pool` and `release`.
+
+  They come from `SITE_TABLE`, the table the owner applied with the generator, never from the landed file (`org/table` with its second argument). A member the applied table lacks is a plain member with none, running Claude;
   a project it lacks is the owner's to land, worked by the engineer, in the default test pool, with no release. So a landed change to any of them gives nothing until the owner applies it; a name, a room, a team or a skill is live within the interval.
   `org/plan` shows such a change as a `table-write` line (the sha256 of the new table), so it is in the fingerprint the owner approves.
   Who may change the file does not change: it is the owner's, in the site's repository; accounts are still made only by the generator, on the owner's approval of its plan.

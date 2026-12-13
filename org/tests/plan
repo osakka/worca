@@ -82,7 +82,12 @@ f='"recipes"' r='"worca-dispatcher"'
 plan "${ex//"$f"/"$r"}" "$cv"
 refuses "47 a product named as the dispatcher's team is refused" "may not be named worca-dispatcher"
 plan "$ex" "$(sub "$cv" '"color": "#0e8a16"' '"color": "#ffffff"')"
-expect "48 a label whose colour was changed is set back (the action binds the colour and description it sets)" "label-set acme/shell agent:ready 8d155ad14bf6f5df"
+# the action's hash is the first 16 hex of sha256 of "colour<TAB>description" from org/labels.json (colour without #, in lower case)
+declare -gA LBT
+json parse LBT < "$here/org/labels.json"
+k="agent:ready"
+h := bytes sha256 "0e8a16$TAB${LBT[$k][description]}"
+expect "48 a label whose colour was changed is set back (the action binds the colour and description it sets)" "label-set acme/shell agent:ready ${h:0:16}"
 plan "$ex" "$(sub "$cv" '"color": "#0e8a16"' '"color": "0E8A16"')"
 expect "49 a colour as the forge writes it (no #, capitals) is the same colour" ""
 plan "$ex" "$(sub "$cv" '"table":' '"dispatcher": "disp", "table":')"
@@ -146,9 +151,15 @@ plan "$ex" "$(sub "$cv" '"display": "Ada Lind (AI)",    "groups": ["staff", "wor
 expect "9 a group added by hand is taken away again (the groups are fixed)" "user-update ada Ada Lind (AI) staff,worca"
 plan "$ex" "$(sub "$cv" '"display": "Ada Lind (AI)"' '"display": "Ada Lind"')"
 expect "10 a display name without (AI) is corrected" "user-update ada Ada Lind (AI) staff,worca"
-plan "$(sub "$ex" '"name": "Ada Lind"' '"name": "Ada Lind-Berg"')" "$cv"
-expect "11 a renamed member is updated, still with (AI), and its forge and chat names follow" "user-update ada Ada Lind-Berg (AI) staff,worca
-user-accounts ada Ada Lind-Berg (AI)"
+d=$(sub "$ex" '"name": "Ada Lind"' '"name": "Ada Lind-Berg"')
+printf '%s\n' "$d" > "$T/rn.json"
+g=$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/rn.json")
+# the name is in the table, so a rename also writes the table (the sha of the new table)
+h := bytes sha256 "$g"
+plan "$d" "$cv"
+expect "11 a renamed member is updated, still with (AI), and its forge and chat names follow, and the table is written" "user-update ada Ada Lind-Berg (AI) staff,worca
+user-accounts ada Ada Lind-Berg (AI)
+table-write $h"
 plan "$ex" "$(sub "$cv" '"display": "Ada Lind (AI)",    "groups": ["staff", "worca"], "secret": true' '"display": "Ada Lind (AI)",    "groups": ["staff", "worca"], "secret": false')"
 expect "11b a member whose stored password is missing (a run failed half way) gets a new one" "user-secret ada"
 plan "$ex" "$(sub "$cv" '"forge": "Ada Lind (AI)", "chat": "Ada Lind (AI)"' '"forge": null, "chat": "Ada Lind (AI)"')"
@@ -186,7 +197,9 @@ declare -ga HT=('"start": "claude-next",' '"effort": "low", "job_description": "
 for ((k = 0; k < 3; k++)); do
 	d=$(sub "$ex" "${HF[$k]}" "${HT[$k]}")
 	printf '%s\n' "$d" > "$T/hs.json"
-	g=$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/hs.json"); h := bytes sha256 "$g"
+	g=$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/hs.json")
+	# h is the sha256 of the new table text (":=" is hibr's assignment from a bytes command, not bash)
+	h := bytes sha256 "$g"
 	plan "$d" "$cv"
 	expect "16f a landed change of ${HS[$k]} is a table-write line of its own" "table-write $h"
 done
