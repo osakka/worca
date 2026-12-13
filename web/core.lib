@@ -146,10 +146,7 @@ wc_menu() {
 	printf '[%s]' "$out"
 }
 # wc_frame PAGE ROOT: the frame's JSON members (no braces): the menu, and the footer's facts: the Worca release, the organisation's commit, the WOW's address.
-# The product that releases Worca is the one with a "release" entry in the organisation file (recipes folder, package): its first repository holds WOW.md, and its recipe
-# folder, under ROOT (the tree this page runs from, which is the whole repository: recipes/ is in the installed package), holds the recipes the dispatcher wrote.
-# Release: the dispatcher writes the recipe of a landing after it (agents/dispatch, release(): "one more than the highest 0.2.N recipe"), so the tree of a landing
-# holds the recipes up to the one before, and the release this tree is installed as is one more than the highest worca@0.2.N-1.cbs in it; empty when there is none.
+# The release rule (which product, which recipe folder, why one more than the highest recipe) is in docs/design.md, "One page frame".
 # The commit is the organisation version site-tools answered with (org_get), first 7 characters; empty when the files were read instead or site-tools could not answer.
 wc_frame() {
 	local i pkg dir repo="" rel="" f n best=-1
