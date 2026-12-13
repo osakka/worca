@@ -1307,7 +1307,7 @@ for ((i = 5001; i < 5130; i++)); do ticket "$i" 'x' mallory; done
 printf '' > "$T/forge/requests.log"
 dispatch
 check "110 with 130 other open tickets, the oldest one, labelled agent:ready, is started" 'has_label 5000 agent:working && [[ -n $(qfile 5000) ]]' "$(labels 5000)"
-check "110 with a full first page the pass reads two filtered lists, one page each, however long the backlog" '[[ $(list_reqs) == 3 && $(plain_reqs) == 1 ]]' "$(list_reqs) $(plain_reqs)"
+check "110 with a full first page the pass reads the owner list and one list per agent label (8), one page each, however long the backlog" '[[ $(list_reqs) == 10 && $(plain_reqs) == 1 ]]' "$(list_reqs) $(plain_reqs)"
 call19 backlog_list '{}'
 check "110 backlog_list reads every page and knows the oldest ticket" '[[ $MCPC_ISERR == false && $t == *"#5000: case 5000"* && $t != *"Only the newest"* ]]' "$t"
 call19 ticket_ready '{"number":5001,"engineer":"ada","note":"next"}'
@@ -1320,6 +1320,44 @@ check "110 a list cut at the page limit is said in the log" 'contains "$T/mcp.lo
 check "110 a list cut at the page limit is counted" 'contains "$T/jobs/metrics.log" "worca_tickets_cut{project=\"sandbox\"}"'
 check "110 a list cut at the page limit is said in the text the member gets" '[[ $MCPC_ISERR == false && $t == *"Only the newest 2000 open tickets of o/r"* ]]' "$t"
 for ((i = 5000; i < 5130; i++)); do done_with "$i"; done
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
+# ---- 141. the stand-in forge filters labels= as the forge does (a ticket must carry ALL the labels); with 50 or more open tickets the pass asks for each agent label on its own: it sees a ticket in each agent state, and each ticket once ----
+for ((i = 1410; i < 1460; i++)); do ticket "$i" 'x' mallory; done
+dispatch
+r0=$(tk ready); w0=$(tk working); v0=$(tk review); a0=$(tk approved); c0=$(tk changes); x0=$(tk other); o0=$(tk owner)
+issue 1460 'x' agent:ready mallory
+issue 1461 'x' agent:working mallory
+issue 1462 'x' agent:review mallory
+issue 1463 'x' agent:approved mallory
+issue 1464 'x' agent:changes mallory
+issue 1465 'x' agent:question mallory
+issue 1466 'x' agent:owner mallory
+issue 1467 'x' agent:blocked mallory
+issue 1468 'x' agent:working mallory
+printf '{"number":1468,"title":"case 1468","body":"x","state":"open","labels":[{"name":"agent:working"},{"name":"agent:review"}]}' > "$T/forge/issue-1468.json"
+dispatch
+check "141 with many open tickets the pass sees one ticket in each agent state" '[[ $(tk ready) == $((r0 + 1)) && $(tk working) == $((w0 + 1)) && $(tk approved) == $((a0 + 1)) && $(tk changes) == $((c0 + 1)) && $(tk owner) == $((o0 + 1)) && $(tk other) == $((x0 + 2)) ]]' "$(tk ready) $(tk working) $(tk approved) $(tk changes) $(tk owner) $(tk other)"
+check "141 a ticket with two agent labels is seen once (1468 counts in review, not in working)" '[[ $(tk review) == $((v0 + 2)) && $(tk working) == $((w0 + 1)) ]]' "$(tk review) $(tk working)"
+R := fetch get "$A/issues?state=open&type=issues&limit=50&labels=agent%3Aworking,agent%3Areview" -H "Authorization: token owner-token" -t 10
+b=${R["body"]}; n68='"number":1468'; n61='"number":1461'; n62='"number":1462'
+check "141 the stand-in keeps only the tickets with all the labels given" '[[ $b == *"$n68"* && $b != *"$n61"* && $b != *"$n62"* ]]' "$b"
+R := fetch get "$A/issues?state=open&type=issues&limit=50&labels=agent%3Aworking" -H "Authorization: token owner-token" -t 10
+b=${R["body"]}
+check "141 one label keeps the tickets that carry it, among others too" '[[ $b == *"$n68"* && $b == *"$n61"* && $b != *"$n62"* ]]' "$b"
+R := fetch get "$A/issues?state=open&type=issues&limit=50&labels=agent%3Aworking,agent%3Aready" -H "Authorization: token owner-token" -t 10
+check "141 labels no ticket carries together give an empty list" '[[ ${R["body"]} == "[]" ]]' "${R["body"]}"
+R := fetch get "$A/issues?state=open&type=issues&limit=50&created_by=nobody" -H "Authorization: token owner-token" -t 10
+check "141 created_by= keeps only the tickets of that user" '[[ ${R["body"]} == "[]" ]]' "${R["body"]}"
+R := fetch get "$A/issues?state=open&type=issues&limit=2&page=2" -H "Authorization: token owner-token" -t 10
+json parse JR "${R["body"]}"
+check "141 limit and page: the second page of 2 has 2 tickets, newest first" '[[ $(json len JR .) == 2 && ${JR[0]["number"]} -gt ${JR[1]["number"]} ]]' "${R["body"]}"
+R := fetch get "$A/issues?state=open&type=issues" -H "Authorization: token owner-token" -t 10
+json parse JR "${R["body"]}"
+check "141 without a limit a page has 30 tickets" '[[ $(json len JR .) == 30 ]]' "$(json len JR .)"
+R := fetch get "$A/issues?state=open&type=issues&limit=500" -H "Authorization: token owner-token" -t 10
+json parse JR "${R["body"]}"
+check "141 a limit above 50 is 50" '[[ $(json len JR .) == 50 ]]' "$(json len JR .)"
+for ((i = 1410; i < 1469; i++)); do done_with "$i"; done
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
 # ---- 119. a ticket the project manager marks owner_yes: after the review approves, nothing lands until the owner says yes; anything else the owner writes goes back to the engineer ----
 # (in this case because it needs lena, the project manager of sandbox, set up above; the plan jobs the earlier cases left are gone first)

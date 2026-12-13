@@ -1,0 +1,22 @@
+agents/tests: the tests of the agents (run) and the stand-ins they talk to (stand-in-forge, stand-in-claude, stand-in-gateway).
+
+What stand-in-forge copies from the real forge (Gitea), by what the list of open tickets (GET /issues?...) does.
+"Checked" means: written from the forge's documented behaviour and from what the real forge did when it went wrong (worca#141: 0.2.48 asked for all
+agent labels in one labels= query; the forge answered with the tickets that carry ALL of them, the stand-in with the tickets that carry ANY, so
+the tests passed and the live pass saw nothing for 45 minutes). Anything not on this list is NOT known to be like the forge: check it before
+you trust a test that depends on it, and add it here when you have.
+
+Copied from the forge, and tested (run, case 141):
+- labels=a,b  comma-separated, ":" as %3A; keeps only the tickets with ALL the labels given. One label keeps the tickets that carry it.
+- created_by=LOGIN  keeps only the tickets opened by that user.
+- limit  a missing limit or one below 1 is 30; above 50 is 50 (the forge's maximum page size).
+- page  starts at 1; a page below 1 is 1. A page past the end is an empty list.
+- order  newest first (highest number first); sort= is ignored.
+- state=open  only open tickets are listed (the stand-in has no state=closed or state=all list).
+- the answer is a JSON list of the issues as stored; an issue's labels are [{"name":...}], its author is user.login.
+
+Not like the forge (a test must not rely on these):
+- Other filters (milestones, assignee, since, q, type) are ignored.
+- labels= given as ids, and a name with a "-" in front, are not understood.
+- Comment lists: since= is ignored.
+- The file "endless" in the forge's state folder makes every page the first page; the real forge never does.
