@@ -403,6 +403,14 @@ for f in "$here/../recipes/package/worca@0.2."*-1.cbs; do
 	[[ $n =~ ^[0-9]+$ ]] && (( 10#$n > rel )) && rel=$((10#$n))
 done
 check "233 the recipes the footer reads its release from are in this tree" '(( rel >= 0 ))' "$rel"
+# the derivation itself, on a recipe folder with a known newest recipe (0.2.12: above 0.2.9 by number, not by text), and recipes it must skip
+# (another package, another minor, another suffix, a name that is not a number)
+mkdir -p "$T/fx/recipes/package"
+for f in worca@0.2.5-1 worca@0.2.9-1 worca@0.2.12-1 worca@0.2.99-2 worca@0.3.40-1 worca@0.2.x-1 other@0.2.50-1; do printf '\n' > "$T/fx/recipes/package/$f.cbs"; done
+o=$(PATH=/nonexistent "$HIBR" "$here/tests/frame-release" "$here" "$T/org.json" "$T/fx" 2>&1)
+check "243 the release is one above the highest worca@0.2.N-1 recipe of the folder (fixture folder, newest 0.2.12)" '[[ $o == "release: 0.2.13" ]]' "$o"
+o=$(PATH=/nonexistent "$HIBR" "$here/tests/frame-release" "$here" "$T/org.json" "$T/none" 2>&1)
+check "243 a tree without the recipe folder has no release" '[[ $o == "release: " ]]' "$o"
 ms='<ul class="menu">' me='</nav>' ac=' aria-current="page"' wi=' class="within"'
 # frame_page URL: fetches the page and notes in bad_menu, bad_tog and bad_ft what differs from the frame (the first page's menu is the one all must match)
 frame_page() {

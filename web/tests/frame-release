@@ -1,0 +1,19 @@
+#!/usr/bin/hibr
+# web/tests/frame-release: the release the footer shows, from a recipe folder the test builds (#243). Run by web/tests/run.
+# usage: frame-release WEBDIR ORGFILE ROOT
+# Runs wc_frame of web/core.lib with the organisation file ORGFILE and the tree ROOT, and prints one line, "release: VALUE".
+strict
+need sys
+need fetch
+need bytes
+need webserve
+declare -gA WC
+declare -g here=${1:?usage: frame-release WEBDIR ORGFILE ROOT} org=${2:?usage: frame-release WEBDIR ORGFILE ROOT} root=${3:?usage: frame-release WEBDIR ORGFILE ROOT} out rest
+declare -g WC_OVER=""
+. "$here/core.lib"
+json parse WC '{"forge":{"url":"http://forge.example.org"}}'
+json parse WC_O "$(< "$org")"
+out=$(wc_frame home "$root")
+q='"'
+rest=${out#*"${q}release${q}:${q}"}
+echo "release: ${rest%%"$q"*}"
