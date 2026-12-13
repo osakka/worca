@@ -237,11 +237,11 @@ After each landing of such a project (`land()` in `agents/dispatch`, right after
 
 The recipe commit is not a landing: nothing reads pushes to main, so it starts no plan, no deploy and no further recipe. If any
 step fails, the ticket gets a comment saying why; the landing stands, and the next landing writes the next version. This is the
-only release path: no one writes a recipe by hand, and no other job publishes.
+only release path: no one writes a recipe by hand, and no other job publishes. The package source on the platform reads the folder.
 
 The running dispatcher keeps only what a landing cannot change: the archive is measured, the recipe is the last one with five lines changed, and the commit is
 the landed one. Everything else about the gate lives in the landed `agents/release-check`. A refused release is therefore fixed by landing a fix, never by a push
-from the owner or IT: the fix is judged by its own gate (#170). The package source on the platform reads the folder.
+from the owner or IT: the fix is judged by its own gate (#170).
 
 ## How runners are shared
 Chat and ticket work use the same runners and the same queue; `st_job_next` in `agents/site-tools.hibr` is the one place that chooses (no second queue).

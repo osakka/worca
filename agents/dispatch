@@ -668,6 +668,7 @@ owner_step() {
 # the site's settings too (#129).
 # A failure is said on the ticket and nothing is undone: the landing stands, and the next landing writes the next version.
 # release REPO NUM COMMIT (in land(): LD is the bare clone with the landing pushed, lg works in it; proj is the project)
+HIBR=/usr/bin/hibr # the interpreter that runs the landed gate (the one place this path is named)
 rel_fail() {
 	echo "  #$2: no release recipe: $3"
 	jb_comment "$1" "$2" "Landed, but the release recipe was not written: $3. The landing stands and nothing was undone. The next landing writes the next version."
@@ -678,8 +679,9 @@ release() {
 	pkg=${JB_CFG[projects][$proj][release][package]-}
 	[[ -n $rdir && -n $pkg ]] || return 0
 	# the gate (docs/design.md, "Releasing Worca"): the landed commit's own agents/release-check decides what is refused, which settings are needed and what only
-	# warns, so a landing that fixes the gate is judged by the fixed gate (#170). Only what a landing cannot change is kept here. "organization" set: the guides
-	# gate is skipped (the live file's guides are read from the forge, which a gate cannot check). It is run by the interpreter, so it needs no execute bit.
+	# warns, so a landing that fixes the gate is judged by the fixed gate (#170). Only what a landing cannot change is kept here. The gate is run by the interpreter
+	# (HIBR), so it needs no execute bit. It is told by the last argument (guides) whether to check the runner's guides: yes (1) when projects.json has no "organization"; no (0)
+	# when it has one, because then the live guides come from the forge, which a gate cannot check.
 	orgf=${JB_CFG[organization_file]-}
 	webc=${JB_CFG[web_config]-}
 	guides=0
@@ -687,8 +689,8 @@ release() {
 	rm -rf "$LD.chk"; mkdir -p "$LD.chk"
 	if ! lg --work-tree="$LD.chk" checkout -q "$commit" -- . 2> "$LD.err"; then rel_fail "$repo" "$num" "the landed commit could not be unpacked to run its release gate: $(< "$LD.err")"; rm -rf "$LD.chk"; return 0; fi
 	if [[ ! -f $LD.chk/agents/release-check ]]; then rel_fail "$repo" "$num" "the landed commit has no agents/release-check (its release gate), so nothing is published"; rm -rf "$LD.chk"; return 0; fi
-	if ! chk=$(/usr/bin/hibr "$LD.chk/agents/release-check" "$orgf" "$webc" "$guides" 2>&1); then
-		rel_fail "$repo" "$num" "the release gate of the landed commit (agents/release-check) refuses this release, so it is not published: $chk"
+	if ! chk=$("$HIBR" "$LD.chk/agents/release-check" "$orgf" "$webc" "$guides" 2>&1); then
+		rel_fail "$repo" "$num" "the release gate of the landed commit (agents/release-check) refused this release: $chk"
 		rm -rf "$LD.chk"; return 0
 	fi
 	rm -rf "$LD.chk"

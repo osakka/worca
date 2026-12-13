@@ -2845,16 +2845,16 @@ check "61 the next landing after a failure writes the next version" '[[ $(state 
 printf '{"owner":"x","note":"BREAKS"}\n' > "$T/site-org.json"
 issue 615 '[[change]]' agent:ready owner
 rounds 1
-check "61 a release whose org/check fails on the site file is not published: no recipe, no count, and the ticket says why" '[[ $(state 615) == closed && $(comments 615) == *"Landed on main"* && $(comments 615) == *"not published"* && $(comments 615) == *"stand-in org/check: this file breaks the release"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 615)"
+check "61 a release whose org/check fails on the site file is not published: no recipe, no count, and the ticket says why" '[[ $(state 615) == closed && $(comments 615) == *"Landed on main"* && $(comments 615) == *"nothing is published"* && $(comments 615) == *"stand-in org/check: this file breaks the release"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 615)"
 printf '{"owner":"x","note":"NOGUIDES"}\n' > "$T/site-org.json"
 issue 616 '[[change]]' agent:ready owner
 rounds 1
-check "129 a release whose runner start-up (the guides) fails on the site file is not published: no recipe, no count, and the ticket says why" '[[ $(state 616) == closed && $(comments 616) == *"not published"* && $(comments 616) == *"stand-in org/guides: no guides for this file"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 616)"
+check "129 a release whose runner start-up (the guides) fails on the site file is not published: no recipe, no count, and the ticket says why" '[[ $(state 616) == closed && $(comments 616) == *"nothing is published"* && $(comments 616) == *"stand-in org/guides: no guides for this file"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 616)"
 printf '{"owner":"x"}\n' > "$T/site-org.json"
 printf '{"organization":"BREAKS"}\n' > "$T/web-config.json"
 issue 617 '[[change]]' agent:ready owner
 rounds 1
-check "129 a release whose portal --check fails on the site config is not published: no recipe, no count, and the ticket says why" '[[ $(state 617) == closed && $(comments 617) == *"not published"* && $(comments 617) == *"stand-in web/serve: this config breaks the portal"* && $(comments 617) == *"--check-shape"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 617)"
+check "129 a release whose portal --check fails on the site config is not published: no recipe, no count, and the ticket says why" '[[ $(state 617) == closed && $(comments 617) == *"nothing is published"* && $(comments 617) == *"stand-in web/serve: this config breaks the portal"* && $(comments 617) == *"--check-shape"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 617)"
 printf '{"organization":"x"}\n' > "$T/web-config.json"
 v=$(< "$T/projects.json") f=",\"web_config\":\"$T/web-config.json\""
 printf '%s\n' "${v/"$f"/}" > "$T/projects.json"
@@ -2862,7 +2862,7 @@ v=$(< "$T/projects.json")
 check "138 the setup removed web_config from projects.json, so the next check cannot pass for the wrong reason" '[[ $v != *web_config* ]]'
 issue 618 '[[change]]' agent:ready owner
 rounds 1
-check "165 a release without web_config in projects.json goes on, with a warning on the ticket" '[[ $(state 618) == closed && $(comments 618) == *"Warning: projects.json names no web_config"* && $(comments 618) == *"Released as worca"* && $(comments 618) != *"not published"* && $(rcount) == 5 && $(released) == 4 ]]' "$(comments 618)"
+check "165 a release without web_config in projects.json goes on, with a warning on the ticket" '[[ $(state 618) == closed && $(comments 618) == *"Warning: projects.json names no web_config"* && $(comments 618) == *"Released as worca"* && $(comments 618) != *"nothing is published"* && $(rcount) == 5 && $(released) == 4 ]]' "$(comments 618)"
 # #170: the gate is the landed commit own agents/release-check, not the dispatcher copy. The site file breaks the stand-in org/check (the word BREAKS)
 printf '{"owner":"x","note":"BREAKS"}\n' > "$T/site-org.json"
 # (a) a landing that relaxes the gate (a gate that accepts every file) is released by the relaxed gate
@@ -2874,7 +2874,7 @@ git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "relax the gate"
 git -C "$T/seed" push -q origin HEAD:main
 issue 619 '[[change]]' agent:ready owner
 rounds 1
-check "170 a landing that relaxes the gate is released by the relaxed gate, though the old gate refuses the site file" '[[ $(state 619) == closed && $(comments 619) == *"Released as worca 0.2.21-1"* && $(comments 619) != *"not published"* && $(rcount) == 6 && $(released) == 5 ]]' "$(comments 619)"
+check "170 a landing that relaxes the gate is released by the relaxed gate, though the old gate refuses the site file" '[[ $(state 619) == closed && $(comments 619) == *"Released as worca 0.2.21-1"* && $(comments 619) != *"nothing is published"* && $(rcount) == 6 && $(released) == 5 ]]' "$(comments 619)"
 # (b) a landing that adds a stricter gate (it refuses the word STRICT, which the old gate lets pass) is judged by the stricter gate
 printf '{"owner":"x","note":"STRICT"}\n' > "$T/site-org.json"
 git -C "$T/seed" fetch -q origin main
@@ -2885,7 +2885,7 @@ git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "a stricter gate"
 git -C "$T/seed" push -q origin HEAD:main
 issue 620 '[[change]]' agent:ready owner
 rounds 1
-check "170 a landing that adds a stricter gate is judged by the stricter gate: no recipe, and the ticket says why" '[[ $(state 620) == closed && $(comments 620) == *"not published"* && $(comments 620) == *"stand-in gate: the new rule refuses this file"* && $(rcount) == 6 && $(released) == 5 ]]' "$(comments 620)"
+check "170 a landing that adds a stricter gate is judged by the stricter gate: no recipe, and the ticket says why" '[[ $(state 620) == closed && $(comments 620) == *"refused this release"* && $(comments 620) == *"stand-in gate: the new rule refuses this file"* && $(rcount) == 6 && $(released) == 5 ]]' "$(comments 620)"
 # (c) a landed commit with no gate script is refused, with that reason
 git -C "$T/seed" fetch -q origin main
 git -C "$T/seed" reset -q --hard FETCH_HEAD
@@ -2896,10 +2896,21 @@ printf '{"owner":"x"}\n' > "$T/site-org.json"
 issue 621 '[[change]]' agent:ready owner
 rounds 1
 check "170 a landed commit with no agents/release-check is refused, with that reason" '[[ $(state 621) == closed && $(comments 621) == *"has no agents/release-check"* && $(comments 621) == *"nothing is published"* && $(rcount) == 6 && $(released) == 5 ]]' "$(comments 621)"
+# (d) a landed custom gate that says a warning line of its own: the line is relayed on the ticket and the release goes on
+git -C "$T/seed" fetch -q origin main
+git -C "$T/seed" reset -q --hard FETCH_HEAD
+mkdir -p "$T/seed/agents"
+printf '#!/usr/bin/hibr\nstrict\necho "warning: custom gate says mind the cache"\necho ok\n' > "$T/seed/agents/release-check"
+git -C "$T/seed" add .
+git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "a gate that warns"
+git -C "$T/seed" push -q origin HEAD:main
+issue 622 '[[change]]' agent:ready owner
+rounds 1
+check "171 a warning line from a landed custom gate is relayed on the ticket, and the release goes on" '[[ $(state 622) == closed && $(comments 622) == *"Warning: custom gate says mind the cache"* && $(comments 622) == *"Released as worca"* && $(comments 622) != *"nothing is published"* && $(rcount) == 7 && $(released) == 6 ]]' "$(comments 622)"
 copy "$T/projects.rel0" "$T/projects.json"
 issue 614 '[[change]]' agent:ready owner
 rounds 1
-check "61 a project without a release entry gets no recipe" '[[ $(state 614) == closed && $(comments 614) == *"Landed on main"* && $(comments 614) != *"Released as"* && $(comments 614) != *"release recipe"* && $(rcount) == 6 && $(released) == 5 ]]'
+check "61 a project without a release entry gets no recipe" '[[ $(state 614) == closed && $(comments 614) == *"Landed on main"* && $(comments 614) != *"Released as"* && $(comments 614) != *"release recipe"* && $(rcount) == 7 && $(released) == 6 ]]'
 
 fi # sect 61
 if sect 52; then

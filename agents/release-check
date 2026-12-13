@@ -9,7 +9,7 @@
 app worca-release-check 1.0.0
 strict
 declare -g org=${1-} webc=${2-} guides=${3-0} here=${0%/*}/.. chk
-fail() { echo "$*"; exit 1; }
+fail() { echo "refused, nothing is published: $*"; exit 1; }
 [[ -n $org && -r $org ]] || fail "the site's organisation file is not given or cannot be read (organization_file in projects.json: '$org'), so the new org/check cannot be run on it"
 [[ -x $here/org/check ]] || fail "the landed commit has no org/check to run on the site's organisation file"
 if ! chk=$("$here/org/check" "$org" 2>&1); then fail "the new org/check refuses the site's organisation file, so this release would crash the runners: $chk"; fi
