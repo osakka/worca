@@ -190,6 +190,7 @@ save_pm() {
 # is_owner_word LOGIN BODY: the comment is the owner's word: written by the owner's own account, or the owner's approval in chat recorded by site-tools'
 # owner_word tool (docs/design.md, "The owner's word"): the marker at the very start, from a member whose role may call that tool, or from the dispatcher
 # itself (owner_go, which records an exact "NAME#NUM go" of the owner's chat). site-tools' note tools neutralise the marker in any other text, so no other comment carries it.
+# Only owner_go may write the marker as the dispatcher account ($worker); nothing else here may.
 is_owner_word() { [[ $1 == "$owner" ]] || { [[ $2 == "<!-- agent-owner-word -->"* ]] && { [[ $1 == "$worker" ]] || jb_may "$1" owner_word; }; }; }
 # ---- a goal is shaped before anything is built (docs/delegation.md, "A goal is shaped before it is built"). The owner's goal on the backlog ticket (a comment whose line
 # starts with the goal word of agents/routing.json) starts three jobs, one at a time and in this order: the product manager, the architect, the project manager (who makes
@@ -614,7 +615,7 @@ owner_step() {
 	n := json len CM .
 	pn=${proj,,} pd=${JB_CFG["projects"][$proj]["product"]-$proj} pd=${pd,,}
 	re="(^|[^a-z0-9_.-])(${pn}|${pd})?#${num}[[:space:]]+go[[:space:]]*[.!]*[[:space:]]*\$"
-	# a plain "go" or "yes" answers the ask as the yes; "worca 135 go" or "worca#135 yes" is a near miss
+	# a plain "go" or "yes" as the whole comment answers the ask as the yes; "worca 135 go" or "worca#135 yes" is a near miss
 	yes="^[[:space:]>]*(go|yes)[[:space:]]*[.!]*[[:space:]]*\$"
 	miss="^[[:space:]>]*([a-z0-9_.-]+[[:space:]]+)?#?${num}[[:space:]]+(go|yes)[[:space:]]*[.!]*[[:space:]]*\$|^[[:space:]>]*(${pn}|${pd})#${num}[[:space:]]+yes[[:space:]]*[.!]*[[:space:]]*\$"
 	for ((i = 0; i < n; i++)); do
@@ -624,9 +625,11 @@ owner_step() {
 		verdict=change near=""
 		low=${cb,,}
 		while IFS= read -r line; do
-			if [[ $line =~ $re || $line =~ $yes ]]; then verdict=go
+			if [[ $line =~ $re ]]; then verdict=go
 			elif [[ $line =~ $miss ]]; then near=${CM[$i]["id"]}; fi
 		done <<< "$low"
+		# a plain "go" or "yes" is the yes only as the whole comment: in a longer one the rest may ask for a change
+		[[ $low =~ $yes ]] && verdict=go
 		# a near miss ("worca 135 go") is not a change: the owner is asked what was meant, and the ticket keeps waiting for the next word
 		[[ $verdict == change && -n $near ]] && verdict=""
 	done
@@ -1195,21 +1198,25 @@ queue_chat() {
 }
 # talk: starts a chat job per member from the files in $SITE_JOBS/chat-in (docs/design.md, "Messages wait, none is lost"). CT_*: per member, the room, the
 # messages, the last event and the first stamp taken.
-declare -gA CT_ROOM CT_MSG CT_EVENT CT_STAMP CT_N CT_SKIP CT_PROBE CT_GO
+declare -gA CT_ROOM CT_MSG CT_EVENT CT_STAMP CT_N CT_SKIP CT_PROBE
 # owner_go ROOM EVENT MEMBER MESSAGE STAMP: the owner's chat message that is exactly "NAME#NUM go" (or "#NUM go" in a room of the product) is the owner's word on
 # that ticket, recorded here by the dispatcher in any room, whoever hosts it (docs/design.md, "The owner's word"): no member, no member tool, no chat job. One answer
 # in the thread, through the same reply file as any chat answer: recorded with the ticket link, or not and why. Returns 1 when the message is not of that form.
 # A ticket that does not wait on the owner (agent:question, agent:owner, agent:blocked) records nothing. A forge failure is a failed reply: the message is put back.
 owner_go() {
-	local rid=$1 ev=$2 h=$3 low=${4,,} stamp=${5%%.*} pre num p proj="" repo name lb="" k nl link txt re id
+	local rid=$1 ev=$2 h=$3 low=${4,,} stamp=${5%%.*} pre num p proj="" repo name lb="" k nl link txt re id gof
 	local -a rp=()
 	re='^[[:space:]]*([a-z0-9_.-]*)#([0-9]+)[[:space:]]+go[[:space:]]*[.!]*[[:space:]]*$'
 	[[ $low =~ $re ]] || return 1
 	pre=${BASH_REMATCH[1]} num=$(( 10#${BASH_REMATCH[2]} ))
 	id=${EPOCHREALTIME/./}.go.$h
-	# one answer for one event, whoever was addressed (the receiver files the message once for each member)
-	[[ -z ${CT_GO[$ev]-} ]] || return 0
-	CT_GO[$ev]=1
+	# one answer for one event, whoever was addressed (the receiver files the message once for each member). The handled event is a file in $SITE_JOBS/chat-go, so
+	# a copy held back (the quiet window, the put-back wait) and handled in a later pass, or after a restart, is skipped. A failed reply removes the mark: the message
+	# is put back and tried again.
+	gof=$SITE_JOBS/chat-go/${ev//[^A-Za-z0-9_-]/_}
+	[[ ! -e $gof ]] || return 0
+	mkdir -p "$SITE_JOBS/chat-go"
+	: > "$gof"
 	if [[ -n $pre ]]; then
 		for p in "${pa[@]}"; do
 			k=${JB_CFG["projects"][$p]["product"]-$p}
@@ -1220,7 +1227,7 @@ owner_go() {
 		if room_state "$rid" "$h"; then
 			for p in "${pa[@]}"; do [[ -n $RS_ALIAS && $RS_ALIAS == "$(project_room "$p")" ]] && rp+=("$p"); done
 		else
-			jb_reply "$id" "$rid" "$ev" "$h" failed "the room was not read (HTTP $MX_RS)" "$4" "$stamp"; return 0
+			rm -f "$gof"; jb_reply "$id" "$rid" "$ev" "$h" failed "the room was not read (HTTP $MX_RS)" "$4" "$stamp"; return 0
 		fi
 		if (( ${#rp[@]} != 1 )); then
 			jb_reply "$id" "$rid" "$ev" "$h" answered "Not recorded: this room does not have exactly one product, so \`#$num go\` could be any. Write \`product#$num go\` with the name of the product."
@@ -1236,7 +1243,7 @@ owner_go() {
 	case $JB_RS in
 		200) ;;
 		404) jb_reply "$id" "$rid" "$ev" "$h" answered "Not recorded: there is no ticket $name."; return 0 ;;
-		*) jb_reply "$id" "$rid" "$ev" "$h" failed "the forge answered $JB_RS for $name" "$4" "$stamp"; return 0 ;;
+		*) rm -f "$gof"; jb_reply "$id" "$rid" "$ev" "$h" failed "the forge answered $JB_RS for $name" "$4" "$stamp"; return 0 ;;
 	esac
 	json parse JB_J "$JB_RB"
 	if [[ ${JB_J["state"]-} != open ]]; then jb_reply "$id" "$rid" "$ev" "$h" answered "Not recorded: $name is not open. $link"; return 0; fi
@@ -1253,14 +1260,14 @@ owner_go() {
 
 Recorded by the dispatcher from the owner's own chat message; it is the owner's word on this ticket."
 	if [[ $JB_RS == 201 ]]; then jb_reply "$id" "$rid" "$ev" "$h" answered "Recorded: your go is the owner's word on $name. $link"
-	else jb_reply "$id" "$rid" "$ev" "$h" failed "the forge answered $JB_RS when the word was written on $name" "$4" "$stamp"; fi
+	else rm -f "$gof"; jb_reply "$id" "$rid" "$ev" "$h" failed "the forge answered $JB_RS when the word was written on $name" "$4" "$stamp"; fi
 	return 0
 }
 talk() {
 	local f n rid ev h req now=${EPOCHREALTIME/./} q=$(( ${JB_CFG["chat"]["quiet"]-$CHAT_QUIET} * 1000000 )) pev
 	local -A newest=()
 	(( chat && live )) || return 0
-	CT_ROOM=() CT_MSG=() CT_EVENT=() CT_STAMP=() CT_N=() CT_SKIP=() CT_PROBE=() CT_GO=()
+	CT_ROOM=() CT_MSG=() CT_EVENT=() CT_STAMP=() CT_N=() CT_SKIP=() CT_PROBE=()
 	probe_get sent; pev=$PB_A
 	# the time of each member's newest message: the file name starts with it in microseconds (digits)
 	for f in "$SITE_JOBS"/chat-in/*.json; do

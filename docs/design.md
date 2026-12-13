@@ -459,7 +459,11 @@ call them (with `--once`, the same step runs before and after the pass). One loo
     with the ticket link, or not recorded and why (no such ticket; the ticket does not wait on the owner, that is has no `agent:question`, `agent:owner` or `agent:blocked`; a product
     worked by a maintainer, where the owner answers on the ticket; a bare `#N go` in a room that has no product or several; an unknown product name). When the forge or the room cannot be
     read, the message is put back and tried again, like any failed chat job. Other words ("approve", "yes, split") still go to the member and `owner_word`.
-  - *A near miss is not a change:* on a ticket that waits for the owner's yes (`owner_step`), a plain `go` or `yes` is the yes. A line that is clearly a yes but not in form
+  - *Two paths, on purpose (#151):* `owner_go` records nothing on a ticket that does not wait on the owner ("not recorded", answered in the room). The member tool `owner_word` (`st_owner_word`
+    in `agents/site-tools.hibr`) instead writes the words on the backlog ticket when the named ticket does not wait, to wake the project manager; the ticket for #143 asked for this difference.
+    The message of one event is handled once, whichever copy the receiver filed first: `owner_go` keeps one file per handled event in `$SITE_JOBS/chat-go`, so a copy handled in a later pass or after a restart is skipped, and removes it only when its reply failed
+    and the message is put back.
+  - *A near miss is not a change:* on a ticket that waits for the owner's yes (`owner_step`), a plain `go` or `yes` as the whole comment is the yes (with more words after it, it is a change). A line that is clearly a yes but not in form
     (`worca 135 go`, `worca#135 yes`) is answered once on the ticket with "Did you mean `NAME#N go`?" and the ticket keeps waiting for the next word. Any other word of the owner
     still goes back to the engineer as a change.
 - **Bounds:** the request, the facts and the reply are cut to a fixed size; of the room, the name to 100 characters, the topic to 300, 20 people, and 30 messages of 300 characters each, so the room cannot push the tickets out of the facts.

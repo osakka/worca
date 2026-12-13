@@ -2097,8 +2097,49 @@ owner_says 467 "Yes"
 : > "$T/dispatch.log"
 dispatch
 check "143 a plain Yes after the near miss is the yes: not sent back as a change" 'has_label 467 agent:owner && ! has_label 467 agent:changes && contains "$T/dispatch.log" "the owner said yes, but there is no finished patch"' "$(< "$T/dispatch.log")"
+# a plain go, a "NAME#NUM yes" near miss, and a yes with more words: each on a ticket that waits for the owner (468, 469, 471)
+for v in 468 469 471; do
+	issue "$v" 'ask' agent:owner owner
+	printf '{"number":%s,"title":"case %s","body":"ask","state":"open","labels":[{"name":"agent:owner"},{"name":"needs:owner"}]}' "$v" "$v" > "$T/forge/issue-$v.json"
+	printf '[{"id":7%s,"body":"<!-- agent-owner-ask -->\\nask","user":{"login":"claude-worker"}}]' "$v" > "$T/forge/comments-$v.json"
+done
+owner_says 468 "go"
+owner_says 469 "sandbox#469 yes"
+owner_says 471 $'yes\nbut rename the flag first'
+: > "$T/dispatch.log"
+dispatch
+dispatch
+check "143 a plain go is the yes: not sent back as a change" 'has_label 468 agent:owner && ! has_label 468 agent:changes && contains "$T/dispatch.log" "sandbox #468: the owner said yes, but there is no finished patch"' "$(< "$T/dispatch.log")"
+check "143 sandbox#469 yes is a near miss: the ticket keeps waiting and the owner is asked what was meant" 'has_label 469 agent:owner && ! has_label 469 agent:changes && [[ $(comments 469) == *"Did you mean \`sandbox#469 go\`?"* ]]' "$(< "$T/dispatch.log")"
+check "143 a yes with more words is not the yes: it goes back to the engineer as a change" '! contains "$T/dispatch.log" "sandbox #471: the owner said yes" && ! has_label 471 agent:owner' "$(labels 471)"
+# a failed forge read puts the message back: the word is recorded once, in a later pass, and answered once
+issue 470 'waits four' agent:question owner
+: > "$T/forge/issue-broken-470"
+n470=$(ncomments 470)
+rec0=$(posts_by "@leif:chat.test" "Recorded: your go is the owner") cin0=$(cin)
+chat_says "$R7" @owner:chat.test '$k7' "Leif: sandbox#470 go"
+dispatch
+dispatch
+check "143 a failed forge read records nothing and puts the message back" '[[ $(ncomments 470) == $n470 && $(cin) == $((cin0 + 1)) && $(posts_by "@leif:chat.test" "Recorded: your go is the owner") == $rec0 ]]'
+rm -f "$T/forge/issue-broken-470"
+cin_due
+dispatch
+dispatch
+check "143 after the forge is back the put-back message is recorded once, and answered once" '[[ $(ncomments 470) == $((n470 + 1)) && $(cin) == $cin0 && $(posts_by "@leif:chat.test" "Recorded: your go is the owner") == $((rec0 + 1)) ]]' "$(lastbody 470)"
+# one event filed for two members (the receiver does that): one copy is recorded, the other is held back by the put-back wait and handled in a later pass
+issue 472 'waits five' agent:question owner
+rm -f "$T"/jobs/chat-in/*.json
+n472=$(ncomments 472)
+lrec=$(posts_by "@leif:chat.test" "Recorded: your go is the owner") mrec=$(posts_by "@mira:chat.test" "Recorded: your go is the owner")
+printf '{"room":"!r46d:chat.test","event":"$k8","member":"leif","message":"sandbox#472 go"}' > "$T/jobs/chat-in/1700000000000002.leif.json"
+printf '{"room":"!r46d:chat.test","event":"$k8","member":"mira","message":"sandbox#472 go","after":%s}' "$(( ${EPOCHREALTIME%.*} + 3600 ))" > "$T/jobs/chat-in/1700000000000003.mira.json"
+dispatch
+check "143 one event for two members: the first copy is recorded and answered once, the held-back copy waits" '[[ $(ncomments 472) == $((n472 + 1)) && $(cin) == 1 && $(posts_by "@leif:chat.test" "Recorded: your go is the owner") == $((lrec + 1)) ]]' "c=$(ncomments 472)/$((n472 + 1)) cin=$(cin)"
+cin_due
+dispatch
+check "143 the held-back copy handled in a later pass writes no second owner word and no second answer" '[[ $(ncomments 472) == $((n472 + 1)) && $(cin) == 0 && $(posts_by "@leif:chat.test" "Recorded: your go is the owner") == $((lrec + 1)) && $(posts_by "@mira:chat.test" "Recorded: your go is the owner") == $mrec ]]' "c=$(ncomments 472)/$((n472 + 1)) cin=$(cin) lp=$(posts_by "@leif:chat.test" "Recorded: your go is the owner")/$((lrec + 1)) mp=$(posts_by "@mira:chat.test" "Recorded: your go is the owner")/$mrec"
 copy "$T/table.keep46" "$T/table.json"; copy "$T/projects.keep46" "$T/projects.json"
-for v in 330 461 462 463 464 466 467; do done_with "$v"; done
+for v in 330 461 462 463 464 466 467 468 469 470 471 472; do done_with "$v"; done
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json "$T/jobs/pm-seen" "$T"/jobs/chat-in/*.json
 # hostile messages: nothing queued, nothing said
 p1=$(mira_posts)
