@@ -16,7 +16,7 @@ h1{margin:var(--space-2) 0 var(--space-1)}
 h2{font-size:1rem;margin:var(--space-4) 0 var(--space-2)}
 .age{color:var(--mute);font-size:var(--small);margin:0 0 var(--space-3)}
 .age.bad{color:var(--err)}
-.counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:var(--space-3)}
+.tally{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:var(--space-3)}
 .count{display:block;border:1px solid var(--line);border-radius:6px;padding:var(--space-3);text-decoration:none;color:var(--ink)}
 .count b{display:block;font-size:var(--big);line-height:1.1}
 .count span{color:var(--mute)}
