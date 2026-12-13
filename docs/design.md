@@ -502,7 +502,7 @@ call them (with `--once`, the same step runs before and after the pass). One loo
     "ask the owner, in one question, who is meant", and nothing is written. The member then says in one line what it passed on and to whom (the chat rules say so).
   - *The step* `pass_step` (`agents/dispatch`, in the chat loop after `talk`): finds the owner's direct room with that member (`direct_room_of`: the rooms the member is in, asked of chat as the member
     through the application service, `GET /joined_rooms`, each judged by `mx_direct`, the one rule for a direct room) and writes one `chat-in` file there, with `jb_chat_in`, the same
-    writer as the receiver's, with `passed_by` set. The text starts "PASSED ON BY NAME", then the owner's words, then the talk they refer to (marked as data). `talk` takes it as a job of
+    writer as the receiver's, with `passed_by` set. The text starts "PASSED ON BY NAME", then the talk they refer to (marked as data: every line starts with "| ", so no line of it can pass for the owner's words), then the owner's words last, after the line "THE OWNER'S WORDS TO NAME:". `talk` takes it as a job of
     its own (never batched with the owner's own messages), `queue_chat` puts `passed_by` in the job, and the receiving member answers the owner in its own direct chat, as for any message of the owner's.
     With no direct room the first member says so in the room it was asked in; when chat cannot be asked the file waits and is tried again.
   - *Only the owner starts it:* the tool exists only in a chat job, and only the owner's message starts one (see "Owner only"). The same words in a room, a ticket or a file start nothing.
