@@ -222,7 +222,7 @@ for ((i = 0; i < n; i++)); do
 	for v in "${k[@]}"; do isin "$v" name may tier title aliases || bad "role $r: unknown key $v"; done
 done
 
-# handbooks: a tool a role's handbook (roles/ROLE.md, or WORCA_ROLES) names between backticks is one it is told to use, so its may holds it (search and
+# handbooks: a tool a role's handbook (roles/ROLE.md, or WORCA_ROLES) names between backticks is one it is told to use; if its may does not hold it, that is a warning (search and
 # document_read are held by every member: org/table adds them; a tool named straight after "not use " or "never use " is a prohibition and is not counted). A draft handbook is not read by any job, so it is not checked.
 hb=${WORCA_ROLES:-$here/roles}
 for r in "${!ROLE[@]}"; do
@@ -239,7 +239,8 @@ for r in "${!ROLE[@]}"; do
 		[[ $pre != *"not use " && $pre != *"never use " ]] || continue
 		[[ -n ${TOOL[$v]-} && $v != search && $v != document_read && -z ${HELD["$r/$v"]-} && -z ${SEEN["$r/$v"]-} ]] || continue
 		SEEN["$r/$v"]=1
-		bad "role $r: its handbook ($hb/$r.md) tells it to use $v, which its may does not hold"
+		# the site decides what a role is granted: this is a warning, never a refusal (#201)
+		echo "warning: role $r: its handbook ($hb/$r.md) tells it to use $v, which is not granted to it (its may does not hold it)"
 	done
 done
 

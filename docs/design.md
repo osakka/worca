@@ -19,7 +19,7 @@ owner keeps control; inside it, staff act freely.
 Checked by `org/check` before anything is made from it (every rule, with a failing example, in org/tests/run; org/example.json is a
 complete small organisation). The example's roles carry the tools the handbooks name, so it passes with the repository's handbooks. No test here reads the site's live
 organisation file: it is checked only when a file lands (the landed commit's `org/check`, see "Releasing Worca"; site-tools runs it again when it fetches the file).
-A handbook (`roles/ROLE.md`) that puts a tool name between backticks tells its role to use it, so the role's `may` must hold the tool. A prohibition is written
+A handbook (`roles/ROLE.md`) that puts a tool name between backticks tells its role to use it. The site decides what a role is granted, so when the role's `may` does not hold the tool `org/check` prints a `warning:` line saying the tool is not granted to it, and still passes; a `may` that names a tool Worca's server does not offer is still refused. A prohibition is written
 "do not use `tool`" or "never use `tool`", in any letter case, with one space before the backtick: a tool named straight after those words is not counted. Any other way of saying it ("don't use", "do not ever use", two spaces) is refused.
 ```json
 { "owner": "owner",
