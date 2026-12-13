@@ -688,7 +688,7 @@ release() {
 	fi
 	# the start-up of the parts that run the site's settings (#129): the runner waits at its start until it gets its guides, which site-tools makes with org/guides from the
 	# organisation file when projects.json names no "organization" (the live file's guides are read from the forge, which a gate cannot check); the portal's --check reads
-	# its config (projects.json web_config, a path) and the files it names. A part whose check fails stops the release, as org/check does.
+	# its config (projects.json web_config, a path) and the files it names. A part whose check fails stops the release, as org/check does; so does a missing web_config (#138).
 	# When "organization" is set, the guides gate is skipped: only org/check ran above on the file.
 	if [[ -z ${JB_CFG["organization"]["repo"]-} ]]; then
 		mkdir -p "$LD.chk/no-notes"
@@ -698,8 +698,8 @@ release() {
 		fi
 	fi
 	webc=${JB_CFG[web_config]-}
-	[[ -n $webc ]] || echo "release: projects.json names no web_config, so the portal's --check is not run"
-	if [[ -n $webc ]] && ! chk=$("$LD.chk/web/serve" "$webc" --check 2>&1); then
+	if [[ -z $webc ]]; then rel_fail "$repo" "$num" "projects.json names no web_config, so the portal's --check cannot be run and the release is not published"; rm -rf "$LD.chk"; return 0; fi
+	if ! chk=$("$LD.chk/web/serve" "$webc" --check 2>&1); then
 		rel_fail "$repo" "$num" "the new web/serve --check refuses the site's portal config ($webc), so this release would crash the portal and is not published: $chk"
 		rm -rf "$LD.chk"; return 0
 	fi

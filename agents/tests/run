@@ -2839,6 +2839,11 @@ issue 617 '[[change]]' agent:ready owner
 rounds 1
 check "129 a release whose portal --check fails on the site config is not published: no recipe, no count, and the ticket says why" '[[ $(state 617) == closed && $(comments 617) == *"not published"* && $(comments 617) == *"stand-in web/serve: this config breaks the portal"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 617)"
 printf '{"organization":"x"}\n' > "$T/web-config.json"
+v=$(< "$T/projects.json") f=",\"web_config\":\"$T/web-config.json\""
+printf '%s\n' "${v/"$f"/}" > "$T/projects.json"
+issue 618 '[[change]]' agent:ready owner
+rounds 1
+check "138 a release without web_config in projects.json is refused: no recipe, no count, and the ticket says why" '[[ $(state 618) == closed && $(comments 618) == *"not published"* && $(comments 618) == *"names no web_config"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 618)"
 copy "$T/projects.rel0" "$T/projects.json"
 issue 614 '[[change]]' agent:ready owner
 rounds 1
