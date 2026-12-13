@@ -1415,6 +1415,7 @@ r='"per_project":1,"pm_idle_minutes":"",'
 f='"per_project":1,'
 w=$(< "$T/projects.json")
 printf '%s\n' "${w/"$f"/"$r"}" > "$T/projects.json"
+check "224 the test config now holds the empty pm_idle_minutes" 'contains "$T/projects.json" "\"pm_idle_minutes\":\"\","' "$(< "$T/projects.json")"
 dispatch
 runner work
 printf 'sandbox.idle 1\n' >> "$T/jobs/pm-seen"

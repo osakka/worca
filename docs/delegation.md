@@ -90,8 +90,10 @@ with what it has.
   (it skips tickets the order puts after the waiting one, and tickets on the same files),
   and if none is, it starts nothing and says why in its one-line reply on the backlog ticket.
   The tests prove the wake, not the choice.
-  A ticket that waits (`agent:question`, `agent:owner`, `agent:blocked`) does not count toward `per_project`. The project manager may answer a waiting `agent:question` ticket of its project with
-  `question_answer` and `number`, or say that an answer already on it is enough; the ticket goes on at once. The owner's reply works as before.
+  A ticket that waits (`agent:question`, `agent:owner`, `agent:blocked`) does not count toward `per_project`.
+  The project manager may answer a waiting `agent:question` ticket of its project with
+  `question_answer` and `number`, or say that an answer already on it is enough; the ticket goes on at once.
+  The owner's reply works as before.
 - **All five project managers and product managers switched on**, each team with its backlog ticket.
 - **Test step in the same batch**, so engineers and QA run the tests: without it most tickets still end stuck.
 

@@ -34,6 +34,7 @@ SITE_ROUTING=${SITE_ROUTING:-${0%/*}/routing.json}
 SITE_FORGE=${SITE_FORGE:-${JB_CFG["forge"]}}
 owner=${JB_CFG["trusted_label_setters"][0]}
 worker=${JB_CFG["worker"]}
+# Empty or missing pm_idle_minutes means the default (PM_IDLE_MINUTES), as in pm_idle_wake.
 # pm_idle_minutes (pm_idle_wake) is a whole number of minutes, 1 or more: anything else would read as 0 and wake the project manager on every pass
 if [[ -n ${JB_CFG["pm_idle_minutes"]-} ]]; then
 	case ${JB_CFG["pm_idle_minutes"]} in
