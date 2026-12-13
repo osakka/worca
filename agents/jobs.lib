@@ -45,7 +45,7 @@ jb_org_guides() {
 		gd=${gd%/}; [[ $gd == . ]] && gd="" || gd+=/
 		jb_api GET "/repos/$repo/raw/${gd}WOW.md?ref=$sha" || JB_RS=0
 		case $JB_RS in 200) printf '%s\n' "$JB_RB" > "$t/WOW.md" ;; 404) ;; *) rm -rf "$t"; return 2 ;; esac
-		dirs+=("${gd}roles:roles") gd=yes
+		dirs+=("${gd}roles:roles"); gd=yes
 	fi
 	for dir in "${dirs[@]}"; do
 		to=${dir##*:} dir=${dir%:*}
