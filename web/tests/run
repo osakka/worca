@@ -113,6 +113,9 @@ check "132 asked again, the queue page is the same reader giving the same data" 
 get /static/refresh.js
 check "132 the shared script is public and takes its interval from the page" '[[ $s == 200 && $b == *"data-refresh"* ]]' "$s"
 check "132 the script says when the portal cannot be reached and keeps the last good view" '[[ $b == *"Cannot reach the portal"* && $b == *"Last updated"* && $b == *"r.ok"* ]]' "$b"
+check "152 the script keeps and restores the board scroll and the focus when it redraws a region" '[[ $b == *"scrollLeft"* && $b == *"activeElement"* && $b == *".focus("* ]]' "$b"
+check "152 the script waits longer after repeated failures and starts again after a good ask" '[[ $b == *"fails++"* && $b == *"fails = 0"* && $b == *"setTimeout(tick, wait())"* ]]' "$b"
+check "152 the config comment says refresh 0 turns off all auto-refresh" '[[ $(< "$here/core.lib") == *"0 turns off all auto-refresh"* ]]'
 get /queue
 check "3 the queue page escapes the forge's title (no markup from a ticket reaches the page)" '[[ $s == 200 && $b != *"<script>alert"* && $b == *"&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot;"* ]]' "$s"
 check "3 the ticket links to the forge, built from the configured forge and the table's repo, never from ticket text" '[[ $b == *'"'"'href="http://127.0.0.1:'"'"'$((port + 1))'"'"'/acme/shell/issues/4"'"'"'* ]]'
