@@ -68,6 +68,10 @@ check "231 --check-shape accepts it too" '[[ $rc == 0 && $out == *shape* ]]' "$r
 printf '{"organization":"%s","forge":{"url":"http://127.0.0.1:%s","token_file":"%s"},"listen":"127.0.0.1:%s"}\n' "$T/org.json" $((port + 1)) "$T/read.token" $((port + 7)) > "$T/conf-notable.json"
 out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-notable.json" --check-shape 2>&1); rc=$?
 check "239 --check-shape says that organization needs table too" '[[ $rc == 1 && $out == *"organization is set, so table is needed too"* ]]' "$rc $out"
+out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-notable.json" --check 2>&1); rc=$?
+check "240 --check says that organization needs table too" '[[ $rc == 1 && $out == *"organization is set, so table is needed too"* ]]' "$rc $out"
+out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-notable.json" 2>&1); rc=$?
+check "240 the start says that organization needs table too" '[[ $rc == 1 && $out == *"organization is set, so table is needed too"* ]]' "$rc $out"
 printf '{"forge":{"url":"http://127.0.0.1:%s","token_file":"%s"},"listen":"127.0.0.1:%s"}\n' $((port + 1)) "$T/read.token" $((port + 7)) > "$T/conf-none.json"
 out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-none.json" --check 2>&1); rc=$?
 check "221 --check refuses a config with neither site_tools nor organization, and names the setting" '[[ $rc == 1 && $out == *"site_tools.url is not set"* ]]' "$rc $out"

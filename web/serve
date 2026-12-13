@@ -26,6 +26,10 @@ for d in ~/.config/hibr/lib "$HIBR_SYSDIR/lib" "${XDG_DATA_HOME:-$HOME/.local/sh
 # warns; the next release requires site_tools. With neither, the start is refused.
 declare -g from_files=0
 [[ -z ${WC[site_tools][url]-} && -n ${WC[organization]-} ]] && from_files=1
+# organization and table go together; one check for --check-shape, --check and the start
+if (( from_files )) && [[ -z ${WC[table]-} ]]; then
+	die "organization is set, so table is needed too: without site_tools the organisation is read from the two files organization and table"
+fi
 # --check-shape: the shape of the config only (JSON, the settings and their values, paths absolute). No file is read, so no secret is needed: the release
 # gate runs it where the secrets are not. Whether the files can be read is the start-up check below, which the platform rolls back on (ADR-0323).
 shape() { [[ $2 == /* ]] || die "$1 must be an absolute path (${2:-unset})"; }
@@ -35,7 +39,6 @@ declare -g refresh=${WC[refresh]-30}
 if [[ ${2-} == --check-shape ]]; then
 	shape forge.token_file "${WC[forge][token_file]-}"
 	if (( from_files )); then
-		[[ -n ${WC[table]-} ]] || die "organization is set, so table is needed too: without site_tools the organisation is read from the two files organization and table"
 		shape organization "${WC[organization]-}"; shape table "${WC[table]-}"
 	else
 		[[ ${WC[site_tools][url]-} == http://* || ${WC[site_tools][url]-} == https://* ]] || die "site_tools.url must start with http:// or https:// (${WC[site_tools][url]:-unset}): the organisation comes from site-tools (org_get), not from a file"

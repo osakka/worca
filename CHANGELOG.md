@@ -4,10 +4,11 @@ Newest first. One entry per meaningful change, with the ticket.
 
 ## 2026-12-13
 
+- #240: follow-up to #239 (items 1 and 3). `web/serve` says `organization is set, so table is needed too ...` also on `--check` and at start-up, from one check before the `--check-shape` branch (it was only in that branch). `docs/design.md` and this file no longer call step two "the release after 0.2.127", since 0.2.128 and 0.2.129 exist; the version is not decided. Item 2 (web case 2 fails on main) waits for #233. Tests: web case 240.
 - #239: follow-up to #231 (items 2 and 3). `docs/design.md` and this file name release 0.2.127 instead of "the release after 0.2.127" for step one. `web/serve` with `organization` and no `table` now says that the two settings are needed together (`organization is set, so table is needed too ...`), not only "table must be an absolute path (unset)". Tests: web case 239.
 - #231: fix for #221, which crash-looped the portal (the image had no `lib/mcpc`, and the site had no `site_tools` yet). Ships in 0.2.127.
   - The worca package recipe declares `package "mcp"` under runtime requires, so `lib/mcpc` is in the image.
-  - Step one of two: `web/serve` without `site_tools` but with `organization` and `table` works from those files and prints `warning: site_tools is not set ...`; with neither it still refuses and names `site_tools.url`. The requirement comes in the release after 0.2.127.
+  - Step one of two: `web/serve` without `site_tools` but with `organization` and `table` works from those files and prints `warning: site_tools is not set ...`; with neither it still refuses and names `site_tools.url`. The requirement comes in a later release than 0.2.127 (its version is not decided).
   - Tests: web case 231.
 - #234: follow-up to #229: an empty `pm_idle_minutes` in projects.json now means the default (30); before, the empty string was an arithmetic error and the project manager was never woken. The comment in `agents/dispatch` and the paragraph in `docs/delegation.md` are wrapped one sentence per line. Tests: dispatcher case 224.
 - #223: `org/tests/run` holds the Documentation Map in `CLAUDE.md` and the documents (every `.md` file and every `README`) to each other both ways: a document with no row fails, and a row that names a missing file, directory or pattern match fails. Tests: org cases "Documentation Map".
