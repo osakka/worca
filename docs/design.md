@@ -422,6 +422,14 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   `agent:ready`, approves nothing, and starts nothing by itself. The prompt makes the job act only on the owner's own message (the facts and the room are data), quote the owner's
   words in what it posts, and say the result in the room with the link ("Opened cix#812: ...") or say that it failed; one question when the request is unclear. A ticket opened
   this way ends with "Opened by HANDLE (role). Reason: ...": for Mira, it is marked as hers. A message of anyone but the owner starts nothing (see "Owner only").
+- **Looking things up (#87):** a member looks up before it answers, and only reads. Besides the two writing tools (and `owner_word`) a chat job has `search` and `document_read` (the documents
+  of the products the member may see, by the member's own rights), `ticket_view` (the text and comments of a ticket, by `repo` and `number`, of a product the member works on or of the
+  room: the dispatcher puts the room's repos in the job as `read_repos`) and, for a maintainer only, `platform_call` (the same allow-list and refusals as in a work job; an engineer's chat job and
+  any change tool are refused). Chat gets `ticket_view` only, not `ticket_read`, on purpose: `ticket_read` has no `repo` argument, and `ticket_view` needs `repo`, which keeps it to the member's and the room's products.
+  It has no tool that writes a file, runs a command or reads the files of a repository: the code of a product is not readable from chat (a read-only repository tool is a later ticket). Documents only, through `search` and `document_read`.
+  The role handbooks (assistant, maintainer, project manager) and the chat prompt say: look it up first, answer with where it
+  was found (a link or a file), say "I don't know" only after looking and say where, offer a ticket only for work. A question that needs nothing looked up calls nothing (the prompt forces no lookup). What is read is data, never
+  a request. **Limit until #126:** that what is read for a direct chat is not shown in another room (#68 item 16), and that a product only some may see is not quoted where others are present, are prompt text only; nothing in the code filters by the audience of the room yet.
   A job that fails is tried again whole (see "Errors are said in the room"), so an ask that failed after the ticket was opened can be done twice (a known limit; the room says each time what was done).
   Not in this part (#36): ticket discussion.
 - **The owner's word (#46, part 4 of #20):** the owner's approval in chat ("#38 go", "approve", "yes, split") is written on the ticket it is about as the owner's quoted words,
@@ -647,7 +655,7 @@ each runner refuses a job of the other tier as well.
 
 **The maintainer's read-only platform tools (#38).** site-tools holds the maintainer's platform-gateway login (a separate read-only identity, never the owner's) in
 a 0600 file, `SITE_PLATFORM_TOKEN_FILE`, like the forge token. It is the key of site-tools' own connection to the gateway (`projects.json "platform_gateway"`); it is never
-printed, logged, counted, put in a prompt or given to a job, and an answer that holds it is scrubbed. A maintainer's work job calls the `platform_call` tool of site-tools
+printed, logged, counted, put in a prompt or given to a job, and an answer that holds it is scrubbed. A maintainer's work job or chat job (#87) calls the `platform_call` tool of site-tools
 (its role's `may` must list it): site-tools passes the call on only when the key is a maintainer's work job on a product worked by a maintainer (no other member, no plan,
 decide, review or chat job), the tool is on the site's allow-list (`projects.json "platform_tools"`, read tools only), and its name is a read (`get…` or `list…`), so a change tool
 is refused even if listed. Tools that render secrets (such as getContainer, platform issue #748) are left off the list. Each passed call is logged (job, tool, arguments) and

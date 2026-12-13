@@ -1013,6 +1013,17 @@ call19 backlog_list '{}'
 check "33 backlog_list: the open tickets, the backlog marked" '[[ $MCPC_ISERR == false && $t == *"#332: case 332"*"opened by: owner"* && $t == *"(the backlog ticket)"* ]]' "$t"
 call19 ticket_view '{"number":332}'
 check "33 ticket_view reads another ticket of the project" '[[ $MCPC_ISERR == false && $t == "Ticket #332:"* ]]' "$t"
+# a chat job (#87) reads the text of a ticket of its member's product or of its room, and of no other repository
+printf '{"kind":"chat","project":"chat","repo":"","number":3,"member":"ada","read_repos":"x/room"}\n' > "$T/jobs/taken/1700000000.chat.3@1.json"
+mkey "ada~1700000000.chat.3"
+call19 ticket_view '{"number":332,"repo":"o/r"}'
+check "87 a chat job reads a ticket of its member's product: the text, not only the title" '[[ $MCPC_ISERR == false && $t == "Ticket #332:"* && $t == *"State:"* ]]' "$t"
+call19 ticket_view '{"number":332,"repo":"x/other"}'
+check "87 a chat job cannot read a ticket of a repository that is neither its member's nor its room's" '[[ $MCPC_ISERR == true && $t == *"not a product of this member"* ]]' "$t"
+call19 ticket_view '{"number":332}'
+check "87 a chat job names the repository of the ticket" '[[ $MCPC_ISERR == true && $t == *"name the ticket"* ]]' "$t"
+rm -f "$T/jobs/taken/1700000000.chat.3@1.json"
+mkey "lena~1700000000.sandbox.330"
 call19 ticket_ready '{"number":332,"engineer":"greta","note":"done when x"}'
 check "33 ticket_ready refuses someone who is not an engineer of the repo" '[[ $MCPC_ISERR == true && $t == *"not an engineer"* ]] && ! has_label 332 agent:ready' "$t"
 call19 ticket_ready '{"number":330,"engineer":"ada","note":"x"}'
@@ -1771,7 +1782,8 @@ mv "$(qfile 380)" "$T/aside-380.json"
 done_with 380
 : > "$T/calls.log"; : > "$T/prompts.log"
 runner work
-check "38 the chat job runs with the ticket tools and its member key, on the owner's words and the facts" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__search mcp__site-tools__document_read | "*"\"site-tools\""*"\"Authorization\":\"Bearer "* &&$(< "$T/prompts.log") == *"what is in the queue?"* && $(< "$T/prompts.log") == *"BEGIN WHAT WORCA SEES"* ]]' "$(< "$T/calls.log")"
+check "38 the chat job runs with the ticket tools and its member key, on the owner's words and the facts" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__search mcp__site-tools__document_read | "*"\"site-tools\""*"\"Authorization\":\"Bearer "* && $(< "$T/calls.log") != *platform_call* && $(< "$T/calls.log") != *" Read"* && $(< "$T/calls.log") != *" Write"* && $(< "$T/calls.log") != *" Bash"* &&$(< "$T/prompts.log") == *"what is in the queue?"* && $(< "$T/prompts.log") == *"BEGIN WHAT WORCA SEES"* ]]' "$(< "$T/calls.log")"
+check "87 the job names the repos of the room for the tickets it may read" '[[ ${I["read_repos"]-} == "o/r" ]]' "${I["read_repos"]-}"
 dispatch
 check "38 the answer is in the room, in the thread of the owner's message, and it is right" 'contains "$T/mx/by-room" "\"body\":\"Message: what is in the queue?. In the queue: " && contains "$T/mx/by-room" "waiting: work job on sandbox#380 for ada" && contains "$T/mx/by-room" "\"event_id\":\"\$m1\"" && [[ $(cjobs) == 0 ]] && ! nonempty "$T/jobs/replies"' "$(< "$T/mx/by-room")"
 check "38 mira answered from her own chat account, not the dispatcher's" '[[ $(posts_by "@mira:chat.test" "Message: what is in the queue?") == 1 && $(posts_by "@claude-worker:chat.test" "Message:") == 0 ]]'
@@ -1930,8 +1942,10 @@ check "45 the owner asking leif makes one chat job for leif with the owner's wor
 : > "$T/calls.log"; : > "$T/prompts.log"
 runner work
 dispatch
-check "45 the job had the ticket tools and a key, and its prompt says: quote the owner, no label, say the result with the link, or say it failed" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__search mcp__site-tools__document_read | "*"\"Authorization\":\"Bearer "* && $(< "$T/system.log") == *"WHEN THE OWNER ASKS YOU TO DO SOMETHING ON THE TICKETS"*"Quote the owner"*"Never set a label"*"with the link the tool gave"*"say plainly that it failed"* && $(< "$T/prompts.log") == *"propose as a comment in #7"* ]]' "$(< "$T/calls.log")"
+check "45 the job had the ticket tools and a key, and its prompt says: quote the owner, no label, say the result with the link, or say it failed" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__search mcp__site-tools__document_read | "*"\"Authorization\":\"Bearer "* && $(< "$T/system.log") == *"WHEN THE OWNER ASKS YOU TO DO SOMETHING ON THE TICKETS"*"Quote the owner"*"Never set a label"*"with the link the tool gave"*"say plainly that it failed"* && $(< "$T/prompts.log") == *"propose as a comment in #7"* ]]' "$(< "$T/calls.log")"
 ks=""; for f in "$T"/tokens/member.leif~*; do [[ -e $f ]] && ks=$f; done
+sy=$(< "$T/system.log") lk=${sy#*"LOOK IT UP FIRST"}
+check "45 a question that needs no lookup forces none: the prompt says answer at once and call nothing, the look-up rule is one paragraph, and the job is only given tools" '[[ $sy == *"LOOK IT UP FIRST"* && $sy == *"When the answer needs nothing looked up, answer at once and call nothing"* && $lk != *"LOOK IT UP FIRST"* && $(< "$T/calls.log") != *"tool_choice"* && $(< "$T/calls.log") != *"required"* ]]' "$sy"
 check "45 it ran once: one answer from leif in the room, no job left, no key left" '[[ $(posts_by "@leif:chat.test" "Message: propose as a comment in #7") == 1 && $(cjobs) == 0 && -z $ks ]]' "$ks"
 n0=$(ncomments 380)
 mkey "leif~1700000000.chat.1"
@@ -2650,11 +2664,25 @@ check "56 a maintainer whose role does not list the tool is refused" '[[ $MCPC_I
 v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"max":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","platform_call"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 pc56 "max~1700000000.sandbox.57" '{"tool":"listDeployments"}'
-check "56 a maintainer key of a plan job is refused: work jobs only" '[[ $MCPC_ISERR == true && $t == *"work job only"* && $(gw56) == 2 ]]' "$t"
+check "56 a maintainer key of a plan job is refused: work and chat jobs only" '[[ $MCPC_ISERR == true && $t == *"work or chat job only"* && $(gw56) == 2 ]]' "$t"
 pc56 "max~1700000000.chat.9" '{"tool":"listDeployments"}'
-check "56 a maintainer key of a chat job is refused" '[[ $MCPC_ISERR == true && $t == *"work job only"* && $(gw56) == 2 ]]' "$t"
+check "56 a maintainer key for a chat job that is not held is refused" '[[ $MCPC_ISERR == true && $t == *"work or chat job only"* && $(gw56) == 2 ]]' "$t"
 pc56 "max~1700000000.sandbox.58" '{"tool":"listDeployments"}'
-check "56 a key for a job that is not held is refused" '[[ $MCPC_ISERR == true && $t == *"work job only"* && $(gw56) == 2 ]]' "$t"
+check "56 a key for a job that is not held is refused" '[[ $MCPC_ISERR == true && $t == *"work or chat job only"* && $(gw56) == 2 ]]' "$t"
+# a chat job (#87): a maintainer reads, with the same list and refusals; an engineer is refused; a change tool is refused for both
+printf '{"kind":"chat","project":"chat","repo":"","number":9,"member":"max"}\n' > "$T/jobs/taken/1700000000.chat.9@1.json"
+printf '{"kind":"chat","project":"chat","repo":"","number":10,"member":"ada"}\n' > "$T/jobs/taken/1700000000.chat.10@1.json"
+pc56 "max~1700000000.chat.9" '{"tool":"listDeployments"}'
+check "87 a maintainer chat job calls an allowed read tool and gets the gateway answer" '[[ $MCPC_ISERR == false && $t == "deployments: web, chat" && $(gw56) == 3 ]]' "$t"
+pc56 "max~1700000000.chat.9" '{"tool":"deleteDeployment","arguments":"{\"name\":\"web\"}"}'
+check "87 a change tool is refused for a maintainer chat job" '[[ $MCPC_ISERR == true && $t == *"changes something"* && $(gw56) == 3 ]]' "$t"
+pc56 "max~1700000000.chat.9" '{"tool":"getContainer"}'
+check "87 a tool off the list is refused for a maintainer chat job" '[[ $MCPC_ISERR == true && $t == *"not on the site"* && $(gw56) == 3 ]]' "$t"
+pc56 "ada~1700000000.chat.10" '{"tool":"listDeployments"}'
+check "87 an engineer chat job is refused the platform tool" '[[ $MCPC_ISERR == true && $t == *"may not use platform_call"* && $(gw56) == 3 ]]' "$t"
+pc56 "ada~1700000000.chat.10" '{"tool":"deleteDeployment"}'
+check "87 a change tool is refused for an engineer chat job" '[[ $MCPC_ISERR == true && $(gw56) == 3 ]]' "$t"
+rm -f "$T/jobs/taken/1700000000.chat.9@1.json" "$T/jobs/taken/1700000000.chat.10@1.json"
 pc56 "max~1700000000.sandbox.56" '{"tool":"getSystemLogs","arguments":"{\"leak\":\"leak\"}"}'
 check "56 a gateway answer that holds the login is scrubbed" '[[ $MCPC_ISERR == false && $t == "log: the login is [login]" ]]' "$t"
 rl=""

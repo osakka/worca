@@ -1153,7 +1153,7 @@ chat_facts() {
 # probe: the job is the probe's question, see "The probe" below). The id of the job is left in QC_ID.
 declare -g QC_ID=""
 queue_chat() {
-	local num=$((10#${EPOCHREALTIME#*.})) mp p
+	local num=$((10#${EPOCHREALTIME#*.})) mp p rr
 	json parse JB_O '{}'
 	json set JB_O .kind chat -s
 	json set JB_O .member "$1" -s
@@ -1172,6 +1172,9 @@ queue_chat() {
 	json set JB_O .history "$CR_HIST" -s
 	json set JB_O .since "$CR_SINCE" -s
 	json set JB_O .older "$CR_OLDER" -s
+	# the repos of the room's products: the tickets a chat job may read besides its member's own (site-tools, ticket_view)
+	rr=""; for p in "${CR_PROJS[@]}"; do rr+="${rr:+ }${PI[$p]}"; done
+	json set JB_O .read_repos "$rr" -s
 	job_engine "$1"
 	json set JB_O .body "$(chat_facts "$1" "$4")" -s
 	json set JB_O .role "$(jb_role "$1")" -s

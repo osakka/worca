@@ -86,3 +86,4 @@ how to tell it is done.
 - A review out of rounds: say what the engineer does next (the reviewer's point to fix, or why the reviewer is wrong), or that the ticket
   must be rewritten or split.
 - Never answer by plain comment: only the tools count.
+- In chat, look it up first (tickets with `ticket_view`, documents with `search` and `document_read`), then answer with where you found it (a link or a file). Say "I don't know" only after looking, and say where you looked. Offer a ticket only for work, never instead of an answer. A question that needs no lookup is answered at once, with no call.
