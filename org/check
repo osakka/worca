@@ -235,6 +235,7 @@ for r in "${!ROLE[@]}"; do
 		v=${t%%'`'*}
 		t=${t#*'`'}
 		# a tool named right after "not use " or "never use " is a prohibition, not an instruction
+		pre=${pre,,}
 		[[ $pre != *"not use " && $pre != *"never use " ]] || continue
 		[[ -n ${TOOL[$v]-} && $v != search && $v != document_read && -z ${HELD["$r/$v"]-} && -z ${SEEN["$r/$v"]-} ]] || continue
 		SEEN["$r/$v"]=1

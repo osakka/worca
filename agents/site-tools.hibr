@@ -27,7 +27,7 @@ declare -gA ST_JOB
 # ---- member: only its own job's ticket. The key's name is HANDLE~JOBID and JOBID is EPOCH.PROJECT.NUMBER: all come from the key, never from the agent ----
 declare -g ST_REPO ST_NUM ST_WHO ST_PROJ ST_BL
 # st_may TOOL: the caller (ST_WHO) may call TOOL, by its role. A refusal is counted by member and tool (worca_tool_refused) and is one alert in #it (a file of the
-# organisation alerts the dispatcher posts), said again only after an hour for the same member and tool, and never more than 50 refusal alerts waiting; ST_ERR says it to the agent.
+# organisation alerts the dispatcher posts), said again only after an hour for the same member and tool, and never more than 50 refusal alerts waiting (the hour is stamped even when that cap is hit); ST_ERR says it to the agent.
 st_may() {
 	local d=$SITE_JOBS/org/refused last=0
 	jb_may "$ST_WHO" "$1" && return 0
@@ -36,12 +36,13 @@ st_may() {
 	mkdir -p "$d" "$SITE_JOBS/org/alerts"
 	[[ ! -r $d/$ST_WHO.$1 ]] || read -r last < "$d/$ST_WHO.$1" || true
 	[[ $last =~ ^[0-9]+$ ]] || last=0
-	# the dispatcher posts and removes these files; with chat off or the dispatcher down they would pile up, so at 50 waiting no more are made (the metric still counts every refusal)
-	local -a waiting=("$SITE_JOBS"/org/alerts/refused.*)
-	[[ -e ${waiting[0]} ]] || waiting=()
-	if (( EPOCHSECONDS - last >= 3600 && ${#waiting[@]} < 50 )); then
+	if (( EPOCHSECONDS - last >= 3600 )); then
+		# the dispatcher posts and removes these files; with chat off or the dispatcher down they would pile up, so at 50 waiting no more are made (the metric still counts every refusal).
+		# The hour is stamped either way, so the alerts directory is read once an hour per member and tool; so after the cap clears, an alert for that member and tool waits for the hour to pass.
+		local -a waiting=("$SITE_JOBS"/org/alerts/refused.*)
+		[[ -e ${waiting[0]} ]] || waiting=()
 		printf '%s\n' "$EPOCHSECONDS" > "$d/$ST_WHO.$1"
-		printf 'IT alert: %s was refused the tool %s: its role may not use it. Its handbook or the organisation file is wrong.\n' "$ST_WHO" "$1" > "$SITE_JOBS/org/alerts/refused.$ST_WHO.$1.$EPOCHSECONDS"
+		(( ${#waiting[@]} >= 50 )) || printf 'IT alert: %s was refused the tool %s: its role may not use it. Its handbook or the organisation file is wrong.\n' "$ST_WHO" "$1" > "$SITE_JOBS/org/alerts/refused.$ST_WHO.$1.$EPOCHSECONDS"
 	fi
 	return 1
 }

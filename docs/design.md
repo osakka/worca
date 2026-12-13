@@ -20,7 +20,7 @@ Checked by `org/check` before anything is made from it (every rule, with a faili
 complete small organisation). The example's roles carry the tools the handbooks name, so it passes with the repository's handbooks. No test here reads the site's live
 organisation file: it is checked only when a file lands (the landed commit's `org/check`, see "Releasing Worca"; site-tools runs it again when it fetches the file).
 A handbook (`roles/ROLE.md`) that puts a tool name between backticks tells its role to use it, so the role's `may` must hold the tool. A prohibition is written
-"do not use `tool`" or "never use `tool`": a tool named straight after those words is not counted. Any other way of saying it is refused.
+"do not use `tool`" or "never use `tool`", in any letter case, with one space before the backtick: a tool named straight after those words is not counted. Any other way of saying it ("don't use", "do not ever use", two spaces) is refused.
 ```json
 { "owner": "owner",
   "products": [ { "name": "shell", "repos": ["org/shell", "org/shell-apps"], "room": "#shell", "deploys": false } ],

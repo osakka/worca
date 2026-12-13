@@ -89,6 +89,9 @@ printf '%s\n' 'Do not use `ticket_open`, and never use `ticket_open` either.' > 
 printf '%s\n' "$ex" > "$T/ex79.json"
 out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex79.json" 2>&1); rc=$?
 if [[ $rc == 0 ]]; then ok "184 a handbook that says not to use a tool is not refused for naming it"; else bad "184 handbook prohibition" "rc=$rc $out"; fi
+printf '%s\n' 'Never use `ticket_open`. NOT USE `ticket_open`.' > "$T/roles79/engineer.md"
+out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex79.json" 2>&1); rc=$?
+if [[ $rc == 0 ]]; then ok "192 a prohibition counts in any letter case"; else bad "192 handbook prohibition in capitals" "rc=$rc $out"; fi
 printf '%s\n' 'Do not use `search`, then use `ticket_open`.' > "$T/roles79/engineer.md"
 out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex79.json" 2>&1); rc=$?
 if [[ $rc != 0 && $out == *"tells it to use ticket_open"* ]]; then ok "184 a tool named after a prohibition does not excuse a later instruction"; else bad "184 handbook instruction after prohibition" "rc=$rc $out"; fi

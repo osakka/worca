@@ -709,9 +709,17 @@ rm -rf "$T/jobs/org/alerts" "$T/jobs/org/refused"
 # #184: with 50 refusal alerts waiting (chat off, dispatcher down) a new refusal is counted but makes no 51st file
 mkdir -p "$T/jobs/org/alerts"
 for ((i = 0; i < 50; i++)); do printf 'IT alert: waiting\n' > "$T/jobs/org/alerts/refused.zed.t$i.1"; done
+# refused_n: how many refusals of eve and ticket_comment the metrics log holds (one line each)
+refused_n() { local l n=0; while IFS= read -r l; do [[ $l == 'worca_tool_refused{member="eve",tool="ticket_comment"}'* ]] && n=$((n + 1)); done < "$T/jobs/metrics.log"; echo "$n"; }
+n184=$(refused_n)
 call19 ticket_comment '{"text":"capped"}'
 al184=("$T"/jobs/org/alerts/refused.*)
-check "184 refusal alerts waiting for the dispatcher stop at 50, and the refusal is still counted" '[[ $MCPC_ISERR == true && ${#al184[@]} == 50 && $(alert_n eve ticket_comment) == 0 ]] && contains "$T/jobs/metrics.log" "worca_tool_refused{member=\"eve\",tool=\"ticket_comment\"} 3"' "${#al184[@]}"
+check "184 refusal alerts waiting for the dispatcher stop at 50, and the refusal is still counted" '[[ $MCPC_ISERR == true && ${#al184[@]} == 50 && $(alert_n eve ticket_comment) == 0 && $(refused_n) == $((n184 + 1)) ]]' "${#al184[@]}"
+# the hour is stamped even when the cap is hit: the stamp holds a number, and once the alerts are gone the next refusal within the hour still makes none
+st184=""; [[ -r $T/jobs/org/refused/eve.ticket_comment ]] && st184=$(< "$T/jobs/org/refused/eve.ticket_comment")
+rm -rf "$T/jobs/org/alerts"; mkdir -p "$T/jobs/org/alerts"
+call19 ticket_comment '{"text":"capped again"}'
+check "184 the hour is stamped when the cap is hit, so a refusal within the hour reads and makes no alert" '[[ $st184 =~ ^[0-9]+$ && $MCPC_ISERR == true && $(alert_n eve ticket_comment) == 0 ]]' "$st184"
 rm -rf "$T/jobs/org/alerts" "$T/jobs/org/refused"
 # the organisation changes while the server runs: eve's role now may comment; the next call sees it, with no restart
 copy "$T/table.json" "$T/table.keep"
