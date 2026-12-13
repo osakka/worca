@@ -4101,6 +4101,11 @@ c5=5555555555555555555555555555555555555555
 printf '%s\n' "$c5" > "$T/forge/site-commit"
 out90=$(live90); live90 > /dev/null
 check "90 9 a draft handbook is refused like a file that fails org/check: the last good commit stays, with the reason left for #it" '[[ $(< "$T/jobs/org/version") == "$c2" && -s "$T/jobs/org/alerts/$c5" ]] && contains "$T/jobs/org/alerts/$c5" "qa.md is missing or a draft" && contains "$T/jobs/org/guides.json" "WOW-MARK"' "$out90"
+# #190: the refused commit is recorded in watched: the next refreshes skip it (no branch or file request) and the alert stays one
+site_reqs() { local l c=0; while IFS= read -r l; do [[ $l == *"/repos/o/site/"* && ( $1 == all || $l != *"/commits?"* ) ]] && c=$((c + 1)); done < "$T/forge/requests.log"; echo "$c"; }
+printf '' > "$T/forge/requests.log"
+live90 > /dev/null
+check "190 1 a refused commit is not fetched or checked again: only the last commits are asked, and the alert and the last good commit stay" '[[ $(site_reqs files) == 0 && $(site_reqs all) -gt 0 && $(< "$T/jobs/org/version") == "$c2" && -s "$T/jobs/org/alerts/$c5" ]]' "$(< "$T/forge/requests.log")"
 printf '%s\n' "$qa90" > "$T/forge/site-tree/roles/qa.md"
 printf '%s\n' "$c2" > "$T/forge/site-commit"
 # #129: without organization.guides the handbooks and the WOW are the package's own (as before #80), and the notes come from organization.notes
@@ -4117,7 +4122,6 @@ printf '%s\n' "$c2" > "$T/forge/site-commit"
 live90 > /dev/null
 # #188: only a commit of a watched file refreshes; a session start never asks the forge; a refresh killed halfway leaves the last good record in use
 c9=9999999999999999999999999999999999999999
-site_reqs() { local l c=0; while IFS= read -r l; do [[ $l == *"/repos/o/site/"* && ( $1 == all || $l != *"/commits?"* ) ]] && c=$((c + 1)); done < "$T/forge/requests.log"; echo "$c"; }
 printf '%s\n' "$c2" > "$T/forge/site-last"; printf '%s\n' "$c9" > "$T/forge/site-commit"
 printf '' > "$T/forge/requests.log"
 live90 > /dev/null
@@ -4136,6 +4140,28 @@ out188=$(read188)
 check "188 3 with a refresh killed halfway the last good record is in use" '[[ $out188 == "Ada Lindqvist" && $(< "$T/jobs/org/version") == "$c2" ]]' "$out188"
 live90 > /dev/null
 check "188 3 the next refresh starts clean and makes the new record whole" '[[ $(< "$T/jobs/org/version") == "$c9" && ! -e "$T/jobs/org/work" ]] && contains "$T/jobs/org/guides.json" "WOW-MARK" && [[ $(read188) == "Ada Lindqvist" ]]'
+printf '%s\n' "$c2" > "$T/forge/site-commit"
+live90 > /dev/null
+# #190: a refresh killed between two mv calls (the 3rd mv never runs: guides and file are new, version and watched are still the last good ones)
+printf '%s\n' 'declare -gA JB_CFG' '. "$JOBSLIB"' 'n=0' 'mv() { n=$((n + 1)); if (( n == 3 )); then exit 9; fi; command mv "$@"; }' 'jb_org_refresh' > "$T/kill190.hibr"
+kill190() { JOBSLIB=$here/jobs.lib SITE_TABLE=$T/table90.json SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_FORGE=$forge JB_TOKEN=worker-token PATH=$T/bin "$HIBR" "$T/kill190.hibr" 2>> "$T/live90.err"; }
+w190=$(< "$T/jobs/org/watched")
+printf '%s\n' "$c9" > "$T/forge/site-commit"; rm -f "$T/forge/site-last"
+kill190 || true
+out190=$(read188)
+check "190 2 with a refresh killed between two moves the last good commit and key are still in use" '[[ $(< "$T/jobs/org/version") == "$c2" && $(< "$T/jobs/org/watched") == "$w190" && $out190 == "Ada Lindqvist" ]]' "$out190 $(< "$T/jobs/org/version")"
+live90 > /dev/null
+check "190 2 the next refresh completes the move: the new commit, a new key and no work folder" '[[ $(< "$T/jobs/org/version") == "$c9" && $(< "$T/jobs/org/watched") != "$w190" && ! -e "$T/jobs/org/work" ]] && contains "$T/jobs/org/guides.json" "WOW-MARK"'
+printf '%s\n' "$c2" > "$T/forge/site-commit"
+live90 > /dev/null
+# #190: a notes folder name that would break the query (space, ampersand) is never sent to the forge
+copy "$T/projects.json" "$T/projects.g190"
+v=$(< "$T/projects.json"); f='"every":0,"guides":"."'; r='"every":0,"guides":".","notes":"a b&c"'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+printf '%s\n' "$c9" > "$T/forge/site-commit"; rm -f "$T/forge/site-last"; printf '' > "$T/forge/requests.log"
+live90 > /dev/null
+check "190 4 a notes folder name with a space or an ampersand is not asked for: the forge is not called and the commit stays" '[[ $(site_reqs all) == 0 && $(< "$T/jobs/org/version") == "$c2" ]]' "$(< "$T/forge/requests.log")"
+copy "$T/projects.g190" "$T/projects.json"
 printf '%s\n' "$c2" > "$T/forge/site-commit"
 live90 > /dev/null
 # every part says its commit by its own name, and a difference that lasts more than 2 minutes is one alert for #it

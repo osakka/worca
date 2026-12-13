@@ -91,9 +91,13 @@ jb_org_key() {
 }
 # jb_org_refresh: returns 1 when the site names no organisation file
 jb_org_refresh() {
-	local d=$SITE_JOBS/org now=${EPOCHREALTIME%.*} w=$SITE_JOBS/org/work last="" sha="" cur="" have_key="" repo path br why tbl ap="" have="" rc
+	local d=$SITE_JOBS/org now=${EPOCHREALTIME%.*} w=$SITE_JOBS/org/work last="" sha="" cur="" have_key="" repo path br why tbl ap="" have="" rc p bad=""
 	[[ -n ${JB_CFG["organization"]["repo"]-} ]] || return 1
 	repo=${JB_CFG["organization"]["repo"]} path=${JB_CFG["organization"]["path"]-organization.json} br=${JB_CFG["organization"]["branch"]-main}
+	# the file, notes and guides paths go into forge URLs unencoded: a name with a space, "&", "?" or "#" would break the query, so none is asked for
+	for p in "$path" "${JB_CFG["organization"]["notes"]-notes}" "${JB_CFG["organization"]["guides"]-.}"; do
+		[[ $p =~ ^[A-Za-z0-9._/-]+$ ]] || bad=1
+	done
 	mkdir -p "$d/alerts"
 	# what a killed refresh left is not used: the record is only what was moved out of work/
 	rm -rf "$w"
@@ -102,7 +106,9 @@ jb_org_refresh() {
 	[[ -e $d/watched ]] && have_key=$(< "$d/watched")
 	if [[ -z $last ]] || (( now - last >= ${JB_CFG["organization"]["every"]-30} )); then
 		printf '%s\n' "$now" > "$d/checked"
-		if ! jb_org_key "$repo" "$br"; then
+		if [[ -n $bad ]]; then
+			jb_metric worca_org_unreachable "status=badpath"
+		elif ! jb_org_key "$repo" "$br"; then
 			jb_metric worca_org_unreachable "status=$JB_RS"
 		elif [[ $JB_KEY != "$have_key" || ! -s $d/guides.json || ! -s $d/organization.json ]]; then
 			jb_api GET "/repos/$repo/branches/$br" || JB_RS=0
@@ -141,6 +147,8 @@ jb_org_refresh() {
 						printf 'The organisation file at commit %s fails org/check, so it is not used; the last good one (%s) stays. Reason: %s\n' "${sha:0:12}" "${cur:0:12}" "${why:0:500}" > "$d/alerts/$sha"
 						jb_metric worca_org_rejected "commit=${sha:0:12}"
 					fi
+					# the key is recorded: the next refresh skips this commit until a watched file changes
+					printf '%s\n' "$JB_KEY" > "$w/watched"; mv "$w/watched" "$d/watched"
 				fi
 			fi
 		fi
