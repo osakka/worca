@@ -9,7 +9,7 @@ strict
 need sys
 need fetch
 need bytes
-declare -g nofilter nofilter_rc broken same i here T port quick=0 fails=0 passes=0 forge mcp_pid forge_pid A FETCH_STATUS r filter="" id="" l n
+declare -g nofilter nofilter_rc broken same i here T port quick=0 fails=0 passes=0 forge mcp_pid forge_pid A FETCH_STATUS r filter="" id="" l n out162 rs162 rest162 more162 body162 err162 u162
 declare -gA R I SEL SEL2
 declare -ga PIDS
 for a in "$@"; do if [[ $a == --quick ]]; then quick=1; else filter=$a; fi; done
@@ -3584,6 +3584,46 @@ dispatch
 copy "$T/projects.keep90" "$T/projects.json"
 
 fi # sect 90
+
+if sect 162; then
+# ---- 162. jb_issues (agents/jobs.lib) when the page 2 check of a full first page fails (worca#159): page 1 is kept, said on stderr; a full read still fails ----
+# a stand-in forge of its own (port+20, its own state): 55 open tickets, so the issue lists of the other cases stay as they are. The three oldest carry agent:ready and are the owner's.
+mkdir -p "$T/pg2/forge" "$T/pg2/jobs" "$T/pg2/members"
+for ((n = 1; n <= 55; n++)); do
+	if (( n <= 3 )); then l=agent:ready u162=owner; else l=other u162=someone; fi
+	printf '{"number":%s,"title":"t%s","state":"open","user":{"login":"%s"},"labels":[{"name":"%s"}]}' "$n" "$n" "$u162" "$l" > "$T/pg2/forge/issue-$n.json"
+done
+printf '{"members":{}}\n' > "$T/pg2/table.json"
+printf '{"projects":{}}\n' > "$T/pg2/projects.json"
+FORGE_STATE=$T/pg2/forge PATH=/nonexistent "$HIBR" "$here/tests/stand-in-forge" $((port + 20)) > "$T/pg2/forge.log" 2>&1 &
+PIDS+=($!)
+for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 20))/" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && break; sleepms 200; done
+(( i < 50 )) || { echo "the stand-in forge of case 162 did not start: $(< "$T/pg2/forge.log")"; exit 1; }
+# the child prints the status, JB_MORE and the body of one jb_issues call, one per line
+printf '%s\n' 'declare -gA JB_CFG' '. "$JOBSLIB"' 'jb_issues "$@"' 'printf "%s\n" "$JB_RS" "$JB_MORE" "$JB_RB"' > "$T/pg2/issues.hibr"
+# p2 ERRFILE ARGS: one read; the answer is in out162
+p2() { local e=$1; shift; out162=$(JOBSLIB=$here/jobs.lib SITE_TABLE=$T/pg2/table.json SITE_PROJECTS=$T/pg2/projects.json SITE_JOBS=$T/pg2/jobs SITE_MEMBERS=$T/pg2/members SITE_FORGE=http://127.0.0.1:$((port + 20)) JB_TOKEN=worker-token PATH=$T/bin "$HIBR" "$T/pg2/issues.hibr" "$@" 2> "$e") || true; rs162=${out162%%$'\n'*}; rest162=${out162#*$'\n'}; more162=${rest162%%$'\n'*}; body162=${rest162#*$'\n'}; }
+# page 2 answers normally: the backlog is longer, page 1 is read
+p2 "$T/pg2/err0" o/r -1
+check "162 a working page 2: 200, 50 tickets, JB_MORE=1" '[[ $rs162 == 200 && $more162 == 1 && $body162 == *"\"number\":55"* && $body162 != *"\"number\":5,"* ]]' "$out162"
+: > "$T/pg2/forge/page2-down"
+p2 "$T/pg2/err1" o/r -1
+err162=$(< "$T/pg2/err1")
+check "162 a failed page 2 check keeps page 1: status 200, not the failed status" '[[ $rs162 == 200 ]]' "$rs162"
+check "162 a failed page 2 check sets JB_MORE=1" '[[ $more162 == 1 ]]' "$more162"
+check "162 a failed page 2 check keeps the tickets of page 1" '[[ $body162 == "["*"\"number\":55"* && $body162 == *"\"number\":6,"* ]]' "$body162"
+check "162 a failed page 2 check is said on stderr" '[[ $err162 == *"page 2 answered 500, page 1 kept"* ]]' "$err162"
+# the pass then reads the filtered lists (labels, then the owner), which are short and need no page 2
+p2 "$T/pg2/err2" o/r agent:ready
+check "162 the filtered read after it is a 200 with the tickets" '[[ $rs162 == 200 && $body162 == *"\"number\":1,"* ]]' "$out162"
+check "162 the filtered read says nothing on stderr" '[[ ! -s $T/pg2/err2 ]]'
+p2 "$T/pg2/err3" o/r -u owner
+check "162 the owner read after it is a 200" '[[ $rs162 == 200 && $body162 == *"\"number\":3,"* ]]' "$out162"
+# a full read with page 2 down still fails visibly (the later reads fail, not silently)
+p2 "$T/pg2/err4" o/r
+check "162 a full read of every page fails with the page status when page 2 is down" '[[ $rs162 == 500 ]]' "$rs162"
+rm -f "$T/pg2/forge/page2-down"
+fi # sect 162
 
 # ---- whole run: what the cases above did together (the numbers they pushed), so only a run without a filter checks it ----
 if [[ -z $filter ]]; then
