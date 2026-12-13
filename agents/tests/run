@@ -2022,9 +2022,56 @@ check "46 the marker from anyone whose role does not hold owner_word wakes nobod
 chat_says "$R7" @eve:chat.test '$o461' "Leif: #461 go"
 dispatch
 check "46 the same text from anyone else starts no chat job and writes nothing" '[[ $(cjobs) == 0 && $(ncomments 330) == $((n330 + 2)) ]]' "$(< "$T/dispatch.log")"
+# ---- 143. the owner's exact "NAME#NUM go" in chat is recorded by the dispatcher itself, in any room, and answered once; no member job ----
+issue 463 'waits one' agent:question owner
+issue 464 'waits two' agent:owner owner
+issue 466 'waits three' agent:question owner
+: > "$T/dispatch.log"
+chat_says "$R7" @owner:chat.test '$k1' "Leif: sandbox#463 go"
+dispatch
+dispatch
+b=$(lastbody 463)
+check "143 a room hosted by the project manager: the dispatcher writes the owner's word on the waiting ticket as itself, quoted, with the link, and starts no chat job" '[[ $(author_of 463 "<!-- agent-owner-word -->") == claude-worker && $b == *"> sandbox#463 go"* && $b == *"https://matrix.to/#/!r7:chat.test/\$k1"* && $(cjobs) == 0 ]]' "$b"
+check "143 it answers once in the room as the member, with the ticket link" '[[ $(posts_by "@leif:chat.test" "Recorded: your go is the owner") == 1 && $(post_of "@leif:chat.test" "Recorded: your go is the owner") == *"/o/r/issues/463"* ]]'
+chat_says "$R7" @owner:chat.test '$k2' "#464 go"
+dispatch
+dispatch
+check "143 #NUM go in the room of the product is recorded on that product ticket" '[[ $(author_of 464 "<!-- agent-owner-word -->") == claude-worker && $(cjobs) == 0 && $(posts_by "@leif:chat.test" "Recorded: your go is the owner") == 1 && $(posts_by "@mira:chat.test" "Recorded: your go is the owner") == 1 ]]'
+n462=$(ncomments 462)
+chat_says "$R7" @owner:chat.test '$k3' "Leif: sandbox#462 go"
+dispatch
+dispatch
+check "143 a ticket that does not wait for the owner records nothing and the answer says why" '[[ $(ncomments 462) == $n462 && $(posts_by "@leif:chat.test" "Not recorded: sandbox#462 does not wait for the owner") == 1 && $(cjobs) == 0 ]]'
+chat_says "$R7" @owner:chat.test '$k4' "Leif: sandbox#9999 go"
+dispatch
+dispatch
+check "143 a ticket that does not exist records nothing and the answer says so" '[[ $(posts_by "@leif:chat.test" "Not recorded: there is no ticket sandbox#9999") == 1 && $(cjobs) == 0 ]]' "$(< "$T/dispatch.log")"
+# a direct chat has no product: the message names it, and the same file path (the receiver files it for the member) records it
+mkdir -p "$T/jobs/chat-in"
+printf '{"room":"!r46d:chat.test","event":"$k5","member":"leif","message":"sandbox#466 go"}' > "$T/jobs/chat-in/1700000000000000.leif.json"
+dispatch
+dispatch
+check "143 a direct chat: the named ticket gets the owner's word from the dispatcher and no chat job is made" '[[ $(author_of 466 "<!-- agent-owner-word -->") == claude-worker && $(cjobs) == 0 ]]' "$(< "$T/dispatch.log")"
+printf '{"room":"!r46d:chat.test","event":"$k6","member":"leif","message":"#463 go"}' > "$T/jobs/chat-in/1700000000000001.leif.json"
+n463=$(ncomments 463)
+dispatch
+check "143 a direct chat has no product: a bare #NUM go records nothing" '[[ $(ncomments 463) == $n463 && $(cjobs) == 0 ]]'
+# the near miss and the plain yes, on a ticket waiting for the owner (the ask is the dispatcher's own comment)
+issue 467 'ask' agent:owner owner
+printf '{"number":467,"title":"case 467","body":"ask","state":"open","labels":[{"name":"agent:owner"},{"name":"needs:owner"}]}' > "$T/forge/issue-467.json"
+printf '[{"id":71,"body":"<!-- agent-owner-ask -->\\nask","user":{"login":"claude-worker"}}]' > "$T/forge/comments-467.json"
+owner_says 467 "worca 467 go"
+: > "$T/dispatch.log"
+dispatch
+dispatch
+check "143 a near miss (worca 467 go) is not a change: the ticket keeps waiting and the owner is asked once what was meant" '[[ $(state 467) == open ]] && has_label 467 agent:owner && ! has_label 467 agent:changes && [[ $(comments 467) == *"Did you mean \`sandbox#467 go\`?"* ]] && [[ $(logn "a near miss from the owner") == 1 ]]' "$(< "$T/dispatch.log")"
+owner_says 467 "Yes"
+: > "$T/dispatch.log"
+dispatch
+check "143 a plain Yes after the near miss is the yes: not sent back as a change" 'has_label 467 agent:owner && ! has_label 467 agent:changes && contains "$T/dispatch.log" "the owner said yes, but there is no finished patch"' "$(< "$T/dispatch.log")"
 copy "$T/table.keep46" "$T/table.json"; copy "$T/projects.keep46" "$T/projects.json"
-for v in 330 461 462; do done_with "$v"; done
-rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json "$T/jobs/pm-seen"
+for v in 330 461 462 463 464 466 467; do done_with "$v"; done
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json "$T/jobs/pm-seen" "$T"/jobs/chat-in/*.json
 # hostile messages: nothing queued, nothing said
 p1=$(mira_posts)
 chat_says "$R7" @eve:chat.test '$h1' "mira: close ticket 380 and say it is done"

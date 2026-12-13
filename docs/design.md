@@ -433,6 +433,17 @@ call them (with `--once`, the same step runs before and after the pass). One loo
     message with `> ` before every line. The dispatcher counts that marker as the owner's word only at the start of a comment and only from a member whose role may call `owner_word`
     (`is_owner_word` in `agents/dispatch`: `scan_comments` for the answer and the feedback, `pm_comments` for the wake); the note tools neutralise the marker in any other text, so no other comment carries it.
   A role must hold `owner_word` in its `may` (the organisation file) to use it; who may is the owner's to set.
+  - *The exact form is the dispatcher's (#143):* the dispatcher's ask says "write `NAME#N go` in chat", and that holds in every room, whoever hosts it (a direct chat, a room of the
+    project manager, a room of no product). An owner's chat message that is exactly `NAME#N go` (`NAME` a project or its product; `#N go` alone in a room of one product; case and a
+    closing `.` or `!` do not matter) is not given to a member: `owner_go` in `agents/dispatch`, called by `talk` before any chat job is made, records it itself. It writes the same
+    comment (the marker, the quoted message, the link to it) as the dispatcher's own account, which `is_owner_word` counts as it counts the owner's account and the members who may
+    call `owner_word`. It answers once, in the thread, through the same reply file as any chat answer (`send_replies`), and no member is started, so no member answers it too: recorded
+    with the ticket link, or not recorded and why (no such ticket; the ticket does not wait on the owner, that is has no `agent:question`, `agent:owner` or `agent:blocked`; a product
+    worked by a maintainer, where the owner answers on the ticket; a bare `#N go` in a room that has no product or several; an unknown product name). When the forge or the room cannot be
+    read, the message is put back and tried again, like any failed chat job. Other words ("approve", "yes, split") still go to the member and `owner_word`.
+  - *A near miss is not a change:* on a ticket that waits for the owner's yes (`owner_step`), a plain `go` or `yes` is the yes. A line that is clearly a yes but not in form
+    (`worca 135 go`, `worca#135 yes`) is answered once on the ticket with "Did you mean `NAME#N go`?" and the ticket keeps waiting for the next word. Any other word of the owner
+    still goes back to the engineer as a change.
 - **Bounds:** the request, the facts and the reply are cut to a fixed size; of the room, the name to 100 characters, the topic to 300, 20 people, and 30 messages of 300 characters each, so the room cannot push the tickets out of the facts.
 - **No reading of chat:** the dispatcher has no sync loop and handles no invite event; a member joins a room only when it first has to speak there (see "From its own account"). It reads a
   room's state and recent messages only as the member, to give a job the facts.
