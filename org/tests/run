@@ -388,5 +388,27 @@ probe "#probe" ada nobody; refuses "a probe member that is not in the organisati
 probe "#shell" ada greta; refuses "a probe room that is also a product's room" "$ex" "probe: room #shell is also a product's room"
 probe "probe" ada greta; refuses "a probe room without #" "$ex" "probe: room must be a room alias"
 
+# #226: the tool file's mcp_tool lines and st_talks lines (who a tool talks to: none, ticket, room or room,ticket) hold each other both ways.
+# The tool file is this repository's own, cut down to those two kinds of line; each case changes it in one place.
+tl=""
+while IFS= read -r line; do
+	[[ $line == "mcp_tool "* || $line == "st_talks "* ]] && tl+="$line"$'\n'
+done < "$here/agents/site-tools.hibr"
+[[ $tl == *$'\nst_talks ticket_read none\n'* ]] || { echo "test bug: st_talks ticket_read none is not in the tool file"; exit 2; }
+printf '{"chat":{}}\n' > "$T/projects.json"
+# talks_run TEXT: org/check on the example with TEXT as the tool file
+talks_run() { printf '%s\n' "$ex" > "$T/org.json"; printf '%s' "$1" > "$T/tools.hibr"; out=$(WORCA_TOOLS=$T/tools.hibr PATH=/nonexistent "$HIBR" "$here/org/check" "$T/org.json" 2>&1); rc=$?; }
+talks_refuses() { talks_run "$2"; if [[ $rc != 0 && $out == *"$3"* ]]; then ok "$1"; else bad "$1" "rc=$rc $out"; fi; }
+talks_run "$tl"
+if [[ $rc == 0 ]]; then ok "every mcp_tool has one st_talks line and every st_talks line has an mcp_tool"; else bad "the tool lists agree" "rc=$rc $out"; fi
+talks_refuses "an mcp_tool with no st_talks line" "${tl}mcp_tool spare_tool st_spare --role member"$'\n' "mcp_tool spare_tool: no st_talks line"
+talks_refuses "an st_talks line with no mcp_tool" "${tl}st_talks spare_tool none"$'\n' "st_talks spare_tool: no mcp_tool line"
+talks_refuses "an st_talks line repeated" "${tl}st_talks ticket_read none"$'\n' "st_talks ticket_read: listed twice"
+talks_refuses "an st_talks value outside the four" "${tl/"st_talks ticket_read none"/"st_talks ticket_read mail"}" "st_talks ticket_read: 'mail' is not one of"
+talks_refuses "an st_talks value with a second word" "${tl/"st_talks ticket_read none"/"st_talks ticket_read room ticket"}" "st_talks ticket_read: 'room ticket' is not one of"
+talks_refuses "an st_talks line with no value" "${tl/"st_talks ticket_read none"/"st_talks ticket_read"}" "st_talks ticket_read: no value"
+talks_run "${tl/"st_talks ticket_read none"/"st_talks ticket_read room,ticket"}"
+if [[ $rc == 0 ]]; then ok "the value room,ticket passes"; else bad "room,ticket passes" "rc=$rc $out"; fi
+
 echo "$passes passed, $fails failed (files in $T)"
 (( fails == 0 ))

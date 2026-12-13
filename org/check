@@ -28,12 +28,13 @@
 #   reports_to  see "Reporting lines" in docs/design.md
 #   probe       chat.probe in the site's projects.json (SITE_PROJECTS), when set: its sender and member are members in the file, and its room is a
 #               room alias that no product uses (the probe room is never a working room; docs/design.md, "The probe")
+#   tool file   every mcp_tool line in it has one st_talks line (none, ticket, room or room,ticket) and every st_talks line names an mcp_tool (agents/site-tools.hibr)
 # usage: org/check FILE   env: WORCA_TOOLS (the MCP server's tool file, default agents/site-tools.hibr next to this)
 app worca-org-check 1.0.0
 strict
 need sys
-declare -g file=${1:?usage: org/check FILE} HAVE_ENGINES heren i j k v t r p h want cov problems=0 line e m f pre
-declare -gA D TOOL HELD SEEN EMOD EEFF ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN WORKER PORG SP POOLS PROOM
+declare -g file=${1:?usage: org/check FILE} HAVE_ENGINES heren i j k v t r p h want cov problems=0 line e m f pre ch xtra
+declare -gA D TOOL TALKED HELD SEEN EMOD EEFF ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN WORKER PORG SP POOLS PROOM
 declare -ga ROLES=(assistant product-manager architect project-manager engineer qa maintainer) TIERS=(product maintainer assistant)
 declare -ga kk=() PP=() ENGINES=() NEEDED=(product-manager architect project-manager qa engineer)
 MARKUP='[<>&`]'
@@ -55,10 +56,22 @@ json parse D < "$file" 2> /dev/null || { echo "$file is not JSON"; exit 1; }
 
 # the tools Worca's MCP server offers: one mcp_tool line each in its tool file
 while read -r line; do
-	[[ $line == "mcp_tool "* ]] || continue
-	read -r _ t _ <<< "$line"
-	TOOL[$t]=1
+	if [[ $line == "mcp_tool "* ]]; then
+		read -r _ t _ <<< "$line"
+		TOOL[$t]=1
+	elif [[ $line == "st_talks "* ]]; then
+		# st_talks TOOL CHANNELS: who the tool talks to outside its caller. The only channels are room and ticket; a missing value is a refusal, never a default
+		ch="" xtra=""
+		read -r _ t ch xtra <<< "$line"
+		[[ -z ${TALKED[$t]-} ]] || bad "st_talks $t: listed twice"
+		TALKED[$t]=1
+		if [[ -z $ch ]]; then bad "st_talks $t: no value (one of none, ticket, room, room,ticket)"
+		elif [[ -n $xtra ]] || ! isin "$ch" none ticket room room,ticket; then bad "st_talks $t: '$ch${xtra:+ $xtra}' is not one of none, ticket, room, room,ticket"; fi
+	fi
 done < "${WORCA_TOOLS:-$here/agents/site-tools.hibr}"
+# the two lists hold each other both ways: every mcp_tool has an st_talks line and every st_talks line names an mcp_tool
+for t in "${!TOOL[@]}"; do [[ -n ${TALKED[$t]-} ]] || bad "mcp_tool $t: no st_talks line says who it talks to"; done
+for t in "${!TALKED[@]}"; do [[ -n ${TOOL[$t]-} ]] || bad "st_talks $t: no mcp_tool line has that name"; done
 
 # the pools the site declares: the keys of test_pools in the site's projects.json (SITE_PROJECTS). Without that file no pool is declared.
 if [[ -r ${SITE_PROJECTS-} ]] && json parse SP < "$SITE_PROJECTS" 2> /dev/null; then
