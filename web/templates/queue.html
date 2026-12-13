@@ -1,10 +1,4 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Worca</title><link rel="stylesheet" href="/static/worca.css"><script src="/static/refresh.js" defer></script></head><body>
-<header><a class="brand" href="/">Worca</a><nav><a href="/">Organisation</a><a href="/chart">Chart</a><a href="/members">Members</a><a href="/projects">Projects</a><a href="/board">Board</a><a href="/queue">Queue</a><a href="/wiki">Wiki</a></nav>
-<form method="get" action="/search" class="find"><input type="search" name="q" placeholder="Search" aria-label="Search" maxlength="100" required></form>
-{{#user}}<form method="post" action="/logout" class="who"><span>{{user}}</span><input type="hidden" name="csrf" value="{{csrf}}"><button>Log out</button></form>{{/user}}</header>
-<main data-refresh="{{refresh}}">
+<main id="main" data-refresh="{{refresh}}">
 <h1>Queue</h1>
 <div data-live="queue">
 {{#errors}}<p class="err">{{.}}</p>{{/errors}}
@@ -13,4 +7,4 @@
 {{#tickets}}<tr><td>{{project}}</td><td><a href="{{url}}">#{{number}}</a></td><td>{{title}}</td><td><span class="st st-{{state}}">{{state}}</span></td><td>{{assignee}}{{#owner_yes}} · needs the owner's yes{{/owner_yes}}</td></tr>
 {{/tickets}}</tbody></table>
 </div>
-</main></body></html>
+</main>

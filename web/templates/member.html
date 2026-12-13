@@ -1,10 +1,4 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Worca</title><link rel="stylesheet" href="/static/worca.css"></head><body>
-<header><a class="brand" href="/">Worca</a><nav><a href="/">Organisation</a><a href="/chart">Chart</a><a href="/members">Members</a><a href="/projects">Projects</a><a href="/board">Board</a><a href="/queue">Queue</a><a href="/wiki">Wiki</a></nav>
-<form method="get" action="/search" class="find"><input type="search" name="q" placeholder="Search" aria-label="Search" maxlength="100" required></form>
-{{#user}}<form method="post" action="/logout" class="who"><span>{{user}}</span><input type="hidden" name="csrf" value="{{csrf}}"><button>Log out</button></form>{{/user}}</header>
-<main>
+<main id="main">
 <h1><span class="pic r-{{role}}">{{#portrait}}<img src="{{portrait}}" alt="">{{/portrait}}{{^portrait}}{{initials}}{{/portrait}}</span> {{name}} <span class="sub">{{handle}}</span></h1>
 <dl>
 <dt>Reports to</dt><dd>{{#reports_to}}<a href="/members/{{handle}}">{{name}}</a>{{/reports_to}}{{^reports_to}}the owner{{/reports_to}}</dd>
@@ -31,4 +25,4 @@
 <ul class="plain">{{#tools}}<li><code>{{name}}</code>: {{description}} <span class="n">(member role: {{role}}; registered for: {{served}})</span></li>{{/tools}}{{^tools}}<li>none</li>{{/tools}}</ul>
 <h2>Memory</h2>
 {{#memory}}<pre>{{memory}}</pre><p><a href="{{memory_history}}">History of the notes</a></p>{{/memory}}{{^memory}}<p>No notes shown: {{memory_note}}</p>{{/memory}}
-</main></body></html>
+</main>

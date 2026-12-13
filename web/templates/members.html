@@ -1,12 +1,6 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Worca</title><link rel="stylesheet" href="/static/worca.css"></head><body>
-<header><a class="brand" href="/">Worca</a><nav><a href="/">Organisation</a><a href="/chart">Chart</a><a href="/members">Members</a><a href="/projects">Projects</a><a href="/board">Board</a><a href="/queue">Queue</a><a href="/wiki">Wiki</a></nav>
-<form method="get" action="/search" class="find"><input type="search" name="q" placeholder="Search" aria-label="Search" maxlength="100" required></form>
-{{#user}}<form method="post" action="/logout" class="who"><span>{{user}}</span><input type="hidden" name="csrf" value="{{csrf}}"><button>Log out</button></form>{{/user}}</header>
-<main>
+<main id="main">
 <h1>Members</h1>
 <table><thead><tr><th>Handle</th><th>Name</th><th>Role</th><th>Products</th><th>Engine</th></tr></thead><tbody>
 {{#members}}<tr><td><a href="/members/{{handle}}">{{handle}}</a></td><td>{{name}}</td><td>{{role}}</td><td>{{product_list}}</td><td>{{engine}}</td></tr>
 {{/members}}</tbody></table>
-</main></body></html>
+</main>

@@ -84,24 +84,26 @@ webserve static /static "$here/static"
 
 # one helper per answer: the function's JSON into a map, then a page or the JSON as it is
 declare -gA M
-# the shared header (templates/header.html, doctype to </header>) is written once: a page template that does not start with its own <!doctype is
-# joined to it at start-up (webserve's templates have no partial), and the page's name marks the current entry of the navigation (at_NAME)
-declare -g comp=${TMPDIR:-/tmp}/worca-web.$$ page_text head_text
+# the page frame is written once (webserve's templates have no partial): templates/header.html (doctype to the menu and search) and templates/footer.html (the footer
+# to </html>) are joined around every other template, which holds only its <main>, at start-up. The frame's data (menu, release, commit, WOW) is wc_frame's;
+# the page's name marks the current entry of the menu.
+declare -g comp=${TMPDIR:-/tmp}/worca-web.$$ page_text head_text foot_text
 rm -rf "$comp"; mkdir -p "$comp"; trap 'rm -rf "$comp"' EXIT
 head_text=$(< "$here/templates/header.html")
+foot_text=$(< "$here/templates/footer.html")
 for d in "$here"/templates/*.html; do
-	o=${d##*/}; o=${o%.html}; [[ $o == header ]] && continue
+	o=${d##*/}; o=${o%.html}; [[ $o == header || $o == footer ]] && continue
 	page_text=$(< "$d")
-	[[ $page_text == "<!doctype"* ]] && continue
-	printf '%s\n%s\n' "$head_text" "$page_text" > "$comp/$o.html"
+	printf '%s\n%s\n%s\n' "$head_text" "$page_text" "$foot_text" > "$comp/$o.html"
 done
-page_file() { if [[ -e $comp/$1.html ]]; then printf '%s' "$comp/$1.html"; else printf '%s' "$here/templates/$1.html"; fi; }
+page_file() { printf '%s' "$comp/$1.html"; }
 show() {
-	local t=${EPOCHREALTIME%.*}
-	M=(); json parse M "$2"
+	local t=${EPOCHREALTIME%.*} j=$2
+	[[ $j == '{"'* ]] || { webserve error 500 "page $1: no JSON object to show"; return 0; }
+	M=(); json parse M "{$(wc_frame "$1" "$here/.."),${j#\{}"
 	# when the page was read, for the age line (docs/portal-brief.md): the clock time, the time without seconds, and the second it counts from
 	json set M .at "$t" -s; json set M .checked "$(TZ=UTC printf '%(%H:%M:%S)T' "$t")" -s; json set M .checked_hm "$(TZ=UTC printf '%(%H:%M)T' "$t")" -s
-	json set M .user "${WS["user"]-}" -s; json set M .csrf "${WS["csrf"]-}" -s; json set M .refresh "$refresh" -s; json set M ".at_$1" yes -s; webserve page "$(page_file "$1")" M
+	json set M .user "${WS["user"]-}" -s; json set M .csrf "${WS["csrf"]-}" -s; json set M .refresh "$refresh" -s; webserve page "$(page_file "$1")" M
 }
 api() { M=(); json parse M "$1"; webserve json M; }
 loaded() { wc_load || { webserve error 503 "$WC_ERR"; return 1; }; }

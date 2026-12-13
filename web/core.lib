@@ -77,10 +77,11 @@ wc_mcp() {
 # that is not the file and the table, the last good ones are used and the reason goes to stderr; a server that never had any says so. The last good ones are
 # two files in the folder WC[keep] (a request runs in its own process, and a restart must find them); that folder is the only copy the web page keeps.
 # Needs mcpc (web/serve loads it) and WC[site_tools] {url, key_file}.
-declare -g WC_OTXT="" WC_TTXT=""
+declare -g WC_OTXT="" WC_TTXT="" WC_OVER=""
 declare -gA WC_G WC_O2 WC_T2
 wc_org() {
 	local t="" why=""
+	WC_OVER=""
 	if [[ -z ${WC[site_tools][url]-} ]]; then	# step one (web/serve warns at start): the files, read at every request
 		[[ -r ${WC[organization]-} && -r ${WC[table]-} ]] || { WC_ERR="cannot read the organization and table files"; return 1; }
 		WC_OTXT=$(< "${WC[organization]}") WC_TTXT=$(< "${WC[table]}")
@@ -92,7 +93,7 @@ wc_org() {
 	if [[ -z $why ]]; then
 		WC_G=(); WC_O2=(); WC_T2=()
 		if json parse WC_G "$t" 2> /dev/null && json parse WC_O2 "${WC_G[organization]-}" 2> /dev/null && json parse WC_T2 "${WC_G[table]-}" 2> /dev/null; then
-			WC_OTXT=${WC_G[organization]} WC_TTXT=${WC_G[table]}
+			WC_OTXT=${WC_G[organization]} WC_TTXT=${WC_G[table]} WC_OVER=${WC_G[version]-}
 			printf '%s\n' "$WC_OTXT" > "${WC[keep]}/organization.json.$$" && mv "${WC[keep]}/organization.json.$$" "${WC[keep]}/organization.json"
 			printf '%s\n' "$WC_TTXT" > "${WC[keep]}/table.json.$$" && mv "${WC[keep]}/table.json.$$" "${WC[keep]}/table.json"
 		else why="site-tools: the answer is not the organisation file and its table"; fi
@@ -113,6 +114,61 @@ wc_load() {
 	# the dispatcher's projects.json, when the config names it ("projects"): only its "pm" backlog tickets are read, for the projects page
 	WC_P=()
 	[[ -z ${WC[projects]-} ]] || json parse WC_P < "${WC[projects]}" 2> /dev/null || { WC_ERR="cannot read the projects file"; return 1; }
+}
+
+# ---- the page frame (templates/header.html and footer.html, #233): what every page shows around its own part, from here and nowhere else ----
+# WC_MENU is the one list of the portal's menu, in order: NAME|LINK|PAGES, where PAGES are the page names (the first word of web/serve's show) that mark the entry
+# as the current one. An entry whose name starts with - is a child of the entry above it, and the menu shows it in that entry's drop-down.
+declare -ga WC_MENU=("Home|/|home" "Queue|/queue|queue" "Boards|/board|boards board" "Projects|/projects|projects" "Members|/members|members member"
+	"-Org chart|/chart|chart" "Wiki|/wiki|wiki doc")
+# wc_menu PAGE: WC_MENU as a JSON list: {name, link, current, within, has_sub, children[{name, link, current}]}; "current" is "yes" for the entry of PAGE,
+# "within" for a parent whose child is PAGE (every key is always there, the empty string being false)
+wc_menu() {
+	local e n l p kn kl kp cur within sub kids out="" i j k
+	for ((i = 0; i < ${#WC_MENU[@]}; i++)); do
+		e=${WC_MENU[i]}
+		[[ $e == -* ]] && continue
+		IFS='|' read -r n l p <<< "$e"
+		cur="" within="" sub="" kids=""
+		[[ " $p " == *" $1 "* ]] && cur=yes
+		for ((j = i + 1; j < ${#WC_MENU[@]}; j++)); do
+			[[ ${WC_MENU[j]} == -* ]] || break
+			IFS='|' read -r kn kl kp <<< "${WC_MENU[j]:1}"
+			k=""
+			[[ " $kp " == *" $1 "* ]] && { k=yes; within=yes; }
+			kids+="${kids:+,}{\"name\":$(wc_js "$kn"),\"link\":$(wc_js "$kl"),\"current\":\"$k\"}"
+			sub=yes
+		done
+		out+="${out:+,}{\"name\":$(wc_js "$n"),\"link\":$(wc_js "$l"),\"current\":\"$cur\",\"within\":\"$within\",\"has_sub\":\"$sub\",\"children\":[$kids]}"
+	done
+	printf '[%s]' "$out"
+}
+# wc_frame PAGE ROOT: the frame's JSON members (no braces): the menu, and the footer's facts: the Worca release, the organisation's commit, the WOW's address.
+# The product that releases Worca is the one with a "release" entry in the organisation file (recipes folder, package): its first repository holds WOW.md, and its recipe
+# folder, under ROOT (the tree this page runs from, which is the whole repository: recipes/ is in the installed package), holds the recipes the dispatcher wrote.
+# Release: the dispatcher writes the recipe of a landing after it (agents/dispatch, release(): "one more than the highest 0.2.N recipe"), so the tree of a landing
+# holds the recipes up to the one before, and the release this tree is installed as is one more than the highest worca@0.2.N-1.cbs in it; empty when there is none.
+# The commit is the organisation version site-tools answered with (org_get), first 7 characters; empty when the files were read instead or site-tools could not answer.
+wc_frame() {
+	local i pkg dir repo="" rel="" f n best=-1
+	for ((i = 0; i < $(json len WC_O .products); i++)); do
+		pkg=${WC_O[products][$i][release][package]-}
+		[[ -n $pkg ]] || continue
+		repo=${WC_O[products][$i][repos][0]-}
+		dir=$2/${WC_O[products][$i][release][recipes]}
+		for f in "$dir/$pkg@0.2."*-1.cbs; do
+			[[ -e $f ]] || continue
+			n=${f##*"$pkg@0.2."}
+			n=${n%-1.cbs}
+			[[ $n =~ ^[0-9]+$ ]] || continue
+			n=$((10#$n))
+			(( n > best )) && best=$n
+		done
+		break
+	done
+	(( best < 0 )) || rel=0.2.$((best + 1))
+	printf '"menu":%s,"release":%s,"commit":%s,"wow":%s' "$(wc_menu "$1")" "$(wc_js "$rel")" "$(wc_js "${WC_OVER:0:7}")" \
+		"$(wc_js "${repo:+${WC[forge][url]}/$repo/src/branch/main/WOW.md}")"
 }
 
 # wc_title I: the title of member number I as the chart shows it: the member's own, else its role's

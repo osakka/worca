@@ -23,10 +23,14 @@ up() { local i; for ((i = 0; i < 50; i++)); do R=(); R := fetch get "$1" -t 2 2>
 forge_fails() { printf 'BROKEN' > "$1"; }
 # conf_refresh FILE VALUE [PORT]: FILE is conf.json with "refresh" set to VALUE (JSON text), and with the page listening on PORT when it is given
 conf_refresh() { local c; c=$(< "$T/conf.json"); [[ -z ${3-} ]] || c=${c/"127.0.0.1:$port"/"127.0.0.1:$3"}; printf '%s\n' "${c%\}}, \"refresh\": $2}" > "$1"; }
+# unscripted TEXT: the page without the two shared scripts of the frame (the refresh file and the light/dark file), so a check can say there is no other
+unscripted() { local x=$1; x=${x//"<script src=\"/static/refresh.js\" defer></script>"/}; x=${x//"<script src=\"/static/frame.js\"></script>"/}; printf '%s' "$x"; }
 get() { R=(); R := fetch get "http://127.0.0.1:$port$1" -t 10 2> /dev/null; s=${R[status]-0} b=${R[body]-}; }
 
 echo "web tests in $T"
-printf '%s\n' "$(< "$here/../org/example.json")" > "$T/org.json"
+# the product "recipes" releases Worca here (its "release" entry): the footer finds the recipe folder and the repository that holds WOW.md from it (#233)
+b=$(< "$here/../org/example.json"); s='"deploys": true }'; q1='"deploys": true, "release": {"recipes": "recipes/package", "package": "worca"} }'
+printf '%s\n' "${b/"$s"/"$q1"}" > "$T/org.json"
 PATH=/nonexistent "$HIBR" "$here/../org/table" "$T/org.json" > "$T/table.json"
 printf 'read-token\n' > "$T/read.token"
 # a hostile title on an open ticket of acme/shell, an unlabelled ticket that must not show, a ready one, two closed ones (the newer one with a
@@ -128,8 +132,8 @@ check "131 needs:owner wins over stuck: the old needs:owner ticket is waiting, n
 check "131 the page says when it was read and how old that is" '[[ $b == *"<p class=\"age\" data-at=\""*"Updated "*" · <span class=\"ago\">"* && $b == *"refreshes every 30 s"* ]]' "$b"
 check "131 waiting lists the needs:owner ticket, moving the working one (person, linked, title escaped), stuck the old one with its age" '[[ $b == *"Waiting for you"*"/acme/shell/issues/6\""*"next up"*"Moving"*"/acme/shell/issues/8\""*"#8"*"&lt;i&gt;cooking&lt;/i&gt; now"*"Ada Lind"*"Stuck"*"/acme/shell/issues/4\""*"no change for "*"d"* && $b != *"<i>cooking"* && $b != *"<script>alert"* ]]' "$b"
 check "105 a source that is down is named on the home page, and the rest still shows" '[[ $b == *"Cannot read: acme/shell-apps: the forge answered 500"* && $b == *"next up"* ]]' "$b"
-rest=${b//"<script src=\"/static/refresh.js\" defer></script>"/}
-check "105 the home page uses the one stylesheet and has no style or script of its own (only the shared refresh file)" '[[ $b == *"/static/worca.css"* && $b != *"<style"* && $b != *" style="* && $rest != *"<script"* ]]' "$b"
+rest=$(unscripted "$b")
+check "105 the home page uses the one stylesheet and has no style or script of its own (only the shared refresh and frame files)" '[[ $b == *"/static/worca.css"* && $b != *"<style"* && $b != *" style="* && $rest != *"<script"* ]]' "$b"
 check "132 the home page refreshes by the shared mechanism, not a fixed meta refresh" '[[ $b == *"data-refresh=\"30\""* && $b == *"data-live=\"home\""* && $b != *"http-equiv"* ]]' "$b"
 get /api/org
 check "105 /api/org stays the overview alone" '[[ $s == 200 && $b != *"\"now\""* ]]' "$b"
@@ -232,7 +236,7 @@ check "119 /api/queue: a ticket marked needs:owner says so, one that is not does
 get /queue
 check "119 the queue page shows the mark in words" '[[ $b == *"needs the owner&#39;s yes"* || $b == *"needs the owner'"'"'s yes"* ]]' "$b"
 q1=$b
-check "132 the queue page updates by itself: the shared script, the interval from the setting on main, the list marked live" '[[ $b == *"<script src=\"/static/refresh.js\" defer></script>"* && $b == *"<main data-refresh=\"30\">"* && $b == *"data-live=\"queue\""* ]]' "$b"
+check "132 the queue page updates by itself: the shared script, the interval from the setting on main, the list marked live" '[[ $b == *"<script src=\"/static/refresh.js\" defer></script>"* && $b == *"<main id=\"main\" data-refresh=\"30\">"* && $b == *"data-live=\"queue\""* ]]' "$b"
 get /queue
 check "132 asked again, the queue page is the same reader giving the same data" '[[ $b == "$q1" ]]' "$b"
 get /static/refresh.js
@@ -287,7 +291,7 @@ check "14 exactly two cards" '(( n == 2 ))' "$n"
 check "14 each card links its team to the member page, with titles; the unreadable repository and the work counts show" '[[ $b == *'"'"'href="/members/tomas"'"'"'* && $b == *"Project Manager"* && $b == *"QA Engineer"* && $b == *"acme/shell-apps"*"unreadable"* && $b == *"review 1"* && $b == *"ready 2"* ]]' "$b"
 check "14 the backlog ticket and the last landing are linked" '[[ $b == *'"'"'/acme/shell/issues/7"'"'"'* && $b == *"2026-12-01"* && $b == *"Nothing closed yet."* ]]' "$b"
 check "16 the card shows each open milestone with its progress and due date, and a product without says so, escaped" '[[ $b == *"<h3>Milestones</h3>"*"v1 <span class=\"n\">1 of 4 closed, due 2027-02-01</span>"* && $b == *"&lt;i&gt;hostile&lt;/i&gt; &amp; &quot;q&quot; <span class=\"n\">2 of 2 closed</span>"* && $b == *"No open milestones."* && $b != *"<i>hostile"* ]]' "$b"
-check "14 the page is plain HTML and CSS: no script, no external address" '[[ $b != *"<script"* && $b != *"https://"* ]]' "$b"
+check "14 the page is plain HTML and CSS: no script but the shared frame files, no external address" '[[ $(unscripted "$b") != *"<script"* && $b != *"https://"* ]]' "$b"
 check "14 the navigation has Projects on every page" 'get /; [[ $b == *"href=\"/projects\">Projects"* ]]; get /queue; [[ $b == *"href=\"/projects\">Projects"* ]]' "$b"
 get /queue
 check "14 the queue still shows only the open labelled tickets (the closed one that kept a label does not show)" '[[ $b == *"#4"* && $b != *"landed long ago"* ]]' "$b"
@@ -306,7 +310,7 @@ get /chart
 check "5 the chart page links every person to the member page, the team nested under the project manager" '[[ $s == 200 && $b == *'"'"'href="/members/tomas"'"'"'* && $b == *'"'"'href="/members/ada"'"'"'* && $b == *"Tomas Reyne"*"Ada Lind"* ]]' "$s"
 check "12 the chart page has a box for every member (a link each), the owner and the legend" '[[ $b == *"class=\"box r-owner\""* && $b == *"Reports to the owner"* ]] && for v in mira elena viktor tomas ada greta; do [[ $b == *"class=\"box r-"*"href=\"/members/$v\""* ]] || exit 1; done' "$s"
 check "12 each box has the title from the role, the products and the initials when there is no portrait" '[[ $b == *"Project Manager"* && $b == *"QA Engineer"* && $b == *"Product Manager"* && $b == *"Architect"* && $b == *"Engineer"* && $b == *"Assistant"* && $b == *">TR<"* && $b == *">AL<"* && $b == *"shell, recipes"* && $b == *">all<"* && $b != *"<img"* ]]' "$b"
-check "12 the page is plain HTML and CSS: no script, no external address" '[[ $b != *"<script"* && $b != *"https://"* && $b != *"@import"* ]]' "$b"
+check "12 the page is plain HTML and CSS: no script but the shared frame files, no external address" '[[ $(unscripted "$b") != *"<script"* && $b != *"https://"* && $b != *"@import"* ]]' "$b"
 check "12 /api/chart: a title (the role title), an empty portrait and the initials per person" '[[ ${C[people][1][title]} == "Project Manager" && ${C[people][1][portrait]} == "" && ${C[people][1][initials]} == TR && ${C[people][1][team][2][title]} == Engineer && ${C[people][1][team][3][title]} == "QA Engineer" ]]' "$b"
 # a member's own title and a portrait replace the role's title and the initials
 v=$(< "$T/org.json")
@@ -375,13 +379,58 @@ ok "15 a handle that is not a project manager, or is malformed, is 404"
 get /board/tomas
 check "15 the board page: lanes, columns, cards linked to the forge, an unreadable repository named" '[[ $s == 200 && $b == *"no milestone"* && $b == *">v1<"* && $b == *'"'"'href="http://127.0.0.1:'"'"'$((port + 1))'"'"'/acme/shell/issues/6"'"'"'* && $b == *"acme/shell-apps: the forge answered 500"* ]]' "$s $b"
 check "15 the board page escapes a hostile title and a hostile milestone" '[[ $b != *"<script>alert"* && $b != *"<i>v2"* && $b == *"&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot;"* && $b == *"&lt;i&gt;v2&lt;/i&gt;"* ]]' "$b"
-rest=${b//"<script src=\"/static/refresh.js\" defer></script>"/}
-check "15 the board page is plain HTML and CSS: no script but the shared refresh file, no external address" '[[ $rest != *"<script"* && $b != *"https://"* ]]' "$b"
-check "132 the board page refreshes by the shared mechanism: the setting on main and its changing part marked live" '[[ $b == *"<main data-refresh=\"30\">"* && $b == *"data-live=\"board\""* ]]' "$b"
+rest=$(unscripted "$b")
+check "15 the board page is plain HTML and CSS: no script but the shared refresh and frame files, no external address" '[[ $rest != *"<script"* && $b != *"https://"* ]]' "$b"
+check "132 the board page refreshes by the shared mechanism: the setting on main and its changing part marked live" '[[ $b == *"<main id=\"main\" data-refresh=\"30\">"* && $b == *"data-live=\"board\""* ]]' "$b"
 nav=1; for v in / /chart /members /members/tomas /queue /projects /board /board/tomas; do
-	get "$v"; [[ $s == 200 && $b == *'href="/board">Board'* ]] || { nav=0; echo "       no Board link on $v ($s)"; }
+	get "$v"; [[ $s == 200 && $b == *'<a href="/board"'*'>Boards</a>'* ]] || { nav=0; echo "       no Board link on $v ($s)"; }
 done
 check "15 Board is in the navigation of every page" '(( nav ))'
+
+# ---- 233. one frame for every page: the same header, menu, search, light/dark toggle and footer, written once ----
+declare -g own="" bad_menu="" bad_tog="" bad_ft="" menu0="" m ms me ac wi rel=-1 f o t n v
+declare -ga FRAME_PAGES=(/ /chart /members /members/tomas /queue /projects /board /board/tomas /wiki "/search?q=ada")
+for f in "$here"/templates/*.html; do
+	o=${f##*/}; t=$(< "$f")
+	[[ $o == header.html || $o == footer.html ]] && continue
+	[[ $t == *"<header"* || $t == *"<nav"* || $t == *"<footer"* || $t == *"<html"* || $t == *"<body"* || $t == *"<!doctype"* ]] && own+=" $o"
+done
+check "233 no page template has its own header, nav, footer or document wrapper: the frame is templates/header.html and footer.html" '[[ -z $own ]]' "$own"
+t=$(< "$here/templates/header.html"); n=$(< "$here/templates/footer.html")
+check "233 the frame is there: the header with the menu and the footer" '[[ $t == *"<header>"* && $t == *"<nav"* && $n == *"<footer>"* ]]' "$t $n"
+for f in "$here/../recipes/package/worca@0.2."*-1.cbs; do
+	n=${f##*"worca@0.2."}; n=${n%-1.cbs}
+	[[ $n =~ ^[0-9]+$ ]] && (( 10#$n > rel )) && rel=$((10#$n))
+done
+check "233 the recipes the footer reads its release from are in this tree" '(( rel >= 0 ))' "$rel"
+ms='<ul class="menu">' me='</nav>' ac=' aria-current="page"' wi=' class="within"'
+# frame_page URL: fetches the page and notes in bad_menu, bad_tog and bad_ft what differs from the frame (the first page's menu is the one all must match)
+frame_page() {
+	get "$1"
+	[[ $s == 200 ]] || { bad_menu+=" $1:$s"; return 0; }
+	m=${b#*"$ms"}; m=${m%%"$me"*}; m=${m//"$ac"/}; m=${m//"$wi"/}
+	[[ -n $menu0 ]] || menu0=$m
+	[[ $m == "$menu0" ]] || bad_menu+=" $1"
+	[[ $b == *"data-theme-toggle"* && $b == *'<script src="/static/frame.js"></script>'* ]] || bad_tog+=" toggle:$1"
+	[[ $b == *'<form method="get" action="/search" class="find"><input type="search" name="q"'* ]] || bad_tog+=" search:$1"
+	[[ $b == *"<footer>"* && $b == *"release 0.2.$((rel + 1))"* && $b == *"commit 0123456"* && $b == *"/acme/recipes/src/branch/main/WOW.md\""* ]] || bad_ft+=" $1"
+	return 0
+}
+for v in "${FRAME_PAGES[@]}"; do frame_page "$v"; done
+check "233 every page renders the same menu (each type of page)" '[[ -z $bad_menu && -n $menu0 ]]' "$bad_menu"
+check "233 the menu comes from one list: its entries and the Members drop-down with the org chart" '[[ $menu0 == *">Home</a>"*">Queue</a>"*">Boards</a>"*">Projects</a>"*">Members</a>"*"<ul class=\"drop\"><li><a href=\"/chart\">Org chart</a></li></ul>"*">Wiki</a>"* ]]' "$menu0"
+check "233 every page has the search box and the light/dark toggle with its script" '[[ -z $bad_tog ]]' "$bad_tog"
+check "233 every page has the footer with the Worca release (one above the newest recipe), the organisation commit and the link to the WOW" '[[ -z $bad_ft ]]' "$bad_ft"
+get /queue
+check "233 the current page is marked in the menu and no other entry is" '[[ $b == *"<a href=\"/queue\" aria-current=\"page\">Queue</a>"* && $b != *"<a href=\"/\" aria-current"* ]]' "$b"
+get /chart
+check "233 a page in a drop-down marks its entry and its parent" '[[ $b == *"<li class=\"within\"><a href=\"/members\">Members</a>"* && $b == *"<a href=\"/chart\" aria-current=\"page\">Org chart</a>"* ]]' "$b"
+get /members/tomas
+check "233 a member page marks Members" '[[ $b == *"<a href=\"/members\" aria-current=\"page\">Members</a>"* ]]' "$b"
+get /static/worca.css
+check "233 the colours are written once, as light-dark pairs, and the toggle can force either scheme" '[[ $s == 200 && $b == *"light-dark("* && $b == *"color-scheme:light dark"* && $b == *":root[data-theme=dark]"* && $b != *"@media (prefers-color-scheme"* ]]' "$s"
+get /static/frame.js
+check "233 the toggle script is public, follows prefers-color-scheme and remembers the choice" '[[ $s == 200 && $b == *"prefers-color-scheme"* && $b == *"localStorage.setItem"* && $b == *"data-theme-toggle"* ]]' "$s"
 get /board
 check "15 /board lists the teams, each linked to its board" '[[ $s == 200 && $b == *'"'"'href="/board/tomas"'"'"'* ]]' "$s $b"
 get /api/board
@@ -543,6 +592,9 @@ nobox=0; for v in / /chart /members /members/tomas /queue /projects /board /boar
 	get "$v"; [[ $s == 200 && $b == *"<form method=\"get\" action=\"/search\""* ]] || { nobox=1; echo "       no search box on $v ($s)"; }
 done
 check "127 the search box is on every page" '(( nobox == 0 ))'
+bad_menu="" bad_tog="" bad_ft=""
+frame_page "/wiki/doc?repo=acme/shell&path=docs/guide.md"
+check "233 the document page has the same frame: menu, search, toggle and footer" '[[ -z $bad_menu$bad_tog$bad_ft ]]' "$bad_menu $bad_tog $bad_ft"
 get "/api/search?q=bold"
 check "127 a word from a product document finds a document result with its place and a link" '[[ $s == 200 && $b == *"\"count\":1,"* && $b == *"\"kind\":\"document\""* && $b == *"\"title\":\"docs/guide.md\""* && $b == *"\"context\":\"shell · acme/shell\""* && $b == *"\"href\":\"/wiki/doc?repo=acme/shell&path=docs/guide.md\""* ]]' "$s $b"
 get "/api/search?q=ADRWORD"

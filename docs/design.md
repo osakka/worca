@@ -104,6 +104,14 @@ The organisation file's `engines` list is the only place that says which engines
   again (the same reader, no second path), redraws only a region whose markup differs (so the reader's scroll and place stay), shows "Last updated TIME", and,
   when the portal cannot be reached, says so and keeps the last good view. N is the web config's `refresh` (seconds, 5 to 3600; 0 is off; unset is 30), checked by `--check`.
   The ask is in one function, `ask()`: when the stream (#109, after itdlabs/hibr#711) comes, only that function changes.
+- **One page frame (#233):** the header (brand, menu, search box, light/dark toggle, login) and the footer are `web/templates/header.html` and `footer.html`, joined around every
+  other template by `web/serve` at start-up (webserve's templates have no partial); a page template holds only its `<main id="main">`, and a test fails when one has its own
+  `<header>`, `<nav>`, `<footer>` or document wrapper. The menu is the one list `WC_MENU` in `web/core.lib` (a name, a link, the page names that mark it; a child entry starts with `-`
+  and shows in its parent's drop-down); `wc_frame` turns it, and the footer's facts, into the page's JSON, and marks the page's own entry. The colours are `light-dark()` pairs in
+  `web/static/worca.css`, so they follow `prefers-color-scheme` until the toggle (`web/static/frame.js`, saved in the browser's `localStorage`) sets `data-theme` on `<html>`.
+  The footer says: the Worca release (one more than the highest `worca@0.2.N-1.cbs` in the recipe folder of the product that has a `release` entry, under the tree the page runs
+  from, which holds `recipes/` as installed; the number the dispatcher gives the next recipe; "not known" without one), the organisation's commit (the first 7 characters of
+  `org_get`'s `version`; "not known" when the portal read the files or site-tools did not answer) and a link to `WOW.md` in that product's first repository on the forge.
 - **Search (#127, part 2 of #106):** a box on every page of `web/serve` sends `?q=WORDS` to `/search` (and `/api/search`). The one index is `wc_search` in
   `web/core.lib`: it reads the documents (the product repositories' Markdown on the default branch), the tickets (open and closed, at most 500 a repository), the members
   and the decisions from the forge and the organisation file for every search, and keeps no copy, so a landing, a change or a deletion shows at once and the MCP tools of part 3 can
