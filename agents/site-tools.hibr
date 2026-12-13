@@ -420,10 +420,7 @@ fn st_ticket_ready() {
 		fi
 		# a ticket that waits (agent:question, agent:owner, agent:blocked) holds no engineer: it does not count
 		[[ $lb == *" agent:question "* || $lb == *" agent:owner "* || $lb == *" agent:blocked "* ]] && continue
-		case $lb in
-			*" agent:ready "*|*" agent:working "*|*" agent:review "*|*" agent:changes "*|*" agent:approved "*)
-				inflow="$inflow #${JB_J[$i]["number"]}"; nf=$((nf + 1)) ;;
-		esac
+		if jb_in_flow "$lb"; then inflow="$inflow #${JB_J[$i]["number"]}"; nf=$((nf + 1)); fi
 	done
 	(( nf < ${JB_CFG["per_project"]-1} )) || { mcp_error "the project already has $nf in the flow (per_project ${JB_CFG["per_project"]-1}):$inflow${JB_CUT_TEXT:+ $JB_CUT_TEXT}"; return 0; }
 	(( found )) || { mcp_error "#$num is not an open ticket of $ST_REPO${JB_CUT_TEXT:+. $JB_CUT_TEXT}"; return 0; }
@@ -468,7 +465,7 @@ $note"
 	[[ $JB_RS == 200 ]] || { mcp_error "the forge answered $JB_RS for the label"; return 0; }
 	mcp_text "#$num is ready for $eng: the dispatcher starts it on its next pass${oid:+ (the owner must say yes before it lands)}"
 }
-mcp_tool ticket_close st_ticket_close --description "Close a ticket of your project that is not needed: its worker found nothing to change (agent:blocked, say why), it duplicates another (name it), or the order no longer wants it. The reason is posted on the ticket as you, then the ticket is closed. Refused for the backlog ticket, a ticket that waits for the owner (agent:owner, needs:owner), a ticket in the flow (agent:ready, agent:working, agent:review, agent:changes, agent:approved) and a ticket that is not open in your project. Report each closure in your note on the backlog ticket." --role member
+mcp_tool ticket_close st_ticket_close --description "Close a ticket of your project that is not needed: its worker found nothing to change (agent:blocked, say why), it duplicates another (name it), or the order no longer wants it. The reason is posted on the ticket as you, then the ticket is closed. Refused for the backlog ticket, a ticket that waits for the owner (agent:owner, needs:owner), a ticket in the flow ($JB_FLOW_TEXT) and a ticket that is not open in your project. Report each closure in your note on the backlog ticket." --role member
 mcp_arg ticket_close number integer --required --min 1 --description "The ticket"
 mcp_arg ticket_close reason string --required --description "Why it is closed, Markdown (the ticket it duplicates, or what the worker found)"
 fn st_ticket_close() {
@@ -485,8 +482,8 @@ fn st_ticket_close() {
 	for ((k = 0; k < nl; k++)); do lb="$lb${JB_J["labels"][$k]["name"]} "; done
 	case $lb in
 		*" agent:owner "*|*" needs:owner "*) mcp_error "#$num waits for the owner: only the owner closes it"; return 0 ;;
-		*" agent:ready "*|*" agent:working "*|*" agent:review "*|*" agent:changes "*|*" agent:approved "*) mcp_error "#$num is being worked (labels:$lb): it is not closed under the engineer"; return 0 ;;
 	esac
+	if jb_in_flow "$lb"; then mcp_error "#$num is being worked (labels:$lb): it is not closed under the engineer"; return 0; fi
 	reason=$(st_defang "$reason")
 	jb_as "$ST_WHO" || { jb_as_none; mcp_error "no forge token for $ST_WHO"; return 0; }
 	jb_comment "$ST_REPO" "$num" "Closed by $ST_WHO (the project manager). Reason: $reason"

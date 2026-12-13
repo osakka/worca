@@ -410,6 +410,17 @@ jb_setlabel() {
 	if [[ $add == agent:blocked || $add == agent:owner ]] && proj=$(jb_project_of "$repo"); then jb_metric worca_owner_touch "project=$proj" "reason=${add#agent:}"; fi
 	return 0
 }
+# the labels that put a ticket in the flow, the one list (dispatch counts with it, ticket_ready and ticket_close read it; JB_FLOW_TEXT is the same list as text)
+JB_FLOW_LABELS=(agent:ready agent:working agent:review agent:changes agent:approved)
+JB_FLOW_TEXT=${JB_FLOW_LABELS[0]}
+for JB_I in "${JB_FLOW_LABELS[@]:1}"; do JB_FLOW_TEXT="$JB_FLOW_TEXT, $JB_I"; done
+unset JB_I
+# jb_in_flow LABELS: whether LABELS (" name name ", a space around each) hold a flow label
+jb_in_flow() {
+	local l
+	for l in "${JB_FLOW_LABELS[@]}"; do [[ $1 == *" $l "* ]] && return 0; done
+	return 1
+}
 jb_comment() {
 	local repo=$1 num=$2 text=$3
 	json parse JB_O '{}'

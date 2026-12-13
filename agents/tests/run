@@ -1291,6 +1291,17 @@ v=$(< "$T/forge/issue-331.json") f='"labels":[]' r='"labels":[{"name":"agent:blo
 dispatch
 check "189 a blocked ticket wakes it again, offered to close with ticket_close or to give a clearer task" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "#331 is blocked: close it with ticket_close" && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "give it a clearer task with ticket_ready"'
 runner work
+# 199: the flow labels are one list (JB_FLOW_LABELS in jobs.lib); the handbook, which the project manager reads, spells the same list
+flow_text=$(declare -gA JB_CFG; SITE_TABLE=$T/table.json; SITE_PROJECTS=$T/projects.json; SITE_JOBS=$T/p; . "$here/jobs.lib"; echo "$JB_FLOW_TEXT")
+check "199 the handbook names the flow labels as jobs.lib lists them, and the tool description is built from that list" '[[ -n $flow_text ]] && contains "$T/guides/roles/project-manager.md" "(${flow_text}): the tool"'
+check "199 the flow labels are written once in the code" '! contains "$here/dispatch" "agent:review \"*|*\" agent:changes" && ! contains "$here/site-tools.hibr" "agent:review \"*|*\" agent:changes"'
+# 199: a blocked ticket that also carries needs:owner waits on the owner: the wake says so, not "blocked"
+ticket 331 '[[change]]' owner
+dispatch
+v=$(< "$T/forge/issue-331.json") f='"labels":[]' r='"labels":[{"name":"agent:blocked"},{"name":"needs:owner"}]'; printf '%s\n' "${v/"$f"/"$r"}" > "$T/forge/issue-331.json"
+dispatch
+check "199 a ticket blocked and marked needs:owner wakes the project manager with the waits-on-the-owner text" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "#331 waits on the owner"'
+runner work
 # 103: a place comes free in any way (here: a ticket in the flow is closed by hand) and the project manager is woken; IT's comment on the backlog wakes it too
 issue 940 'x' agent:working owner
 dispatch

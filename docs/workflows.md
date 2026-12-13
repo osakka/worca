@@ -127,6 +127,10 @@ The project manager runs the flow, not the owner (the owner, on the backlog tick
 - The project manager releases a ticket that carries only `agent:blocked` with `ticket_ready`: the note says why it was blocked and what is
   different now, and `agent:blocked` is taken off. A ticket is released once: blocked again, it is split or asked about, and `ticket_ready`
   refuses a second release.
+- The project manager closes a ticket that is not needed with `ticket_close` (a blocked ticket whose worker found nothing to change, a duplicate,
+  a ticket the order no longer wants). The reason is posted on the ticket as the manager, then the ticket is closed. It refuses the backlog
+  ticket, a ticket that waits for the owner (`agent:owner`, `needs:owner`) and a ticket in the flow. A ticket that turns blocked wakes the
+  manager once, offering `ticket_close` or `ticket_ready`.
 - A question reaches the owner only by rule: access, money, publishing outside the site, or a decision a manager's handbook says it may
   not make. A missing fact is never passed up: the manager asks the member who knows, by name, on the ticket (`ticket_comment`).
 - A manager deciding a question reads the tickets it names, not only its own (`ticket_view`, any ticket of its project).
