@@ -4448,6 +4448,73 @@ w4='max (agent_owner_waiting_oldest_seconds'
 check "60 the tiles ask for what the catalogue says: landed and sent back from the outcome counter, the cap beside the working count, the oldest as a maximum" '[[ $dash54 == *"$w1"* && $dash54 == *"$w2"* && $dash54 == *"$w3"* && $dash54 == *"$w4"* ]]'
 check "60 each summary view says no data when empty" '[[ $(bare_views) == 0 ]]'
 fi # sect 54
+if sect 250; then
+# ---- 250. landing: a three-way merge, and CHANGELOG.md written by the dispatcher (docs/design.md, "Landing and the changelog") ----
+declare -g P250="" pa pb pc pd today cl nl2w250 l250 lw250 ll250
+rounds 3
+rb=$T/forge/o/r.git
+git -C "$T/seed" fetch -q origin main
+git -C "$T/seed" reset -q --hard FETCH_HEAD
+printf '# Changelog\n\nNewest first.\n\n## 2000-01-01\n\n- #1: old\n' > "$T/seed/CHANGELOG.md"
+printf 'a\nb\nc\n' > "$T/seed/code250.txt"
+git -C "$T/seed" add .
+git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "a changelog and a code file"
+git -C "$T/seed" push -q origin HEAD:main
+rm -rf "$T/pc"
+git clone -q "$rb" "$T/pc" 2> /dev/null
+pg() { git -C "$T/pc" -c user.name=t -c user.email=t@t "$@"; }
+# mkp250 NUM BODY: one commit on the forge's main as it is now, with the files written by the caller; its patch in P250
+mkp250() {
+	pg add -A
+	pg commit -q -m "ticket #$1: case $1" -m "$2"
+	P250=$(pg format-patch -1 --stdout)
+	pg reset -q --hard origin/main
+}
+# the ticket NUM, approved by the owner, with the patch PATCH from ada: the dispatcher lands it
+approved250() {
+	local b
+	issue "$1" plain agent:approved owner
+	b=$'<!-- agent-patch -->\nProposed.\n\n````diff\n'"$2"$'\n````'
+	json parse R '{"id":9500,"user":{"login":"ada"}}'
+	json set R .body "$b" -s
+	printf '[%s]' "$(json emit R)" > "$T/forge/comments-$1.json"
+}
+# two patches made from the same main, both with their own entry at the top of CHANGELOG.md
+printf '# Changelog\n\nNewest first.\n\n## 2000-01-01\n\n- #2501: by hand\n- #1: old\n' > "$T/pc/CHANGELOG.md"
+printf 'a\n' > "$T/pc/a250.txt"
+mkp250 2501 "added a"; pa=$P250
+printf '# Changelog\n\nNewest first.\n\n## 2000-01-01\n\n- #2502: by hand\n- #1: old\n' > "$T/pc/CHANGELOG.md"
+printf 'b\n' > "$T/pc/b250.txt"
+mkp250 2502 "added b"; pb=$P250
+approved250 2501 "$pa"
+approved250 2502 "$pb"
+dispatch; dispatch; dispatch
+TZ=UTC printf -v today '%(%Y-%m-%d)T' "$EPOCHSECONDS"
+cl=$(git -C "$rb" show main:CHANGELOG.md)
+check "250 two approved patches that both edit CHANGELOG.md land one after the other" '[[ $(state 2501) == closed && $(state 2502) == closed && $(comments 2501) == *"Landed on main"* && $(comments 2502) == *"Landed on main"* && $(git -C "$rb" show main:a250.txt) == a && $(git -C "$rb" show main:b250.txt) == b ]]' "$(comments 2502)"
+nl2=$'\n\n'
+check "250 the dispatcher wrote each entry once, under today, above the old ones, and the hand-written lines of the patches are not there" '[[ $cl == *"## $today$nl2- #25"* && $cl == *"- #2501: case 2501. added a"* && $cl == *"- #2502: case 2502. added b"* && $cl == *"$nl2## 2000-01-01$nl2- #1: old" && $cl != *"by hand"* && ${cl#*"- #2501"} != *"- #2501"* && ${cl#*"- #2502"} != *"- #2502"* ]]' "$cl"
+# the engineer's last reply reaches the entry: a whole run (the stand-in answers "done")
+issue 2505 '[[change]]' agent:ready owner
+rounds 1
+cl=$(git -C "$rb" show main:CHANGELOG.md)
+check "250 a ticket worked by the runner gets its entry from the ticket and the engineer's last reply" '[[ $(state 2505) == closed && $cl == *"- #2505: case 2505. done"* ]]' "$cl"
+# a real conflict in code still goes back: two patches change the same line
+pg fetch -q origin
+pg reset -q --hard origin/main
+printf 'a\nb-from-C\nc\n' > "$T/pc/code250.txt"
+mkp250 2503 "changed b in C"; pc=$P250
+printf 'a\nb-from-D\nc\n' > "$T/pc/code250.txt"
+mkp250 2504 "changed b in D"; pd=$P250
+approved250 2503 "$pc"
+approved250 2504 "$pd"
+dispatch; dispatch; dispatch
+# the dispatcher lands one of the two first (which one is its order, not the test's)
+if [[ $(state 2503) == closed ]]; then w250=2503 l250=2504 lw250=b-from-C ll250=b-from-D; else w250=2504 l250=2503 lw250=b-from-D ll250=b-from-C; fi
+check "250 the first of two patches that change the same line lands" '[[ $(state $w250) == closed && $(comments $w250) == *"Landed on main"* && $(git -C "$rb" show main:code250.txt) == *$lw250* ]]' "$(comments $w250)"
+check "250 the other goes back to the engineer: not landed, marked ready and picked up again, with the error on the ticket" '[[ $(state $l250) == open && $(comments $l250) == *"no longer applies to main"* && $(comments $l250) != *"Landed on main"* ]] && [[ $(comments $l250) == *"Picked up by the dispatcher"* ]] && [[ $(git -C "$rb" show main:code250.txt) != *$ll250* ]]' "$(comments $l250)"
+done_with $l250
+fi # sect 250
 
 # ---- whole run, second part: the metrics the whole run pushed, and the filter itself (#100) ----
 if [[ -z $filter ]]; then

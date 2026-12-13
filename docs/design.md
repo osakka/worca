@@ -248,6 +248,17 @@ A bad shape stops the release the same way.
 A `projects.json` that names no `web_config` does not stop it (step one of the rule above, as #120): the release goes on, with a warning on the ticket.
 When `organization` is set, the `org/guides` gate is skipped (the live file's guides are read from the forge, which a gate cannot check): only `org/check` runs on the file, so the runner can still wait on guides in that case.
 
+## Landing and the changelog
+`land()` in `agents/dispatch` applies the approved patch to a fresh main with `git apply --cached --3way`: main moving in a file the patch touches
+is no reason to redo the work. Only a real conflict sends the ticket back (`agent:ready` once, then `agent:blocked`).
+
+`CHANGELOG.md` is written by the dispatcher alone (`changelog_add()`), in the same commit as the landing: one line `- #NUM: TITLE. SUMMARY`, first under
+today's (UTC) heading, which is added by the day's first landing. The summary is the engineer's last reply collapsed to one line (at most 500
+characters): the runner puts it in the body of the patch's commit message (`make_patch`), and the dispatcher reads it back from the patch. A patch
+that carries a change to `CHANGELOG.md` has that part left out (`--exclude`), so the file can never conflict, and the review sends such a patch back
+(`roles/qa.md`). A project whose main has no `CHANGELOG.md` gets no entry. Why: every landing used to move the top of the file, so each other
+approved patch failed to apply and its work and review round was lost (#250).
+
 ## Releasing Worca (the only release path)
 Worca ships as one package. Its recipes live in Worca's own repository, in `recipes/package/`, one file per version
 (`worca@0.2.N-1.cbs`), and the newest recipe is the template for the next. A product opts in with a `release` entry in the
