@@ -22,33 +22,35 @@
 			return r.text();
 		});
 	}
-	// how an element is found again after a redraw: its id, else its link target, name or aria-label, else its first data-*
-	// attribute, else its tag and place among the same tags (n, counted by keys())
-	function keyOf(e, n) {
-		var j, at;
+	// how an element is found again after a redraw: its id, else its link target, name or aria-label, else its data-id or
+	// data-key, else its first data-* attribute, else its tag. Elements may share a key: keys() adds their place among them.
+	function keyOf(e) {
+		var j, at, v;
 		if (e.id) return "#" + e.id;
 		if (e.getAttribute("href")) return e.getAttribute("href");
 		if (e.getAttribute("name")) return e.tagName + "[name=" + e.getAttribute("name") + "]";
 		if (e.getAttribute("aria-label")) return e.tagName + "[aria-label=" + e.getAttribute("aria-label") + "]";
+		v = e.getAttribute("data-id") !== null ? "data-id" : e.getAttribute("data-key") !== null ? "data-key" : null;
+		if (v) return e.tagName + "[" + v + "=" + e.getAttribute(v) + "]";
 		for (j = 0; j < e.attributes.length; j++) {
 			at = e.attributes[j];
 			if (at.name.indexOf("data-") === 0) return e.tagName + "[" + at.name + "=" + at.value + "]";
 		}
-		return e.tagName + "@" + n;
+		return e.tagName;
 	}
-	// the keys of all elements inside el, in one pass
+	// the unique keys of all elements inside el, in one pass: the key, then "~" and the place among elements with that key
 	function keys(el) {
-		var all = el.getElementsByTagName("*"), seen = {}, out = [], i, t;
+		var all = el.getElementsByTagName("*"), seen = {}, out = [], i, k;
 		for (i = 0; i < all.length; i++) {
-			t = all[i].tagName;
-			seen[t] = (seen[t] || 0) + 1;
-			out.push(keyOf(all[i], seen[t] - 1));
+			k = keyOf(all[i]);
+			seen[k] = (seen[k] || 0) + 1;
+			out.push(k + "~" + (seen[k] - 1));
 		}
 		return out;
 	}
 	// a changed region is replaced, then the scroll of everything inside it and the focused element are put back
 	function swap(el, html) {
-		var all = el.getElementsByTagName("*"), ks = keys(el), pos = [], a = document.activeElement, key = null, i;
+		var all = el.getElementsByTagName("*"), ks = keys(el), pos = [], a = document.activeElement, key = null, i, j;
 		for (i = 0; i < all.length; i++) {
 			if (all[i].scrollLeft || all[i].scrollTop) pos.push([ks[i], all[i].scrollLeft, all[i].scrollTop]);
 			if (all[i] === a && a !== document.body) key = ks[i];
@@ -57,7 +59,7 @@
 		all = el.getElementsByTagName("*");
 		ks = keys(el);
 		for (i = 0; i < all.length; i++) {
-			for (var j = 0; j < pos.length; j++) {
+			for (j = 0; j < pos.length; j++) {
 				if (pos[j][0] === ks[i]) { all[i].scrollLeft = pos[j][1]; all[i].scrollTop = pos[j][2]; pos.splice(j, 1); break; }
 			}
 			if (key !== null && ks[i] === key) { all[i].focus({ preventScroll: true }); key = null; }
