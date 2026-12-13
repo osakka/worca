@@ -223,11 +223,11 @@ st_names() {
 	done
 	return 1
 }
-mcp_tool owner_word st_owner_word --description "Chat job only: record the owner's approval in chat as the owner's word. The owner's own message (quoted, with the link to it) is written on the right ticket, as you, and the dispatcher reads it as the owner's. Give the ticket's repository and number: the owner's message must name that number (#38, or product#38). If the ticket waits on the owner the words go on it; otherwise on the product's backlog ticket. Refused for a product that deploys or is worked by a maintainer: the owner gives that approval on the ticket." --role member
+mcp_tool owner_word st_owner_word --description "Chat job only: record the owner's approval in chat as the owner's word. The owner's own message (quoted, with the link to it) is written on the right ticket, as you, and the dispatcher reads it as the owner's. Give the ticket's repository and number: the owner's message must name that number (#38, or product#38). The words go on that ticket, whether or not it waits on the owner now.Refused for a product that deploys or is worked by a maintainer: the owner gives that approval on the ticket." --role member
 mcp_arg owner_word repo string --required --description "The repository of the ticket the owner approved, OWNER/NAME (a project of this site)"
 mcp_arg owner_word number integer --required --min 1 --description "The ticket's number, as the owner's message names it"
 fn st_owner_word() {
-	local repo=${MCP_ARGS["repo"]} num=${MCP_ARGS["number"]} p f msg room ev name line quoted="" target nl k lb
+	local repo=${MCP_ARGS["repo"]} num=${MCP_ARGS["number"]} p f msg room ev name line quoted="" target
 	st_own owner_word || { mcp_error "$ST_ERR"; return 0; }
 	[[ $ST_PROJ == chat ]] || { mcp_error "the owner's word is recorded from a chat job only"; return 0; }
 	f=$(st_taken "${MCP_TOKEN_NAME#*~}")
@@ -247,13 +247,8 @@ fn st_owner_word() {
 	[[ $JB_RS == 200 ]] || { mcp_error "the forge answered $JB_RS for $name"; return 0; }
 	json parse JB_J "$JB_RB"
 	[[ ${JB_J["state"]-} == open ]] || { mcp_error "$name is not open"; return 0; }
-	lb=" "
-	nl := json len JB_J .labels
-	for ((k = 0; k < nl; k++)); do lb+="${JB_J["labels"][$k]["name"]} "; done
-	# a ticket that waits on the owner gets the words itself (the owner's answer); any other: the backlog ticket, where they wake the project manager
-	if [[ $lb == *" agent:question "* || $lb == *" agent:owner "* || $lb == *" agent:blocked "* ]]; then target=$num
-	else target=$(jb_pm "$p") || { mcp_error "$p has no project manager here to receive it. The owner gives the word on the ticket itself: $SITE_FORGE/$repo/issues/$num"; return 0; }
-	fi
+	# the words go on the ticket the owner named, whether or not it waits on the owner now (#197): its later ask finds them there
+	target=$num
 	while IFS= read -r line; do quoted+="> $line"$'\n'; done <<< "$(st_defang "$msg")"
 	jb_as "$ST_WHO" || { jb_as_none; mcp_error "no forge token for $ST_WHO"; return 0; }
 	jb_comment "$repo" "$target" "<!-- agent-owner-word -->
@@ -300,6 +295,38 @@ fn st_tell_member() {
 	json emit JB_O > "$SITE_JOBS/chat-pass/$id.json.tmp"
 	mv "$SITE_JOBS/chat-pass/$id.json.tmp" "$SITE_JOBS/chat-pass/$id.json"
 	mcp_text "passed to $to: the owner's words and the last ${#hl[@]} messages of this room (at most $n). $to answers the owner in its own direct chat. If it cannot be delivered, you say so here. Now say in one line what you passed on and to whom."
+}
+# room_say (#197): the member says a text in the room of one of its own products, as itself. The room is the product's room from projects.json ("room"); the member must work on that
+# product's repository (the table), so what it says is limited to its products' rooms, and a role must hold room_say in its `may`. The tool leaves one file in $SITE_JOBS/chat-say;
+# the dispatcher (say_step) posts it through the application service as the member. The text is the member's own words: it is posted as said, never as the owner's.
+declare -gr ST_SAY_MAX=4000   # characters one room_say may hold (the dispatcher's CHAT_REPLY_MAX): longer is refused, never cut
+mcp_tool room_say st_room_say --description "Chat job only: say a text in the room of one of your own products, as yourself (for example to start a conversation with your team). Give the room (the product's room, like #worca) and the text, at most 4000 characters. Refused for a room that is not the room of a product you work on. What you say is your own, never the owner's words, and approves nothing. Say in one line what you said and where." --role member
+mcp_arg room_say room string --required --description "The room of one of your products, for example #worca"
+mcp_arg room_say text string --required --description "What to say, at most 4000 characters"
+fn st_room_say() {
+	local room=${MCP_ARGS["room"]-} text=${MCP_ARGS["text"]-} p r want id
+	local -a P
+	st_own room_say || { mcp_error "$ST_ERR"; return 0; }
+	[[ $ST_PROJ == chat ]] || { mcp_error "a room is spoken in from a chat job only"; return 0; }
+	[[ -n ${text//[[:space:]]/} ]] || { mcp_error "there is nothing to say"; return 0; }
+	(( ${#text} <= ST_SAY_MAX )) || { mcp_error "the text has ${#text} characters, at most $ST_SAY_MAX: shorten it, nothing was said"; return 0; }
+	want=${room%%:*}
+	read -r -a P <<< "$(json keys JB_CFG .projects 2> /dev/null)"
+	p=""
+	for r in "${P[@]}"; do
+		[[ -n ${JB_CFG["projects"][$r]["room"]-} && ${JB_CFG["projects"][$r]["room"]%%:*} == "$want" ]] || continue
+		jb_works_on "$ST_WHO" "${JB_CFG["projects"][$r]["repo"]-}" && { p=$r; break; }
+	done
+	[[ -n $p ]] || { mcp_error "$room is not the room of a product you work on: you speak only in the rooms of your own products"; return 0; }
+	mkdir -p "$SITE_JOBS/chat-say"
+	id=${EPOCHREALTIME/./}.$ST_WHO
+	json parse JB_O '{}'
+	json set JB_O .from "$ST_WHO" -s
+	json set JB_O .project "$p" -s
+	json set JB_O .text "$text" -s
+	json emit JB_O > "$SITE_JOBS/chat-say/$id.json.tmp"
+	mv "$SITE_JOBS/chat-say/$id.json.tmp" "$SITE_JOBS/chat-say/$id.json"
+	mcp_text "said in $want as $ST_WHO: ${#text} characters. If it cannot be posted it is tried again. Now say in one line what you said and where."
 }
 # ---- the project manager: a plan job's key, which names its project's backlog ticket, where the site has one (jobs.lib, jb_pm) ----
 # st_pm TOOL: st_own, and the key names the project's backlog ticket (an engineer's key for a ticket never reaches these tools, whatever its role)

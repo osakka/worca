@@ -501,8 +501,8 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   The rules are mechanical, in the tool, never judged from the text:
   - *Which ticket:* the number the owner's message names (`#38`, in the product of the room; `name#38` for another product); a message that names the wrong number, or none, records nothing
     and the member asks which one: never a guess. (A bare reply to a member's question, with no number, is not read yet: the member asks.) A ticket that waits on the owner
-    (`agent:question`, `agent:owner` or `agent:blocked`) gets the words itself, as the owner's answer; any other ticket's words go on its product's backlog ticket (`pm` in
-    `projects.json`), where they wake the project manager (so "#38 go" in #worca lands on worca#7).
+    (`agent:question`, `agent:owner` or `agent:blocked`) gets the words itself, as the owner's answer; any other open ticket gets them too, for its later ask (#197). They never go on the product's backlog ticket in its place
+    (before #197 they did, so "#38 go" in #worca landed on worca#7).
   - *The platform:* a product with `"deploys": true` has no project in the table, and a product with `"worked_by": "maintainer"` has worker `maintainer`; for either the approval is not recorded.
     The tool answers with why and the link to the ticket, where the owner gives it, and the member says so in the room. Landing code never changes the live platform by itself (new access becomes real
     only through settings the owner or IT applies), which is why an ordinary product's ticket, a Worca one like #38 too, may be approved in chat. This does not widen "Chat approvals" under "Control".
@@ -515,11 +515,11 @@ call them (with `--once`, the same step runs before and after the pass). One loo
     closing `.` or `!` do not matter) is not given to a member: `owner_go` in `agents/dispatch`, called by `talk` before any chat job is made, records it itself. It writes the same
     comment (the marker, the quoted message, the link to it) as the dispatcher's own account, which `is_owner_word` counts as it counts the owner's account and the members who may
     call `owner_word`. It answers once, in the thread, through the same reply file as any chat answer (`send_replies`), and no member is started, so no member answers it too: recorded
-    with the ticket link, or not recorded and why (no such ticket; the ticket does not wait on the owner, that is has no `agent:question`, `agent:owner` or `agent:blocked`; a product
+    with the ticket link, or not recorded and why (no such ticket; the ticket is not open; a product
     worked by a maintainer, where the owner answers on the ticket; a bare `#N go` in a room that has no product or several; an unknown product name). When the forge or the room cannot be
     read, the message is put back and tried again, like any failed chat job. Other words ("approve", "yes, split") still go to the member and `owner_word`.
-  - *Two paths, on purpose (#151):* `owner_go` records nothing on a ticket that does not wait on the owner ("not recorded", answered in the room). The member tool `owner_word` (`st_owner_word`
-    in `agents/site-tools.hibr`) instead writes the words on the backlog ticket when the named ticket does not wait, to wake the project manager; the ticket for #143 asked for this difference.
+  - *One rule for both paths (#197, replacing the difference of #151):* `owner_go` and the member tool `owner_word` (`st_owner_word` in `agents/site-tools.hibr`) both write the words
+    on the named open ticket, whether or not it waits on the owner now. Neither writes on the backlog ticket in its place.
     The message of one event is handled once, whichever copy the receiver filed first: `owner_go` keeps one file per handled event in `$SITE_JOBS/chat-go`, so a copy handled in a later pass or after a restart is skipped, and removes it only when its reply failed
     and the message is put back. Each mark holds the time it was made, and `talk` removes the marks older than a day (`chat_go_prune`), so the folder does not grow without bound.
   - *A near miss is not a change:* on a ticket that waits for the owner's yes (`owner_step`), a plain `go` or `yes` as the whole comment is the yes (with more words after it, it is a change). A line that is clearly a yes but not in form
@@ -539,7 +539,12 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   - *Only the owner starts it:* the tool exists only in a chat job, and only the owner's message starts one (see "Owner only"). The same words in a room, a ticket or a file start nothing.
   - *Never an approval:* a job with `passed_by` has no way to record a word: `owner_word` refuses it (its check is on the job, not on the text).
   - *One hop:* a job with `passed_by` is not given `tell_member` by the runner, and the tool refuses it too. The mark follows the message through a retry (`jb_reply`, `send_replies`).
-- **Bounds:** the request, the facts and the reply are cut to a fixed size; of the room, the name to 100 characters, the topic to 300, 20 people, and 30 messages of 300 characters each, so the room cannot push the tickets out of the facts.
+- **Speaking in a room of its own product (#197):** a member who works on a product may say something in that product's room, as itself, with `room_say(room, text)` (`agents/site-tools.hibr`;
+  a role holds it in its `may`; a chat job only). The contract is the tool's declaration and the row in `agents/mcp-tools.md`. The tool refuses a room that is not the `room` of a project whose
+  repository the member works on (the table's `repos`), an empty text, and a text over 4000 characters (refused, never cut). It leaves one file in `$SITE_JOBS/chat-say`; `say_step`
+  (`agents/dispatch`, after `pass_step`) posts it through the application service as the member (`member_say`), tries again when chat does not take it, and gives up after `CHAT_REPLY_GIVE_UP`
+  seconds with a log line. What a member says is its own: never the owner's words, never an approval. It is how a project manager starts a conversation in the team's room when the owner asks.
+- **Bounds:** the request, the facts and the reply are cut to a fixed size; of the room, the name to 100 characters, the topic to 300, 20 people, and the history and since each to 24000 characters in all (whole messages, see "Whole messages"), so the room cannot push the tickets out of the facts.
 - **No reading of chat:** the dispatcher has no sync loop and handles no invite event; a member joins a room only when it first has to speak there (see "From its own account"). It reads a
   room's state and recent messages only as the member, to give a job the facts.
 
@@ -560,7 +565,7 @@ session per member and room, so the handbook and the room are cached and not sen
   `NAME left the room`, in `since`. The room is read as the member, up to `CHAT_FETCH_MAX` events (messages, reactions and joins share them); at most 30 messages are kept.
 - **Items 13 to 16 of #68 (#90).**
   - *Edits and deletions.* An edit is the line `SENDER [TIME] corrected SENDER: old text to: new text`. A deleted message is left out of the room text and a line `SENDER [TIME] deleted a message (what it said is no longer to be used)` says so. Both are in `since`; the chat rules tell the member what they mean.
-  - *Other members whole.* In `since`, what another member said is not cut (`CHAT_OTHER_MAX`, 4000 characters, only a guard); the room's `history` stays cut to `CHAT_RECENT_LEN` (300).
+  - *Whole messages, one limit over the whole text (#197).* `since` and the room's `history` each hold whole messages up to `CHAT_CONTEXT_CHARS` (24000 characters) counted over the whole text, never per message (`chat_budget` in `agents/dispatch`). The newest are taken first; the one that passes the limit is cut by `chat_fit`: its start, the mark ` [cut] `, and the sentences of the rest that end in `?` (the asks); older ones are left out and a line says how many. Older messages looked up by a word of the question (`CR_OLDER`) are still cut to `CHAT_RECENT_LEN` (300), and the summary a new session keeps (`CHAT_SUMMARY_LEN`, in `agents/runner`) stays short by design.
   - *Earlier conversations.* The runner keeps one line per answer (the owner's message and the answer, each cut to `CHAT_SUMMARY_LEN`) in `MEMBER/ROOM.summary` beside the state file, the last `CHAT_KEEP` (20) lines. A session that starts anew opens with them (`EARLIER CONVERSATIONS WITH THE OWNER IN THIS ROOM`), before the room's last messages. To look further back, `chat_older` reads the room page by page as the member (`CHAT_DEEP_PAGES` pages of `CHAT_FETCH_MAX` events) for messages that hold a word of the owner's message (5 characters or more, 8 words at most) and gives the newest 10 not already shown (`CHAT_OLDER_MAX`) as `older` (`OLDER MESSAGES OF THIS ROOM ...`). Nothing is searched by Claude and there is no extra call.
   - *Nothing crosses rooms.* Every read (state, messages, one event, further back) is for one room id, as the member; the summary file is per member and room; the session is per member and room; the chat rules tell the member never to repeat what was said in another room or a direct chat. The test reads a direct chat in its own room and shows no trace of it in another member's or room's prompt, job or summary.
 - **Resumed.** The next turn runs `claude --resume SESSION` in the same folder. If Claude cannot resume it (the files are on another runner, or gone), the runner starts one new session

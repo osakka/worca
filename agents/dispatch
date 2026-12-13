@@ -68,15 +68,18 @@ project_room() {
 	[[ -z $room || $room == *:* || -z ${JB_CFG["chat"]["server"]-} ]] || room+=":${JB_CFG["chat"]["server"]}"
 	printf '%s' "$room"
 }
+# project_rid PROJECT ROOM: RID[PROJECT] holds the id of ROOM (the project's room alias), looked up or made once. Returns 1 (with a log line) when chat has no such room
+project_rid() {
+	[[ -z ${RID[$1]-} ]] || return 0
+	mx_room "$2" "${JB_CFG["chat"]["owner"]}" "${2%%:*}" "Agent work: ticket state changes and landings, posted by the dispatcher. Work starts only from a ticket label." || { echo "  chat: no room $2 (HTTP $MX_RS)"; return 1; }
+	RID[$1]=$MX_ROOM
+}
 # note PROJECT TEXT: one line into the project's room
 note() {
 	local proj=$1 room
 	room=$(project_room "$1")
 	(( chat && live )) && [[ -n $room ]] || return 0
-	if [[ -z ${RID[$proj]-} ]]; then
-		mx_room "$room" "${JB_CFG["chat"]["owner"]}" "${room%%:*}" "Agent work: ticket state changes and landings, posted by the dispatcher. Work starts only from a ticket label." || { echo "  chat: no room $room (HTTP $MX_RS)"; return 0; }
-		RID[$proj]=$MX_ROOM
-	fi
+	project_rid "$proj" "$room" || return 0
 	if mx_post "${RID[$proj]}" "$2"; then post_track "$MX_EVENT" "$room"; else echo "  chat: not posted to $room (HTTP $MX_RS)"; fi
 	return 0
 }
@@ -806,13 +809,14 @@ declare -gr CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=4000 CHAT_RETRIES=5 CHAT_WAIT_AL
 declare -gra CHAT_BACKOFF=(60 120 300 600 1800)   # the seconds a failed message waits before its 1st, 2nd, ... retry (the last holds for any later one)
 declare -gr CHAT_BATCH_MAX=50   # the owner's messages one job takes together (talk); the rest wait for the next
 declare -gr CHAT_QUIET=5   # seconds a member's newest message must be old before talk takes any of them: messages sent one after the other are one request (projects.json chat.quiet overrides)
-declare -gr CHAT_HISTORY_MAX=30 CHAT_RECENT_LEN=300   # the room's last messages given to the job (the runner uses them once, for a new session): how many, and characters of each
+declare -gr CHAT_HISTORY_MAX=30 CHAT_RECENT_LEN=300 CHAT_CONTEXT_CHARS=24000 CHAT_CUT_MIN=200 CHAT_BODY_MAX=65536   # (CHAT_BODY_MAX: the most a chat event can hold, so chat_cut never cuts before the total does) the room's last messages given to the job (the runner uses them once, for a new session): how many; the characters of an older message looked up; the characters the room's history holds in all, and of a new one in "since" (whole messages: only what passes the total is cut, #197); the least space worth giving a message that is cut
 declare -gr CHAT_NAME_MAX=100 CHAT_TOPIC_MAX=300 CHAT_PEOPLE_MAX=20   # the room's name and topic (characters) and people listed, so the room cannot push the tickets out
 declare -gr CHAT_FETCH_MAX=100 CHAT_REPLY_LEN=80 CHAT_KEY_LEN=40 CHAT_LOOKUP_MAX=10   # events read from the room (reactions and joins share them with the messages); characters of the message a reply or a reaction names, and of the key a reaction shows; older messages looked up one by one
-declare -gr CHAT_OTHER_MAX=4000 CHAT_DEEP_PAGES=5 CHAT_OLDER_MAX=10 CHAT_WORD_MIN=5 CHAT_WORDS_MAX=8   # what another member said in the room since the last answer: characters kept (whole, in practice); looking further back: pages of CHAT_FETCH_MAX events read, messages given, the shortest word of the question that counts, and how many words
+declare -gr CHAT_DEEP_PAGES=5 CHAT_OLDER_MAX=10 CHAT_WORD_MIN=5 CHAT_WORDS_MAX=8   # looking further back: pages of CHAT_FETCH_MAX events read, messages given, the shortest word of the question that counts, and how many words
 declare -gA CF CR CE RS_DISP
 declare -g CR_TXT=""
-declare -g CR_HEAD="" CR_HIST="" CR_SINCE="" CR_OLDER=""
+declare -g CR_HEAD="" CR_HIST="" CR_SINCE="" CR_OLDER="" CB_OUT=""
+declare -ga CB_LINES
 declare -ga CR_PROJS
 declare -g RS_NAME="" RS_TOPIC="" RS_ALIAS=""
 declare -ga RS_USERS
@@ -853,6 +857,31 @@ chat_at() {
 	[[ -n ${1-} && ${1-} != *[!0-9]* ]] || return 0
 	TZ=UTC printf -v t ' [%(%Y-%m-%d %H:%M UTC)T]' $(( $1 / 1000 ))
 	printf '%s' "$t"
+}
+# chat_fit TEXT LEN: TEXT whole when it has at most LEN characters; otherwise LEN characters at most: its start, " [cut] ", and the sentences of the rest that ask (end in "?"),
+# so a cut keeps what was asked. Without a question the start fills it.
+chat_fit() {
+	local b=$1 n=$2 rest ask="" cap re='([^.!?]*\?)(.*)'
+	(( ${#b} <= n )) && { printf '%s' "$b"; return; }
+	cap=$(( n / 2 - 7 ))
+	rest=${b:cap}
+	while [[ $rest =~ $re ]]; do ask+=" ${BASH_REMATCH[1]# }"; rest=${BASH_REMATCH[2]}; done
+	ask=${ask# }
+	if [[ -z $ask ]]; then printf '%s [cut]' "${b:0:n - 6}"; return; fi
+	printf '%s [cut] %s' "${b:0:cap}" "${ask:0:n - cap - 7}"
+}
+# chat_budget LIMIT: CB_OUT holds the lines of CB_LINES (oldest first, one message or event each) newest first taken whole until LIMIT characters are used; the line that passes it is cut by
+# chat_fit, and what is older than the space left (less than CHAT_CUT_MIN) is left out, with a line saying how many. The limit counts the whole text, never one message.
+chat_budget() {
+	local i left=$1 l skipped=0
+	CB_OUT=""
+	for ((i = ${#CB_LINES[@]} - 1; i >= 0; i--)); do
+		if (( left < CHAT_CUT_MIN )); then skipped=$(( skipped + 1 )); continue; fi
+		l=$(chat_fit "${CB_LINES[$i]}" "$left")
+		left=$(( left - ${#l} - 1 ))
+		CB_OUT="$l"$'\n'"$CB_OUT"
+	done
+	(( skipped == 0 )) || CB_OUT="  $skipped older lines are left out (the room holds more text than fits)"$'\n'"$CB_OUT"
 }
 # chat_event_text ROOMID MEMBER EVENTID: CR_TXT is "sender: the start of the text" of one older message of the room, read as the member ("an earlier message" when it cannot be read)
 chat_event_text() {
@@ -905,19 +934,20 @@ chat_room_head() {
 # chat_room ROOMID EVENT MEMBER: the room as text for the member: in CR_HEAD its name and topic, private or group, who is in it (name, role, team, owner or member); in CR_HIST
 # the last CHAT_HISTORY_MAX messages before EVENT (the member's own earlier answers among them), oldest first, each with sender and time, the message a reply answers, and the
 # reactions (who reacted with what to which message: information, never an approval); in CR_SINCE the same for what is new since the member's last answer, minus the
-# owner's own messages (the job's message) and the member's own, and with who joined or left the room. Each message of CR_HIST is cut to CHAT_RECENT_LEN; in CR_SINCE what another member
-# said is whole (up to CHAT_OTHER_MAX). An edit is a line "SENDER [TIME] corrected TEXT to: the new text"; a deleted message is left out and a line says it was deleted. In CR_OLDER
+# owner's own messages (the job's message) and the member's own, and with who joined or left the room. CR_HIST and CR_SINCE hold whole messages, up to CHAT_CONTEXT_CHARS counted over each text as a whole (chat_budget): the newest first, the message
+# that passes it cut with its start and its questions kept (chat_fit), older ones left out with a line saying so. An edit is a line "SENDER [TIME] corrected TEXT to: the new text"; a deleted message is left out and a line says it was deleted. In CR_OLDER
 # the older messages of the room (CHAT_DEEP_PAGES pages back) that hold a word of MESSAGE (the owner's, the fourth argument), when there are any. All are read as the member, in this one room.
 # CR_PROJS holds every project whose room it is (its canonical
 # alias is the project's room; a shared room has several), empty when it is no project's room. The dispatcher's own account is left out: it is only the plumbing.
 # A read that fails is a log line (stderr: this runs inside a command substitution) and a metric; the text says only that it could not be read, never a status code.
 # Names, topics and messages were written by others; the member is told they are data.
 chat_room() {
-	local rid=$1 i j n shown=0 msgs="" since="" past=0 b s oh=${JB_CFG["chat"]["owner"]-} et ts key tg ms pm at line looked=0 rt id ids=" $2 "
-	local -a xk=() xs=() xb=() xt=() xi=() xr=() xn=()
+	local rid=$1 i j n shown=0 past=0 b s oh=${JB_CFG["chat"]["owner"]-} et ts key tg ms pm at line looked=0 rt id ids=" $2 "
+	local -a xk=() xs=() xb=() xt=() xi=() xr=() xn=() sl=()
 	local -A tx=() gone=()
 	oh=${oh#@}; oh=${oh%%:*}
 	CR_HIST="" CR_SINCE="" CR_OLDER=""
+	CB_LINES=()
 	chat_room_head "$rid" "$3"
 	mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$rid")/messages?dir=b&limit=$CHAT_FETCH_MAX" "$(member_id "$3")" || true
 	if [[ $MX_RS == 200 ]]; then
@@ -940,12 +970,12 @@ chat_room() {
 					[[ -z ${gone[$tg]-} ]] || continue
 					b=${CR["chunk"][$i]["content"]["m.new_content"]["body"]-}
 					[[ -n $b && -n $tg ]] || continue
-					xk+=(e) xs+=("$s") xb+=("$(chat_cut "$b" "$CHAT_OTHER_MAX")") xt+=("$ts") xi+=("") xr+=("$tg") xn+=($(( ! past )))
+					xk+=(e) xs+=("$s") xb+=("$(chat_cut "$b" "$CHAT_BODY_MAX")") xt+=("$ts") xi+=("") xr+=("$tg") xn+=($(( ! past )))
 					continue
 				fi
 				b=${CR["chunk"][$i]["content"]["body"]-}
 				[[ -n $b ]] || continue
-				xk+=(m) xs+=("$s") xb+=("$(chat_cut "$b" "$CHAT_OTHER_MAX")") xt+=("$ts") xi+=("$id")
+				xk+=(m) xs+=("$s") xb+=("$(chat_cut "$b" "$CHAT_BODY_MAX")") xt+=("$ts") xi+=("$id")
 				# a reply names its message; the reply a thread writes only for clients that know no threads (is_falling_back) names none
 				tg=${CR["chunk"][$i]["content"]["m.relates_to"]["m.in_reply_to"]["event_id"]-}
 				[[ ${CR["chunk"][$i]["content"]["m.relates_to"]["is_falling_back"]-} != true ]] || tg=""
@@ -984,13 +1014,13 @@ chat_room() {
 		for ((j = ${#xk[@]} - 1; j >= 0; j--)); do
 			s=${xs[$j]} at=$(chat_at "${xt[$j]}") tg=${xr[$j]} CR_TXT=""
 			if [[ ${xk[$j]} == j ]]; then
-				(( ${xn[$j]} )) && since+="  $s ${xb[$j]} the room$at"$'\n'
+				(( ${xn[$j]} )) && sl+=("  $s ${xb[$j]} the room$at")
 				continue
 			fi
 			if [[ ${xk[$j]} == d ]]; then
-				line="  $s$at deleted a message (what it said is no longer to be used)"$'\n'
-				msgs+=$line
-				(( ${xn[$j]} )) && [[ $s != "$3" ]] && since+=$line
+				line="  $s$at deleted a message (what it said is no longer to be used)"
+				CB_LINES+=("$line")
+				(( ${xn[$j]} )) && [[ $s != "$3" ]] && sl+=("$line")
 				continue
 			fi
 			if [[ -n $tg ]]; then
@@ -1000,21 +1030,29 @@ chat_room() {
 			fi
 			if [[ ${xk[$j]} == m ]]; then
 				[[ -z $tg ]] || tg=" (reply to $CR_TXT)"
-				msgs+="  $s$at$tg: $(chat_cut "${xb[$j]}" "$CHAT_RECENT_LEN")"$'\n'
-				# what another member said is given whole
-				(( ${xn[$j]} )) && [[ $s != "$oh" && $s != "$3" ]] && since+="  $s$at$tg: ${xb[$j]}"$'\n'
+				line="  $s$at$tg: ${xb[$j]}"
+				CB_LINES+=("$line")
+				# what another member said is given as it is, within the same total
+				(( ${xn[$j]} )) && [[ $s != "$oh" && $s != "$3" ]] && sl+=("$line")
 			elif [[ ${xk[$j]} == e ]]; then
 				# a correction: the owner's and the others', not the member's own
-				line="  $s$at corrected $CR_TXT to: ${xb[$j]}"$'\n'
-				msgs+=$line
-				(( ${xn[$j]} )) && [[ $s != "$3" ]] && since+=$line
+				line="  $s$at corrected $CR_TXT to: ${xb[$j]}"
+				CB_LINES+=("$line")
+				(( ${xn[$j]} )) && [[ $s != "$3" ]] && sl+=("$line")
 			else
-				line="  $s$at reacted ${xb[$j]} to $CR_TXT"$'\n'
-				msgs+=$line
-				(( ${xn[$j]} )) && [[ $s != "$3" ]] && since+=$line
+				line="  $s$at reacted ${xb[$j]} to $CR_TXT"
+				CB_LINES+=("$line")
+				(( ${xn[$j]} )) && [[ $s != "$3" ]] && sl+=("$line")
 			fi
 		done
-		CR_HIST=${msgs:-  none}$'\n' CR_SINCE=$since
+		# the limit counts the whole text of the history, and of since, never one message (#197)
+		chat_budget "$CHAT_CONTEXT_CHARS"
+		CR_HIST=$CB_OUT
+		[[ -n $CR_HIST ]] || CR_HIST="  none"$'\n'
+		CB_LINES=()
+		for line in "${sl[@]}"; do CB_LINES+=("$line"); done
+		chat_budget "$CHAT_CONTEXT_CHARS"
+		CR_SINCE=$CB_OUT
 		# something older than the messages above, when the owner's message asks for it
 		chat_older "$rid" "$3" "${4-}" "$ids"
 	else
@@ -1206,9 +1244,9 @@ declare -gA CT_ROOM CT_MSG CT_EVENT CT_STAMP CT_N CT_SKIP CT_PROBE CT_PB
 # owner_go ROOM EVENT MEMBER MESSAGE STAMP: the owner's chat message that is exactly "NAME#NUM go" (or "#NUM go" in a room of the product) is the owner's word on
 # that ticket, recorded here by the dispatcher in any room, whoever hosts it (docs/design.md, "The owner's word"): no member, no member tool, no chat job. One answer
 # in the thread, through the same reply file as any chat answer: recorded with the ticket link, or not and why. Returns 1 when the message is not of that form.
-# A ticket that does not wait on the owner (agent:question, agent:owner, agent:blocked) records nothing. A forge failure is a failed reply: the message is put back.
+# The word is written on the named ticket whether or not it waits on the owner now (#197). A forge failure is a failed reply: the message is put back.
 owner_go() {
-	local rid=$1 ev=$2 h=$3 low=${4,,} stamp=${5%%.*} pre num p proj="" repo name lb="" k nl link txt re id gof
+	local rid=$1 ev=$2 h=$3 low=${4,,} stamp=${5%%.*} pre num p proj="" repo name link txt re id gof
 	local -a rp=()
 	re='^[[:space:]]*([a-z0-9_.-]*)#([0-9]+)[[:space:]]+go[[:space:]]*[.!]*[[:space:]]*$'
 	[[ $low =~ $re ]] || return 1
@@ -1251,11 +1289,7 @@ owner_go() {
 	esac
 	json parse JB_J "$JB_RB"
 	if [[ ${JB_J["state"]-} != open ]]; then jb_reply "$id" "$rid" "$ev" "$h" answered "Not recorded: $name is not open. $link"; return 0; fi
-	nl := json len JB_J .labels
-	for ((k = 0; k < nl; k++)); do lb+=" ${JB_J["labels"][$k]["name"]} "; done
-	if [[ $lb != *" agent:question "* && $lb != *" agent:owner "* && $lb != *" agent:blocked "* ]]; then
-		jb_reply "$id" "$rid" "$ev" "$h" answered "Not recorded: $name does not wait for the owner now. $link"; return 0
-	fi
+	# the word goes on the named ticket whether or not it waits now (#197): its later ask finds it there
 	txt=${4//$'\n'/$'\n> '}
 	jb_comment "$repo" "$num" "<!-- agent-owner-word -->
 **The owner's word, from chat, about $name** ([the message](https://matrix.to/#/$rid/$ev))
@@ -1899,6 +1933,25 @@ pass_step() {
 		rm -f "$f"
 	done
 }
+# say_step (#197): what a member said with the room_say tool (a file in $SITE_JOBS/chat-say; the tool has already checked that the room is one of the member's products) is
+# posted in that product's room, through the application service as the member (member_say). A post that failed is tried again at the next step, and given up, with a log line,
+# after CHAT_REPLY_GIVE_UP seconds. Chat off: the files are removed.
+say_step() {
+	local f from proj text room id t
+	for f in "$SITE_JOBS"/chat-say/*.json; do
+		[[ -e $f ]] || continue
+		json parse JB_K < "$f"
+		from=${JB_K["from"]-} proj=${JB_K["project"]-} text=${JB_K["text"]-}
+		id=${f##*/}
+		if (( ! chat || ! live )) || [[ ${JB_CFG["chat"]["talk"]-} != true || -z $from || -z $proj || -z $text ]]; then rm -f "$f"; continue; fi
+		room=$(project_room "$proj")
+		if (( EPOCHSECONDS - ${id%%.*} / 1000000 > CHAT_REPLY_GIVE_UP )); then echo "  chat: $from could not say it in ${room:-$proj}: given up"; rm -f "$f"; continue; fi
+		[[ -n $room ]] || { echo "  chat: $proj has no room: $from's words are dropped"; rm -f "$f"; continue; }
+		project_rid "$proj" "$room" || continue
+		if member_say "$from" "${RID[$proj]}" "$text" ""; then echo "  chat: $from said it in $room"; rm -f "$f"
+		else echo "  chat: $from could not say it in $room (HTTP $MX_RS), will try again"; fi
+	done
+}
 # speak_check (#79): once after the dispatcher starts, each member in the table is asked of chat, through the application service as that member (whoami), whether it may
 # speak. A member chat refuses (403: not in the service's names, as Odin was not) is a log line, a metric and one alert in #it naming it. A member chat could not be asked
 # is asked again at the next step. Only while chat is on. A member that gets any other answer chat will not change (401, 404) is judged the same way: marked done and not asked
@@ -1922,7 +1975,7 @@ speak_check() {
 		fi
 	done
 }
-chat_step() { org_step; speak_check; projects; talk; pass_step; send_replies; chat_watch; chat_post_watch; probe_step; }
+chat_step() { org_step; speak_check; projects; talk; pass_step; say_step; send_replies; chat_watch; chat_post_watch; probe_step; }
 chat_loop() {
 	while kill -0 "$1" 2> /dev/null; do
 		chat_step
