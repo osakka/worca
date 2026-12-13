@@ -2142,6 +2142,7 @@ copy "$T/table.keep46" "$T/table.json"; copy "$T/projects.keep46" "$T/projects.j
 for v in 330 461 462 463 464 466 467 468 469 470 471 472; do done_with "$v"; done
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json "$T/jobs/pm-seen" "$T"/jobs/chat-in/*.json
 # the marks of owner_go are pruned in talk: one older than a day goes, a fresh one stays
+mkdir -p "$T/jobs/chat-go"
 printf '%s\n' "$(( EPOCHSECONDS - 90000 ))" > "$T/jobs/chat-go/old_mark161"
 printf '%s\n' "$(( EPOCHSECONDS - 60 ))" > "$T/jobs/chat-go/new_mark161"
 dispatch
