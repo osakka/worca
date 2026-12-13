@@ -1336,6 +1336,26 @@ dispatch
 check "103 IT's comment on the backlog wakes it" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "IT wrote on the backlog #330"' "$(< "$T/dispatch.log") $(echo "$T"/jobs/queued/*.sandbox.330.json)"
 copy "$T/projects.keep103" "$T/projects.json"
 runner work
+# 224: a project with free places and open tickets is woken at most every pm_idle_minutes (default 30), though no event came; a full project is not
+printf '{"number":950,"title":"case 950","body":"idle","state":"open","labels":[]}' > "$T/forge/issue-950.json"
+printf '[]' > "$T/forge/timeline-950.json"
+printf '[]' > "$T/forge/comments-950.json"
+issue 951 'x' agent:working owner
+dispatch
+runner work
+printf 'sandbox.idle 1\n' >> "$T/jobs/pm-seen"
+dispatch
+check "224 a full project (per_project 1, one in the flow) is not woken for being idle" '[[ $(plans) == 0 ]]' "$(< "$T/dispatch.log")"
+done_with 951
+dispatch
+runner work
+printf 'sandbox.idle 1\n' >> "$T/jobs/pm-seen"
+dispatch
+check "224 an idle project with a free place and an open ticket gets a plan job saying how many places and tickets" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "1 places free, " && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" " open tickets"' "$(< "$T/dispatch.log")"
+runner work
+dispatch; dispatch
+check "224 a project woken less than one interval ago gets none" '[[ $(plans) == 0 ]]' "$(< "$T/dispatch.log")"
+done_with 950
 # ---- 102. a goal: the product manager, then the architect, then the project manager, then the owner's one approval; only then a ticket may start ----
 # ava is the architect of o/r (a table entry and a forge token, as the generator keeps them)
 v=$(< "$T/table.json") f='{"members":{' r='{"members":{"ava":{"role":"architect","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_view","milestone_list"]},'

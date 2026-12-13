@@ -81,7 +81,8 @@ with what it has.
   project manager also wakes on: a landing; the owner's comment on the backlog ticket or on a ticket not yet in the flow; a ticket the
   owner opened; a ticket that starts waiting on the owner (`agent:owner` or `agent:blocked`), once per wait; a ticket that leaves the flow in any
   other way (it waits, is closed by hand, loses its label), which frees a place; and a comment of IT (`feedback_from`) on the backlog ticket, where the order is
-  changed. The handbook (roles/project-manager.md) says what it does then: one plan job fills every free place (`per_project`), one ticket per
+  changed; and, when none of these has come, the project having free places and open tickets that do not wait on the owner, at most once every
+  `pm_idle_minutes` (projects.json, default 30; the reason says "N places free, M open tickets"). The handbook (roles/project-manager.md) says what it does then: one plan job fills every free place (`per_project`), one ticket per
   free engineer, never two on the same files, and the reply says which it started and why the others wait. The dispatcher wakes it once per wait and decides nothing else: the project manager decides what is free (it
   skips tickets the order puts after the waiting one, and tickets on the same files), and if none is, it starts nothing and says why in
   its one-line reply on the backlog ticket. The tests prove the wake, not the choice. A ticket that waits (`agent:question`, `agent:owner`, `agent:blocked`)
