@@ -13,7 +13,7 @@
 	var h1 = main.querySelector("h1");
 	if (h1) h1.insertAdjacentElement("afterend", bar); else main.insertBefore(bar, main.firstChild);
 	function when() { return last.toLocaleTimeString(); }
-	function fresh() { bar.className = "upd"; bar.textContent = "Last updated " + when(); }
+	function fresh() { bar.className = "upd"; bar.textContent = main.querySelector(".age") ? "" : "Last updated " + when(); }
 	// after repeated failures the wait doubles each time, up to 8 times the interval and never over an hour
 	function wait() { return Math.min(secs * Math.pow(2, Math.min(fails, 3)), 3600) * 1000; }
 	function ask() {
@@ -88,6 +88,17 @@
 			bar.textContent = "Cannot reach the portal. Showing the view of " + when() + ". Trying again.";
 		}).then(function () { setTimeout(tick, wait()); });
 	}
+	// the age line (<p class="age" data-at="SECOND READ"><span class="ago">) counts up between refreshes
+	function ago() {
+		var els = document.querySelectorAll(".age[data-at]"), i, s, t;
+		for (i = 0; i < els.length; i++) {
+			s = Math.max(0, Math.floor(Date.now() / 1000) - parseInt(els[i].getAttribute("data-at"), 10));
+			t = s < 60 ? s + " s" : s < 3600 ? Math.floor(s / 60) + " min" : Math.floor(s / 3600) + " h";
+			els[i].querySelector(".ago").textContent = t;
+		}
+	}
 	fresh();
+	ago();
+	setInterval(ago, 1000);
 	setTimeout(tick, secs * 1000);
 })();

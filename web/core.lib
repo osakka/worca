@@ -116,33 +116,45 @@ wc_overview() {
 	printf '{"owner":%s,"products":[%s],"roles":[%s],"members":%s,"projects":%s}' "$(wc_js "${WC_O[owner]}")" "$p" "$c" "$n" "$m"
 }
 
-# wc_now: the inside of a JSON object (no braces) for the home page's "What is happening?": "now":[{the person's wc_person fields, project,
-# number, title, url}] (one per open ticket in state "working", read through wc_queue: the queue's own read and state rule, so the page
-# and the queue agree) and "now_errors":[..] (the queue's errors: the source that is down, named). An assignee that is not a member of
-# the organisation file shows by login, with no role. Needs wc_load first.
-wc_now() {
-	local i j n out="" who="" p w
+# wc_home: the home page for the owner (#131, docs/portal-brief.md): {"wait":[..],"move":[..],"stuck":[..],"n_wait","n_move","n_stuck",
+# "failed" ("yes" when the queue cannot be read at all: the page then shows no counts, never zero), "errors":[..] (the sources that are down, named)}.
+# Each line: {number, title, project, url, kind (wait, work, stuck, fail), tag (the word), who (the assignee's name, or their login), when ("3h ago",
+# or "no change for 31h")}. One read, the queue's (wc_queue), so the page and the queue agree. Every open agent ticket falls in one list, first
+# rule first: needs:owner is waiting; agent:blocked (a job failed) and no change for over WC_STUCK_HOURS is stuck; agent:working is moving;
+# any other ticket that changed lately is on neither list. Needs wc_load first.
+declare -g WC_STUCK_HOURS=24
+wc_home() {
+	local i j n now ag a st k tag w who lw="" lm="" ls="" nw=0 nm=0 ns=0 er="" ln
 	WC_Q=()
-	json parse WC_Q "$(wc_queue)" 2> /dev/null || { printf '"now":[],"now_errors":["the queue cannot be read"]'; return 0; }
+	json parse WC_Q "$(wc_queue)" 2> /dev/null || { printf '{"wait":[],"move":[],"stuck":[],"n_wait":0,"n_move":0,"n_stuck":0,"failed":"yes","errors":["the queue cannot be read"]}'; return 0; }
+	now=${EPOCHREALTIME%.*}
 	n=$(json len WC_Q .tickets)
 	for ((i = 0; i < n; i++)); do
-		[[ ${WC_Q[tickets][$i][state]} == working ]] || continue
-		w=${WC_Q[tickets][$i][assignee]}
-		p=""
+		st=${WC_Q[tickets][$i][state]} ag=-1
+		wc_epoch "${WC_Q[tickets][$i][updated]-}" && ag=$((now - WC_EP))
+		if [[ ${WC_Q[tickets][$i][owner_yes]} == yes ]]; then k=wait tag="needs you"
+		elif [[ $st == blocked ]]; then k=fail tag=failed
+		elif (( ag > WC_STUCK_HOURS * 3600 )); then k=stuck tag=stuck
+		elif [[ $st == working ]]; then k=work tag=working
+		else continue; fi
+		w=${WC_Q[tickets][$i][assignee]} who=$w
 		for ((j = 0; j < $(json len WC_O .members); j++)); do
-			[[ ${WC_O[members][$j][handle]} == "$w" ]] && { p=$(wc_person "$j"); break; }
+			[[ ${WC_O[members][$j][handle]} == "$w" ]] && { who=${WC_O[members][$j][name]}; break; }
 		done
-		[[ -n $p ]] || p="\"handle\":$(wc_js "$w"),\"name\":$(wc_js "${w:-nobody}"),\"role\":\"\",\"title\":\"\",\"portrait\":\"\",\"initials\":$(wc_js "${w:0:1}"),\"product_list\":\"\",\"lead\":\"\""
-		out+="${out:+,}{$p,\"project\":$(wc_js "${WC_Q[tickets][$i][project]}"),\"number\":${WC_Q[tickets][$i][number]},\"title\":$(wc_js "${WC_Q[tickets][$i][title]}"),\"url\":$(wc_js "${WC_Q[tickets][$i][url]}")}"
+		a="age unknown"
+		if (( ag >= 0 )); then
+			a=$(wc_age "$ag")
+			[[ $k == stuck || $k == fail ]] && a="no change for $a" || a="$a ago"
+		fi
+		ln="{\"number\":${WC_Q[tickets][$i][number]},\"title\":$(wc_js "${WC_Q[tickets][$i][title]}"),\"project\":$(wc_js "${WC_Q[tickets][$i][project]}"),\"url\":$(wc_js "${WC_Q[tickets][$i][url]}"),\"kind\":\"$k\",\"tag\":$(wc_js "$tag"),\"who\":$(wc_js "$who"),\"when\":$(wc_js "$a")}"
+		case $k in
+			wait) lw+="${lw:+,}$ln"; nw=$((nw + 1)) ;;
+			work) lm+="${lm:+,}$ln"; nm=$((nm + 1)) ;;
+			*) ls+="${ls:+,}$ln"; ns=$((ns + 1)) ;;
+		esac
 	done
-	for ((i = 0; i < $(json len WC_Q .errors); i++)); do who+="${who:+,}$(wc_js "${WC_Q[errors][$i]}")"; done
-	printf '"now":[%s],"now_errors":[%s]' "$out" "$who"
-}
-# wc_home: wc_overview with wc_now's two fields added (the home page; /api/org stays the overview alone)
-wc_home() {
-	local o
-	o=$(wc_overview)
-	printf '%s,%s}' "${o%\}}" "$(wc_now)"
+	for ((i = 0; i < $(json len WC_Q .errors); i++)); do er+="${er:+,}$(wc_js "${WC_Q[errors][$i]}")"; done
+	printf '{"wait":[%s],"move":[%s],"stuck":[%s],"n_wait":%s,"n_move":%s,"n_stuck":%s,"failed":"","errors":[%s]}' "$lw" "$lm" "$ls" "$nw" "$nm" "$ns" "$er"
 }
 
 # wc_members: {"members":[{handle, name, role, products:[..] or ["*"], product_list (text), engine}]}
@@ -254,7 +266,7 @@ wc_queue() {
 			st=$(wc_state "$i")
 			[[ -n $st ]] || continue
 			asg=""; [[ $(json type WC_L ".l[$i].assignee" 2> /dev/null) == object ]] && asg=${WC_L[l][$i][assignee][login]}
-			out+="${out:+,}{\"project\":$(wc_js "$p"),\"repo\":$(wc_js "$repo"),\"number\":${WC_L[l][$i][number]},\"title\":$(wc_js "${WC_L[l][$i][title]}"),\"state\":$(wc_js "$st"),\"assignee\":$(wc_js "$asg"),\"owner_yes\":$(wc_js "$(wc_owner_yes "$i")"),\"url\":$(wc_js "${WC[forge][url]}/$repo/issues/${WC_L[l][$i][number]}")}"
+			out+="${out:+,}{\"project\":$(wc_js "$p"),\"repo\":$(wc_js "$repo"),\"number\":${WC_L[l][$i][number]},\"title\":$(wc_js "${WC_L[l][$i][title]}"),\"state\":$(wc_js "$st"),\"assignee\":$(wc_js "$asg"),\"owner_yes\":$(wc_js "$(wc_owner_yes "$i")"),\"updated\":$(wc_js "${WC_L[l][$i][updated_at]-}"),\"url\":$(wc_js "${WC[forge][url]}/$repo/issues/${WC_L[l][$i][number]}")}"
 		done
 	done
 	printf '{"tickets":[%s],"errors":[%s]}' "$out" "$er"

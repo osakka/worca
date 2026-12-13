@@ -1,7 +1,7 @@
 /* the named values: colour (light, then dark), type and space; every rule below uses them. Text colours keep a contrast of 4.5 to 1 on --bg. */
-:root{--ink:#1b1f23;--mute:#5b636b;--line:#e3e6e8;--bg:#fbfbfa;--acc:#1f6f5c;--err:#b60205;--on-rc:#fff;--focus:#1d4ed8;
- --text:15px;--small:.85rem;--space-1:.25rem;--space-2:.5rem;--space-3:1rem;--space-4:2rem}
-@media (prefers-color-scheme:dark){:root{--ink:#e6e8ea;--mute:#9aa3ab;--line:#2c3237;--bg:#15181b;--acc:#5cc2a6;--err:#ff8b8b;--focus:#8ab4ff}}
+:root{--ink:#1b1f23;--mute:#5b636b;--line:#e3e6e8;--bg:#fbfbfa;--acc:#1f6f5c;--err:#b60205;--on-rc:#fff;--focus:#1d4ed8;--warn:#8a5a00;
+ --text:15px;--small:.85rem;--big:2.2rem;--space-1:.25rem;--space-2:.5rem;--space-3:1rem;--space-4:2rem;--page:72rem}
+@media (prefers-color-scheme:dark){:root{--ink:#e6e8ea;--mute:#9aa3ab;--line:#2c3237;--bg:#15181b;--acc:#5cc2a6;--err:#ff8b8b;--focus:#8ab4ff;--warn:#e0b45c}}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .skip{position:absolute;left:var(--space-2);top:-4rem;padding:var(--space-2) var(--space-3);background:var(--bg);border:1px solid var(--ink);z-index:1}.skip:focus{top:var(--space-2)}
 *{box-sizing:border-box}body{margin:0;font:var(--text)/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg)}
@@ -10,10 +10,9 @@ header{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-4);align-items
 nav a:hover{color:var(--acc)}.who{margin-left:auto;display:flex;gap:.6rem;align-items:center;color:var(--mute)}
 .find{margin-left:auto}.find+.who{margin-left:0}.hit{margin:0 0 .8rem;overflow-wrap:anywhere}.hit .n{display:block}
 button{font:inherit;border:1px solid var(--line);background:none;color:var(--ink);padding:.2rem .7rem;border-radius:4px;cursor:pointer}
-main{max-width:72rem;margin:0 auto;padding:1.5rem 2rem}h1{margin:.2rem 0 1rem}.sub{color:var(--mute);font-weight:400;font-size:1rem}
+main{max-width:var(--page);margin:0 auto;padding:1.5rem 2rem}h1{margin:.2rem 0 1rem}.sub{color:var(--mute);font-weight:400;font-size:1rem}
 .lead{color:var(--mute)}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.45rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-weight:600;color:var(--mute);font-size:.85rem}code{font-size:.85rem}a{color:var(--acc)}
-.roles{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.5rem}.roles li{border:1px solid var(--line);border-radius:4px;padding:.2rem .6rem}
 .n{color:var(--mute)}dl{display:grid;grid-template-columns:12rem 1fr;gap:.4rem 1rem}dt{color:var(--mute)}dd{margin:0}
 .err{color:var(--err)}.upd{color:var(--mute);font-size:.85rem;margin:.2rem 0 .8rem}.upd.err{color:var(--err)}.st{padding:.05rem .45rem;border-radius:3px;border:1px solid var(--line);font-size:.85rem}
 /* the projects page: a grid of cards that wraps (three across at 1280 px) */
@@ -48,10 +47,20 @@ a.box:hover{border-color:var(--rc);outline:1px solid var(--rc)}
 .txt{display:flex;flex-direction:column;min-width:0;line-height:1.25;font-size:.8rem}.txt b{font-size:.9rem;overflow-wrap:anywhere}.txt span{color:var(--mute);overflow-wrap:anywhere}
 .r-owner{--rc:#1b1f23}.r-project-manager{--rc:#1f6f5c}.r-product-manager{--rc:#7c3aed}.r-architect{--rc:#b45309}.r-engineer{--rc:#1d4ed8}.r-qa{--rc:#be185d}.r-assistant{--rc:#0e7490}.r-maintainer{--rc:#4d7c0f}
 @media (prefers-color-scheme:dark){.r-owner{--rc:#9aa3ab;--on-rc:#15181b}}
-/* the home page, "what is happening": a card per working ticket, the person's box above, wrapping from one column at 360 px */
-.people{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,18rem),1fr));gap:var(--space-3)}
-.people li{min-width:0;border:1px solid var(--line);border-radius:6px;padding:var(--space-2)}.people .box{width:auto;min-width:0;border:0;background:none}
-.doing{margin:var(--space-2) 0 0;overflow-wrap:anywhere}.num{font-weight:600}.now h2{margin-top:var(--space-3)}
+/* the home page (docs/portal-brief.md): three counts, then a ticket line per ticket; one column at 360 px */
+h2{font-size:1rem;margin:var(--space-4) 0 var(--space-2)}
+.tally{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:var(--space-3)}
+.count{display:block;border:1px solid var(--line);border-radius:6px;padding:var(--space-3);text-decoration:none;color:var(--ink)}
+.count b{display:block;font-size:var(--big);line-height:1.1}.count span{color:var(--mute)}
+.count.wait b{color:var(--acc)}.count.stuck b{color:var(--err)}
+.lines{list-style:none;margin:0;padding:0}
+.line{display:grid;grid-template-columns:4rem 1fr auto auto auto auto;gap:var(--space-3);align-items:baseline;padding:var(--space-2) 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.line .proj,.line .person,.line .when{color:var(--mute);font-size:var(--small)}
+.tag{border:1px solid var(--line);border-radius:3px;padding:0 var(--space-2);font-size:var(--small)}
+.tag.wait{border-color:var(--acc);color:var(--acc)}.tag.stuck,.tag.fail{border-color:var(--err);color:var(--err)}.tag.work{border-color:var(--warn);color:var(--warn)}
+.empty,.age{color:var(--mute)}.age{font-size:var(--small);margin:0 0 var(--space-3)}
+nav a[aria-current]{color:var(--acc);font-weight:600}
+@media (max-width:40rem){.line{grid-template-columns:1fr auto}}
 /* the board: a row of columns per epic, one column per Worca state; the page scrolls sideways when the columns do not fit */
 .board{overflow-x:auto;padding:0 1rem;width:100vw;margin-left:calc(50% - 50vw);box-sizing:border-box}.lane{margin:0 0 1.5rem}.lane h2{font-size:1.05rem;margin:.2rem 0 .4rem}
 .brow{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(8rem,1fr);gap:.4rem}.tk code{overflow-wrap:normal;word-break:keep-all}
