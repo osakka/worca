@@ -1405,6 +1405,8 @@ send_replies() {
 			member_say "$h" "$rid" "$(chat_sorry "reply dropped")" "" || true
 			[[ -z $key ]] || rm -f "$SITE_JOBS/chat-fail/$key"
 			chat_wait_clear "$rid" "$ev" "$h"
+			# the retries stopped though the give-up sentence did not reach the room: IT still gets its line
+			if (( giveup )); then chat_alert "gaveup.$key" "IT alert: $h could not answer the owner's message in $rid after $CHAT_TRIES tries; the give-up sentence could not be posted, and the message is not tried again."; fi
 			rm -f "$f"
 			continue
 		fi

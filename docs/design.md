@@ -375,7 +375,7 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   `M_USER_IN_USE` means it exists) and joins it to its rooms; it reads the same setting, `SITE_CHAT_AS_TOKEN_FILE`. Only the dispatcher's own
   account logs in with a password (`chat-token` in the jobs folder holds its login).
 - **Config** (the site's `projects.json`): `chat.talk` must be `true` (default off; with it off the dispatcher removes the receiver's files unread, so no message
-  from before it was switched on starts anything); `chat.owner` is the owner's full chat id; `chat_max_turns` and `chat_minutes` (both default 5, set in `queue_chat`) bound one answer; `chat.retries` (default 5) is how many times a failed message is tried again.
+  from before it was switched on starts anything); `chat.owner` is the owner's full chat id; `chat_max_turns` and `chat_minutes` (both default 5, set in `queue_chat`) bound one answer; `chat.retries` (default 5) is how many times a failed message is tried again, after its first try (5 means 6 tries in all).
 - **Owner only:** a message starts a member only when its sender is exactly `chat.owner`. Messages from anyone else, from bots
   and from members never do. Edits (`m.replace`) and non-text messages are skipped. The one exception is the probe's sender, below.
 - **The probe** (#76; the owner's decision, 2026-12-11: "yes, one test room only, go"). Only the owner's messages start a member, so the owner was the first real test of
@@ -414,9 +414,9 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   goes to the log. The owner's messages go back to `chat-in` whole (the reply file carries them, with their first time, so they keep their place), written by
   the same function as the receiver's files (`jb_chat_in`, `agents/jobs.lib`), marked not to be taken until the back-off is over. Until then the
   member's newer messages wait behind them. **A message that keeps failing backs off and is said once (#71):** it waits 1, 2, 5, 10, then 30 minutes before each retry
-  (`CHAT_BACKOFF`) and is retried at most `chat.retries` times (projects.json, default 5). The count is kept per message (the member and its first stamp) in
+  (`CHAT_BACKOFF`) and is retried at most `chat.retries` times (projects.json, default 5; the first try and 5 retries are 6 tries in all, a value that is not a number counts as 5). The count is kept per message (the member and its first stamp) in
   `$SITE_JOBS/chat-fail`. The room hears the error sentence at the first failure only; when the retries are used up the member says "I could not answer this; IT has been told"
-  once, one line goes to #it, and the message is not tried again. An answer that works says nothing of the failures before it (the count is dropped). A member who is no longer in
+  once, one line goes to #it (also when the sentence itself cannot be posted), and the message is not tried again. An answer that works says nothing of the failures before it (the count is dropped). A member who is no longer in
   the table says so and is not tried again.
 - **No silent failure, and a member who does not join (#71):** the receiver leaves a file in `$SITE_JOBS/chat-wait` for each owner's message it files (same name as the `chat-in` file, no text).
   `send_replies` removes it when the room has heard from the member about that event, or an earlier one of that member in that room: an answer or an apology (`chat_wait_clear`). One that is still there

@@ -2524,7 +2524,58 @@ backdate
 dispatch
 dispatch
 check "71 5 the alert clears when the room hears from the member" '[[ $(itp71 "alert cleared") == 1 ]] && ! nonempty "$T/jobs/chat-wait"' "$(< "$T/dispatch.log")"
-rm -f "$T"/jobs/chat-in/*.json "$T"/jobs/chat-fail/* "$T"/jobs/org/alerts/*
+# (#173) the whole back-off, and the cap when chat.retries is not set or not a number: 6 tries in all (the first and 5 retries), waiting 1, 2, 5, 10, then 30 minutes
+# tries71 EVENT: fails one message until it is not tried again; TRIES71 is the number of tries, W71 the seconds waited after each failure that was followed by a retry
+declare -g TRIES71=0
+declare -ga W71=()
+tries71() {
+	local k=0 now
+	TRIES71=0 W71=()
+	chat_says "$R7" @owner:chat.test "$1" "mira: fails every time $1"
+	dispatch
+	while (( k < 9 )); do
+		fail71
+		k=$((k + 1))
+		(( $(cin) )) || break
+		now=${EPOCHREALTIME%.*}
+		json parse I < "$(cin_file mira)"
+		W71+=($(( ${I["after"]} - now )))
+		cin_due
+		dispatch
+	done
+	TRIES71=$k
+}
+clean71() { rm -f "$T"/jobs/chat-wait/*.json "$T"/jobs/chat-in/*.json "$T"/jobs/chat-fail/* "$T"/jobs/org/alerts/*; }
+clean71
+v=$keep71 f='"quiet":0' r='"quiet":0,"it_room":"#it:chat.test"'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+tries71 '$g1'
+exp71=(60 120 300 600 1800) ok71=1
+(( ${#W71[@]} == 5 )) || ok71=0
+for ((i = 0; i < ${#W71[@]} && i < 5; i++)); do (( W71[i] >= exp71[i] - 5 && W71[i] <= exp71[i] + 5 )) || ok71=0; done
+check "173 chat.retries not set: the retries wait 1, 2, 5, 10 and 30 minutes" '[[ $ok71 == 1 ]]' "${W71[*]}"
+check "173 chat.retries not set: the cap is 5 retries, 6 tries in all" '[[ $TRIES71 == 6 && $(cin) == 0 ]]' "$TRIES71"
+clean71
+v=$keep71 f='"quiet":0' r='"quiet":0,"it_room":"#it:chat.test","retries":"many"'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+tries71 '$g2'
+check "173 a chat.retries that is not a number falls back to 5 retries, 6 tries in all" '[[ $TRIES71 == 6 && $(cin) == 0 ]]' "$TRIES71"
+# the give-up sentence is refused by chat: the message is dropped, and IT still gets its line
+clean71
+v=$keep71 f='"quiet":0' r='"quiet":0,"it_room":"#it:chat.test","retries":1'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+gs71=$(posts_by "@mira:chat.test" "I could not answer this; IT has been told") gi71=$(itp71 "could not answer the owner")
+chat_says "$R7" @owner:chat.test '$g3' "mira: the give-up is refused"
+dispatch
+fail71
+cin_due
+dispatch
+printf '400\nI could not answer this\n' > "$T/mx/send-status"
+fail71
+rm -f "$T/mx/send-status"
+dispatch
+check "173 when the give-up sentence cannot be posted, IT still gets one line and the message is not tried again" '[[ $(posts_by "@mira:chat.test" "I could not answer this; IT has been told") == $gs71 && $(itp71 "could not answer the owner") == $((gi71 + 1)) && $(cin) == 0 && $(cjobs) == 0 ]]' "sentence $(posts_by "@mira:chat.test" "I could not answer this; IT has been told") it $(itp71 "could not answer the owner") cin $(cin) cjobs $(cjobs)"
+clean71
 printf '%s\n' "$keep71" > "$T/projects.json"
 # a batch of three long messages (together over the 2000 character cut) is lost and retried: it comes back whole
 l9=""; for ((i = 0; i < 900; i++)); do l9+=y; done
