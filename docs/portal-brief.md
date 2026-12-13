@@ -47,13 +47,14 @@ One stylesheet, `web/static/worca.css`. It already names its values (`--ink`, `-
 - **Type.** One family (the system sans). Three sizes only: text, small (labels, ages), heading. Weight 600 for emphasis; nothing else is bold.
 - **Colour.** Ink on a plain background. One accent (green) for links and the current page. One error red. The state colours are used only for state, never for decoration. Light and dark both, contrast 4.5 to 1 for text.
 - **Spacing.** Four steps, `--space-1` to `--space-4`. No other gap.
-- **Parts that repeat.** Each is one class, defined once:
-  1. **Header**: brand, navigation (current page marked), search, who and log out.
-  2. **Page head**: the `h1`, and under it the **age line** (see 4).
-  3. **Ticket line**: `#number` (link) · title · project · state tag · who · age. One row, the same on home, queue, search and boards.
-  4. **Person**: portrait or initials, name, title. The same on home, members and the chart.
-  5. **State tag**: the word, with the colour as a second signal, never colour alone.
-  6. **Count**: a big number and its label, a link to the list behind it.
+- **Parts that repeat.** Each is one class, defined once, in `web/static/worca.css`. The class names are fixed here; the build tickets use exactly these:
+  1. **Header**: `header`, `.brand`, `nav` (current page marked `aria-current`), `.find` (search), `.who` (who and log out). Exists today.
+  2. **Page head**: the `h1`, and under it the **age line** `.age` (see 4); `.age.bad` is the red failed-read form. `.age` exists; `.age.bad` is added by the build ticket for home.
+  3. **Ticket line**: `.line` in a `.lines` list. One row, the same on home, queue, search and boards: `#number` (link) · title · `.proj` · `.tag` · `.when`. The person sits inside `.when` as a `.person`, so the row has five cells and the grid has five columns. `.line`, `.lines`, `.proj`, `.when` exist; the grid is today wider than five columns and the build ticket for the queue sets it to five.
+  4. **Person**: `.person`: portrait or initials, name, title. The same on home, members and the chart. Exists only inside `.line`; the build ticket for home adds the standalone rule.
+  5. **State tag**: `.tag` with `.wait`, `.work`, `.fail`, `.stuck`: the word, with the colour as a second signal, never colour alone. Exists today.
+  6. **Count**: `.count` (a big number `b` and its label `span`, a link to the list behind it) in a `.tally` row, with `.wait` and `.stuck` for the state colours. Exists today. The sketches call the row `.counts`; that name is not used in the build.
+- **The sketch stylesheet is temporary.** `docs/sketches/sketch.css` repeats the values of `worca.css` so the sketches open as plain files. It is a second copy by necessity and goes, with the sketches, when the build tickets #131, #132 and #133 land. Until then a value changed in `worca.css` is changed there too. `--warn`, `--big` and `--page` are named values in `worca.css` already.
 - Keyboard and small screens: skip link stays; at 360 px everything is one column; all links reachable by keyboard.
 
 ## 4. Information first
