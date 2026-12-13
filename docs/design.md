@@ -147,11 +147,11 @@ One place changes the organisation: the owner's file in the site's repository on
   The commit-to-outage link was observed in the metrics and the logs, not reproduced.)
 - **A file that fails is never used.** The last good one stays, and the dispatcher says the reason once in #it (`chat.it_room`, default `#it`): each alert is a file in `$SITE_JOBS/org/alerts/`, taken by a rename so only one of the dispatcher's two processes posts it, and it stays until chat takes it. A forge that cannot be asked changes nothing: the last good file is used, also after a restart. Only a hex commit id (7 to 64 characters) is taken from the forge's answer, since it names files and goes into URLs.
 - **Settings (worca#129).** `organization.notes` is the folder of the members' notes in that repository (default `notes`). `organization.guides` is the folder holding
-  `WOW.md` and `roles/` (`.` is the top); without it the handbooks and the WOW are the Worca package's own, as before #80.
+  `WOW.md` and `roles/` (`.` is the top); without it the handbooks and the WOW are the Worca package's own.
 - **New settings (accepted first, see "Two steps").** None is required; a site without them works as before.
   - `projects.json` `organization`: turns on the live file. Without it, `org_get` answers from the file site-tools already has (`organization_file` in `projects.json`) and the applied table
     (`SITE_TABLE`); the runner's guides are made from that file with `org/guides` (the package's WOW and handbooks, no members' notes), and the version is the file's sha256.
-    The readers are the same; only the source of the file differs. `search` and `document_read` read the same two files.
+    The readers are the same; only the source of the file differs. `search` and `document_read` read the same two files. The portal has no file source of its own: it asks `org_get` (`part=web`) and reads neither file (#221).
   - The portal's config: `site_tools` (`url`, `key_file`) and `keep`. Both are required (#221): the portal reads no `organization.json` and no table file, and `web/serve` (`--check`, `--check-shape`) refuses a config without `site_tools.url`, saying that the organisation comes from site-tools.
   - To turn them on: add `organization` to `projects.json` (once the owner has decided where the live file is read from and has given the dispatcher the read it needs), and `site_tools` and `keep`
     to the portal's config. Nothing has to roll back.

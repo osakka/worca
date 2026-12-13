@@ -21,11 +21,17 @@ check() { if eval "$2"; then ok "$1"; else bad "$1" "${3-}"; fi; }
 up() { local i; for ((i = 0; i < 50; i++)); do R=(); R := fetch get "$1" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && return 0; sleepms 100; done; return 1; }
 # the stand-in forge answers 500 for any state file or raw file whose whole content is BROKEN (web/tests/stand-in-forge): this is the one place that writes it
 forge_fails() { printf 'BROKEN' > "$1"; }
+# conf_refresh FILE VALUE [PORT]: FILE is conf.json with "refresh" set to VALUE (JSON text), and with the page listening on PORT when it is given
+conf_refresh() { local c; c=$(< "$T/conf.json"); [[ -z ${3-} ]] || c=${c/"127.0.0.1:$port"/"127.0.0.1:$3"}; printf '%s\n' "${c%\}}, \"refresh\": $2}" > "$1"; }
 get() { R=(); R := fetch get "http://127.0.0.1:$port$1" -t 10 2> /dev/null; s=${R[status]-0} b=${R[body]-}; }
 
 echo "web tests in $T"
 printf '%s\n' "$(< "$here/../org/example.json")" > "$T/org.json"
 PATH=/nonexistent "$HIBR" "$here/../org/table" "$T/org.json" > "$T/table.json"
+# the table one-shot refuses an organisation file that fails org/check, and says which file and which rule
+printf 'not json' > "$T/org-bad.json"
+out=$(PATH=/nonexistent "$HIBR" "$here/../org/table" "$T/org-bad.json" 2>&1); rc=$?
+check "225 org/table refuses a file that fails org/check and names the file and the rule" '[[ $rc == 1 && $out == *"$T/org-bad.json does not pass org/check"* ]]' "$rc $out"
 printf 'read-token\n' > "$T/read.token"
 # a hostile title on an open ticket of acme/shell, an unlabelled ticket that must not show, a ready one, two closed ones (the newer one with a
 # hostile title; the older one still carries a label and must not show in the queue), and a project whose forge fails
@@ -52,20 +58,19 @@ up "http://127.0.0.1:$port/static/worca.css" || { echo "web/serve did not start:
 
 # ---- 0. the organisation comes from site-tools only: a config with the files organization and table, and no site_tools, is refused ----
 out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf.json" --check 2>&1); rc=$?
-check "129 --check says ok for the config (site_tools and keep)" '[[ $rc == 0 && $out == *ok* ]]' "$rc $out"
+check "221 --check says ok for a config with site_tools and keep" '[[ $rc == 0 && $out == *ok* ]]' "$rc $out"
 printf '{"organization":"%s","table":"%s","forge":{"url":"http://127.0.0.1:%s","token_file":"%s"},"listen":"127.0.0.1:%s"}\n' "$T/org.json" "$T/table.json" $((port + 1)) "$T/read.token" $((port + 7)) > "$T/conf-bad.json"
 out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-bad.json" --check 2>&1); rc=$?
 check "221 --check refuses a config with organization and table files and no site_tools, and names the setting" '[[ $rc == 1 && $out == *"site_tools.url is not set"* ]]' "$rc $out"
 out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-bad.json" --check-shape 2>&1); rc=$?
 check "221 --check-shape refuses it too, and names the rule" '[[ $rc == 1 && $out == *"site_tools.url must start with http"* ]]' "$rc $out"
-printf '%s\n' "$(< "$T/conf.json")" > "$T/conf-45.json"; v=$(< "$T/conf-45.json"); printf '%s\n' "${v/127.0.0.1:$port/127.0.0.1:$((port + 7))}" > "$T/conf-45.json"
-v=$(< "$T/conf-45.json"); printf '%s\n' "${v%\}}, \"refresh\": 45}" > "$T/conf-45.json"
-PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-45.json" --test >> "$T/web-old.log" 2>&1 & PIDS+=($!)
-up "http://127.0.0.1:$((port + 7))/static/worca.css" || echo "the web page with refresh 45 did not start: $(< "$T/web-old.log")"
+conf_refresh "$T/conf-45.json" 45 $((port + 7))
+PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-45.json" --test >> "$T/web-refresh.log" 2>&1 & PIDS+=($!)
+up "http://127.0.0.1:$((port + 7))/static/worca.css" || echo "the web page with refresh 45 did not start: $(< "$T/web-refresh.log")"
 R=(); R := fetch get "http://127.0.0.1:$((port + 7))/queue" -t 10 2> /dev/null
 check "132 the refresh interval is the portal setting: 45 in the config is 45 on the page" '[[ ${R[body]-} == *"data-refresh=\"45\""* ]]' "${R[body]-}"
 for v in 0 4 3601 soon; do
-	printf '%s\n' "$(< "$T/conf.json")" > "$T/conf-r.json"; w=$(< "$T/conf-r.json"); printf '%s\n' "${w%\}}, \"refresh\": \"$v\"}" > "$T/conf-r.json"
+	conf_refresh "$T/conf-r.json" "\"$v\""
 	out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-r.json" --check 2>&1); rc=$?
 	if [[ $v == 0 ]]; then
 		check "132 --check accepts refresh 0 (off)" '[[ $rc == 0 ]]' "$rc $out"
