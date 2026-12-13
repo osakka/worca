@@ -34,6 +34,12 @@ SITE_ROUTING=${SITE_ROUTING:-${0%/*}/routing.json}
 SITE_FORGE=${SITE_FORGE:-${JB_CFG["forge"]}}
 owner=${JB_CFG["trusted_label_setters"][0]}
 worker=${JB_CFG["worker"]}
+# pm_idle_minutes (pm_idle_wake) is a whole number of minutes, 1 or more: anything else would read as 0 and wake the project manager on every pass
+if [[ -n ${JB_CFG["pm_idle_minutes"]-} ]]; then
+	case ${JB_CFG["pm_idle_minutes"]} in
+	*[!0-9]*|0*) echo "dispatch: pm_idle_minutes in projects.json must be a whole number of minutes, 1 or more, no leading zero (got \"${JB_CFG["pm_idle_minutes"]}\")" >&2; exit 1 ;;
+	esac
+fi
 # the projects and their repos, again every pass (the table may have changed them)
 projects() {
 	local p pk
@@ -199,7 +205,7 @@ save_pm() {
 }
 # pm_idle_wake PROJ REPO BACKLOG FLOW: a project with free places and open tickets that do not wait on the owner wakes its project manager, at most once every
 # pm_idle_minutes (projects.json, default PM_IDLE_MINUTES), so a board with nothing in the flow is never left alone (no event wakes it). PMS["PROJ.idle"]: when it was last
-# woken or last looked at (a plan job queued for any reason sets it too). The first pass only records it. FLOW is this pass's flow (",12,14"). Not called when a read was cut.
+# woken or last looked at with a good read (a plan job queued for any reason sets it too). The first pass only records it. FLOW is this pass's flow (",12,14"). Not called when a read was cut.
 declare -gr PM_IDLE_MINUTES=30
 pm_idle_wake() {
 	local proj=$1 repo=$2 bl=$3 now=${EPOCHREALTIME%.*} free n nl i k num lbls open=0 last=${PMS["$1.idle"]-}
@@ -210,10 +216,10 @@ pm_idle_wake() {
 	read -r -a fl <<< "${4//,/ }"
 	free=$(( ${JB_CFG["per_project"]-1} - ${#fl[@]} ))
 	(( free > 0 )) || return 0
-	PMS["$proj.idle"]=$now
-	# every open ticket (the pass of a long backlog read only some), once per interval
+	# every open ticket (the pass of a long backlog read only some), once per interval; a read that fails leaves the timer, so the next pass tries again
 	jb_issues "$repo"
 	[[ $JB_RS == 200 ]] || return 0
+	PMS["$proj.idle"]=$now
 	json parse IT "$JB_RB"
 	n := json len IT .
 	for ((i = 0; i < n; i++)); do

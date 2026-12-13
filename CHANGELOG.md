@@ -7,6 +7,7 @@ Newest first. One entry per meaningful change, with the ticket.
 - #223: `org/tests/run` holds the Documentation Map in `CLAUDE.md` and the documents (every `.md` file and every `README`) to each other both ways: a document with no row fails, and a row that names a missing file, directory or pattern match fails. Tests: org cases "Documentation Map".
 - #224: the dispatcher wakes a project's manager when the project has free places and open tickets that do not wait on the owner, at most every `pm_idle_minutes` (projects.json, default 30); the reason reads "N places free, M open tickets". Before, a board with nothing in the flow was never woken. Tests: dispatcher case 224.
 - #227: follow-up to #225: the `org/table` refusal case sits in its own section in `web/tests/run`, the `wc_org` header is wrapped, and the portal sentence in `docs/design.md` is its own bullet. No behaviour change.
+- #229: follow-up to #224: the idle timer of a project is set only after a good read of its tickets, so a failed read is tried again on the next pass; the dispatcher refuses to start when `pm_idle_minutes` is not a whole number of minutes, 1 or more (it read as 0 and woke the project manager on every pass); case 224 says how it ages the timer; the long line in `docs/delegation.md` is wrapped. Tests: dispatcher case 224.
 - #225: follow-up to #221.
   - `web/tests/run` builds its refresh configs with one helper (`conf_refresh`) and names its section checks for what they test.
   - New case: `org/table` refuses a file that fails `org/check`.
