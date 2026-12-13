@@ -73,9 +73,11 @@ wc_mcp() {
 }
 
 # wc_org: the organisation file and its table, from site-tools (org_get, part=web), the one place they are served from (docs/design.md, "One live organisation file").
-# Without site_tools the files WC[organization] and WC[table] are read instead, for one release (web/serve warns); then that route goes. Site-tools counts the commit as worca_org_version{part="web"}. Asked for at every request. When site-tools cannot answer, or answers with something
-# that is not the file and the table, the last good ones are used and the reason goes to stderr; a server that never had any says so. The last good ones are
-# two files in the folder WC[keep] (a request runs in its own process, and a restart must find them); that folder is the only copy the web page keeps.
+# Without site_tools the files WC[organization] and WC[table] are read instead, for one release (web/serve warns); then that route goes.
+# Site-tools counts the commit as worca_org_version{part="web"}.
+# Asked for at every request.
+# When site-tools cannot answer, or answers with something that is not the file and the table, the last good ones are used and the reason goes to stderr; a server that never had any says so.
+# The last good ones are two files in the folder WC[keep] (a request runs in its own process, and a restart must find them); that folder is the only copy the web page keeps.
 # Needs mcpc (web/serve loads it) and WC[site_tools] {url, key_file}.
 declare -g WC_OTXT="" WC_TTXT="" WC_OVER=""
 declare -gA WC_G WC_O2 WC_T2
