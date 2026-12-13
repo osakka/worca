@@ -2780,7 +2780,7 @@ fmode -s 755 "$T/seed/org/check"
 printf '#!/usr/bin/hibr\nstrict\ns=$(< "${1:?}")\n[[ $s != *NOGUIDES* ]] || { echo "stand-in org/guides: no guides for this file"; exit 1; }\necho "{}"\n' > "$T/seed/org/guides"
 fmode -s 755 "$T/seed/org/guides"
 mkdir -p "$T/seed/web"
-printf '#!/usr/bin/hibr\nstrict\n[[ ${2-} == --check ]] || exit 2\ns=$(< "${1:?}")\n[[ $s != *BREAKS* ]] || { echo "stand-in web/serve: this config breaks the portal"; exit 1; }\necho ok\n' > "$T/seed/web/serve"
+printf '#!/usr/bin/hibr\nstrict\n[[ ${2-} == --check-shape ]] || exit 2\ns=$(< "${1:?}")\n[[ $s != *BREAKS* ]] || { echo "stand-in web/serve: this config breaks the portal"; exit 1; }\necho ok\n' > "$T/seed/web/serve"
 fmode -s 755 "$T/seed/web/serve"
 printf '{"organization":"x"}\n' > "$T/web-config.json"
 printf '{"owner":"x"}\n' > "$T/site-org.json"
@@ -2841,7 +2841,7 @@ printf '{"owner":"x"}\n' > "$T/site-org.json"
 printf '{"organization":"BREAKS"}\n' > "$T/web-config.json"
 issue 617 '[[change]]' agent:ready owner
 rounds 1
-check "129 a release whose portal --check fails on the site config is not published: no recipe, no count, and the ticket says why" '[[ $(state 617) == closed && $(comments 617) == *"not published"* && $(comments 617) == *"stand-in web/serve: this config breaks the portal"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 617)"
+check "129 a release whose portal --check fails on the site config is not published: no recipe, no count, and the ticket says why" '[[ $(state 617) == closed && $(comments 617) == *"not published"* && $(comments 617) == *"stand-in web/serve: this config breaks the portal"* && $(comments 617) == *"--check-shape"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 617)"
 printf '{"organization":"x"}\n' > "$T/web-config.json"
 v=$(< "$T/projects.json") f=",\"web_config\":\"$T/web-config.json\""
 printf '%s\n' "${v/"$f"/}" > "$T/projects.json"
@@ -2849,11 +2849,11 @@ v=$(< "$T/projects.json")
 check "138 the setup removed web_config from projects.json, so the next check cannot pass for the wrong reason" '[[ $v != *web_config* ]]'
 issue 618 '[[change]]' agent:ready owner
 rounds 1
-check "138 a release without web_config in projects.json is refused: no recipe, no count, and the ticket says why" '[[ $(state 618) == closed && $(comments 618) == *"not published"* && $(comments 618) == *"names no web_config"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 618)"
+check "165 a release without web_config in projects.json goes on, with a warning on the ticket" '[[ $(state 618) == closed && $(comments 618) == *"Warning: projects.json names no web_config"* && $(comments 618) == *"Released as worca"* && $(comments 618) != *"not published"* && $(rcount) == 5 && $(released) == 4 ]]' "$(comments 618)"
 copy "$T/projects.rel0" "$T/projects.json"
 issue 614 '[[change]]' agent:ready owner
 rounds 1
-check "61 a project without a release entry gets no recipe" '[[ $(state 614) == closed && $(comments 614) == *"Landed on main"* && $(comments 614) != *"Released as"* && $(comments 614) != *"release recipe"* && $(rcount) == 4 && $(released) == 3 ]]'
+check "61 a project without a release entry gets no recipe" '[[ $(state 614) == closed && $(comments 614) == *"Landed on main"* && $(comments 614) != *"Released as"* && $(comments 614) != *"release recipe"* && $(rcount) == 5 && $(released) == 4 ]]'
 
 fi # sect 61
 if sect 52; then

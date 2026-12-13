@@ -66,6 +66,21 @@ for v in 0 4 3601 soon; do
 		check "132 --check refuses refresh $v and names the setting" '[[ $rc == 1 && $out == *"refresh must be"* ]]' "$rc $out"
 	fi
 done
+# --check-shape (#165): the shape only, no file read: a config whose secret files are not there passes; a bad shape does not
+printf '{"site_tools":{"url":"http://127.0.0.1:1/mcp","key_file":"/nowhere/key"},"keep":"/nowhere/keep","forge":{"url":"http://127.0.0.1:1","token_file":"/nowhere/token"},"listen":"127.0.0.1:1"}\n' > "$T/conf-shape.json"
+out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-shape.json" --check-shape 2>&1); rc=$?
+check "165 --check-shape passes a config whose secret files and keep folder are not there" '[[ $rc == 0 && $out == *shape* ]]' "$rc $out"
+out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-shape.json" --check 2>&1); rc=$?
+check "165 --check still refuses the same config, as the start-up does" '[[ $rc == 1 ]]' "$rc $out"
+printf '{"site_tools":{"url":"http://127.0.0.1:1/mcp","key_file":"/nowhere/key"},"keep":"/nowhere/keep","forge":{"url":"http://127.0.0.1:1","token_file":"token"},"listen":"127.0.0.1:1"}\n' > "$T/conf-shape.json"
+out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-shape.json" --check-shape 2>&1); rc=$?
+check "165 --check-shape refuses a path that is not absolute and names it" '[[ $rc == 1 && $out == *"forge.token_file must be an absolute path"* ]]' "$rc $out"
+printf '{"organization":"/nowhere/o","table":"/nowhere/t","forge":{"url":"http://127.0.0.1:1","token_file":"/nowhere/token"},"listen":"127.0.0.1:1","refresh":"2"}\n' > "$T/conf-shape.json"
+out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-shape.json" --check-shape 2>&1); rc=$?
+check "165 --check-shape refuses a bad refresh" '[[ $rc == 1 && $out == *"refresh must be"* ]]' "$rc $out"
+printf 'not json' > "$T/conf-shape.json"
+out=$(PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-shape.json" --check-shape 2>&1); rc=$?
+check "165 --check-shape refuses a config that is not JSON" '[[ $rc == 1 && $out == *"not JSON"* ]]' "$rc $out"
 
 # ---- 1. the organisation ----
 get /api/org

@@ -687,8 +687,8 @@ release() {
 		rm -rf "$LD.chk"; return 0
 	fi
 	# the start-up of the parts that run the site's settings (#129): the runner waits at its start until it gets its guides, which site-tools makes with org/guides from the
-	# organisation file when projects.json names no "organization" (the live file's guides are read from the forge, which a gate cannot check); the portal's --check reads
-	# its config (projects.json web_config, a path) and the files it names. A part whose check fails stops the release, as org/check does; so does a projects.json that names no web_config (#138).
+	# organisation file when projects.json names no "organization" (the live file's guides are read from the forge, which a gate cannot check); the portal's --check-shape reads
+	# its config (projects.json web_config, a path) and no file it names (#165: the secrets are not here). A part whose check fails stops the release, as org/check does; a projects.json that names no web_config only gets a warning on the ticket.
 	# When "organization" is set, the guides gate is skipped: only org/check ran above on the file.
 	if [[ -z ${JB_CFG["organization"]["repo"]-} ]]; then
 		mkdir -p "$LD.chk/no-notes"
@@ -698,9 +698,11 @@ release() {
 		fi
 	fi
 	webc=${JB_CFG[web_config]-}
-	if [[ -z $webc ]]; then rel_fail "$repo" "$num" "projects.json names no web_config, so the portal's --check cannot be run and the release is not published"; rm -rf "$LD.chk"; return 0; fi
-	if ! chk=$("$LD.chk/web/serve" "$webc" --check 2>&1); then
-		rel_fail "$repo" "$num" "the new web/serve --check refuses the site's portal config ($webc), so this release would crash the portal and is not published: $chk"
+	if [[ -z $webc ]]; then
+		# step one of "Two steps": a site without web_config is not refused (#165); the release goes on, with a warning
+		jb_comment "$repo" "$num" "Warning: projects.json names no web_config, so the portal's config shape was not checked for this release. The release goes on. Name a copy of the portal's config (without its secret files) as web_config to have it checked."
+	elif ! chk=$("$LD.chk/web/serve" "$webc" --check-shape 2>&1); then
+		rel_fail "$repo" "$num" "the new web/serve --check-shape refuses the site's portal config ($webc), so this release would crash the portal and is not published: $chk"
 		rm -rf "$LD.chk"; return 0
 	fi
 	rm -rf "$LD.chk"
