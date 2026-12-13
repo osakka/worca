@@ -1609,6 +1609,13 @@ dispatch
 f=""; for v in "$T"/jobs/queued/*.sandbox.3441.json; do [[ -e $v ]] && f=$v; done
 check "205 a conflict redo after the owner's go is taken by an engineer on the next pass" '[[ -n $f ]] && [[ $(< "$T/dispatch.log") != *"#3441: agent:ready set by"* ]]' "$(< "$T/dispatch.log")"
 done_with 3441
+# #207: the rule is the dispatcher's last comment: another dispatcher comment after the stale note ends it, so its agent:ready is ignored
+issue 3442 '[[change]]' agent:ready claude-worker
+printf '[{"id":9311,"body":"The approved change no longer applies to main (main moved since the review). Marking this ready again.","user":{"login":"claude-worker"}},{"id":9312,"body":"Some other note from the dispatcher.","user":{"login":"claude-worker"}},{"id":9313,"body":"go","user":{"login":"owner"}}]' > "$T/forge/comments-3442.json"
+dispatch
+f=""; for v in "$T"/jobs/queued/*.sandbox.3442.json; do [[ -e $v ]] && f=$v; done
+check "207 a dispatcher comment after the stale note ends it: the dispatcher's own agent:ready is ignored" '[[ -z $f ]] && has_label 3442 agent:ready && [[ $(< "$T/dispatch.log") == *"#3442: agent:ready set by"* ]]' "$(< "$T/dispatch.log")"
+done_with 3442
 # #65: a rework whose earlier patch no longer applies to main is redone from main (no block, no try), with the old patch as reference text;
 # stale twice in a row is blocked. A hand-written comment history stands in for a ticket that landed first and moved main.
 issue 345 '[[change]]' agent:changes owner
@@ -2637,9 +2644,11 @@ cp96=("$T"/jobs/chat-pass/*.json)
 [[ -e ${cp96[0]} ]] && json parse I < "${cp96[0]}"
 check "96 mira passes it to odin: one file holds the owner's words, the exchange and who passed it" '[[ $MCPC_ISERR == false && $t == *"passed to odin"* && ${#cp96[@]} == 1 && ${I["from"]} == mira && ${I["to"]} == odin && ${I["message"]} == "$w96" && ${I["context"]} == *"the disk of the build box is at 99 percent"* ]]' "$t ${cp96[*]}"
 rm -f "$T/jobs/taken/1700000000.chat.96@1700000001.json" "$T/tokens/member.mira~1700000000.chat.96"
+log205=$(< "$T/dispatch.log")
 dispatch
 json parse I < "$(cfile)"
-check "205 passing the owner's words runs under strict vars: no undeclared variable in the pass" '[[ $(< "$T/dispatch.log") != *"is not declared"* ]]' "$(< "$T/dispatch.log")"
+pass205=$(< "$T/dispatch.log"); pass205=${pass205#"$log205"}
+check "205 passing the owner's words runs under strict vars: no undeclared variable in the pass" '[[ $pass205 != *"is not declared"* ]]' "$pass205"
 check "96 odin gets a job in its own direct chat with the owner: the owner's words, the exchange, who passed it on" '[[ $(cjobs) == 1 && ${I["member"]} == odin && ${I["room"]} == "$R96B" && ${I["passed_by"]} == mira && ${I["message"]} == *"PASSED ON BY mira"* && ${I["message"]} == *"$w96"* && ${I["message"]} == *"the disk of the build box is at 99 percent"* ]] && ! nonempty "$T/jobs/chat-pass"' "$(< "$T/dispatch.log")"
 # the room text it was handed is data: every line of it starts with a bar, no line of it starts like the owner's words, and the owner's own words come last
 # ow96 is the owner line that pass_step in agents/dispatch (the text+= line for "THE OWNER'S WORDS TO $from:") writes; loose96 below compares against it. Change the format there, and ow96 and loose96 here, together.
