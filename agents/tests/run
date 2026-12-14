@@ -566,6 +566,10 @@ check "8 late result with the old secret refused" '[[ $MCPC_ISERR == true ]] && 
 mcpc_close "$h"
 # the job is due again (the wait is over), is taken, and lost again
 v=$(< "$lq8"); printf '%s\n' "${v/$nb8/1}" > "$lq8"
+check "8 the first loss is counted in tooling_tries, the one counter of the backoff" '[[ ${LJ["tooling_tries"]-0} == 1 ]]' "${LJ["tooling_tries"]-}"
+check "8 a lost job is counted in worca_job_lost" 'contains "$T/jobs/metrics.log" "worca_job_lost{project=\"sandbox\",kind=\"work\"}"'
+# the job also failed for tooling once before (a hand-back): its next loss grows from that count, not from the base wait
+json parse LJ < "$lq8"; json set LJ .tooling_tries 2 -n; json emit LJ > "$lq8"
 take
 mcpc_close "$h"
 backdate
@@ -573,7 +577,7 @@ dispatch
 lq8=$(qfile 8); t8=${EPOCHREALTIME%.*}
 json parse LJ < "$lq8"; nb8=${LJ["not_before"]-0}; w8b=$(( nb8 - t8 ))
 check "8 lost twice: not blocked, the ticket keeps its label, and says the platform failed" '! has_label 8 agent:blocked && has_label 8 agent:working && [[ $(comments 8) == *"never handed it back"*"not the ticket"* && $(comments 8) != *"Marking this blocked"* ]]' "$(labels 8)"
-check "8 lost twice: queued again after a longer wait (120 seconds, doubled)" '[[ $w8b -ge 100 && $w8b -le 120 ]]' "$w8b"
+check "8 lost after two tooling failures: the wait grows from tooling_tries (240 seconds, not 120 from attempts)" '[[ $w8b -ge 220 && $w8b -le 240 ]]' "$w8b"
 done_with 8
 
 fi # sect 8
@@ -5171,7 +5175,12 @@ issue 2722 'x' agent:blocked owner
 printf '[{"id":9503,"body":"<!-- agent-tooling -->\\nA runner took this work job 2 times.","user":{"login":"claude-worker"}},{"id":9504,"body":"<!-- agent-tooling-released -->\\nReleased.","user":{"login":"claude-worker"}},{"id":9505,"body":"<!-- agent-tooling -->\\nA runner took this work job 2 times.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-2722.json"
 dispatch
 check "272 a ticket released once and blocked by tooling again stays blocked" 'has_label 2722 agent:blocked && ! has_label 2722 agent:ready && [[ -z $(qfile 2722) ]]' "$(labels 2722)"
-for v in 2721 2722; do done_with $v; done
+# the owner commented after the tooling note: the block is theirs to lift, the dispatcher does not release it
+issue 2723 'x' agent:blocked owner
+printf '[{"id":9506,"body":"<!-- agent-tooling -->\\nA runner took this work job 2 times.","user":{"login":"claude-worker"}},{"id":9507,"body":"Leave it blocked, I will look.","user":{"login":"owner"}}]' > "$T/forge/comments-2723.json"
+dispatch
+check "282 a tooling block with a later comment of someone else is not released" 'has_label 2723 agent:blocked && ! has_label 2723 agent:ready && [[ $(comments 2723) != *"agent-tooling-released"* ]]' "$(labels 2723)"
+for v in 2721 2722 2723; do done_with $v; done
 fi # sect 272
 
 # ---- whole run, second part: the metrics the whole run pushed, and the filter itself (#100) ----

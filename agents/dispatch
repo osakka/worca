@@ -412,26 +412,27 @@ last_is_stale() { last_worker_note "$1" "$2"; [[ $LAST_NOTE == "The approved cha
 # last_block_is_tooling REPO NUM: the dispatcher's last note on the ticket carries JB_TOOLING_MARK, so the block on it was caused by tooling
 last_block_is_tooling() { last_worker_note "$1" "$2"; [[ $LAST_NOTE == "$JB_TOOLING_MARK"* ]]; }
 # last_worker_note REPO NUM: LAST_NOTE is the body of the dispatcher's last comment on the ticket ("" when it has none); LAST_RELEASES counts its notes that
-# start with JB_TOOLING_RELEASED
-declare -g LAST_NOTE="" LAST_RELEASES=0
+# start with JB_TOOLING_RELEASED; LAST_SPOKEN is 1 when someone else commented after that note
+declare -g LAST_NOTE="" LAST_RELEASES=0 LAST_SPOKEN=0
 last_worker_note() {
 	local n i b
-	LAST_NOTE="" LAST_RELEASES=0
+	LAST_NOTE="" LAST_RELEASES=0 LAST_SPOKEN=0
 	jb_api GET "/repos/$1/issues/$2/comments?limit=100"
 	json parse LS "$JB_RB"
 	n := json len LS .
 	for ((i = 0; i < n; i++)); do
-		[[ ${LS[$i]["user"]["login"]-} == "$worker" ]] || continue
+		if [[ ${LS[$i]["user"]["login"]-} != "$worker" ]]; then LAST_SPOKEN=1; continue; fi
 		b=${LS[$i]["body"]-}
 		if [[ $b == "$JB_TOOLING_RELEASED"* ]]; then LAST_RELEASES=$((LAST_RELEASES + 1)); fi
-		LAST_NOTE=$b
+		LAST_NOTE=$b LAST_SPOKEN=0
 	done
 }
 # release_tooling_block REPO NUM TITLE: a ticket blocked only by tooling (the dispatcher's last note carries JB_TOOLING_MARK) is released, once: the dispatcher says so
-# and sets agent:ready itself; the next pass takes it up (last_is_released accepts that label from the dispatcher). Returns 1 when it does not apply.
+# and sets agent:ready itself; the next pass takes it up (last_is_released accepts that label from the dispatcher). Returns 1 when it does not apply, also when
+# someone else (the owner, the project manager) commented after that note: they have spoken, and the block is theirs to lift.
 release_tooling_block() {
 	last_worker_note "$1" "$2"
-	[[ $LAST_NOTE == "$JB_TOOLING_MARK"* ]] && (( LAST_RELEASES == 0 )) || return 1
+	[[ $LAST_NOTE == "$JB_TOOLING_MARK"* ]] && (( LAST_RELEASES == 0 && ! LAST_SPOKEN )) || return 1
 	jb_comment "$1" "$2" "$JB_TOOLING_RELEASED
 This ticket was blocked only because the platform failed, not because of its task. Releasing it once: it is ready again."
 	jb_setlabel "$1" "$2" agent:blocked "${JB_CFG["ready_label"]}"
@@ -916,7 +917,7 @@ release() {
 # a job taken longer ago than its time limit plus 10 minutes was lost (the runner stops Claude at the limit): revoke its secret and worker key, and queue it again
 # after a wait that grows with each loss (jb_tooling_wait); the ticket is never blocked for it
 requeue_stale() {
-	local f took n att lim wait
+	local f took n att tries lim wait
 	for f in "$SITE_JOBS"/taken/*.json; do
 		[[ -e $f ]] || continue
 		# taken/ID@EPOCH.json: EPOCH is when a runner took it
@@ -937,6 +938,8 @@ requeue_stale() {
 			continue
 		fi
 		att=$(( ${T["attempts"]-0} + 1 ))
+		# every loss is counted: a job lost again and again shows as a rising worca_job_lost (a job that really hangs is queued again for ever, never blocked)
+		jb_jl "$f"; jb_metric worca_job_lost "project=$JB_JP" "kind=${T["kind"]}"
 		if (( att >= 2 )) && [[ ${T["kind"]} == plan ]]; then
 			jb_jl "$f"; jb_metric agent_job_outcome "project=$JB_JP" kind=plan outcome=lost "${JB_JL[@]}"
 			mv "$f" "$SITE_JOBS/done/$n.json"
@@ -944,12 +947,15 @@ requeue_stale() {
 			continue
 		fi
 		# the ticket keeps its labels: a lost job is the platform's failure (the runner or its call was cut), never the ticket's
-		wait=$(jb_tooling_wait "$att")
+		# a loss is a tooling failure: it counts in tooling_tries, the one counter of the backoff (st_tooling_failed counts the same way)
+		tries=$(( ${T["tooling_tries"]-0} + 1 ))
+		wait=$(jb_tooling_wait "$tries")
 		if (( att >= 2 )); then
 			jb_comment "${T["repo"]}" "${T["number"]}" "A runner took this ${T["kind"]} job $att times and never handed it back within ${T["job_minutes"]-45} minutes. That is not the ticket's failure: the job is queued again in $wait seconds, and the ticket keeps its labels."
 		fi
 		json set T .not_before "$(( ${EPOCHREALTIME%.*} + wait ))" -n
 		json set T .attempts "$att" -n
+		json set T .tooling_tries "$tries" -n
 		json set T .secret "" -s
 		json set T .taker "" -s
 		json set T .worker_key "" -s

@@ -417,13 +417,14 @@ ticket `agent:blocked` (before #252 it did, and a project manager's release fail
 - **Then it hands the job back** with `job_release` reason `tooling` and `why`. Site-tools queues it again after `tooling_backoff` seconds (`not_before`, as for an
   engine limit; default 60), counts no try, leaves the ticket's labels as they are and says on the ticket that the platform failed (`st_tooling_failed`).
 - **The wait grows** (#272). The wait is `tooling_backoff`, doubled for each earlier tooling failure of the same job, at most `tooling_backoff_max` (default 3600);
-  `jb_tooling_wait` in `agents/jobs.lib` is the one calculation.
+  `jb_tooling_wait` in `agents/jobs.lib` is the one calculation, and the job's `tooling_tries` the one counter: a hand-back and a loss both count in it.
 - **A lost job is a tooling failure too.** A work or review job taken and not handed back within its limit plus 10 minutes (the runner or its call was cut)
   is queued again by `requeue_stale` after the same growing wait. It no longer blocks the ticket after two losses; the ticket says so and keeps its labels.
-  A plan job lost twice is still dropped; a chat job fails as any chat job.
+  A plan job lost twice is still dropped; a chat job fails as any chat job. A job that really hangs is queued again for ever, at the capped wait: every loss is
+  counted in `worca_job_lost` (#282), and that rising count is the signal (a metric, not a ticket: the ticket's own comment repeats already).
 - **The dispatcher releases an old tooling block, once.** A ticket labelled `agent:blocked` (without `needs:owner` or `agent:owner`) whose last dispatcher note carries
   `<!-- agent-tooling -->` is released by the dispatcher: a note carrying `<!-- agent-tooling-released -->`, then `agent:ready` set by the dispatcher, which the next
-  pass takes up as it does a release by the project manager. A ticket that carries the release note already is not released again. A worker's `no-change` or `failed`
+  pass takes up as it does a release by the project manager. A ticket that carries the release note already is not released again, and neither is one where someone else (the owner, the project manager) commented after that note. A worker's `no-change` or `failed`
   carries no tooling mark and blocks as before.
 - **The circuit breaker.** `$SITE_JOBS/tooling` holds the failures in a row. At `tooling_limit` (default 3) `job_next` gives no work or review job for
   `tooling_cooldown` seconds (default 600); plan, decide and chat jobs need no repository and go on. The failure that reaches the limit opens one ticket for IT (`feedback_from`) in the job's repository, with no
@@ -792,6 +793,7 @@ Jobs:
 - `worca_job_next_calls{role}` (counter; series `worca_job_next_calls_total`): each job_next call a runner made (a held call is one call), by the key's role; target under 10,000 a day (it was about 389,000 when idle runners asked every 2 seconds, #274)
 - `worca_job_taken{project,kind}` (counter; series `worca_job_taken_total`): each job a runner took (job_next gave it one): the base of the rate of hand-backs for tooling
 - `worca_tooling_handback{project,kind}` (counter; series `worca_tooling_handback_total`): each job a runner handed back for tooling (job_release reason tooling: the platform failed it, not its ticket); target: under 5% of worca_job_taken (#273)
+- `worca_job_lost{project,kind}` (counter; series `worca_job_lost_total`): each job taken and not handed back within its limit plus 10 minutes, found by the dispatcher (requeue_stale); a job that really hangs is queued again for ever, so a rising count is the sign (#282)
 - `agent_job_outcome{project,kind,outcome,member,role,team,model,effort,engine}` (counter; series `agent_job_outcome_total`): how each job ended
 - `agent_job_seconds{project,kind,member,role,team,model,effort,engine}` (summary; series `agent_job_seconds_sum`, `agent_job_seconds_count`): how long a job took, from taken to handed back (the panel shows the average)
 - `agent_tokens_in{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_tokens_in_total`): input tokens the jobs reported, not counting the cache
