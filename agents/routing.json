@@ -1,7 +1,10 @@
 {
-  "what": "product-manager",
-  "other": "project-manager",
-  "stuck_review": "project-manager",
+  "questions": {
+    "what": "product-manager",
+    "other": "project-manager",
+    "site": "feedback_from",
+    "stuck_review": "project-manager"
+  },
   "max_questions": 3,
   "goal": {
     "word": "goal:",

@@ -302,6 +302,8 @@ jb_a() { case $1 in [aeiou]*) echo "an $1" ;; *) echo "a $1" ;; esac; }
 jb_ops_runner() { [[ " ${JB_CFG["maintainer_runners"][*]-} " == *" ${MCP_TOKEN_NAME-} "* ]]; }
 # jb_delegates PROJECT: whether delegation is on for PROJECT (projects.json "delegation": true for all, or a list of projects, to switch it on one team at a time)
 jb_delegates() { [[ ${JB_CFG["delegation"]-} == true || " ${JB_CFG["delegation"][*]-} " == *" $1 "* ]]; }
+# jb_it LOGIN: LOGIN is IT, one of projects.json "feedback_from" (the site's maintainers): the one list of IT's logins
+jb_it() { [[ " ${JB_CFG["feedback_from"][*]-} " == *" $1 "* ]]; }
 # jb_testbox PROJECT: whether PROJECT's work and review jobs may run commands in the sealed test box (projects.json "test_box": true for all,
 # or a list of projects, to switch it on one team at a time; off unless set)
 jb_testbox() { [[ ${JB_CFG["test_box"]-} == true || " ${JB_CFG["test_box"][*]-} " == *" $1 "* ]]; }
@@ -322,12 +324,12 @@ jb_up() {
 	[[ -n $u ]] && [[ $(json type JB_TB ".members.$u" 2> /dev/null) == object ]] && { echo "$u"; return 0; }
 	echo owner
 }
-# jb_decider KIND REPO: who decides first (agents/routing.json: the role for KIND), a member of that role on REPO whose role may answer; return 1 for none
+# jb_decider KIND REPO: who decides first (agents/routing.json "questions": the role for KIND; "feedback_from" is IT, not a member: return 1), a member of that role on REPO whose role may answer; return 1 for none
 jb_decider() {
 	local role h
 	json parse JB_K < "${SITE_ROUTING:?SITE_ROUTING is not set}" 2> /dev/null || return 1
-	role=${JB_K[$1]-}
-	[[ -n $role ]] || return 1
+	role=${JB_K[questions][$1]-}
+	[[ -n $role && $role != feedback_from ]] || return 1
 	h=$(jb_pick "$role" "$2") || return 1
 	jb_may "$h" question_answer || return 1
 	echo "$h"
@@ -452,6 +454,9 @@ jb_comment() {
 jb_patch_of() { local s=${1#*\`\`\`\`diff$'\n'}; echo "${s%$'\n'\`\`\`\`*}"; }
 # the one line a redone patch carries (site-tools writes it before the diff; dispatch reads it back, scan_comments: a second stale rework in a row blocks)
 JB_REDONE_LINE="Redone from the new main: the earlier patch no longer applied."
+# the marker a block caused by tooling (a runner lost, the forge refusing or damaging a post) carries in its note: site-tools and dispatch write it, dispatch's
+# last_block_is_tooling reads it back; only such a block may be released by IT (feedback_from)
+JB_TOOLING_MARK="<!-- agent-tooling -->"
 # the one line an unfinished patch carries when the runner was restarted (not stopped at its limit): site-tools writes it before the diff; dispatch reads it back
 # (scan_comments: such a stop is not counted towards the second stop in a row)
 JB_RESTART_LINE="The runner was restarted (a release), not stopped at its limit."

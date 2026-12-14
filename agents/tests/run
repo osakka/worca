@@ -1871,6 +1871,73 @@ json parse I < "$(qfile 364)"
 check "36 IT's findings reach the engineer with the answer" '[[ ${I["feedback"]} == *"IT (odin) wrote:"*"Bind EVP_PKEY_Q_keygen."*"lena (project-manager) decided:"* ]]' "${I["feedback"]-}"
 done_with 364
 
+# #255: a question about the site goes to IT (feedback_from), once, on the ticket: no decide job, no manager, no owner; IT's comment is the answer
+issue 365 '[[question-site]]' agent:ready owner
+dispatch; runner work
+check "255 the engineer names the kind: the question comment says it is about the site and that IT answers" '[[ $(comments 365) == *"<!-- about:site -->"*"IT answers it"* ]]' "$(comments 365)"
+dispatch
+check "255 a site question is asked of IT on the ticket, once, naming IT" '[[ $(comments 365) == *"agent-asked:IT"*"Asked IT (@odin)"* ]]' "$(comments 365)"
+check "255 no decide job is queued, the project manager is not asked and the owner is not asked" '[[ -z $(djob 365) && -z $(qfile 365) && $(comments 365) != *"agent-asked:lena"* && $(comments 365) != *"agent-asked:owner"* ]]' "$(comments 365)"
+dispatch
+check "255 the next pass asks IT no second time, and still not the owner" '[[ $(comments 365) != *"agent-asked:IT"*"agent-asked:IT"* && $(comments 365) != *"agent-asked:owner"* ]]' "$(comments 365)"
+check "255 the ticket waits for IT: still a question, no work job" 'has_label 365 agent:question && [[ -z $(qfile 365) ]]' "$(labels 365)"
+member_says odin 365 "The box has python3 now."
+dispatch
+json parse I < "$(qfile 365)"
+check "255 IT's comment is the answer: the work job starts again with it as feedback, and the owner never wrote" '[[ ${I["kind"]} == work && ${I["feedback"]} == *"IT (odin) wrote:"*"The box has python3 now."* && $(comments 365) != *"agent-asked:owner"* ]]' "${I["feedback"]-}"
+done_with 365
+# a comment by anyone else is not the answer
+issue 367 'plain' agent:question claude-worker
+printf '[{"id":9301,"body":"<!-- agent-question -->\\n<!-- about:site -->\\nNo python?","user":{"login":"ada"}},{"id":9302,"body":"Try again.","user":{"login":"tomas"}}]' > "$T/forge/comments-367.json"
+dispatch
+check "255 a member who is not IT does not answer a site question: IT is asked" '[[ -z $(qfile 367) && $(comments 367) == *"agent-asked:IT"* ]]' "$(comments 367)"
+done_with 367
+# IT may release a blocked ticket, as the owner does; any other login may not, and IT starts no ticket that is not blocked
+printf '{"number":368,"title":"case 368","body":"plain","state":"open","labels":[{"name":"agent:blocked"},{"name":"agent:ready"}]}' > "$T/forge/issue-368.json"
+printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"odin"}}]' > "$T/forge/timeline-368.json"
+printf '[{"id":9401,"body":"<!-- agent-tooling -->\\nA runner took this work job twice and never handed it back. Marking this blocked for the owner.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-368.json"
+dispatch
+check "255 IT releases a block caused by tooling: the work goes on" '[[ -n $(qfile 368) ]] && has_label 368 agent:working && ! has_label 368 agent:blocked' "$(labels 368) $(< "$T/dispatch.log")"
+done_with 368
+# a block that is not tooling (the review cap here) stays blocked when IT sets agent:ready; so does a tooling block that also waits on the owner
+printf '{"number":371,"title":"case 371","body":"plain","state":"open","labels":[{"name":"agent:blocked"},{"name":"agent:ready"}]}' > "$T/forge/issue-371.json"
+printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"odin"}}]' > "$T/forge/timeline-371.json"
+printf '[{"id":9411,"body":"The reviewer asked for changes 2 times. Marking this blocked for the owner.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-371.json"
+dispatch
+check "255 IT does not release a block that is not tooling" '[[ -z $(qfile 371) ]] && has_label 371 agent:blocked' "$(labels 371)"
+done_with 371
+printf '{"number":372,"title":"case 372","body":"plain","state":"open","labels":[{"name":"agent:blocked"},{"name":"needs:owner"},{"name":"agent:ready"}]}' > "$T/forge/issue-372.json"
+printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"odin"}}]' > "$T/forge/timeline-372.json"
+printf '[{"id":9421,"body":"<!-- agent-tooling -->\\nThe change could not be posted.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-372.json"
+dispatch
+check "255 IT does not release a block that waits on the owner" '[[ -z $(qfile 372) ]] && has_label 372 agent:blocked' "$(labels 372)"
+done_with 372
+printf '{"number":369,"title":"case 369","body":"plain","state":"open","labels":[{"name":"agent:blocked"},{"name":"agent:ready"}]}' > "$T/forge/issue-369.json"
+printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"tomas"}}]' > "$T/forge/timeline-369.json"
+printf '[]' > "$T/forge/comments-369.json"
+dispatch
+check "255 a login that is neither the owner nor IT nor the project manager does not release it" '[[ -z $(qfile 369) ]] && has_label 369 agent:blocked' "$(labels 369)"
+done_with 369
+printf '{"number":370,"title":"case 370","body":"plain","state":"open","labels":[{"name":"agent:ready"}]}' > "$T/forge/issue-370.json"
+printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"odin"}}]' > "$T/forge/timeline-370.json"
+printf '[]' > "$T/forge/comments-370.json"
+dispatch
+check "255 IT sets agent:ready on a ticket that is not blocked: ignored, nothing starts" '[[ -z $(qfile 370) ]] && has_label 370 agent:ready && ! has_label 370 agent:working' "$(labels 370)"
+done_with 370
+# the kind list is one list: the keys of questions in agents/routing.json; the job_done enum and the runner's prefixes hold to it both ways
+json parse RQ < "$here/routing.json"
+read -r -a QK <<< "$(json keys RQ .questions)"
+st=$(< "$here/site-tools.hibr"); st=${st#*$'\n'mcp_arg job_done about string}; st=${st%%$'\n'*}; en=${st#*--enum }; en=${en%% *}
+rn=$(< "$here/runner"); bad=""
+for k in "${QK[@]}"; do
+	[[ $k == stuck_review ]] && continue
+	[[ ",$en," == *",$k,"* ]] || bad+=" enum-lacks-$k"
+	[[ $k == other || $rn == *"ABOUT=$k;"* ]] || bad+=" runner-lacks-$k"
+done
+IFS=, read -r -a EK <<< "$en"
+for k in "${EK[@]}"; do [[ $k != stuck_review && -n ${RQ[questions][$k]-} ]] || bad+=" routing-lacks-$k"; done
+check "255 the job_done enum and the runner's prefixes name the kinds of agents/routing.json, no more and no fewer" '[[ -z $bad && $en == *site* ]]' "enum=$en keys=${QK[*]} bad=$bad"
+
 # ---- 99. a job stopped at its limit keeps its work (docs/design.md, "A job that stops at its limit") ----
 # the turn limit and the time limit take the same path (stopped in agents/runner); the stand-in marker [[turns]] stops at the turn limit with a numbered line in test.txt
 issue 990 '[[turns]]' agent:ready owner

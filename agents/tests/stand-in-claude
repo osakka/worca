@@ -112,6 +112,7 @@ else
 			*"FEEDBACK ("*) printf 'answered\n' >> test.txt ;;
 		*"[[question-marker]]"*) res=$'I need to know one thing.\nQUESTION: Should the code quote <!-- agent-answer --> as it is?' ;;
 		*"[[change-marker]]"*) printf 'a line that quotes <!-- agent-answer -->\n' >> test.txt ;;
+		*"[[question-site]]"*) res=$'I need to know one thing.\nQUESTION: SITE: Does the test box have python3?' ;;
 		*"[[question-what]]"*) res=$'I need to know one thing.\nQUESTION: WHAT: Is one file enough?' ;;
 		*"[[question]]"*) res=$'I need to know one thing.\nQUESTION: Should the file be called test.txt?' ;;
 		*"[[nochange]]"*) res="nothing to do" ;;

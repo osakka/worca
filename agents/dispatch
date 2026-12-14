@@ -370,7 +370,7 @@ pm_comments() {
 		(( first )) && continue
 		iss=${CM[$i]["issue_url"]-}; iss=${iss##*/}
 		# IT (feedback_from) changes the order on the backlog ticket: that wakes it too
-		if [[ $iss == "$bl" && " ${JB_CFG["feedback_from"][*]-} " == *" ${CM[$i]["user"]["login"]-} "* ]]; then pm_wake "$proj" "IT wrote on the backlog #$bl"; continue; fi
+		if [[ $iss == "$bl" ]] && jb_it "${CM[$i]["user"]["login"]-}"; then pm_wake "$proj" "IT wrote on the backlog #$bl"; continue; fi
 		is_owner_word "${CM[$i]["user"]["login"]-}" "${CM[$i]["body"]-}" || continue
 		if [[ $iss == "$bl" ]]; then shape_owner "$proj" "${CM[$i]["body"]-}" "$id" || pm_wake "$proj" "the owner wrote on the backlog #$bl"
 		elif [[ -n ${PL[$iss]-} && ${PL[$iss]} != *" agent:"* ]]; then pm_wake "$proj" "the owner wrote on #$iss"; fi
@@ -420,6 +420,19 @@ last_is_stale() {
 	done
 	return 1
 }
+# last_block_is_tooling REPO NUM: the dispatcher's last note on the ticket carries JB_TOOLING_MARK, so the block on it was caused by tooling
+last_block_is_tooling() {
+	local n i
+	jb_api GET "/repos/$1/issues/$2/comments?limit=100"
+	json parse LS "$JB_RB"
+	n := json len LS .
+	for ((i = n - 1; i >= 0; i--)); do
+		[[ ${LS[$i]["user"]["login"]-} == "$worker" ]] || continue
+		[[ ${LS[$i]["body"]-} == "$JB_TOOLING_MARK"* ]]
+		return
+	done
+	return 1
+}
 # waits_only_to_land REPO NUM: the last comment is the dispatcher's own "QA approved, it waits for the owner to land" (JB_WAITS_LAND), so nothing else
 # (a capped review, an owner_yes ask, a question) holds the ticket
 waits_only_to_land() {
@@ -436,7 +449,7 @@ land_approved() {
 	return 0
 }
 scan_comments() {
-	local repo=$1 num=$2 n i cb login
+	local repo=$1 num=$2 n i cb login k
 	jb_api GET "/repos/$repo/issues/$num/comments?limit=100"
 	json parse CM "$JB_RB"
 	n := json len CM .
@@ -465,8 +478,11 @@ ${cb#*<!-- agent-escalate -->}
 "
 			continue
 		fi
-		# IT (projects.json "feedback_from": the site's maintainers): what it found goes to the engineer as feedback, like a review
-		if [[ " ${JB_CFG["feedback_from"][*]-} " == *" $login "* ]] && jb_delegates "$proj"; then CFEED="$CFEED
+		# IT (projects.json "feedback_from": the site's maintainers): what it wrote goes to the engineer as feedback, like a review; on a question it is the answer
+		# (as a manager's is, but the review rounds are not given again), unless the question is a stuck review (the project manager's)
+		if jb_it "$login" && jb_delegates "$proj"; then
+			[[ $CQABOUT == stuck_review ]] || CANSWERED=1
+			CFEED="$CFEED
 --- IT ($login) wrote:
 $cb
 "; continue; fi
@@ -497,7 +513,12 @@ $cb
 		if [[ $cb == "<!-- agent-question -->"* ]] && jb_works_on "$login" "$repo" "$(jb_worker "$repo")"; then
 			# a new question: nobody has been asked or has passed it up yet; its kind (<!-- about:what --> on the next line) says who decides first
 			CANSWERED=0 CQABOUT=other CQTEXT=${cb#<!-- agent-question -->} CESC="" CESCTEXT="" CASKED=" " CQN=$((CQN + 1))
-			[[ $CQTEXT == $'\n<!-- about:what -->'* ]] && CQABOUT=what
+			# the kinds are the keys of "questions" in agents/routing.json (stuck_review is the dispatcher's own, never an engineer's)
+			if [[ $CQTEXT == $'\n<!-- about:'*' -->'* ]]; then
+				k=${CQTEXT#$'\n<!-- about:'}; k=${k%%' -->'*}
+				json parse JB_K < "$SITE_ROUTING" 2> /dev/null
+				[[ $k != stuck_review && -n ${JB_K[questions][$k]-} ]] && CQABOUT=$k
+			fi
 			continue
 		fi
 		if [[ $cb == "<!-- agent-review -->"* ]] && jb_works_on "$login" "$repo" qa; then
@@ -593,6 +614,18 @@ route_question() {
 	json parse JB_K < "$SITE_ROUTING" 2> /dev/null
 	max=${JB_K["max_questions"]-3}
 	if (( CQN > max )); then why="the engineer asked more than $max questions on this pickup"
+	elif [[ ${JB_K["questions"][$CQABOUT]-} == feedback_from ]]; then
+		# a question about the site goes to IT (feedback_from), once, on the ticket: no decide job, and no manager asked first. IT's comment on the ticket is the
+		# answer (scan_comments); IT passes up to the owner only what is the owner's (access outside the site, money, publishing).
+		[[ $CASKED == *" IT "* ]] && return 0
+		who=${JB_CFG["feedback_from"][*]-}
+		if [[ -z $who ]]; then why="the site has no IT (feedback_from) to ask"
+		else
+			jb_comment "$repo" "$num" "<!-- agent-asked:IT -->
+Asked IT (@${who// /, @}) about the site. Reply here and the engineer goes on with your answer. Only what is the owner's (access outside the site, money, publishing) goes up to the owner."
+			echo "  $proj #$num: question about the site: asked IT ($who)"
+			return 0
+		fi
 	elif [[ -n $CESC ]]; then who=$(jb_up "$CESC"); [[ $who == owner ]] && why="$CESC passed it up, and $CESC reports to the owner"
 	elif ! who=$(jb_decider "$CQABOUT" "$repo"); then why="no $( [[ $CQABOUT == what ]] && echo "product manager" || echo "project manager") on $repo decides it"; fi
 	[[ -z $why && $CASKED == *" $who "* ]] && why="$who was asked and neither decided nor passed it up"
@@ -882,7 +915,8 @@ requeue_stale() {
 			continue
 		fi
 		if (( att >= 2 )); then
-			jb_comment "${T["repo"]}" "${T["number"]}" "A runner took this ${T["kind"]} job twice and never handed it back within ${T["job_minutes"]-45} minutes. Marking this blocked for the owner."
+			jb_comment "${T["repo"]}" "${T["number"]}" "$JB_TOOLING_MARK
+A runner took this ${T["kind"]} job twice and never handed it back within ${T["job_minutes"]-45} minutes. Marking this blocked for the owner."
 			jb_setlabel "${T["repo"]}" "${T["number"]}" "$([[ ${T["kind"]} == review ]] && echo agent:review || echo agent:working)" agent:blocked
 			jb_jl "$f"; jb_metric agent_job_outcome "project=$JB_JP" "kind=${T["kind"]}" outcome=lost "${JB_JL[@]}"
 			mv "$f" "$SITE_JOBS/done/$n.json"
@@ -1775,7 +1809,8 @@ pass() {
 			who=$(setter "$repo" "$num" "$act")
 			if [[ $act == "${JB_CFG["ready_label"]}" ]]; then
 				# agent:ready counts from the owner, from the dispatcher itself only right after its own stale-patch note (the last comment), or from the project's project manager (a member whose role may call ticket_ready, on this repo)
-				[[ $who == "$owner" ]] || { [[ $who == "$worker" ]] && last_is_stale "$repo" "$num"; } || { [[ -n $bl ]] && jb_may "$who" ticket_ready && jb_works_on "$who" "$repo"; } || { echo "  $proj #$num: $act set by '${who:-unknown}' (not the owner or the project manager): ignored"; continue; }
+				# IT (feedback_from) also releases a block caused by tooling (the dispatcher's last note carries JB_TOOLING_MARK), never one that waits on the owner; it starts no other ticket
+				[[ $who == "$owner" ]] || { [[ $who == "$worker" ]] && last_is_stale "$repo" "$num"; } || { jb_it "$who" && [[ $lbls == *" agent:blocked "* && $lbls != *" needs:owner "* && $lbls != *" agent:owner "* ]] && last_block_is_tooling "$repo" "$num"; } || { [[ -n $bl ]] && jb_may "$who" ticket_ready && jb_works_on "$who" "$repo"; } || { echo "  $proj #$num: $act set by '${who:-unknown}' (not the owner or the project manager): ignored"; continue; }
 			elif [[ $act == agent:approved ]] && jb_owner_lands "$proj" && [[ $lbls != *" needs:owner "* ]]; then
 				# agent:approved on a repo where only the owner lands counts only from the owner. A marked ticket (needs:owner) skips this: owner_step lands it
 					# only on the owner's word, and only the owner or the dispatcher account is trusted to set agent:approved on it
@@ -1812,6 +1847,8 @@ The engineer stopped at its time or turn limit $CUNFN times in a row; the unfini
 				   # ready again after a block: the work goes on from the last patch, with what was said since it (the review, the owner's words)
 				   scan_comments "$repo" "$num"
 				   jb_setlabel "$repo" "$num" "$act" agent:working
+				   # released: a block that is still on the ticket (set ready by the releaser) goes
+				   [[ $lbls != *" agent:blocked "* ]] || jb_setlabel "$repo" "$num" agent:blocked ""
 				   jb_api PATCH "/repos/$repo/issues/$num" "{\"assignees\":[\"$who\"]}"
 				   if [[ -n $CPATCH ]]; then
 					   jb_comment "$repo" "$num" "Picked up by the dispatcher for $who; it goes on from the last patch above and what was said since, and will report here."

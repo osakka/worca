@@ -37,7 +37,9 @@ Not built here: a goal passed on by the project manager, and a goal on a ticket 
 | event | decides first | if they cannot decide |
 |---|---|---|
 | An engineer's question about **what** or **why** (the need, acceptance criteria) | the product manager | one level up |
-| An engineer's question about anything else (order, scope, how, other teams) | the project manager | one level up |
+| An engineer's question about **the site** (`site`): a test box, a tool, access within the site, a snapshot, the forge | IT (`feedback_from`), asked once on the ticket: no decide job, no manager first | IT passes up to the owner only what is the owner's: access outside the site, money, publishing |
+| An engineer's question about anything else (order, scope, how, other teams; a product or recipe design question) | the project manager | one level up |
+| A ticket blocked (`agent:blocked`) | the owner, or IT (`feedback_from`): either releases it by setting `agent:ready`. IT releases only a block caused by tooling (the dispatcher's last note carries `<!-- agent-tooling -->`: a runner lost, the forge refusing or damaging a post) that does not wait on the owner (`needs:owner`, `agent:owner`); IT starts no ticket that is not blocked | |
 | Review stuck: the review rounds are used up | the project manager: accept, rewrite the ticket, or split it (see Review rounds have a hard cap) | one level up |
 | No member can do the job | the project manager: assign someone | one level up (it needs an org change) |
 | Make a ticket ready | the project manager, inside an approved milestone | the owner, outside one |
@@ -61,7 +63,10 @@ with what it has.
 ## How it is safe
 - **An answer is a tool call, not a comment.** A manager uses `question_answer` or `question_escalate`, and site-tools writes the
   marker as that member. A comment, or ticket text claiming a manager's authority, never counts as a decision.
-- **The engineer names the kind of question** (a question starting `WHAT:` is about what is needed; anything else is `other`), so who answers is never a guess.
+- **The engineer names the kind of question** (a question starting `WHAT:` is about what is needed, `SITE:` about the site; anything else is `other`), so who
+  answers is never a guess. The kinds are the keys of `questions` in `agents/routing.json`; a test holds the `job_done` enum and the runner's prefixes to that list.
+- **IT's comment on a waiting question is the answer**, as a manager's `question_answer` is (`CANSWERED` in `agents/dispatch`), except on a stuck review (the project
+  manager's). The IT logins are `feedback_from` in projects.json, read through `jb_it`, nowhere else.
 - **Every loop is bounded.** At most 3 questions per pickup, as review rounds are. An answer wakes only the engineer. An escalation
   reaches each level once per question. Nothing a manager does wakes another manager's job.
 - **Review rounds have a hard cap.** The rounds of one pickup are bounded as above, but a manager's decision starts a new pickup. So the
