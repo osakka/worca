@@ -3568,6 +3568,10 @@ printf '{"owner":"x"}\n' > "$T/site-org.json"
 issue 623 '[[change]]' agent:ready owner
 rounds 1
 check "202 a warning line of the landed org/check is said on the ticket, its ok line is not, and the release goes on" '[[ $(state 623) == closed && $(comments 623) == *"Warning: stand-in org/check says mind the handbook"* && $(comments 623) != *"ok: stand-in"* && $(comments 623) == *"Released as worca"* && $(comments 623) != *"nothing is published"* && $(rcount) == 8 && $(released) == 7 ]]' "$(comments 623)"
+# #279: the gate called the way the released dispatcher calls it, with three arguments (no RECIPES, PACKAGE or PLATFORM-API): it must pass, not refuse for a missing recipe
+rc279=0
+out279=$("$HIBR" "$T/seed/agents/release-check" "$T/site-org.json" "$T/web-config.json" 0 2>&1) || rc279=$?
+check "279 the gate called with three arguments takes the recipes from the landed commit and passes" '[[ $rc279 == 0 && $out279 == *"ok" && $out279 != *"refused"* ]]' "$rc279 $out279"
 # (f) #257: the landed org/check makes a new key required (the stand-in refuses a file with no "newkey"), and the site file lacks it: refused, and the ticket says the rule
 git -C "$T/seed" fetch -q origin main
 git -C "$T/seed" reset -q --hard FETCH_HEAD
