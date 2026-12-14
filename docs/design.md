@@ -497,7 +497,8 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   facts and in the answers the prompt asks for. The room is read from the chat server (`/state`, `/messages`) **as the member**, through the application
   service (`mx_as get`, `?user_id=`), in every room: the dispatcher's own account is not in a direct chat, and the member's own earlier answers are among the
   messages. A read that fails is a log line (room, member, status) and a count (`worca_chat_read_failures`); the job is told only "not readable just now", so the
-  member never recites a status code. The prompt says: answer the question first; mention a limit only when it stops what was asked. Its products are all
+  member never recites a status code. The job still runs, whatever the status (one branch in `room_state`: anything but 200); the owner's message is the request, and the room text is only context
+  (the cases "77 1 a room that cannot be read" and "77 1 a room whose reads fail with a 500" pin it for a 403 and a 500; the decision is in `chat_room_head`, which runs for every chat job). The prompt says: answer the question first; mention a limit only when it stops what was asked. Its products are all
   projects whose room alias (`projects.json`) is the room's canonical alias (a shared room has several). A room that is no product's adds no products; the member's own still show. "Private" is a room of two people besides the dispatcher's
   own account (which is left out when it is there); any other room is a group.
   Room names, topics, messages and ticket titles were written by others, and the member is told so.
@@ -570,6 +571,8 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   repository the member works on (the table's `repos`), an empty text, and a text over 4000 characters (refused, never cut). It leaves one file in `$SITE_JOBS/chat-say`; `say_step`
   (`agents/dispatch`, after `pass_step`) posts it through the application service as the member (`member_say`), tries again when chat does not take it, and gives up after `CHAT_REPLY_GIVE_UP`
   seconds with a log line. What a member says is its own: never the owner's words, never an approval. It is how a project manager starts a conversation in the team's room when the owner asks.
+  Direct rooms are not reachable with `room_say` (the case "197 room_say for a direct room is refused"), and a mention in what a member says starts no chat job: only the owner's message does
+  (see "Owner only"). To pass the owner's words to another member, use `tell_member`.
 - **Bounds:** the request, the facts and the reply are cut to a fixed size; of the room, the name to 100 characters, the topic to 300, 20 people, and the history and since each to 24000 characters in all (whole messages, see "Whole messages"), so the room cannot push the tickets out of the facts.
 - **No reading of chat:** the dispatcher has no sync loop and handles no invite event; a member joins a room only when it first has to speak there (see "From its own account"). It reads a
   room's state and recent messages only as the member, to give a job the facts.

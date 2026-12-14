@@ -2,6 +2,10 @@
 
 Newest first. One entry per meaningful change, with the ticket.
 
+## 2026-12-14
+
+- #211: Follow-up of #204: pin the mention-to-answer flow and the direct-room case, and re-run the suites. I added the missing 500 case for item 3. Every case from 77 passes on the box. The other suites were not run, and the full agents suite still fails case 38.  - **Item 3:** The decision is "the job still runs, whatever the status." It lives in the failure branch of `chat_room_head` (`agents/dispatch`), which every chat job goes through, so I made no code change. The doc now names that function. It also lists both pinning cases: the 403 one and the new 500 one. - **New case:** `77 1 a room whose r [cut]
+
 ## 2026-12-13
 
 - #244: Usage against quota for every engine, even when unlimited. The rework is in the files, but I could not run any test. The run tool failed with "session ended", then with "all 6 boxes busy". Please run `hibr agents/tests/run 244`, then all four suites.  - **Empty `engine` label (review point 1):** I think this finding is wrong. `job_engine` already writes the member's engine into the job file when it is queued (`queue_job` and `queue_chat` both call it), and `jb_jl` reads it from there. New test 244 checks `engine="claude"` on the four token series. Every [cut]

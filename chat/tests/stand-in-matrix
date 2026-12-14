@@ -6,6 +6,7 @@
 # expired, once). Every message lands as one JSON line in $MX_STATE/messages, and as "ROOM BODY-JSON" in $MX_STATE/by-room.
 # events.tsv lines: ROOM SENDER EVENT CONTENT-JSON [TYPE (default m.room.message)] [UNSIGNED-JSON] [TIME in milliseconds: origin_server_ts] (tabs collapse, so a time needs the type and the unsigned before it). For the approvals room:
 # $MX_STATE/state-rN is what GET /rooms/!rN/state returns (with $MX_STATE/strict-members, state and /messages answer 403 to a user who has no m.room.member in it;
+# $MX_STATE/fail-rN holds a status line (like "500 Internal Server Error"): state and /messages of !rN answer it to everyone;
 # $MX_STATE/people-rN lists who is in !rN, one user id a line: GET /rooms/!rN/joined_members answers it to a user who is in it, and 403 to any other;
 # GET /rooms/!rN/event/EVENT returns one event of events.tsv); /context/EVENT and /messages?dir=f&from=LINE page through events.tsv, at
 # most $MX_STATE/page events a page (default 100); /messages?dir=b&limit=N gives the last N events of the room, newest first (with from=LINE, the ones before that line; "end" is given when there are older ones). Tokens are line numbers in events.tsv.
@@ -133,6 +134,7 @@ handle() {
 			reply "200 OK" "{\"next_batch\":\"$k\",\"rooms\":{\"join\":{$out}}}" ;;
 		"GET /rooms/%21r"*"%3Achat.test/state")
 			a=${p#/rooms/%21}; a=${a%%%3A*}
+			if [[ -s $ST/fail-$a ]]; then local fs; read -r fs < "$ST/fail-$a"; reply "$fs" '{"errcode":"M_UNKNOWN"}'; return; fi
 			if [[ -e $ST/strict-members && ( ! -s $ST/state-$a || $(< "$ST/state-$a") != *"\"state_key\":\"@$user:chat.test\""* ) ]]; then reply "403 Forbidden" '{"errcode":"M_FORBIDDEN","error":"not in the room"}'; return; fi
 			if [[ -s $ST/state-$a ]]; then reply "200 OK" "$(< "$ST/state-$a")"; else reply "403 Forbidden" '{"errcode":"M_FORBIDDEN"}'; fi ;;
 		"GET /rooms/%21r"*"%3Achat.test/joined_members")
@@ -163,6 +165,7 @@ handle() {
 			local room want="" from=-1 q kv k=0 r s e b t u ts got=0 page=100 out="" ev="" last
 			a=${p#/rooms/%21}; a=${a%%%3A*}; room="!$a:chat.test"
 			[[ -s $ST/page ]] && read -r page < "$ST/page"
+				if [[ -s $ST/fail-$a ]]; then local fs; read -r fs < "$ST/fail-$a"; reply "$fs" '{"errcode":"M_UNKNOWN"}'; return; fi
 				if [[ -e $ST/strict-members && ( ! -s $ST/state-$a || $(< "$ST/state-$a") != *"\"state_key\":\"@$user:chat.test\""* ) ]]; then reply "403 Forbidden" '{"errcode":"M_FORBIDDEN","error":"not in the room"}'; return; fi
 			if [[ $p == *"dir=b"* ]]; then
 				# backwards: the last `limit` events of the room, newest first (the end of the room's history)
