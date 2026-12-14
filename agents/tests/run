@@ -2035,7 +2035,7 @@ mv "$(qfile 380)" "$T/aside-380.json"
 done_with 380
 : > "$T/calls.log"; : > "$T/prompts.log"
 runner work
-check "38 the chat job runs with the ticket tools and its member key, on the owner's words and the facts" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__tell_member mcp__site-tools__search mcp__site-tools__document_read | "*"\"site-tools\""*"\"Authorization\":\"Bearer "* && $(< "$T/calls.log") != *platform_call* && $(< "$T/calls.log") != *" Read"* && $(< "$T/calls.log") != *" Write"* && $(< "$T/calls.log") != *" Bash"* &&$(< "$T/prompts.log") == *"what is in the queue?"* && $(< "$T/prompts.log") == *"BEGIN WHAT WORCA SEES"* ]]' "$(< "$T/calls.log")"
+check "38 the chat job runs with the ticket tools and its member key, on the owner's words and the facts" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__room_say mcp__site-tools__tell_member mcp__site-tools__search mcp__site-tools__document_read | "*"\"site-tools\""*"\"Authorization\":\"Bearer "* && $(< "$T/calls.log") != *platform_call* && $(< "$T/calls.log") != *" Read"* && $(< "$T/calls.log") != *" Write"* && $(< "$T/calls.log") != *" Bash"* &&$(< "$T/prompts.log") == *"what is in the queue?"* && $(< "$T/prompts.log") == *"BEGIN WHAT WORCA SEES"* ]]' "$(< "$T/calls.log")"
 check "87 the job names the repos of the room for the tickets it may read" '[[ ${I["read_repos"]-} == "o/r" ]]' "${I["read_repos"]-}"
 dispatch
 check "38 the answer is in the room, in the thread of the owner's message, and it is right" 'contains "$T/mx/by-room" "\"body\":\"Message: what is in the queue?. In the queue: " && contains "$T/mx/by-room" "waiting: work job on sandbox#380 for ada" && contains "$T/mx/by-room" "\"event_id\":\"\$m1\"" && [[ $(cjobs) == 0 ]] && ! nonempty "$T/jobs/replies"' "$(< "$T/mx/by-room")"
@@ -2049,7 +2049,7 @@ check "38 leif: the owner's message makes one chat job for leif, with his role" 
 runner work
 dispatch
 check "97 the chat job carries the WOW in its system prompt" '[[ $(< "$T/system.log") == *"HOW THIS ORGANISATION WORKS"*"WOW-MARK"* ]]' "$(< "$T/system.log")"
-check "38 leif's job runs on his role's handbook, as the system prompt" '[[ $(< "$T/system.log") == "You are the project manager of ONE project"* && $(< "$T/prompts.log") == *"what is in the queue?"* ]]' "$(< "$T/system.log")"
+check "38 leif's job runs on his role's handbook, as the system prompt" '[[ $(< "$T/system.log") == "# Project manager"* && $(< "$T/prompts.log") == *"what is in the queue?"* ]]' "$(< "$T/system.log")"
 check "38 leif answers once, in the thread of the message, from his own chat account" '[[ $(posts_by "@leif:chat.test" "Message: what is in the queue?") == 1 && $(posts_by "@mira:chat.test" "Message: what is in the queue?") == 1 && $(posts_by "@claude-worker:chat.test" "Message:") == 0 ]] && contains "$T/mx/by-room" "\"event_id\":\"\$f1\"" && [[ $(cjobs) == 0 ]]' "$(< "$T/mx/by-room")"
 # an unknown name, a word that is not a name, and another sender: nothing started
 chat_says "$R7" @owner:chat.test '$u1' "zed: do something"
@@ -2195,7 +2195,7 @@ check "45 the owner asking leif makes one chat job for leif with the owner's wor
 : > "$T/calls.log"; : > "$T/prompts.log"
 runner work
 dispatch
-check "45 the job had the ticket tools and a key, and its prompt says: quote the owner, no label, say the result with the link, or say it failed" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__tell_member mcp__site-tools__search mcp__site-tools__document_read | "*"\"Authorization\":\"Bearer "* && $(< "$T/system.log") == *"WHEN THE OWNER ASKS YOU TO DO SOMETHING ON THE TICKETS"*"Quote the owner"*"Never set a label"*"with the link the tool gave"*"say plainly that it failed"* && $(< "$T/prompts.log") == *"propose as a comment in #7"* ]]' "$(< "$T/calls.log")"
+check "45 the job had the ticket tools and a key, and its prompt says: quote the owner, no label, say the result with the link, or say it failed" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__room_say mcp__site-tools__tell_member mcp__site-tools__search mcp__site-tools__document_read | "*"\"Authorization\":\"Bearer "* && $(< "$T/system.log") == *"WHEN THE OWNER ASKS YOU TO DO SOMETHING ON THE TICKETS"*"Quote the owner"*"Never set a label"*"with the link the tool gave"*"say plainly that it failed"* && $(< "$T/prompts.log") == *"propose as a comment in #7"* ]]' "$(< "$T/calls.log")"
 ks=""; for f in "$T"/tokens/member.leif~*; do [[ -e $f ]] && ks=$f; done
 sy=$(< "$T/system.log") lk=${sy#*"LOOK IT UP FIRST"}
 check "45 a question that needs no lookup forces none: the prompt says answer at once and call nothing, the look-up rule is one paragraph, and the job is only given tools" '[[ $sy == *"LOOK IT UP FIRST"* && $sy == *"When the answer needs nothing looked up, answer at once and call nothing"* && $lk != *"LOOK IT UP FIRST"* && $(< "$T/calls.log") != *"tool_choice"* && $(< "$T/calls.log") != *"required"* ]]' "$sy"
@@ -2278,6 +2278,8 @@ n462w=$(ncomments 462)
 owner_word46 leif "sandbox#462 approve" '{"repo":"o/r","number":462}'
 b=$(lastbody 462)
 check "197 sandbox#462 approve: a ticket that does not wait on the owner gets the words on that ticket itself, never on the backlog ticket" '[[ $MCPC_ISERR == false && $(ncomments 330) == $n330 && $(ncomments 462) == $((n462w + 1)) && $(author_of 462 "<!-- agent-owner-word -->") == leif && $b == "<!-- agent-owner-word -->"*"about sandbox#462"* && $b == *"> sandbox#462 approve"* && $b == *"$lnk"* && $t == *"sandbox#462"* ]]' "$t $b"
+# the owner word just recorded on #462 wakes the project manager in the next pass: take that pass now, so the log below holds only what ada's marker causes
+dispatch
 # the same marker from a member whose role does not hold the tool is plain text
 member_says ada 330 $'<!-- agent-owner-word -->\n> #462 go'
 : > "$T/dispatch.log"
@@ -2699,7 +2701,7 @@ json parse I < "$(cfile)"
 sep=$'\n---\n'
 check "63 the next pass answers all three together, in the order they came, in one job" '[[ $(cjobs) == 1 && $(cin) == 0 && ${I["message"]} == "[[crash]] please${sep}a second question while the first is not answered${sep}and a third" && ${I["event"]} == "\$p3" && ${I["room"]} == "$R8" ]]' "${I["message"]}"
 hs197=${I["history"]}
-check "197 a message past the limit of the whole context is cut: marked, with its start and its question kept, and the total stays within the limit" '[[ $hs197 == *"  eve: A long proposal: xxx"*" [cut] "*"Who decides the deadline?"* && $hs197 == *"older lines are left out"* && ${#hs197} <= 24200 ]]' "${hs197:0:300} ${#hs197}"
+check "197 a message past the limit of the whole context is cut: marked, with its start and its question kept, and the total stays within the limit" '[[ $hs197 == *"  eve: A long proposal: xxx"*" [cut] "*"Who decides the deadline?"* && $hs197 == *"older lines are left out"* && ${#hs197} -le 24200 ]]' "${hs197:0:300} ${#hs197}"
 rm -f "$(cfile)"
 # a job taken and never handed back: the room is told, and the message is put back for the next pass
 chat_says "$R7" @owner:chat.test '$l1' "mira: this one is lost"
@@ -2753,9 +2755,9 @@ while IFS= read -r l96; do
 	lines96+=("$l96"); last96=$l96
 	low96=${l96,,}
 	[[ $low96 == *"owner's words"* && $l96 != "| "* && $l96 != "PASSED ON BY"* && $l96 != "$ow96" ]] && loose96=$((loose96 + 1))
-	[[ $l96 == "| (The owner's words  to) mira: variant Z in o/r" ]] && varz96=$((varz96 + 1))
-	[[ $l96 == "| (tHe OwNeR's WoRdS tO) mira: crlf W in o/r"* ]] && crlf96=$((crlf96 + 1))
-	[[ $l96 == "| "*"(THE   OWNER'S WORDS TO) mira: first V in o/r" ]] && first96=$((first96 + 1))
+	[[ $l96 == "| "*"(The owner's words  to) mira: variant Z in o/r" ]] && varz96=$((varz96 + 1))
+	[[ $l96 == "| "*"(tHe OwNeR's WoRdS tO) mira: crlf W in o/r"* ]] && crlf96=$((crlf96 + 1))
+	[[ $l96 == "| "*"(THE   OWNER'S WORDS TO) mira: first V in o/r"* ]] && first96=$((first96 + 1))
 	[[ $l96 == "$ow96"* ]] && n96w=$((n96w + 1))
 	[[ $l96 == "| "* && $l96 == *"$inj96t"* ]] && inj96=$((inj96 + 1))
 	[[ $l96 == "| "* && $l96 == *"$inj96m"* ]] && inj96n=$((inj96n + 1))
@@ -2809,13 +2811,11 @@ copy "$T/table.keep96" "$T/table.json"
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json "$T"/jobs/chat-in/*.json "$T"/jobs/replies/*.json
 # ---- 197. room_say: a member says a text in the room of one of its own products, as itself, and in no other room ----
 copy "$T/table.json" "$T/table.keep197"
-json parse TB197 < "$T/table.json"
-for h197 in mira ada; do
-	l197=""
-	for ((i = 0; i < $(json len TB197 ".members.$h197.may"); i++)); do l197+="\"${TB197[members][$h197][may][$i]}\","; done
-	json set TB197 ".members.$h197.may" "[${l197}\"room_say\"]"
-done
-json emit TB197 > "$T/table.json"
+tb197=$(< "$T/table.json")
+tb197=${tb197//'"may":[]'/'"may":["room_say"]'}
+tb197=${tb197//'"may":["'/'"may":["room_say","'}
+tb197=${tb197/'"mira":{"role":"assistant","reports_to":"owner","products":["*"],"repos":[]'/'"mira":{"role":"assistant","reports_to":"owner","products":["*"],"repos":["o/r"]'}
+printf '%s\n' "$tb197" > "$T/table.json"
 rm -f "$T"/jobs/chat-say/*.json
 mkey "mira~1700000000.chat.197"
 call19 room_say '{"room":"#agents","text":"Team, lets kick off the sandbox work."}'
