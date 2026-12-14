@@ -14,7 +14,7 @@ ex=$(< "$here/org/example.json")
 ok() { passes=$((passes + 1)); echo "  ok   $1"; }
 bad() { fails=$((fails + 1)); echo "  FAIL $1"; [[ -n ${2-} ]] && echo "       got: $2"; }
 # the site's projects.json declares two test pools (org/check reads them through SITE_PROJECTS)
-printf '{"test_pools":{"hibr":{"boxes":["10.0.0.2:8080","10.0.0.4:8080"]},"c-python":{"boxes":["10.0.0.6:8080"]}}}\n' > "$T/projects.json"
+printf '{"test_pools":{"hibr":{"boxes":["192.0.2.2:8080","192.0.2.4:8080"]},"c-python":{"boxes":["192.0.2.6:8080"]}}}\n' > "$T/projects.json"
 export SITE_PROJECTS=$T/projects.json
 run() { [[ -n $1 ]] || { rc=99 out="test bug: the text a case replaces is not in the example"; return; }; printf '%s\n' "$1" > "$T/org.json"; out=$(PATH=/nonexistent "$HIBR" "$here/org/check" "$T/org.json" 2>&1); rc=$?; }
 # refuses NAME TEXT EXPECTED-MESSAGE-PART
@@ -443,6 +443,51 @@ talks_refuses "an st_talks line with a trailing comment" "${tl/"st_talks ticket_
 talks_refuses "an st_talks line with no value" "${tl/"st_talks ticket_read none"/"st_talks ticket_read"}" "st_talks ticket_read: no value"
 talks_run "${tl/"st_talks ticket_read none"/"st_talks ticket_read room,ticket"}"
 if [[ $rc == 0 ]]; then ok "the value room,ticket passes"; else bad "room,ticket passes" "rc=$rc $out"; fi
+
+# #246: this repository is mirrored publicly, so no file in it holds a site name or a private address. Refused: the site's domain, an RFC 1918 address
+# (10., 172.16-31., 192.168.) and every name in the file SITE_NAMES_FILE (one name per line, given by the site, never kept in this repository).
+# Every tracked file is scanned, the old recipes in recipes/package/ too: their source address was rewritten to the placeholder https://forge.example.org/owner/worca.
+# The recipes the dispatcher writes now take their address from projects.json release_source (docs/design.md, "Releasing Worca").
+declare -g SF="" site_hit
+declare -ga SITE_NAMES=()
+walk_files() { local e; for e in "$1"/*; do if [[ -d $e ]]; then walk_files "$e"; else SF+="${e#"$here"/}"$'\n'; fi; done; }
+# site_scan TEXT: site_hit is what in TEXT is a site name or a private address (empty when nothing is)
+site_scan() {
+	local n re='(^|[^0-9.])(10\.[0-9]+\.[0-9]+\.[0-9]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+|192\.168\.[0-9]+\.[0-9]+)([^0-9]|$)'
+	site_hit=""
+	if [[ $1 == *"home.""arpa"* ]]; then site_hit="the site domain"; return; fi
+	if [[ $1 =~ $re ]]; then site_hit="the private address ${BASH_REMATCH[2]}"; return; fi
+	for n in "${SITE_NAMES[@]}"; do if [[ $1 == *"$n"* ]]; then site_hit="the site name $n"; return; fi; done
+}
+if [[ -n ${SITE_NAMES_FILE-} ]]; then
+	[[ -f $SITE_NAMES_FILE ]] || { echo "test bug: SITE_NAMES_FILE $SITE_NAMES_FILE is not a file"; exit 2; }
+	while IFS= read -r line; do [[ -n $line ]] && SITE_NAMES+=("$line"); done < "$SITE_NAMES_FILE"
+fi
+walk_files "$here"
+[[ $SF == *$'docs/design.md\n'* && $SF == *$'recipes/package/'* ]] || { echo "test bug: the file walk did not find docs/design.md and recipes/package/"; exit 2; }
+site_res=""
+while IFS= read -r f; do
+	[[ -n $f ]] || continue
+	site_scan "$(< "$here/$f")"
+	[[ -z $site_hit ]] || site_res+=" $f: $site_hit;"
+done <<< "$SF"
+if [[ -z $site_res ]]; then ok "no file holds the site domain, a private address or a name from the site's names file (${#SITE_NAMES[@]} names given)"; else bad "no site names or private addresses in the repository" "$site_res"; fi
+site_scan "see http://git.example.org/x and 192.0.2.4:8080"
+if [[ -z $site_hit ]]; then ok "a documentation address and an example host pass the site-name scan"; else bad "documentation addresses pass" "$site_hit"; fi
+site_scan "forge at git.uk.home.""arpa"
+if [[ $site_hit == "the site domain" ]]; then ok "the site domain is refused"; else bad "the site domain is refused" "$site_hit"; fi
+for a in 10.1.2."3" 172.16.0."9" 172.31.255."1" 192.168.246."2"; do
+	site_scan "box at $a:8080"
+	if [[ $site_hit == "the private address $a" ]]; then ok "the private address $a is refused"; else bad "the private address $a is refused" "$site_hit"; fi
+done
+site_scan "version 0.2.10.1.2 and 172.32.0.1 and 172.15.0.1 and 110.1.2.3"
+if [[ -z $site_hit ]]; then ok "a version string and the public neighbours of the private ranges pass"; else bad "version strings and public addresses pass" "$site_hit"; fi
+SITE_NAMES=(bluefin)
+site_scan "the Bluefin box"
+if [[ -z $site_hit ]]; then ok "a name from the names file matches by case (bluefin is not Bluefin)"; else bad "case" "$site_hit"; fi
+site_scan "the bluefin box"
+if [[ $site_hit == "the site name bluefin" ]]; then ok "a name from the site's names file is refused"; else bad "a name from the names file is refused" "$site_hit"; fi
+SITE_NAMES=()
 
 # #223: the Documentation Map in CLAUDE.md and the documents in the tree hold each other both ways (WOW Part IV, Part V). A document is every
 # .md file and every file named README. A row is the first backticked word of a line of the map: a file, a directory (ends in /) or a pattern (has *).

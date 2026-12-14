@@ -292,8 +292,13 @@ After each landing of such a project (`land()` in `agents/dispatch`, right after
 2. fetches the forge's archive of the landed commit (`FORGE/REPO/archive/COMMIT.tar.gz`, no token, as the package source does) and
    measures its sha256;
 3. commits `recipes/package/worca@0.2.N-1.cbs` to main as the landing identity: the last recipe with only the version, the commit
-   (in the url and in the metadata), the sha256 and the changelog text changed;
+   (in the url and in the metadata), the sha256 and the changelog text changed. The url is `RELEASE_SOURCE/archive/COMMIT.tar.gz`, where `RELEASE_SOURCE` is
+   `projects.json "release_source"` (an http(s) address without a trailing slash, such as `https://forge.example.org/owner/worca`). With no usable `release_source` nothing is published and the ticket says so;
 4. says the version on the ticket and counts it (`agent_releases{project}`).
+
+The repository names no host, because it is mirrored publicly. `org/tests/run` scans every tracked file, `recipes/package/` included, and fails when one holds the site domain, an RFC 1918 address or a name from
+the file `SITE_NAMES_FILE` (one name per line, given by the site, never kept here). The recipes written before #246 held the forge address; they were rewritten once, to the placeholder `https://forge.example.org/owner/worca`
+(only the source address changed: the versions, commits and sha256 values are as published). A site that needs an older version fetches it from its own `release_source`.
 
 The recipe commit is not a landing: nothing reads pushes to main, so it starts no plan, no deploy and no further recipe. If any
 step fails, the ticket gets a comment saying why; the landing stands, and the next landing writes the next version. This is the
@@ -695,7 +700,7 @@ tested for real, in a folder of the suite's own (`TESTBOX_TMP`); only the kill o
 The rule for its `base` argument is in the handbooks (roles/qa.md, roles/engineer.md).
 
 **Pools (#30).** Boxes are declared in pools, one pool per test image (the toolchain a product's tests need), each with the number of
-boxes the owner sets. The site writes them in projects.json: `"test_pools": {"hibr": {"boxes": ["192.168.246.2:8080", "192.168.246.4:8080"]},
+boxes the owner sets. The site writes them in projects.json: `"test_pools": {"hibr": {"boxes": ["192.0.2.2:8080", "192.0.2.4:8080"]},
 "c-python": {"boxes": ["..."]}}`. Worca never assumes a count and never makes a box: starting boxes is IT's, and no automated service
 holds the right to create containers (the owner's decision, 2026-12-09). A product names its pool in the organisation file
 (`"test_pool": "c-python"`; default `hibr`); org/check refuses a pool the site does not declare (it reads projects.json through

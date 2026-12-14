@@ -3426,9 +3426,10 @@ git -C "$T/seed" add .
 git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "the last recipe"
 git -C "$T/seed" push -q origin HEAD:main
 copy "$T/projects.json" "$T/projects.rel0"
+src246=https://forge.example.org/o/worca
 v=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":false,"release":{"recipes":"recipes/package","package":"worca"}'
 v=${v/"$f"/"$r"}
-f="\"organization_file\":\"$T/org-file.json\"" r="\"organization_file\":\"$T/site-org.json\",\"web_config\":\"$T/web-config.json\",\"platform_api\":\"$forge\""
+f="\"organization_file\":\"$T/org-file.json\"" r="\"release_source\":\"$src246\",\"organization_file\":\"$T/site-org.json\",\"web_config\":\"$T/web-config.json\",\"platform_api\":\"$forge\""
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 head0=$(git -C "$rb" rev-parse main)
 issue 610 '[[change]]' agent:ready owner
@@ -3442,7 +3443,10 @@ oc=3c33ef866c176975ce1a1cd6108641d26aea94a2 os=c91d3cb55ba2098ed66493ac55c63835f
 vo='version "0.2.16"' vn='version "0.2.17"'
 co='"changelog" "0.2.16-1: commit 3c33ef8 (ticket #82), published by IT by hand until worca#49 lands."'
 cn="\"changelog\" \"0.2.17-1: commit ${land1:0:7} (ticket #610), written by the dispatcher when the ticket landed (worca#49).\""
+oldurl=${old61#*'url "'}
+oldurl=${oldurl%%archive/*}
 exp61=${old61//"$oc"/"$land1"}
+exp61=${exp61/"$oldurl"/"$src246/"}
 exp61=${exp61/"$os"/"$sha61"}
 exp61=${exp61/"$vo"/"$vn"}
 exp61=${exp61/"$co"/"$cn"}
@@ -3467,6 +3471,16 @@ issue 613 '[[change]]' agent:ready owner
 rounds 1
 land3=$(git -C "$rb" rev-parse main~1)
 check "61 the next landing after a failure writes the next version" '[[ $(state 613) == closed && $(rcount) == 4 && $(released) == 3 ]] && has_values "$(recipe 19)" 0.2.19 "$land3" "$(archive_sha "$land3")"'
+# #246: the recipe's address is the site's release_source; without a usable one nothing is published
+copy "$T/projects.json" "$T/projects.src246"
+v=$(< "$T/projects.json") f="\"release_source\":\"$src246\","
+printf '%s\n' "${v/"$f"/}" > "$T/projects.json"
+v=$(< "$T/projects.json")
+check "246 the setup removed release_source from projects.json, so the next check cannot pass for the wrong reason" '[[ $v != *release_source* ]]'
+issue 7246 '[[change]]' agent:ready owner
+rounds 1
+check "246 a release with no release_source in projects.json is not published: no recipe, no count, and the ticket says why" '[[ $(state 7246) == closed && $(comments 7246) == *"Landed on main"* && $(comments 7246) == *"no usable release_source"* && $(comments 7246) == *"nothing is published"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 7246)"
+copy "$T/projects.src246" "$T/projects.json"
 printf '{"owner":"x","note":"BREAKS"}\n' > "$T/site-org.json"
 issue 615 '[[change]]' agent:ready owner
 rounds 1

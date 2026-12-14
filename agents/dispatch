@@ -815,10 +815,13 @@ rel_fail() {
 	jb_comment "$1" "$2" "Landed, but the release recipe was not written: $3. The landing stands and nothing was undone. The next landing writes the next version."
 }
 release() {
-	local repo=$1 num=$2 commit=$3 rdir pkg orgf webc guides chk pre f n best=-1 ver ind l out="" nv=0 nu=0 ns=0 nc=0 nl=0 sha url path line tree blob rc
+	local repo=$1 num=$2 commit=$3 rdir pkg orgf webc guides chk pre f n best=-1 ver ind l out="" nv=0 nu=0 ns=0 nc=0 nl=0 sha source path line tree blob rc
 	rdir=${JB_CFG[projects][$proj][release][recipes]-}
 	pkg=${JB_CFG[projects][$proj][release][package]-}
 	[[ -n $rdir && -n $pkg ]] || return 0
+	# the address the package source fetches from comes from the site's projects.json "release_source" (no host name is written in this repository, #246)
+	source=${JB_CFG[release_source]-}
+	if [[ $source != http*://?* || $source == */ || $source == *[[:space:]\"]* ]]; then rel_fail "$repo" "$num" "projects.json has no usable release_source (an http(s) address without a trailing slash, such as https://forge.example.org/owner/worca), so nothing is published"; return 0; fi
 	# the gate (docs/design.md, "Releasing Worca"): the landed commit's own agents/release-check decides what is refused, which settings are needed and what only
 	# warns, so a landing that fixes the gate is judged by the fixed gate (#170). Only what a landing cannot change is kept here. The gate is run by the interpreter
 	# (HIBR), so it needs no execute bit. It is told by the last argument (guides) whether to check the runner's guides: yes (1) when projects.json has no "organization"; no (0)
@@ -864,7 +867,7 @@ release() {
 		l=${line:${#ind}}
 		case $l in
 			'version "'*) out+="${ind}version \"$ver\""$'\n'; nv=$((nv + 1)) ;;
-			'url "'*archive/*) url=${l%%archive/*}; out+="$ind${url}archive/$commit.tar.gz\""$'\n'; nu=$((nu + 1)) ;;
+			'url "'*archive/*) out+="${ind}url \"$source/archive/$commit.tar.gz\""$'\n'; nu=$((nu + 1)) ;;
 			'sha256 "'*) out+="${ind}sha256 \"$sha\""$'\n'; ns=$((ns + 1)) ;;
 			'"worca_commit" "'*) out+="$ind\"worca_commit\" \"$commit\""$'\n'; nc=$((nc + 1)) ;;
 			'"changelog" "'*) out+="$ind\"changelog\" \"$ver-1: commit ${commit:0:7} (ticket #$num), written by the dispatcher when the ticket landed (worca#49).\""$'\n'; nl=$((nl + 1)) ;;
