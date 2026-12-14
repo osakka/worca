@@ -697,6 +697,13 @@ while waiting is bundle size × boxes × once a second, for up to the limit. A b
 `SITE_TESTBOX_URL`: a site with `test_box` on and no `test_pools` (or none for the product's pool, `hibr` by default) has no test box. A job is
 offered the run tool only when its project has `test_box` on and its pool has at least one box. Its metrics are in the list under "Metrics" below.
 
+**Repos a product's tests need (#262).** A product may say `"test_with": {"HIBR_TREE": "itdlabs/hibr"}` in the organisation file: an environment
+name mapped to a repo (org/check refuses a repo that is in no product's `repos`, or a name that is not capital letters, digits and `_`; org/table
+carries it to the project). `test_run` fetches each named repo's `main` bundle from the forge, as `job_snapshot` does for the job's own repo, and sends
+them with the job's in the `with` argument of the box's `run`. The box checks each one out in its own folder beside the product's, and the command runs
+with the name set to that folder's path. Building it (such as `build/hibr`) is the product's own test step: the box only unpacks. The bundles are sent
+to every box tried, like the job's own.
+
 **The board in numbers (#52).** The dispatcher pushes these in its `pushmetrics`, every pass, per project, from the open tickets it lists.
 Each open ticket is in exactly one state: the first that fits in `board_state`. The states and their meanings are the generated list under "Metrics" below.
 The order is the catalogue's `label_rules` (see "Metrics" below); the dispatcher's flow reads the label to act on from the same place.

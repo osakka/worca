@@ -3188,6 +3188,16 @@ runin 1 "$T/p8"
 a8=$(< "$T/p8")
 check "40 all boxes busy and the wait over: it says all 2 boxes of hibr are busy" '[[ $(< "$T/p8.err") == true && $a8 == "all 2 boxes of hibr are busy" ]]' "$a8"
 wait "$r1" "$r2"
+# (#262) a product's test_with: the run sees the second tree (here o/r again: the stand-in forge has one repository) at the path the name holds, beside the product's own folder
+keep262=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":false,"test_with":{"OTHER_TREE":"o/r"}'
+printf '%s\n' "${keep262/"$f"/"$r"}" > "$T/projects.json"
+runin 0 "$T/w1" 'echo "TREE=$OTHER_TREE"; ls "$OTHER_TREE"; echo "HERE=$PWD"'
+a=$(< "$T/w1"); tree=${a#*TREE=}; tree=${tree%%$'\n'*}; here262=${a#*HERE=}; here262=${here262%%$'\n'*}
+check "262 a run of a product with test_with sees the second tree at the path the name holds, with its files, beside the product's own folder" '[[ $a == *"exit: 0"* && $tree == */with/OTHER_TREE && $a == *test.txt* && $tree != "$here262" && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$a"
+printf '%s\n' "$keep262" > "$T/projects.json"
+runin 0 "$T/w2" 'echo "SET=${OTHER_TREE-none}"'
+a=$(< "$T/w2")
+check "262 a product without test_with has no such name set" '[[ $a == *"SET=none"* ]]' "$a"
 # (#187) a run leaves nothing: the command writes in its work folder and its TMPDIR; afterwards the folder, the run folder and the lock are gone,
 # whether the command succeeded, failed, or was killed at its time limit
 leave='echo "W=$TMPDIR"; echo x > "$TMPDIR/left"; echo y > left-in-src'

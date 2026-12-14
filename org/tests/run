@@ -58,6 +58,14 @@ refuses "a release folder that leaves the repository" "$(with '"deploys": true' 
 refuses "a release without a package" "$(with '"deploys": true' '"deploys": true, "release": {"recipes": "recipes/package"}')" "product recipes: release: package must be a package name"
 run "$(with '"deploys": true' '"deploys": true, "release": {"recipes": "recipes/package", "package": "worca"}')"
 if [[ $rc == 0 ]]; then ok "a release with a folder and a package passes"; else bad "a release passes" "rc=$rc $out"; fi
+# test_with (#262): environment names mapped to repos that some product has
+W='"room": "#shell", "deploys": false'
+refuses "a test_with that is not an object" "$(with "$W" "$W, \"test_with\": [\"acme/recipes\"]")" "product shell: test_with must be an object"
+refuses "a test_with name that is not an environment name" "$(with "$W" "$W, \"test_with\": {\"tree\": \"acme/recipes\"}")" "test_with: tree is not an environment name"
+refuses "a test_with repo that is not a string" "$(with "$W" "$W, \"test_with\": {\"TREE\": 3}")" "test_with: TREE must be a repo"
+refuses "a test_with repo that is in no product" "$(with "$W" "$W, \"test_with\": {\"TREE\": \"acme/nowhere\"}")" "product shell: test_with: TREE names acme/nowhere, which is in no product's repos"
+run "$(with "$W" "$W, \"test_with\": {\"TREE\": \"acme/recipes\"}")"
+if [[ $rc == 0 ]]; then ok "a test_with repo that another product has passes"; else bad "a test_with passes" "rc=$rc $out"; fi
 
 # roles
 refuses "a role without a name" "$(with '{ "name": "qa", ' '{ ')" "role 6: no name"
@@ -259,6 +267,11 @@ TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/pool.jso
 if [[ ${TP[projects][shell][test_pool]-} == c-python && ${TP[projects][shell-apps][test_pool]-} == c-python && $(json type TP .projects.shell.test_pool) == string ]]; then ok "table: a project names its product's test pool"; else bad "table test pool" "$(json emit TP)"; fi
 TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"
 if [[ $(json type TP .projects.shell.test_pool 2> /dev/null) != string ]]; then ok "table: a product without a test pool has none in its project"; else bad "table default pool" "$(json emit TP)"; fi
+# a product's test_with goes into the table's project as it is (#262); a product without one leaves it out
+f='"room": "#shell", "deploys": false' r='"room": "#shell", "deploys": false, "test_with": {"TREE": "acme/recipes"}'
+printf '%s\n' "${ex/"$f"/"$r"}" > "$T/with.json"
+TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/with.json")"
+if [[ ${TP[projects][shell][test_with][TREE]-} == acme/recipes && ${TP[projects][shell-apps][test_with][TREE]-} == acme/recipes && $(json type TP .projects.recipes.test_with 2> /dev/null) != object ]]; then ok "table: a project names its product's test_with"; else bad "table test_with" "$(json emit TP)"; fi
 # a product's release goes into the table's project as it is; a product without one leaves it out (the dispatcher writes no recipe for it)
 f='"room": "#shell", "deploys": false' r='"room": "#shell", "deploys": false, "release": {"recipes": "recipes/package", "package": "worca"}'
 printf '%s\n' "${ex/"$f"/"$r"}" > "$T/rel.json"
