@@ -7,6 +7,7 @@
 # A stopped runner (SIGTERM) hands its job back with job_release; at start it hands back any job its key still holds (docs/design.md, "When a runner stops").
 # usage: runner [--once]   env: RUNNER_KEY_FILE (0600, one line), RUNNER_MCP_URL (required), RUNNER_COMMIT_MAIL (default claude-worker@noreply.localhost), RUNNER_WORK (default $HOME/work), RUNNER_CHAT (the chat sessions' folders and state, default $HOME/chat: it must outlive the runner),
 #        The guides (the WOW, the role handbooks and the members' notes) come from site-tools, org_get with part=runner (docs/design.md, "One live organisation file").
+#        RUNNER_ENGINE (required, no default): the engine this runner serves; it is given only jobs of members whose entry names that engine, and fails to start without it
 #        RUNNER_TOOLING_TRIES (default 4) and RUNNER_TOOLING_PAUSE (seconds, default 5, tripled each try): the tries of job_snapshot and the clone (repo_get)
 #        RUNNER_READY_DIR (default $HOME/ready: the file agents/ready claude reads, named as the key file; it exists while site-tools answers the runner)
 #        HIBR_TLS_CAFILE, CLAUDE_BIN (the Claude adapter's program, over the settings' start); an engine's login or key comes from the container.
@@ -18,7 +19,7 @@
 strict
 need sys
 need bytes
-declare -g ad hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind proj num title dir gd secret mins rc crc=0 out snap held="" cpid="" kf stopping=0 deadline=0 LASTTEST="" PATCH="" calln=0 callpid="" rdy=0 ok
+declare -g engine ad hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind proj num title dir gd secret mins rc crc=0 out snap held="" cpid="" kf stopping=0 deadline=0 LASTTEST="" PATCH="" calln=0 callpid="" rdy=0 ok
 # the MCP servers file of the job (with the job's key), or empty
 declare -g MCPF="" er=0 TOOLING_WHY=""
 declare -gA JOB J A G GN GT RA
@@ -33,6 +34,9 @@ for d in ~/.config/hibr/lib "$HIBR_SYSDIR/lib" "${XDG_DATA_HOME:-$HOME/.local/sh
 declare -F mcpc_open > /dev/null || { echo "runner: lib/mcpc not found" >&2; exit 1; }
 url=${RUNNER_MCP_URL:?RUNNER_MCP_URL is required (the MCP server address)}
 keyf=${RUNNER_KEY_FILE:?RUNNER_KEY_FILE is not set}
+# the one engine this runner serves (docs/design.md, "Engines"): the one place RUNNER_ENGINE is read; job_next gives it only jobs of members of this engine
+engine=${RUNNER_ENGINE:?RUNNER_ENGINE is not set (the engine this runner serves, as named in the organisation file)}
+[[ $engine =~ ^[a-z0-9-]+$ ]] || { echo "runner: RUNNER_ENGINE is not an engine name: ${engine:0:40}" >&2; exit 1; }
 work=${RUNNER_WORK:-$HOME/work}
 mkdir -p "$work"
 # the unfinished files of a job that could not be handed in when the runner was stopped (see on_term): they must outlive the runner's container, so they are under its home
@@ -601,7 +605,7 @@ ready_set() {
 	rdy=$1
 }
 while true; do
-	ok=1; call job_next "{\"tier\":\"${RUNNER_TIER-product}\"}" 30 || ok=0
+	ok=1; call job_next "{\"tier\":\"${RUNNER_TIER-product}\",\"engine\":\"$engine\"}" 30 || ok=0
 	# site-tools not answering (as in the kept files above) takes the file away; the next answer of any kind writes it again
 	if [[ $out == "no session"* || $out == "the call did not complete"* ]]; then [[ $rdy == 0 ]] || ready_set 0; else [[ $rdy == 1 ]] || ready_set 1; fi
 	if (( ! ok )) || [[ $out == none ]]; then

@@ -70,6 +70,9 @@ The organisation file's `engines` list is the only place that says which engines
   effort; `engine_read` turns the engine's output into the answer, why it stopped (`end` or `turns`), the model that really ran, and the tokens. The adapters are `claude`, `codex` and `openrouter`;
   the Claude adapter's `CLAUDE_BIN` environment variable still overrides `start` (the container's own path to the program). The variables the runner sets for an adapter (`ENG_*`) are
   declared once, in the runner.
+- **A runner serves one engine.** Its deployment sets `RUNNER_ENGINE` (required, no default: a runner without it does not start; read once, at the top of agents/runner), and the runner sends it to
+  `job_next`. `st_job_next` gives a job only to a runner whose engine is the one in the job's member's entry in the table now (a member with no engine runs Claude), so a Claude job is never
+  taken by a Codex runner or the reverse. Every member's jobs, QA's review jobs and chat included, need a runner of its engine; a job whose engine has no runner waits in the queue.
 - **The same limits for every engine** are the runner's, not an adapter's: only the tools the role allows are on the command line, the folder has no git data, and the engine and
   everything it started is stopped at the job's time limit. An engine that cannot be held to these is not given an adapter, unless the owner accepts the gap.
 - **What Codex cannot be held to** (`agents/engines/codex.lib`, `codex exec --json`): its own shell tool cannot be taken away, so the role's tools are held for the MCP servers only

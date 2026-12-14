@@ -168,10 +168,10 @@ for f in "$T"/guides/roles/*.md; do printf '%s\n' "$(< "$f")" > "$T/forge/site-t
 printf '%s\n' "$(< "$T/guides/WOW.md")" > "$T/forge/site-tree/WOW.md"
 for f in "$T"/notes/*.md; do printf '%s\n' "$(< "$f")" > "$T/forge/site-tree/notes/${f##*/}"; done
 runner() {
-	# runner work|review
+	# runner work|review [ENGINE: claude when none]
 	local key=runner.r1 w=$T/work-r
 	[[ $1 == review ]] && { key=reviewer.v1; w=$T/work-v; }
-	RUNNER_TOOLING_PAUSE=0 RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/$key RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$w CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1
+	RUNNER_ENGINE=${2-claude} RUNNER_TOOLING_PAUSE=0 RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/$key RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$w CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1
 }
 for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 1))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && break; sleepms 200; done
 (( i < 50 )) || { echo "site-tools did not start: $(< "$T/mcp.log")"; exit 1; }
@@ -190,7 +190,7 @@ R7='!r7:chat.test' R8='!r8:chat.test'
 O=@owner:chat.test
 take() {
 	h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
-	t := mcpc_text "$h" job_next '{}'
+	t := mcpc_text "$h" job_next '{"engine":"claude"}'
 	json parse JOB "$t"
 }
 backdate() { for f in "$T"/jobs/taken/*.json; do [[ -e $f ]] && mv "$f" "${f%@*}@1000.json"; done; }
@@ -215,7 +215,7 @@ qfile() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] &
 # the decide job queued for ticket N, its member, and a key for it (as a runner would mint)
 djob() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && { json parse I < "$f"; [[ ${I["kind"]} == decide ]] && { echo "${I["member"]}"; return 0; }; }; done; return 1; }
 dkey() { local f n; for f in "$T"/jobs/queued/*.sandbox.$1.json "$T"/jobs/done/*.sandbox.$1.json; do [[ -e $f ]] && n=${f##*/}; done; mkey "$2~${n%.json}"; }
-opsrunner() { RUNNER_TIER=maintainer RUNNER_KEY_FILE=$T/tokens/runner.ops RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$T/work-o CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1; }
+opsrunner() { RUNNER_ENGINE=claude RUNNER_TIER=maintainer RUNNER_KEY_FILE=$T/tokens/runner.ops RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$T/work-o CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1; }
 # a transaction pushed to the receiver, as chat does: TXN-ID EVENTS-JSON [TOKEN (default: the right HS token)]; the status in PS, the answer in PB
 push() {
 	local tok=${3-}
@@ -311,7 +311,7 @@ fdel() { local p=$1; ft := mcpc_text "$fh" file_delete "{\"path\":\"$p\"}"; fe=$
 tfile() { local f; for f in "$T"/jobs/taken/*.sandbox.$1@*.json; do [[ -e $f ]] && echo "$f"; done; }
 # a runner in the background, to be sent SIGTERM
 runner_bg() { # runner_bg [ARG]: ARG replaces --once (a name that is not --once: the runner keeps asking for jobs until it is stopped)
-	RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + ${P78:-1}))/mcp RUNNER_WORK=$T/work-r CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home RUNNER_STOP_SECONDS=${STOP78:-8} PATH=$T/bin "$HIBR" "$here/runner" "${1---once}" >> "$T/runner.log" 2>&1 & RP=$!; }
+	RUNNER_ENGINE=claude RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + ${P78:-1}))/mcp RUNNER_WORK=$T/work-r CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home RUNNER_STOP_SECONDS=${STOP78:-8} PATH=$T/bin "$HIBR" "$here/runner" "${1---once}" >> "$T/runner.log" 2>&1 & RP=$!; }
 srv78() {
 	SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_MATRIX_LIB=$here/../chat/matrix.lib \
 		PATH=$T/bin "$MCPBIN" serve http --tools "$here/site-tools.hibr" --listen 127.0.0.1:$((port + P78)) --tokens "$T/tokens" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/at78$$" > "$T/mcp78.log" 2>&1 &
@@ -577,7 +577,7 @@ log9=$(< "$T/runner.log")
 check "9 after a work job the prompt file is gone from the work folder" '[[ -z $left && $log9 == *"(work, "*" #9)"* ]]' "$left"
 dispatch
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 check "9 the work key gets no review job" '[[ $t == none && $(nonempty "$T/jobs/queued" && echo y) == y ]]'
 mcpc_close "$h"
 runner review
@@ -757,7 +757,7 @@ if sect 128; then
 issue 1281 '[[change]]' agent:ready owner
 dispatch; runner work; dispatch
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/reviewer.v1" -n test
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 json parse JOB "$t"
 w=${JOB["id"]} f=${JOB["member"]}
 check "128 a review job is taken with a member key: the key is in the job and its file exists while it runs" '[[ ${JOB["kind"]} == review && -n ${JOB["worker_key"]-} && -e "$T/tokens/member.$f~$w" ]]' "$t"
@@ -1002,7 +1002,7 @@ t := mcpc_text "$h" server_status '{}'
 SS=(); json parse SS "$t" 2> /dev/null
 w := bytes sha256 -f "$T/table.json"
 check "32 the observer reads the version and the sha of the table the server runs" '[[ ${SS["version"]-} == [0-9]*.[0-9]*.[0-9]* && ${SS["table"]-} == "$w" ]]' "$t"
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 check "32 the observer may not take jobs" '[[ $MCPC_ISERR == true || $t != *'"'"'"id"'"'"'* ]]' "$t"
 mcpc_close "$h"
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
@@ -3647,7 +3647,7 @@ done_with 781
 issue 782 '[[change]]' agent:ready owner
 dispatch; runner work; dispatch
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/reviewer.v1" -n test
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 json parse JOB "$t"
 w=${JOB["id"]}; old=${JOB["secret"]}
 t := mcpc_text "$h" job_release "{\"id\":\"$w\",\"secret\":\"$old\",\"reason\":\"stopped\"}"
@@ -3665,7 +3665,7 @@ printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 w78=${EPOCHREALTIME%.*}.chat.7801
 printf '{"id":"'$w78'","kind":"chat","member":"mira","project":"chat","repo":"","number":7801,"title":"chat","room":"%s","event":"$r78","message":"are you there?","stamp":"1","body":"nothing","role":"assistant","chat_max_turns":5,"job_minutes":5,"attempts":0}\n' "$R7" > "$T/jobs/queued/$w78.json"
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 json parse JOB "$t"
 w=${JOB["id"]}; old=${JOB["secret"]}
 t := mcpc_text "$h" job_release "{\"id\":\"$w\",\"secret\":\"00000000000000000000000000000000\",\"reason\":\"stopped\"}"
@@ -3681,7 +3681,7 @@ check "78 the chat message is answered once, after the hand-back" '[[ $(posts_by
 issue 783 '[[change]]' agent:ready owner
 dispatch
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 json parse JOB "$t"
 mcpc_close "$h"
 check "78 a job taken by a runner that is then killed stays taken" '[[ -z $(qfile 783) && -n $(tfile 783) ]]'
@@ -3788,11 +3788,11 @@ done_with 790
 issue 789 '[[change]]' agent:ready owner
 dispatch
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 json parse JOB "$t"
 w=${JOB["id"]}; old=${JOB["secret"]}
 t := mcpc_text "$h" job_release "{\"id\":\"$w\",\"secret\":\"$old\",\"files_kept\":1}"
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 json parse JOB "$t"
 w2=${JOB["id"]}; new=${JOB["secret"]}
 n0=$(wc_lines "$T/jobs/metrics.log")
@@ -3819,10 +3819,10 @@ dispatch
 now82=${EPOCHREALTIME%.*}
 mk82 "$(( now82 + 5 )).chat.8201" mira 8201
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 json parse JOB "$t"
 k1=${JOB["kind"]}
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 json parse JOB "$t"
 k2=${JOB["kind"]}
 mcpc_close "$h"
@@ -3834,10 +3834,10 @@ now82=${EPOCHREALTIME%.*}
 mk82 "$(( now82 - 60 )).chat.8202" mira 8202
 mk82 "$now82.chat.8203" leif 8203
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 json parse JOB "$t"
 m82=${JOB["member"]}
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 json parse JOB "$t"
 l82=${JOB["member"]}
 mcpc_close "$h"
@@ -3851,11 +3851,11 @@ issue 822 '[[change]]' agent:ready owner
 dispatch
 mk82 "${EPOCHREALTIME%.*}.chat.8204" mira 8204
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 json parse JOB "$t"
 k3=${JOB["kind"]}
 t82=none
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 t82=$t
 mcpc_close "$h"
 check "82 1 with no runner left for tickets the chat job is taken and the work job stays queued" '[[ $k3 == chat && $t82 == none && -n $(qfile 822) ]]' "$k3 $t82"
@@ -3876,17 +3876,17 @@ tk82 "$now82.noise.8301" chat runner.r1
 tk82 "$now82.noise.8302" review reviewer.rv
 tk82 "$now82.noise.8303" work runner.ops
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 json parse JOB "$t"
 k1=${JOB["kind"]}
 check "82 5 taken chat, review and maintainer jobs are not counted: the work job is taken" '[[ $k1 == work ]]' "$k1"
 # the work job just taken fills the one slot: the next work job waits, and a chat job is still taken at once
 copy "$T/jobs/stash82.json" "$T/jobs/queued/$now82.sandbox.8304.json"
 mk82 "$now82.chat.8305" mira 8305
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 json parse JOB "$t"
 k2=${JOB["kind"]}
-t := mcpc_text "$h" job_next '{}'
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
 t82=$t
 mcpc_close "$h"
 check "82 6 with the ticket slot taken a new work job stays queued and a chat job is still taken" '[[ $k2 == chat && $t82 == none && -e $T/jobs/queued/$now82.sandbox.8304.json ]]' "$k2 $t82"
@@ -4537,7 +4537,7 @@ v=${v/'"ada":{"role":"engineer","effort":"high",'/'"ada":{"role":"engineer","eng
 printf '%s\n' "$v" > "$T/table.json"
 rm -f "$T/codex.log"
 issue 2450 '[[change]]' agent:ready owner
-rounds 1
+dispatch; runner work codex; dispatch; runner review; dispatch
 check "245 a codex job ran the change and it landed (reviewed by Claude)" '[[ $(state 2450) == closed && $(git -C "$T/forge/o/r.git" show main:test.txt) == *"made by the stand-in"* ]]' "$(comments 2450)"
 check "245 the command line: the model, the effort, no sandbox write beyond the folder, the approval never asked" 'contains "$T/codex.log" "model=gpt-5-codex resume=none|approval_policy=\"never\"|sandbox_mode=\"workspace-write\"|model_reasoning_effort=\"low\""'
 check "245 each MCP server gets only the tools of the role" 'contains "$T/codex.log" "mcp_servers.site-tools.enabled_tools=[\"ticket_read\",\"ticket_comment\",\"search\",\"document_read\"]" && contains "$T/codex.log" "mcp_servers.files.enabled_tools=[\"file_delete\"]"'
@@ -4546,7 +4546,7 @@ check "245 the numbers carry the answer, the tokens (cached input split out), th
 # the usage-limit notice of Codex: the job waits for the reset and is not a try
 issue 2451 '[[change]] [[limit]]' agent:ready owner
 dispatch
-runner work
+runner work codex
 lf245=$(echo "$T"/jobs/queued/*.sandbox.2451.json)
 nb245="" at245=""
 if [[ -e $lf245 ]]; then json parse LJ < "$lf245"; nb245=${LJ["not_before"]-}; at245=${LJ["attempts"]-}; fi
@@ -4577,10 +4577,26 @@ check "245 reading: output that holds no event is not an answer" '[[ $r245 == no
 # the time limit is the runner's, as for every engine: stopped, the files kept as unfinished work
 if [[ $quick == 0 ]]; then
 	issue 2452 '[[sleepwrite]]' agent:ready owner
-	dispatch; runner work
+	dispatch; runner work codex
 	check "245 the time limit stops a codex job: the files are kept as an unfinished patch, the ticket still working" '[[ $(comments 2452) == *"agent-unfinished"*"stopped at the time limit of 1 minutes"*"+partial"* ]] && has_label 2452 agent:working && ! has_label 2452 agent:blocked' "$(comments 2452)"
 	done_with 2452
 fi
+# 258: a runner serves one engine. Ada runs codex here: a claude runner leaves her job queued
+issue 2580 '[[change]]' agent:ready owner
+dispatch
+runner work claude
+check "258 a codex job is not taken by a claude runner" '[[ -n $(qfile 2580) ]]' "$(qfile 2580)"
+done_with 2580
+# and the reverse: with ada back on Claude, a codex runner leaves her job queued
+copy "$T/table.keep245" "$T/table.json"
+issue 2581 '[[change]]' agent:ready owner
+dispatch
+runner work codex
+check "258 a claude job is not taken by a codex runner" '[[ -n $(qfile 2581) ]]' "$(qfile 2581)"
+done_with 2581
+# a runner without RUNNER_ENGINE does not start: no default, no serving of every engine
+o258=$(RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$T/work-r HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once 2>&1) && rc258=0 || rc258=$?
+check "258 a runner without RUNNER_ENGINE fails at the start and says why" '[[ $rc258 != 0 && $o258 == *"RUNNER_ENGINE"* ]]' "$rc258 $o258"
 copy "$T/table.keep245" "$T/table.json"
 fi # sect 245
 if sect 253; then
@@ -4594,7 +4610,7 @@ v=${v/'"ada":{"role":"engineer","effort":"high",'/'"ada":{"role":"engineer","eng
 printf '%s\n' "$v" > "$T/table.json"
 rm -f "$T/opencode.log" "$T/opencode.config"
 issue 2530 '[[change]]' agent:ready owner
-rounds 1
+dispatch; runner work openrouter; dispatch; runner review; dispatch
 check "253 an openrouter job ran the change and it landed (reviewed by Claude)" '[[ $(state 2530) == closed && $(git -C "$T/forge/o/r.git" show main:test.txt) == *"made by the stand-in"* ]]' "$(comments 2530)"
 check "253 the command line: the model under openrouter, the effort as variant, no session, no prompt and no key" 'contains "$T/opencode.log" "model=openrouter/acme/model-1 variant=low session=none|run|--format|json|--model|openrouter/acme/model-1|--variant|low" && ! contains "$T/opencode.log" "Bearer" && ! contains "$T/opencode.log" "OPENROUTER"'
 check "253 the config denies the shell and the web, and allows the files only to a role that edits" 'contains "$T/opencode.config" "\"bash\":false" && contains "$T/opencode.config" "\"webfetch\":false" && contains "$T/opencode.config" "\"bash\":\"deny\""'
@@ -4623,7 +4639,7 @@ check "253 quota: an answer that is not a key is refused" '[[ $(q253 "{\"error\"
 # the time limit is the runner's, as for every engine: stopped, the files kept as unfinished work
 if [[ $quick == 0 ]]; then
 	issue 2531 '[[sleepwrite]]' agent:ready owner
-	dispatch; runner work
+	dispatch; runner work openrouter
 	check "253 the time limit stops an openrouter job: the files are kept as an unfinished patch, the ticket still working" '[[ $(comments 2531) == *"agent-unfinished"*"stopped at the time limit of 1 minutes"*"+partial"* ]] && has_label 2531 agent:working && ! has_label 2531 agent:blocked' "$(comments 2531)"
 	done_with 2531
 fi
