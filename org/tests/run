@@ -160,7 +160,8 @@ refuses "an adapter that is a path" "$(with '"adapter": "claude"' '"adapter": ".
 refuses "a key that is a key and not its name" "$(with '"key": "ANTHROPIC_API_KEY"' '"key": "sk-ant-0123456789abcdef"')" "engine claude: key must be the NAME of a key"
 refuses "an engine named twice" "$(with '"engines": [' '"engines": [{ "name": "claude", "adapter": "claude", "start": "claude", "models": [{ "name": "m", "efforts": ["low"] }] },')" "engine claude: the name is used twice"
 refuses "a model with no efforts" "$(with '"name": "claude-haiku-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"]' '"name": "claude-haiku-5-5", "efforts": []')" "model claude-haiku-5-5: efforts must be a non-empty list"
-refuses "an engine with no quota" "$(with '"quota": "unlimited",' '')" "engine claude: quota must be"
+run "$(with '"quota": "unlimited",' '')"
+if [[ $rc == 0 && $out == *'warning: engine claude: no quota, read as "unlimited"'* && $out == *"ok: "* ]]; then ok "257 an engine with no quota passes, with a warning that it is read as unlimited"; else bad "257 engine without quota" "rc=$rc $out"; fi
 refuses "a quota that is a word other than unlimited" "$(with '"quota": "unlimited"' '"quota": "plenty"')" "engine claude: quota must be"
 refuses "a quota that is an empty list" "$(with '"quota": "unlimited"' '"quota": []')" "engine claude: quota must be"
 refuses "a quota window that is not a time" "$(with '"quota": "unlimited"' '"quota": [{ "window": "weekly", "tokens": 100 }]')" "engine claude: quota window must be"

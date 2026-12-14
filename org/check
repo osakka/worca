@@ -5,7 +5,7 @@
 # rule below has a failing example in org/tests/run.
 #   top level   owner, products, roles, members, and engines (optional: a file without it passes; see "Two steps" in docs/design.md)
 #   engines     name (unique), adapter (one Worca has: a file agents/engines/ADAPTER.lib), start (the program that starts it), key (optional: the NAME of the key it
-#               uses, capital letters, digits and _; never the key), models (a non-empty list of: name, efforts (a non-empty list of words)), quota ("unlimited", or a
+#               uses, capital letters, digits and _; never the key), models (a non-empty list of: name, efforts (a non-empty list of words)), quota (optional for one release, #257: missing is "unlimited" with a warning; "unlimited", or a
 #               non-empty list of windows: window (a number and m, h or d, each once), tokens (a whole number above 0)). The only place that says
 #               which engines, models and efforts exist: a new model is a changed line here (docs/design.md, "Engines")
 #   owner       the directory user whose word starts work and approves (never a member)
@@ -127,6 +127,9 @@ for ((i = 0; i < n; i++)); do
 			read -r -a kk <<< "$(json keys D ".engines[$i].quota[$qi]")"
 			for v in "${kk[@]}"; do isin "$v" window tokens || bad "engine $e: quota: unknown key $v"; done
 		done
+	elif [[ -z $t ]]; then
+		# optional for one release (#257, docs/design.md, "Releasing Worca"): a missing quota is read as "unlimited"; the release after this one makes it required
+		echo "warning: engine $e: no quota, read as \"unlimited\"; add \"quota\" (\"unlimited\" or a list of windows), it will be required in the next release"
 	else
 		bad "engine $e: quota must be \"unlimited\" or a non-empty list of windows (window, tokens)"
 	fi

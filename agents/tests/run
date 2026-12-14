@@ -3461,6 +3461,17 @@ printf '{"owner":"x"}\n' > "$T/site-org.json"
 issue 623 '[[change]]' agent:ready owner
 rounds 1
 check "202 a warning line of the landed org/check is said on the ticket, its ok line is not, and the release goes on" '[[ $(state 623) == closed && $(comments 623) == *"Warning: stand-in org/check says mind the handbook"* && $(comments 623) != *"ok: stand-in"* && $(comments 623) == *"Released as worca"* && $(comments 623) != *"nothing is published"* && $(rcount) == 8 && $(released) == 7 ]]' "$(comments 623)"
+# (f) #257: the landed org/check makes a new key required (the stand-in refuses a file with no "newkey"), and the site file lacks it: refused, and the ticket says the rule
+git -C "$T/seed" fetch -q origin main
+git -C "$T/seed" reset -q --hard FETCH_HEAD
+printf '#!/usr/bin/hibr\nstrict\ns=$(< "${1:?}")\n[[ $s == *newkey* ]] || { echo "engine claude: newkey must be given"; exit 1; }\necho ok\n' > "$T/seed/org/check"
+fmode -s 755 "$T/seed/org/check"
+git -C "$T/seed" add .
+git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "an org/check that requires a new key"
+git -C "$T/seed" push -q origin HEAD:main
+issue 624 '[[change]]' agent:ready owner
+rounds 1
+check "257 a release whose org/check requires a key the site file lacks is refused, with the one-release rule said on the ticket" '[[ $(state 624) == closed && $(comments 624) == *"engine claude: newkey must be given"* && $(comments 624) == *"optional with a warning in the release that introduces it"* && $(comments 624) == *"nothing is published"* && $(rcount) == 8 && $(released) == 7 ]]' "$(comments 624)"
 copy "$T/projects.rel0" "$T/projects.json"
 issue 614 '[[change]]' agent:ready owner
 rounds 1

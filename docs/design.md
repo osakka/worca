@@ -285,6 +285,12 @@ The running dispatcher keeps only what a landing cannot change: the archive is m
 the landed one. Everything else about the gate lives in the landed `agents/release-check`. A refused release is therefore fixed by landing a fix, never by a push
 from the owner or IT: the fix is judged by its own gate (#170).
 
+**A new setting is never required in the release that introduces it (#257).** The running release refuses a key it does not know, and the new release refuses a
+file that lacks a key it requires, so a site file that passes both does not exist: the site is locked out and nothing can be released. So a new required key is
+optional in the release that introduces it: `org/check` reads it as missing with a default and prints a `warning:` line, which the gate says on the ticket. The site adds the key
+once that release is live, and a later release makes it required. `agents/release-check` refuses a release whose `org/check` refuses the site's file, and its message
+names this rule. (Same kind of deadlock as #201.) The engine `quota` is the first case: optional in the release of #257 (missing is `"unlimited"`), required in the one after.
+
 ## How runners are shared
 Chat and ticket work use the same runners and the same queue; `st_job_next` in `agents/site-tools.hibr` is the one place that chooses (no second queue).
 - **Chat first.** A runner asked for a job takes a waiting chat job before any other job, oldest first. A member answers one chat job at a time, but two members

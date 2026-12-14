@@ -4,6 +4,7 @@ Newest first. One entry per meaningful change, with the ticket.
 
 ## 2026-12-14
 
+- #257: Release deadlock: #244 makes engines[].quota required, the running release refuses it as unknown; nothing can be released. I made the change, but none of it has been run. The test box failed on every call (a 500, then "session is gone" 404). I also couldn't post a note on the ticket, because site-tools rejected its Authorization header, so that connection needs fixing.  - **`org/check`:** a missing `engines[].quota` now prints a `warning:` line and is read as "unlimited". A wrong quota value is still refused. - **`org/tests/run`:** the old "an engine with no quota is refused" case now expects a pass plus the warning [cut]
 - #211: Follow-up of #204: pin the mention-to-answer flow and the direct-room case, and re-run the suites. I added the missing 500 case for item 3. Every case from 77 passes on the box. The other suites were not run, and the full agents suite still fails case 38.  - **Item 3:** The decision is "the job still runs, whatever the status." It lives in the failure branch of `chat_room_head` (`agents/dispatch`), which every chat job goes through, so I made no code change. The doc now names that function. It also lists both pinning cases: the 403 one and the new 500 one. - **New case:** `77 1 a room whose r [cut]
 
 ## 2026-12-13
