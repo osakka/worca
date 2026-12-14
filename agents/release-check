@@ -16,7 +16,7 @@ declare -gA R libs pkgs seen
 fail() { echo "refused, nothing is published: $*"; exit 1; }
 [[ -n $org && -r $org ]] || fail "the site's organisation file is not given or cannot be read (organization_file in projects.json: '$org'), so the new org/check cannot be run on it"
 [[ -x $here/org/check ]] || fail "the landed commit has no org/check to run on the site's organisation file"
-if ! chk=$("$here/org/check" "$org" 2>&1); then fail "the new org/check refuses the site's organisation file, so this release would crash the runners: $chk. A setting that is new and required in this release locks the site out, because the running release refuses the key until this one is live: it must be optional with a warning in the release that introduces it, and required only in a later one (docs/design.md, \"Releasing Worca\")"; fi
+if ! chk=$("$here/org/check" "$org" 2>&1); then fail "the new org/check refuses the site's organisation file, so this release would crash the runners: $chk. If the refusal is for a key that is new in this release: a new required key locks the site out, because the running release refuses it until this one is live (docs/design.md, \"Releasing Worca\")"; fi
 # org/check passed: its "warning:" lines go on to the ticket (its other output is not said)
 while IFS= read -r line; do
 	[[ $line != "warning: "* ]] || echo "$line"

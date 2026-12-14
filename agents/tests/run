@@ -3483,7 +3483,7 @@ git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "an org/check tha
 git -C "$T/seed" push -q origin HEAD:main
 issue 624 '[[change]]' agent:ready owner
 rounds 1
-check "257 a release whose org/check requires a key the site file lacks is refused, with the one-release rule said on the ticket" '[[ $(state 624) == closed && $(comments 624) == *"engine claude: newkey must be given"* && $(comments 624) == *"optional with a warning in the release that introduces it"* && $(comments 624) == *"nothing is published"* && $(rcount) == 8 && $(released) == 7 ]]' "$(comments 624)"
+check "257 a release whose org/check requires a key the site file lacks is refused, with the one-release rule said on the ticket" '[[ $(state 624) == closed && $(comments 624) == *"engine claude: newkey must be given"* && $(comments 624) == *"If the refusal is for a key that is new in this release"* && $(comments 624) == *"nothing is published"* && $(rcount) == 8 && $(released) == 7 ]]' "$(comments 624)"
 # (g) #238: web/serve loads a library (lib/mcpc) that the newest recipe must declare as the runtime package hibr-mcpc, and every runtime package must be one the platform knows.
 # The stand-in web/serve loads the library in a way that differs from the real load line: the gate keys on the library name, not on that text.
 git -C "$T/seed" fetch -q origin main

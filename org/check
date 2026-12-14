@@ -6,9 +6,10 @@
 #   top level   owner, products, roles, members, and engines (optional: a file without it passes; see "Two steps" in docs/design.md)
 #   may         (optional) the broad default of every member: a list of MCP tools, held whatever the member's role lists; a role's may only adds to it (WOW, "Freedom and its limits")
 #   engines     name (unique), adapter (one Worca has: a file agents/engines/ADAPTER.lib), start (the program that starts it), key (optional: the NAME of the key it
-#               uses, capital letters, digits and _; never the key), models (a non-empty list of: name, efforts (a non-empty list of words)), quota (optional for one release, #257: missing is "unlimited" with a warning; "unlimited", or a
-#               non-empty list of windows: window (a number and m, h or d, each once), tokens (a whole number above 0)). The only place that says
+#               uses, capital letters, digits and _; never the key), models (a non-empty list of: name, efforts (a non-empty list of words)), quota (see below). The only place that says
 #               which engines, models and efforts exist: a new model is a changed line here (docs/design.md, "Engines")
+#   quota       (of an engine) optional for one release (#257, docs/design.md, "Releasing Worca"): missing is "unlimited" with a warning (the warning says when it becomes required)
+#               shape: "unlimited", or a non-empty list of windows: window (a number and m, h or d, each once), tokens (a whole number above 0)
 #   owner       the directory user whose word starts work and approves (never a member)
 #   products    name (unique), repos (org/name, each in one product only), room (#name), deploys (true when landing there deploys),
 #               lands (optional: "owner", the default, or "qa": who approves a landing), worked_by (optional: "engineer", the default, or
@@ -143,7 +144,7 @@ for ((i = 0; i < n; i++)); do
 			for v in "${kk[@]}"; do isin "$v" window tokens || bad "engine $e: quota: unknown key $v"; done
 		done
 	elif [[ -z $t ]]; then
-		# optional for one release (#257, docs/design.md, "Releasing Worca"): a missing quota is read as "unlimited"; the release after this one makes it required
+		# optional for one release (#257, docs/design.md, "Releasing Worca"): a missing quota is read as "unlimited" (see the header)
 		echo "warning: engine $e: no quota, read as \"unlimited\"; add \"quota\" (\"unlimited\" or a list of windows), it will be required in the next release"
 	else
 		bad "engine $e: quota must be \"unlimited\" or a non-empty list of windows (window, tokens)"
