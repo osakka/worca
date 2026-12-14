@@ -185,6 +185,8 @@ handle() {
 		"GET /archive/main.bundle")
 			# the file bundle-broken makes the forge answer 404 for the bundle, as it did for a repository whose branch is not main (case 252)
 			[[ ! -e $ST/bundle-broken ]] || { reply 404 '{"message":"bundle broken on purpose"}'; return 0; }
+			# the file bundle-hold keeps the forge waiting, so that a test can restart site-tools while job_snapshot is in flight (case 273)
+			while [[ -e $ST/bundle-hold ]]; do sleepms 100; done
 			# like the real forge: the bundle's one branch is named "bundle"
 			git -C "$ST/o/r.git" branch -f bundle main 2> /dev/null
 			git -C "$ST/o/r.git" bundle create "$ST/out.bundle" bundle 2> /dev/null

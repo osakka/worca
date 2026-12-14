@@ -48,6 +48,10 @@
     {"title": "Jobs", "metrics": [
       {"name": "worca_job_next_calls", "type": "counter", "labels": ["role"],
        "meaning": "each job_next call a runner made (a held call is one call), by the key's role; target under 10,000 a day (it was about 389,000 when idle runners asked every 2 seconds, #274)"},
+      {"name": "worca_job_taken", "type": "counter", "labels": ["project", "kind"],
+       "meaning": "each job a runner took (job_next gave it one): the base of the rate of hand-backs for tooling"},
+      {"name": "worca_tooling_handback", "type": "counter", "labels": ["project", "kind"],
+       "meaning": "each job a runner handed back for tooling (job_release reason tooling: the platform failed it, not its ticket); target: under 5% of worca_job_taken (#273)"},
       {"name": "agent_job_outcome", "type": "counter", "labels": ["project", "kind", "outcome", "member", "role", "team", "model", "effort", "engine"],
        "meaning": "how each job ended",
        "headline": [

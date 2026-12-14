@@ -861,6 +861,9 @@ st_job_take() {
 		# the test box (agents/testbox.hibr): the runner offers the job a run tool only when the project has it on and its pool has a box
 		if [[ ${ST_JOB["kind"]} == work || ${ST_JOB["kind"]} == review ]] && jb_testbox "${ST_JOB["project"]}" && [[ -n $(jb_pool_boxes "$(jb_pool "${ST_JOB["project"]}")") ]]; then json set ST_JOB .test_box true -s; fi
 		json emit ST_JOB > "$SITE_JOBS/taken/$id@$t.json"
+		# every job taken is counted, the base of "hand-backs for tooling under 5% of jobs taken" (worca_tooling_handback, st_job_release)
+		jb_jl "$SITE_JOBS/taken/$id@$t.json"
+		jb_metric worca_job_taken "project=$JB_JP" "kind=${ST_JOB["kind"]}"
 		# a chat message that waited more than 30 seconds for a runner is counted (worca_chat_waited, on the board)
 		if [[ ${ST_JOB["kind"]} == chat ]] && (( t - ${id%%.*} > 30 )); then jb_metric worca_chat_waited "member=${ST_JOB["member"]-}"; fi
 		mcp_text "$(json emit ST_JOB)"
@@ -1304,6 +1307,8 @@ fn st_job_release() {
 			st_tooling_failed
 		fi
 		st_release_file "$f" "$id"
+		# JB_JP is the project, set by st_release_file
+		[[ ${MCP_ARGS["reason"]-stopped} != tooling ]] || jb_metric worca_tooling_handback "project=$JB_JP" "kind=${ST_JOB["kind"]}"
 		# never silent: the runner could not hand in the changed files in the time it had, so the ticket says the work was lost
 		[[ ${MCP_ARGS["files_lost"]-0} == 1 ]] && jb_comment "${ST_JOB["repo"]}" "${ST_JOB["number"]}" "The runner was restarted and could not hand in the unfinished files of this job in the time it had (site-tools was not answering). That work is lost: the next job starts from the last patch on this ticket, or from main if there is none."
 		mcp_text "job $id released"

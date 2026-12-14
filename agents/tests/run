@@ -3923,6 +3923,47 @@ t1=${EPOCHREALTIME%.*}
 alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
 check "118 SIGTERM while a test box run blocks for 20 seconds: the runner ends within the stop time, and the files are on the ticket as unfinished work" '[[ $alive78 == 0 && $(( t1 - t0 )) -lt 10 && $(comments 790) == *"agent-unfinished"*"the runner was restarted"*"+partial"* && -z $(tfile 790) ]]' "$(comments 790) $(< "$T/runner.log")"
 done_with 790
+# (#273) site-tools restarts while a job is in flight: the job finishes, its hand-in is tried again until site-tools answers, and it is not handed back for tooling
+issue 791 '[[hold]]' agent:ready owner
+dispatch
+P78=15   # the port offset of the second site-tools (srv78), as in case 78; P78=1 below puts it back to the first
+srv78
+runner_bg
+for ((i = 0; i < 100; i++)); do [[ -n $(tfile 791) ]] && break; sleepms 200; done
+kill "$S78"; wait "$S78" 2> /dev/null
+: > "$T/hold-over"
+for ((i = 0; i < 100; i++)); do contains "$T/runner.log" "runner: job_done for" && break; sleepms 200; done
+alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
+took78=0; [[ -n $(tfile 791) ]] && took78=1
+check "273 site-tools away when the job finishes: the runner stays, keeps the job and tries the hand-in again" '[[ $alive78 == 1 && $took78 == 1 ]] && contains "$T/runner.log" "runner: job_done for"' "$(< "$T/runner.log")"
+srv78
+for ((i = 0; i < 150; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
+check "273 site-tools back: the job is handed in, the patch is on the ticket, the ticket is not blocked" '[[ $alive78 == 0 && -z $(tfile 791) && -n $(author_of 791 "<!-- agent-patch -->") ]] && ! has_label 791 agent:blocked' "$(< "$T/runner.log")"
+check "273 the job was counted as taken and not handed back for tooling" 'contains "$T/jobs/metrics.log" "worca_job_taken{project=\"sandbox\",kind=\"work\"}" && ! contains "$T/jobs/metrics.log" "worca_tooling_handback"'
+kill "$S78"; wait "$S78" 2> /dev/null
+P78=1
+done_with 791
+# (#273) site-tools restarts while job_snapshot is in flight: the snapshot is asked for again, no try is counted, and the job is not handed back for tooling
+issue 792 '[[change]]' agent:ready owner
+dispatch
+P78=15
+srv78
+: > "$T/forge/bundle-hold"
+runner_bg
+for ((i = 0; i < 100; i++)); do contains "$T/runner.log" "runner: took" && break; sleepms 200; done
+sleepms 1000
+kill "$S78"; wait "$S78" 2> /dev/null
+sleepms 3000
+srv78
+rm -f "$T/forge/bundle-hold"
+for ((i = 0; i < 150; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
+check "273 site-tools restarts during job_snapshot: no try is counted, the job is worked and its patch is on the ticket" '[[ $alive78 == 0 && -z $(tfile 792) && -n $(author_of 792 "<!-- agent-patch -->") ]] && contains "$T/runner.log" "job_snapshot: " && ! contains "$T/runner.log" "try 1 of" && ! has_label 792 agent:blocked' "$(< "$T/runner.log")"
+check "273 that job was not handed back for tooling" '! contains "$T/jobs/metrics.log" "worca_tooling_handback"'
+kill "$S78"; wait "$S78" 2> /dev/null
+P78=1
+done_with 792
 # another runner took the job again before the kept files came in: the files land as the ticket's last unfinished patch, the other run keeps its key and its taken file, and nothing counts as a finished job
 issue 789 '[[change]]' agent:ready owner
 dispatch
@@ -4977,6 +5018,8 @@ check "252 the runner tried the snapshot 4 times before it gave up" 'contains "$
 check "252 a bundle the forge does not give: the job is queued again after the backoff, and it is not a try" '[[ -n $nb252 && $nb252 -gt $(( ${EPOCHREALTIME%.*} + 500 )) && $at252 == 0 ]]' "$nb252 $at252"
 check "252 the ticket keeps its label and is not blocked, and says the platform failed, naming the repository" '! has_label 2520 agent:blocked && ! has_label 2520 agent:failed && has_label 2520 agent:working && [[ $(comments 2520) == *"The platform failed this job (the forge answered 404 for the bundle of o/r)"* && $(comments 2520) != *"Marking this blocked"* ]]' "$(comments 2520)"
 check "252 one failure is counted, and no ticket is opened for it" '[[ $(< "$T/jobs/tooling") == "1 0 0" && ! -e $T/forge/ticket-posted.json ]]' "$(< "$T/jobs/tooling")"
+# (#273) the same hand-back for tooling is a metric, with the project and the kind
+check "273 a job handed back for tooling is counted, with the project and the kind" 'contains "$T/jobs/metrics.log" "worca_tooling_handback{project=\"sandbox\",kind=\"work\"}"'
 # the second in a row reaches tooling_limit (2): the one ticket for the owner is opened, with the label agent:owner (id 8 on the stand-in forge)
 v=$(< "$lf252"); printf '%s\n' "${v/$nb252/1}" > "$lf252"
 runner work

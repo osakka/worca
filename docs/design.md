@@ -361,6 +361,17 @@ handed back within its time limit plus 10 minutes, `requeue_stale` in the dispat
   that job, it goes on, and the files are on the ticket for the job after it. A kept file whose ticket is closed, or is no longer `agent:working` (landed, blocked, in
   review), is removed with one log line and nothing is posted. Any other answer keeps the file and the runner says so in its log at every start.
 - **site-tools away** (it restarts in the same release): the runner tries `job_release` again every 2 seconds until it is answered or the platform kills it.
+- **A job in flight survives a restart of site-tools** (#273). The runner's `hand_back` tries `job_done` again, `RUNNER_HANDIN_PAUSE` seconds apart (default 2, doubled
+  each time, at most `RUNNER_HANDIN_PAUSE_MAX`, default 60), for as long as the answer is "no session" or "the call did not complete" (site-tools or the claude container is
+  restarting). The job is not handed back for tooling and no try is counted. Any other refusal ends the tries: the job stays held and a stop or the next start hands it back.
+  A stopping runner tries once, because `on_term` has its own loop and its own time.
+  `repo_get` asks for the snapshot again (without counting a try, same pause) while site-tools is away. A stop ends the wait: the pause polls, so `on_term` runs and exits.
+  A `job_next` poll that is cut is asked again by the loop. The runner sees a restart of the claude container as the same answers ("no session", "the call did not
+  complete"); the tests restart site-tools only.
+- **Metric for tooling hand-backs** (#273): hand-backs for tooling are `worca_tooling_handback`, jobs taken `worca_job_taken` (listed with the other job metrics). The target
+  is the first under 5% of the second; IT reads it as the ratio of the two series, no third series carries it.
+- **Cause of the ~9,000 failed runner calls: not established**, see #287 (IT supplies the logs; the project manager moved that criterion there). Once the two metrics run in
+  production they give the evidence.
 - **SIGKILL, or a runner that could not hand back**: the job stays taken. When a runner starts, before it takes any job, it calls `job_release` with no job named,
   which hands back every job its own key still holds. A runner key is one runner, so this is only ever its own earlier job.
 - A job that is not held (it was already handed in, or lost and queued again) is not an error for `job_release`: the answer says "nothing to release".
@@ -780,6 +791,8 @@ The board:
 Jobs:
 
 - `worca_job_next_calls{role}` (counter; series `worca_job_next_calls_total`): each job_next call a runner made (a held call is one call), by the key's role; target under 10,000 a day (it was about 389,000 when idle runners asked every 2 seconds, #274)
+- `worca_job_taken{project,kind}` (counter; series `worca_job_taken_total`): each job a runner took (job_next gave it one): the base of the rate of hand-backs for tooling
+- `worca_tooling_handback{project,kind}` (counter; series `worca_tooling_handback_total`): each job a runner handed back for tooling (job_release reason tooling: the platform failed it, not its ticket); target: under 5% of worca_job_taken (#273)
 - `agent_job_outcome{project,kind,outcome,member,role,team,model,effort,engine}` (counter; series `agent_job_outcome_total`): how each job ended
 - `agent_job_seconds{project,kind,member,role,team,model,effort,engine}` (summary; series `agent_job_seconds_sum`, `agent_job_seconds_count`): how long a job took, from taken to handed back (the panel shows the average)
 - `agent_tokens_in{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_tokens_in_total`): input tokens the jobs reported, not counting the cache

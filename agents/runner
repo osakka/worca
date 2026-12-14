@@ -213,7 +213,14 @@ repo_get() {
 			TOOLING_WHY="could not clone the snapshot: $(< "$work/$id.clone.err")"
 		else
 			TOOLING_WHY=$out
-			[[ $out == "no session"* || $out == "the call did not complete"* || $out == "the forge answered "* ]] || return 2
+			# site-tools away (it or the claude container is restarting, #273): not a failed try. The snapshot is asked for again, RUNNER_HANDIN_PAUSE seconds apart,
+			# until it answers, so a restart does not hand the job back for tooling. A stop ends it: the pause polls, so on_term runs within 100 ms (see call) and exits.
+			if [[ $out == "no session"* || $out == "the call did not complete"* ]]; then
+				echo "runner: $id: job_snapshot: $out"
+				for ((i = 0; i < ${RUNNER_HANDIN_PAUSE:-2} * 10; i++)); do sleepms 100; done
+				n=$((n - 1)); continue
+			fi
+			[[ $out == "the forge answered "* ]] || return 2
 		fi
 		snap=""
 		echo "runner: $id: try $n of $tries failed: ${TOOLING_WHY:0:500}"
@@ -310,8 +317,19 @@ build_done() {
 hand_back() {
 	# hand_back OUTCOME TEXT PATCH
 	build_done "$@"
-	# handed in: the job is no longer held (when the call fails, a stop or the next start hands it back)
-	if call job_done "$(json emit A)" "$hbwait"; then held=""; else echo "runner: job_done for $id: $out"; fi
+	# handed in: the job is no longer held. site-tools away (no session, or a call that did not complete: it or the claude container is restarting, #273): the
+	# job is done and is not given up: the same job_done is tried again, RUNNER_HANDIN_PAUSE seconds apart (default 2, doubled each time, at most RUNNER_HANDIN_PAUSE_MAX,
+	# default 60), until site-tools answers. A stopping runner (on_term) tries once: it has its own loop and its own time. Any other refusal is final:
+	# the job stays held, and a stop or the next start hands it back.
+	local pause=${RUNNER_HANDIN_PAUSE:-2} i
+	# no cap on the number of tries, on purpose: the job is done, and only the hub's answer ends the loop
+	while :; do
+		if call job_done "$(json emit A)" "$hbwait"; then held=""; break; fi
+		echo "runner: job_done for $id: $out"
+		(( ! stopping )) && [[ $out == "no session"* || $out == "the call did not complete"* ]] || break
+		for ((i = 0; i < pause * 10; i++)); do sleepms 100; done
+		pause=$((pause * 2 > ${RUNNER_HANDIN_PAUSE_MAX:-60} ? ${RUNNER_HANDIN_PAUSE_MAX:-60} : pause * 2))
+	done
 	echo "runner: $id $kind -> $1"
 }
 review() {
