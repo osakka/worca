@@ -4460,6 +4460,64 @@ check "244 a weekly limit notice is the 7d window" 'contains "$T/jobs/engine-lim
 done_with 2441
 copy "$T/table.keep244" "$T/table.json"
 fi # sect 244
+if sect 245; then
+# ---- 245. the Codex adapter: its command line, its output and the time limit, with a stand-in codex program ----
+# the stand-in must be executable: it is copied into the test folder and made so there
+copy "$here/tests/stand-in-codex" "$T/stand-in-codex"
+fmode -s 755 "$T/stand-in-codex"
+# ada runs engine codex here (the start is the stand-in); greta stays on Claude
+copy "$T/table.json" "$T/table.keep245"
+v=$(< "$T/table.json")
+v=${v/'"ada":{"role":"engineer","effort":"high",'/'"ada":{"role":"engineer","engine":"codex","adapter":"codex","start":"'"$T"'/stand-in-codex","model":"gpt-5-codex","effort":"low",'}
+printf '%s\n' "$v" > "$T/table.json"
+rm -f "$T/codex.log"
+issue 2450 '[[change]]' agent:ready owner
+rounds 1
+check "245 a codex job ran the change and it landed (reviewed by Claude)" '[[ $(state 2450) == closed && $(git -C "$T/forge/o/r.git" show main:test.txt) == *"made by the stand-in"* ]]' "$(comments 2450)"
+check "245 the command line: the model, the effort, no sandbox write beyond the folder, the approval never asked" 'contains "$T/codex.log" "model=gpt-5-codex resume=none|approval_policy=\"never\"|sandbox_mode=\"workspace-write\"|model_reasoning_effort=\"low\""'
+check "245 each MCP server gets only the tools of the role" 'contains "$T/codex.log" "mcp_servers.site-tools.enabled_tools=[\"ticket_read\",\"ticket_comment\",\"search\",\"document_read\"]" && contains "$T/codex.log" "mcp_servers.files.enabled_tools=[\"file_delete\"]"'
+check "245 the key is named, never given on the command line" 'contains "$T/codex.log" "mcp_servers.site-tools.bearer_token_env_var=\"CODEX_MCP_TOKEN_SITE_TOOLS\"" && ! contains "$T/codex.log" "Authorization" && ! contains "$T/codex.log" "Bearer"'
+check "245 the numbers carry the answer, the tokens (cached input split out), the model and the engine" 'contains "$T/jobs/metrics.log" "agent_tokens_in{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"gpt-5-codex\",effort=\"low\",engine=\"codex\"} 6" && contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"gpt-5-codex\",effort=\"low\",engine=\"codex\"} 4" && contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"gpt-5-codex\",effort=\"low\",engine=\"codex\"} 2"'
+# the usage-limit notice of Codex: the job waits for the reset and is not a try
+issue 2451 '[[change]] [[limit]]' agent:ready owner
+dispatch
+runner work
+lf245=$(echo "$T"/jobs/queued/*.sandbox.2451.json)
+nb245="" at245=""
+if [[ -e $lf245 ]]; then json parse LJ < "$lf245"; nb245=${LJ["not_before"]-}; at245=${LJ["attempts"]-}; fi
+check "245 a usage-limit notice of Codex: the job is queued again after the reset, and it is not a try" '[[ -n $nb245 && $nb245 -gt ${EPOCHREALTIME%.*} && $nb245 -lt $((${EPOCHREALTIME%.*} + 14000)) && $at245 == 0 ]] && ! has_label 2451 agent:blocked' "$nb245 $at245"
+check "245 the limit is counted for the engine codex" 'contains "$T/jobs/metrics.log" "worca_engine_limit_hit{engine=\"codex\"} 1"'
+done_with 2451
+# the adapter reads the events: the answer, the tokens, a failed turn, a notice that is not a failure, a limit with its reset, and output that is no answer
+codex245() { "$HIBR" -c "declare -gA J; . \"$here/engines/codex.lib\"; engine_read \"\$(< \"$T/ev245\")\" || { echo notanswer; exit 0; }; echo \"\${J[result]}|\${J[failed]}|\${J[stop]}|\${J[input_tokens]}|\${J[cache_read_input_tokens]}|\${J[output_tokens]}|\${J[turns]}|\${J[session_id]}|\${J[limit_window]-}|\${J[limit_reset]-}\"" 2>&1; }
+printf '%s\n' '{"type":"thread.started","thread_id":"t1"}' '{"type":"item.completed","item":{"type":"agent_message","text":"first"}}' '{"type":"item.completed","item":{"type":"agent_message","text":"hello"}}' '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":4,"output_tokens":2}}' > "$T/ev245"
+r245=$(codex245)
+check "245 reading: the last message is the answer, input and cache read are split, one turn, the session" '[[ $r245 == "hello|false|end|6|4|2|1|t1||" ]]' "$r245"
+printf '%s\n' '{"type":"thread.started","thread_id":"t2"}' '{"type":"error","message":"Reconnecting... 1/5"}' '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}' '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}' > "$T/ev245"
+r245=$(codex245)
+check "245 reading: a notice before a completed turn is not a failure" '[[ $r245 == "done|false|end|1|0|1|1|t2||" ]]' "$r245"
+printf '%s\n' '{"type":"thread.started","thread_id":"t3"}' '{"type":"turn.failed","error":{"message":"the model is not available"}}' > "$T/ev245"
+r245=$(codex245)
+check "245 reading: a failed turn is the engine own error, its text is the result, no limit" '[[ $r245 == "the model is not available|true|end|0|0|0|0|t3||" ]]' "$r245"
+printf '%s\n' '{"type":"turn.failed","error":{"message":"You have hit the usage limit. Try again in 2 days 3 hours 5 minutes."}}' > "$T/ev245"
+r245=$(codex245)
+lr245=${r245##*|} now245=${EPOCHREALTIME%.*}
+check "245 reading: a usage limit with a time gives the window and the reset" '[[ $r245 == *"|true|end|"*"|any|"* && $lr245 -gt $((now245 + 183000)) && $lr245 -lt $((now245 + 184200)) ]]' "$r245"
+printf '%s\n' '{"type":"turn.failed","error":{"message":"You have hit the usage limit. Upgrade to Pro."}}' > "$T/ev245"
+r245=$(codex245)
+check "245 reading: a usage limit with no time has no reset to wait for" '[[ $r245 == *"|true|end|"*"||" ]]' "$r245"
+printf '%s\n' 'not json at all' > "$T/ev245"
+r245=$(codex245)
+check "245 reading: output that holds no event is not an answer" '[[ $r245 == notanswer ]]' "$r245"
+# the time limit is the runner's, as for every engine: stopped, the files kept as unfinished work
+if [[ $quick == 0 ]]; then
+	issue 2452 '[[sleepwrite]]' agent:ready owner
+	dispatch; runner work
+	check "245 the time limit stops a codex job: the files are kept as an unfinished patch, the ticket still working" '[[ $(comments 2452) == *"agent-unfinished"*"stopped at the time limit of 1 minutes"*"+partial"* ]] && has_label 2452 agent:working && ! has_label 2452 agent:blocked' "$(comments 2452)"
+	done_with 2452
+fi
+copy "$T/table.keep245" "$T/table.json"
+fi # sect 245
 
 # ---- whole run: what the cases above did together (the numbers they pushed), so only a run without a filter checks it ----
 if [[ -z $filter ]]; then

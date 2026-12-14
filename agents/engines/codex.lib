@@ -1,0 +1,127 @@
+# engines/codex.lib: the adapter for the Codex CLI (`codex exec --json`). The contract (engine_argv, engine_read, the ENG_* variables the runner sets and the keys of J) is the one
+# written at the top of engines/claude.lib: read it there. This file only says what is Codex's. The key is never here: it is named in the settings (CODEX_API_KEY) and reaches Codex
+# through the container.
+#
+# What Codex cannot be held to (docs/design.md, "Engines"), so that nobody assumes it can:
+#  - Only the role's tools: the MCP tools are held (each server is given only the role's tools, `enabled_tools`), but Codex's own shell tool cannot be taken away. What holds
+#    instead is Codex's sandbox: read-only for a job whose tools do not include Edit or Write, workspace-write (the job's folder only, no network) for one that does.
+#  - The turn limit: `codex exec` has no turn limit, so ENG_TURNS is not used and `stop` is always end. The time limit is the runner's and holds.
+#  - Codex's own configuration (its CODEX_HOME in the container) must hold no MCP server of its own: there is no flag that ignores it.
+# Not measured on a real Codex run (none is possible in the tests; tests/stand-in-codex gives the events as this file reads them): the event names and fields, the option and
+# config key names, and the text of the usage-limit notice.
+declare -gA ENG_EV ENG_MC
+declare -g TOML_S=""
+
+# toml_s TEXT: TOML_S is TEXT as a TOML basic string
+toml_s() {
+	local v=${1//\\/\\\\}
+	TOML_S="\"${v//\"/\\\"}\""
+}
+
+# codex_mcp: the MCP servers file (the claude form the runner writes) as Codex config. A server none of whose tools the role allows is left out. A bearer token goes through an
+# environment variable the runner's engine run inherits (Codex does not pass variables with TOKEN in their name to what its tools start), never on the command line.
+codex_mcp() {
+	local s t k n list p v
+	local -a SV KV
+	json parse ENG_MC "$(< "$ENG_MCP")" 2> /dev/null || return 0
+	read -r -a SV <<< "$(json keys ENG_MC .mcpServers 2> /dev/null)"
+	for s in "${SV[@]}"; do
+		[[ $s =~ ^[a-z0-9-]+$ ]] || continue
+		list=""
+		for t in "${ENG_TOOLS[@]}"; do
+			[[ $t == "mcp__${s}__"* ]] || continue
+			toml_s "${t#"mcp__${s}__"}"
+			list+="${list:+,}$TOML_S"
+		done
+		[[ -n $list ]] || continue
+		p=mcp_servers.$s
+		ENG_ARGV+=(-c "$p.enabled_tools=[$list]")
+		v=$(json get ENG_MC ".mcpServers.$s.url" 2> /dev/null) || v=""
+		if [[ -n $v ]]; then
+			toml_s "$v"; ENG_ARGV+=(-c "$p.url=$TOML_S")
+			v=$(json get ENG_MC ".mcpServers.$s.headers.Authorization" 2> /dev/null) || v=""
+			if [[ $v == "Bearer "* ]]; then
+				k=${s//-/_}; k=CODEX_MCP_TOKEN_${k^^}
+				export "$k=${v#Bearer }"
+				toml_s "$k"; ENG_ARGV+=(-c "$p.bearer_token_env_var=$TOML_S")
+			fi
+			continue
+		fi
+		v=$(json get ENG_MC ".mcpServers.$s.command" 2> /dev/null) || continue
+		toml_s "$v"; ENG_ARGV+=(-c "$p.command=$TOML_S")
+		n=$(json len ENG_MC ".mcpServers.$s.args" 2> /dev/null) || n=0
+		v=""
+		for ((k = 0; k < n; k++)); do
+			toml_s "$(json get ENG_MC ".mcpServers.$s.args[$k]")"
+			v+="${v:+,}$TOML_S"
+		done
+		ENG_ARGV+=(-c "$p.args=[$v]")
+		read -r -a KV <<< "$(json keys ENG_MC ".mcpServers.$s.env" 2> /dev/null)"
+		for k in "${KV[@]}"; do
+			toml_s "$(json get ENG_MC ".mcpServers.$s.env.$k")"
+			ENG_ARGV+=(-c "$p.env.$k=$TOML_S")
+		done
+	done
+}
+
+engine_argv() {
+	local t mode=read-only
+	ENG_ARGV=("${ENG_START:-codex}" exec)
+	[[ -z $ENG_RESUME ]] || ENG_ARGV+=(resume "$ENG_RESUME")
+	for t in "${ENG_TOOLS[@]}"; do [[ $t == Edit || $t == Write ]] && mode=workspace-write; done
+	ENG_ARGV+=(--json --skip-git-repo-check -c 'approval_policy="never"' -c "sandbox_mode=\"$mode\"")
+	if [[ -n $ENG_SYSTEM_FILE ]]; then toml_s "$ENG_SYSTEM_FILE"; ENG_ARGV+=(-c "model_instructions_file=$TOML_S"); fi
+	[[ -z $ENG_MODEL ]] || ENG_ARGV+=(--model "$ENG_MODEL")
+	if [[ -n $ENG_EFFORT ]]; then toml_s "$ENG_EFFORT"; ENG_ARGV+=(-c "model_reasoning_effort=$TOML_S"); fi
+	[[ -z $ENG_MCP ]] || codex_mcp
+	# the prompt is read from standard input
+	ENG_ARGV+=(-)
+}
+
+# engine_read: one JSON event per line. The answer is the last agent_message; the tokens are summed over the turns (Codex counts cached input inside input_tokens: it is
+# split out here so that input and cache read add up as for every engine). `error` events before a completed turn are only notices (a reconnect); a turn.failed, or an error with no
+# completed turn, is the engine's own error.
+engine_read() {
+	local l ans="" err="" sid="" turns=0 inp=0 cached=0 out=0 done=0 seen=0 failed=false lc w secs=0
+	while IFS= read -r l; do
+		[[ $l == "{"* ]] && json parse ENG_EV "$l" 2> /dev/null || continue
+		case ${ENG_EV["type"]-} in
+			thread.started) sid=${ENG_EV["thread_id"]-} ;;
+			item.completed) [[ ${ENG_EV["item"]["type"]-} == agent_message ]] && ans=${ENG_EV["item"]["text"]-} ;;
+			turn.completed)
+				seen=1 done=1 turns=$((turns + 1))
+				inp=$((inp + ${ENG_EV["usage"]["input_tokens"]-0})); cached=$((cached + ${ENG_EV["usage"]["cached_input_tokens"]-0})); out=$((out + ${ENG_EV["usage"]["output_tokens"]-0})) ;;
+			turn.failed) seen=1 failed=true err=${ENG_EV["error"]["message"]-} ;;
+			error) seen=1; [[ $failed == true ]] || err=${ENG_EV["message"]-} ;;
+		esac
+	done <<< "$1"
+	(( seen )) || return 1
+	[[ $failed == true || $done == 0 ]] && failed=true || err=""
+	json parse J '{}'
+	[[ $failed == true ]] && ans=${err:-the engine gave no answer}
+	json set J .result "$ans" -s
+	json set J .stop end -s
+	json set J .failed "$failed" -s
+	json set J .session_id "$sid" -s
+	json set J .turns "$turns" -n
+	json set J .input_tokens "$((inp - cached))" -n
+	json set J .cache_read_input_tokens "$cached" -n
+	json set J .cache_creation_input_tokens 0 -n
+	json set J .output_tokens "$out" -n
+	# Codex's events name no model: the one the job asked for (the engine's own default when it asked for none, then "")
+	json set J .model "${ENG_MODEL//[^A-Za-z0-9._-]/}" -s
+	# the usage-limit notice: "... usage limit ... try again in 3 days 2 hours 5 minutes". Only this relative form is read (an absolute date in a notice is not): without a time
+	# there is no reset to wait for, and the job fails with the notice as its text.
+	lc=${err,,}
+	if [[ $failed == true && $lc == *"usage limit"* && $lc =~ try\ again\ in\ ([^.]*) ]]; then
+		w=${BASH_REMATCH[1]}
+		[[ $w =~ ([0-9]+)\ day ]] && secs=$((secs + BASH_REMATCH[1] * 86400))
+		[[ $w =~ ([0-9]+)\ hour ]] && secs=$((secs + BASH_REMATCH[1] * 3600))
+		[[ $w =~ ([0-9]+)\ min ]] && secs=$((secs + BASH_REMATCH[1] * 60))
+		if (( secs > 0 )); then
+			json set J .limit_reset "$((${EPOCHREALTIME%.*} + secs))" -n
+			case $lc in *weekly*|*7-day*) w=7d ;; *5-hour*|*5\ hour*) w=5h ;; *) w=any ;; esac
+			json set J .limit_window "$w" -s
+		fi
+	fi
+}

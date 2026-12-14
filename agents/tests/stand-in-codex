@@ -1,0 +1,47 @@
+#!/usr/bin/hibr
+# stand-in-codex: answers like `codex exec --json ... -` for the agents' tests, without a model: the events engines/codex.lib reads, one JSON object per line. What it does is chosen by a
+# marker in the prompt (on standard input): [[change]] writes test.txt, [[sleepwrite]] writes test.txt and runs past any limit, [[iserror]] fails the turn, [[limit]] says the
+# usage limit is reached (try again in 3 hours 20 minutes). The options are checked as the runner must give them: an unknown one is an error (exit 1). Each run is one line in
+# TEST_DIR/codex.log: the options, the -c settings and the model, between | signs. Not measured on a real Codex run: the events are the stand-in's copy of what codex.lib reads.
+strict
+need sys
+declare -g prompt="" a want="" model="" cs="" resume="" sub="" res="done" ev
+declare -gA E
+for a in "$@"; do
+	if [[ -n $want ]]; then
+		[[ $want == model ]] && model=$a
+		[[ $want == c ]] && cs+="|$a"
+		[[ $want == resume ]] && resume=$a
+		want=""
+		continue
+	fi
+	case $a in
+		exec) sub=exec ;;
+		resume) want=resume ;;
+		--json|--skip-git-repo-check|-) ;;
+		--model) want=model ;;
+		-c) want=c ;;
+		*) echo "error: unknown option '$a'" >&2; exit 1 ;;
+	esac
+done
+[[ $sub == exec ]] || { echo "error: not started as exec" >&2; exit 1; }
+IFS= read -r -d "" prompt || true
+[[ -z ${TEST_DIR-} ]] || printf 'model=%s resume=%s%s\n' "${model:-none}" "${resume:-none}" "$cs" >> "$TEST_DIR/codex.log"
+case $prompt in
+	*"[[sleepwrite]]"*) printf 'partial\n' >> test.txt; sleepms 600000 ;;
+	*"[[change]]"*) printf 'made by the stand-in\n' >> test.txt ;;
+esac
+emit() { json parse E "$1"; [[ -z ${2-} ]] || json set E "$2" "$3" -s; json emit E; }
+emit '{"type":"thread.started","thread_id":"codex-thread-1"}'
+emit '{"type":"turn.started"}'
+if [[ $prompt == *"VERDICT: APPROVE"* && $prompt == *"or"*"VERDICT: CHANGES"* ]]; then res=$'Checked.\n\nVERDICT: APPROVE'; fi
+if [[ $prompt == *"[[limit]]"* && ! -e ${TEST_DIR-/nonexistent}/limit-over ]]; then
+	emit '{"type":"error"}' .message "You've hit your usage limit. Upgrade to Pro, or try again in 3 hours 20 minutes."
+	emit '{"type":"turn.failed","error":{}}' .error.message "You've hit your usage limit. Upgrade to Pro, or try again in 3 hours 20 minutes."
+elif [[ $prompt == *"[[iserror]]"* ]]; then
+	emit '{"type":"turn.failed","error":{}}' .error.message "STANDIN-ERROR-TEXT"
+else
+	emit '{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"thinking"}}'
+	emit '{"type":"item.completed","item":{"id":"item_1","type":"agent_message"}}' .item.text "$res"
+	emit '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":4,"output_tokens":2}}'
+fi

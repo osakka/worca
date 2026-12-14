@@ -22,6 +22,9 @@ declare -g ad hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id
 # the MCP servers file of the job (with the job's key), or empty
 declare -g MCPF="" er=0 TOOLING_WHY=""
 declare -gA JOB J A G GN GT RA
+# what the runner gives the job's adapter (engines/claude.lib says what each is); the same for every adapter
+declare -ga ENG_ARGV=() ENG_TOOLS=()
+declare -g ENG_START="" ENG_TURNS=0 ENG_MCP="" ENG_SYSTEM="" ENG_SYSTEM_FILE="" ENG_RESUME="" ENG_MODEL="" ENG_EFFORT=""
 declare -g GVERSION=""
 for a in "$@"; do [[ $a == --once ]] && once=1; done
 here=${0%/*}

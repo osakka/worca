@@ -12,8 +12,7 @@
 #               limit was reached: limit_reset (EPOCH seconds, when it resets) and limit_window (5h, 7d, or any: a word of lower case letters and digits). The runner
 #               holds the job and queues it again after the reset (docs/design.md, "Engines"); every adapter gives these two keys the same way.
 # The key is never here: an engine's key is named in the settings and reaches the engine through the container, not through the job.
-declare -ga ENG_ARGV=() ENG_TOOLS=()
-declare -g ENG_START="" ENG_TURNS=0 ENG_MCP="" ENG_SYSTEM="" ENG_SYSTEM_FILE="" ENG_RESUME="" ENG_MODEL="" ENG_EFFORT=""
+# (the ENG_* variables are declared by the runner)
 declare -gA ENG_RAW
 
 engine_argv() {

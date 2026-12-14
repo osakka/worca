@@ -67,12 +67,17 @@ The organisation file's `engines` list is the only place that says which engines
   from the member's next job once the owner has applied it (they are held settings, see "One live organisation file"). A member that leaves out `model` gets the engine's own default, and the result then carries the model the engine says it ran.
 - **One contract.** The runner (agents/runner) never knows which engine runs. It loads the job's adapter, which has two functions (written at the top of agents/engines/claude.lib):
   `engine_argv` makes the command line from the prompt, the MCP servers file (the job's key is in it), the tools the role allows, the turn limit, the system prompt, the session, the model and the
-  effort; `engine_read` turns the engine's output into the answer, why it stopped (`end` or `turns`), the model that really ran, and the tokens. Claude is the first adapter and the only
-  one so far; its `CLAUDE_BIN` environment variable still overrides `start` (the container's own path to the program).
+  effort; `engine_read` turns the engine's output into the answer, why it stopped (`end` or `turns`), the model that really ran, and the tokens. The adapters are `claude` and `codex`;
+  the Claude adapter's `CLAUDE_BIN` environment variable still overrides `start` (the container's own path to the program). The variables the runner sets for an adapter (`ENG_*`) are
+  declared once, in the runner.
 - **The same limits for every engine** are the runner's, not an adapter's: only the tools the role allows are on the command line, the folder has no git data, and the engine and
-  everything it started is stopped at the job's time limit. An engine that cannot be held to these is not given an adapter.
+  everything it started is stopped at the job's time limit. An engine that cannot be held to these is not given an adapter, unless the owner accepts the gap.
+- **What Codex cannot be held to** (`agents/engines/codex.lib`, `codex exec --json`): its own shell tool cannot be taken away, so the role's tools are held for the MCP servers only
+  (each gets only the role's tools) and Codex's sandbox does the rest (read-only, or the job's folder only without network when the role may edit); `codex exec` has no turn limit, so a job
+  never stops at "turns" (the time limit holds); its own `CODEX_HOME` must hold no MCP server (no flag ignores it); its events name no model, so the model that ran is the one the job asked
+  for; a usage-limit notice gives a reset only when it says "try again in N days, hours, minutes". The event and option names are not measured on a real Codex run.
 - Not built yet (the next tickets of #111): the engine that does not answer (the job says so and waits; it never changes engine by itself),
-  the Codex and OpenAI-format adapters, and the cost per engine and model. Each further engine needs from the owner an account and key, a cost limit, and a yes to our tickets and code being sent to that company.
+  the OpenAI-format adapter, and the cost per engine and model. Each further engine needs from the owner an account and key, a cost limit, and a yes to our tickets and code being sent to that company.
 - A member may also have a `title` (plain text, at most 60 characters) and a `portrait` (an https URL or a path under
   `/static/portraits/`). Both are optional: the title replaces the role's title (one table,
   `WC_ROLE_TITLES` in `web/core.lib`), and the portrait fills the picture's square slot (the initials show when there is none).

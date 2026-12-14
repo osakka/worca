@@ -40,6 +40,11 @@
         { "name": "claude-opus-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"] },
         { "name": "claude-sonnet-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"] },
         { "name": "claude-haiku-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"] }
+      ] },
+    { "name": "codex", "adapter": "codex", "start": "codex", "key": "CODEX_API_KEY", "quota": "unlimited",
+      "models": [
+        { "name": "gpt-5-codex", "efforts": ["low", "medium", "high"] },
+        { "name": "gpt-5", "efforts": ["low", "medium", "high"] }
       ] }
   ]
 }
