@@ -302,9 +302,11 @@ After each landing of such a project (`land()` in `agents/dispatch`, right after
    `projects.json "release_source"` (an http(s) address without a trailing slash, such as `https://forge.example.org/owner/worca`). With no usable `release_source` nothing is published and the ticket says so;
 4. says the version on the ticket and counts it (`agent_releases{project}`).
 
-The repository names no host, because it is mirrored publicly. `org/tests/run` scans every tracked file, `recipes/package/` included, and fails when one holds the site domain, an RFC 1918 address or a name from
-the file `SITE_NAMES_FILE` (one name per line, given by the site, never kept here). The recipes written before #246 held the forge address; they were rewritten once, to the placeholder `https://forge.example.org/owner/worca`
-(only the source address changed: the versions, commits and sha256 values are as published). A site that needs an older version fetches it from its own `release_source`.
+The recipes name the release source: the site forge's address (the same as the site's `release_source`). The owner decided this on 2026-12-14 ("Accept the forge address"). The newest recipes name it now; the older ones follow in #290.
+The previously released dispatcher writes each recipe from the last one and keeps its url prefix, so a placeholder prefix gave every new recipe an address the platform cannot fetch (#289). The sha256 is
+measured from the forge's archive, so only the forge address verifies. Recipes 0.2.144 and up name the forge address, and differ from the platform's copies on purpose: those copies name the placeholder `https://forge.example.org/owner/worca`, which was never fetchable. The suite checks that no recipe from 0.2.144 up names the placeholder.
+`org/tests/run` scans every tracked file and fails when one holds the site domain, an RFC 1918 address or a name from
+the file `SITE_NAMES_FILE` (one name per line, given by the site, never kept here); the one exception is the forge address in a recipe's `url`. The same suite fails when the last recipe, the template of the next, does not give a url at the forge address.
 
 The recipe commit is not a landing: nothing reads pushes to main, so it starts no plan, no deploy and no further recipe. If any
 step fails, the ticket gets a comment saying why; the landing stands, and the next landing writes the next version. This is the

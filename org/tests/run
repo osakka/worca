@@ -453,9 +453,9 @@ if [[ $rc == 0 ]]; then ok "the value room,ticket passes"; else bad "room,ticket
 
 # #246: this repository is mirrored publicly, so no file in it holds a site name or a private address. Refused: the site's domain, an RFC 1918 address
 # (10., 172.16-31., 192.168.) and every name in the file SITE_NAMES_FILE (one name per line, given by the site, never kept in this repository).
-# Every tracked file is scanned, the old recipes in recipes/package/ too: their source address was rewritten to the placeholder https://forge.example.org/owner/worca.
-# The recipes the dispatcher writes now take their address from projects.json release_source (docs/design.md, "Releasing Worca").
-declare -g SF="" site_hit
+# Every tracked file is scanned. The one exception (#289): a recipe's `url "..."` may name the site forge's address, the release source the owner accepted on 2026-12-14.
+# Anywhere else the address is refused (docs/design.md, "Releasing Worca").
+declare -g SF="" site_hit site_text FORGE_SRC="https://git.uk.home.""arpa/itdlabs/worca"
 declare -ga SITE_NAMES=()
 walk_files() { local e; for e in "$1"/*; do if [[ -d $e ]]; then walk_files "$e"; else SF+="${e#"$here"/}"$'\n'; fi; done; }
 # site_scan TEXT: site_hit is what in TEXT is a site name or a private address (empty when nothing is)
@@ -475,7 +475,13 @@ walk_files "$here"
 site_res=""
 while IFS= read -r f; do
 	[[ -n $f ]] || continue
-	site_scan "$(< "$here/$f")"
+	site_text=$(< "$here/$f")
+	# the one exception: the site forge's address in the url of a recipe from 0.2.144 up (owner decision 2026-12-14; docs/design.md, "Releasing Worca")
+	if [[ $f == recipes/package/worca@0.2.*-1.cbs ]]; then
+		rn=${f#recipes/package/worca@0.2.}; rn=${rn%-1.cbs}
+		if (( rn >= 144 )); then site_text=${site_text//"url \"$FORGE_SRC/archive/"/"url \"https://example.org/archive/"}; fi
+	fi
+	site_scan "$site_text"
 	[[ -z $site_hit ]] || site_res+=" $f: $site_hit;"
 done <<< "$SF"
 if [[ -z $site_res ]]; then ok "no file holds the site domain, a private address or a name from the site's names file (${#SITE_NAMES[@]} names given)"; else bad "no site names or private addresses in the repository" "$site_res"; fi
@@ -489,6 +495,27 @@ for a in 10.1.2."3" 172.16.0."9" 172.31.255."1" 192.168.246."2"; do
 done
 site_scan "version 0.2.10.1.2 and 172.32.0.1 and 172.15.0.1 and 110.1.2.3"
 if [[ -z $site_hit ]]; then ok "a version string and the public neighbours of the private ranges pass"; else bad "version strings and public addresses pass" "$site_hit"; fi
+site_scan "url \"$FORGE_SRC/archive/abc.tar.gz\""
+if [[ $site_hit == "the site domain" ]]; then ok "the forge address is refused by the scan itself, so only the recipe url exception lets it through"; else bad "the forge address is refused outside the recipe url exception" "$site_hit"; fi
+# #289: the previously released dispatcher writes the next recipe from the last one in the folder and keeps its url prefix (everything before "archive/").
+# Replayed here: the prefix it would keep, with a new commit, is the forge address, so the next recipe verifies against the forge's archive.
+declare -g last_n=0 last_f last_prefix next_url rf rn
+for rf in "$here"/recipes/package/worca@0.2.*-1.cbs; do
+	rn=${rf##*/worca@0.2.}; rn=${rn%-1.cbs}
+	if (( rn > last_n )); then last_n=$rn; fi
+done
+last_f=$(< "$here/recipes/package/worca@0.2.$last_n-1.cbs")
+last_prefix=${last_f#*'url "'}; last_prefix=${last_prefix%%archive/*}
+next_url="${last_prefix}archive/0123456789abcdef0123456789abcdef01234567.tar.gz"
+if (( last_n > 0 )) && [[ $next_url == "$FORGE_SRC/archive/0123456789abcdef0123456789abcdef01234567.tar.gz" ]]; then ok "the release path of the previous dispatcher (the last recipe, 0.2.$last_n, as template) writes a recipe url at the forge address"; else bad "the last recipe as template writes a forge address url" "0.2.$last_n gives $next_url"; fi
+# no recipe from 0.2.144 up names the placeholder address (the older ones follow in #290)
+declare -g ph_res="" ph_n ph_src="https://forge.example.""org/owner/worca"
+for rf in "$here"/recipes/package/worca@0.2.*-1.cbs; do
+	rn=${rf##*/worca@0.2.}; rn=${rn%-1.cbs}
+	rtext=$(< "$rf")
+	if [[ $rtext == *"$ph_src"* ]] && (( rn >= 144 )); then ph_res+=" 0.2.$rn;"; fi
+done
+if [[ -z $ph_res ]]; then ok "no recipe from 0.2.144 up names the placeholder address"; else bad "recipes from 0.2.144 up naming the placeholder address" "$ph_res"; fi
 SITE_NAMES=(bluefin)
 site_scan "the Bluefin box"
 if [[ -z $site_hit ]]; then ok "a name from the names file matches by case (bluefin is not Bluefin)"; else bad "case" "$site_hit"; fi
