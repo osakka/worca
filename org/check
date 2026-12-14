@@ -4,6 +4,7 @@
 # The file is the only place a product, role or member is defined (docs/design.md), so a mistake here is a mistake everywhere: every
 # rule below has a failing example in org/tests/run.
 #   top level   owner, products, roles, members, and engines (optional: a file without it passes; see "Two steps" in docs/design.md)
+#   may         (optional) the broad default of every member: a list of MCP tools, held whatever the member's role lists; a role's may only adds to it (WOW, "Freedom and its limits")
 #   engines     name (unique), adapter (one Worca has: a file agents/engines/ADAPTER.lib), start (the program that starts it), key (optional: the NAME of the key it
 #               uses, capital letters, digits and _; never the key), models (a non-empty list of: name, efforts (a non-empty list of words)), quota (optional for one release, #257: missing is "unlimited" with a warning; "unlimited", or a
 #               non-empty list of windows: window (a number and m, h or d, each once), tokens (a whole number above 0)). The only place that says
@@ -35,7 +36,7 @@ app worca-org-check 1.0.0
 strict
 need sys
 declare -g file=${1:?usage: org/check FILE} HAVE_ENGINES heren i j k v t r p h want cov problems=0 line e m f pre ch xtra
-declare -gA D TOOL TALKED HELD SEEN EMOD EEFF ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN WORKER PORG SP POOLS PROOM
+declare -gA D TOOL TALKED DEFAULT HELD SEEN EMOD EEFF ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN WORKER PORG SP POOLS PROOM
 declare -ga ROLES=(assistant product-manager architect project-manager engineer qa maintainer) TIERS=(product maintainer assistant)
 declare -ga kk=() PP=() ENGINES=() NEEDED=(product-manager architect project-manager qa engineer)
 MARKUP='[<>&`]'
@@ -82,8 +83,20 @@ if [[ -r ${SITE_PROJECTS-} ]] && json parse SP < "$SITE_PROJECTS" 2> /dev/null; 
 fi
 
 read -r -a k <<< "$(json keys D .)"
-for v in "${k[@]}"; do isin "$v" owner products roles members engines || bad "unknown top-level key: $v"; done
+for v in "${k[@]}"; do isin "$v" owner products roles members engines may || bad "unknown top-level key: $v"; done
 for v in owner products roles members; do [[ -n $(json type D ".$v") ]] || bad "missing top-level key: $v"; done
+# may (optional): the broad default of every member, a list of MCP tools (#247); a role's own may only adds to it
+if [[ -n $(json type D .may) ]]; then
+	if [[ $(json type D .may) == array ]]; then
+		for ((j = 0; j < $(json len D .may); j++)); do
+			t=$(json get D ".may[$j]")
+			[[ -n ${TOOL[$t]-} ]] || bad "may: names '$t', which Worca's MCP server does not offer"
+			DEFAULT[$t]=1
+		done
+	else
+		bad "may must be a list of MCP tools"
+	fi
+fi
 str .owner || bad "owner must be a non-empty string (the owner's directory user)"
 for v in products roles members engines; do
 	# engines is optional: a file may lack it (a release accepts a new setting first; a later one may require it)
@@ -274,7 +287,7 @@ for r in "${!ROLE[@]}"; do
 		# a tool named right after "not use " or "never use " is a prohibition, not an instruction
 		pre=${pre,,}
 		[[ $pre != *"not use " && $pre != *"never use " ]] || continue
-		[[ -n ${TOOL[$v]-} && $v != search && $v != document_read && -z ${HELD["$r/$v"]-} && -z ${SEEN["$r/$v"]-} ]] || continue
+		[[ -n ${TOOL[$v]-} && $v != search && $v != document_read && -z ${DEFAULT[$v]-} && -z ${HELD["$r/$v"]-} && -z ${SEEN["$r/$v"]-} ]] || continue
 		SEEN["$r/$v"]=1
 		# the site decides what a role is granted: this is a warning, never a refusal (#201)
 		echo "warning: role $r: its handbook ($hb/$r.md) tells it to use $v, which is not granted to it (its may does not hold it)"

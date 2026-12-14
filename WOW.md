@@ -133,6 +133,15 @@ A rule written only in prose drifts. If a rule matters, a test fails when it is 
 - **A question goes to the product or project manager first.** When they cannot decide or disagree, it goes one level up with both positions written out: the owner is the last level, not the first. <!-- ADDED #97 (kept from the old rulebook) -->
 - **Never break what others depend on.** If a change could stop a running system, the owner approves it first. <!-- ADDED #97 (kept from the old rulebook) -->
 
+### Freedom and its limits
+
+Members are trusted to think. Guardrails, not leashes.
+
+- **A member thinks, decides and acts within its role and its products, and writes down why.** It asks only when the decision is someone else's. Being visible (Matrix rooms and tickets) is the guardrail, not a permission to ask for.
+- **Every member has a broad default** (`may` at the top of `org/example.json`; a role's own `may` only adds to it): read and search everything, comment on and open tickets, speak in the team's rooms (`room_say`), close tickets of its own products with a reason, and see the milestones. Project managers add starting work (`ticket_ready`), splitting tickets and running milestones.
+- **Hard limits only where something cannot be undone or reaches outside:** publishing and deploying, secrets, money, the owner's held settings (roles, `may`, engines), and anything outside the member's products. The server enforces them; nothing else is refused.
+- **A handbook is short:** purpose, what good looks like, what is the member's to decide, when to escalate. It holds no step-by-step procedure and no rule the dispatcher already enforces.
+
 ---
 
 ## Part VIII — Git and release hygiene

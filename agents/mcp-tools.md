@@ -47,6 +47,8 @@ repo, and the forge should give the account no more than the right to open issue
 The milestone tools take the repository (`repo`, OWNER/NAME) and refuse any other than the key's, so a key cannot reach another repo. Only the first 50 open
 milestones are read.
 
+What a role's `may` holds is the broad default of the organisation file (top-level `may`: read tickets, comment, open, close, `room_say`, `milestone_list`; WOW, "Freedom and its limits") plus what the role adds (org/table). The default only grants the tool: the limits in the table above (a job of the right kind, the member's own products, the refusals of each tool) stay the server's.
+
 The member tools take no ticket number: the member, the project and the number come from the key's name, so a member reaches its one
 ticket only. Every call is checked against the table (SITE_TABLE, made by the generator from the organisation file): the member must be
 in it, work on the ticket's repo, and its role's tool list must hold the tool. The patch and the question (the engineer's) and the review

@@ -4,13 +4,14 @@
     { "name": "shell", "repos": ["acme/shell", "acme/shell-apps"], "room": "#shell", "deploys": false },
     { "name": "recipes", "repos": ["acme/recipes"], "room": "#shell", "deploys": true }
   ],
+  "may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "ticket_close", "room_say", "milestone_list"],
   "roles": [
-    { "name": "assistant", "may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "owner_word", "room_say"], "tier": "assistant" },
-    { "name": "product-manager", "may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "milestone_list", "question_answer", "question_escalate"], "tier": "product" },
-    { "name": "architect", "may": ["ticket_read", "ticket_comment", "ticket_view", "milestone_list"], "tier": "product" },
-    { "name": "project-manager", "may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "ticket_ready", "ticket_close", "milestone_list", "milestone_create", "ticket_milestone", "question_answer", "question_escalate"], "tier": "product", "title": "project manager", "aliases": ["PM"] },
-    { "name": "engineer", "may": ["ticket_read", "ticket_comment"], "tier": "product" },
-    { "name": "qa", "may": ["ticket_read", "ticket_comment", "ticket_open"], "tier": "product", "aliases": ["tester"] }
+    { "name": "assistant", "may": ["owner_word"], "tier": "assistant" },
+    { "name": "product-manager", "may": ["question_answer", "question_escalate"], "tier": "product" },
+    { "name": "architect", "may": [], "tier": "product" },
+    { "name": "project-manager", "may": ["ticket_ready", "milestone_create", "ticket_milestone", "question_answer", "question_escalate"], "tier": "product", "title": "project manager", "aliases": ["PM"] },
+    { "name": "engineer", "may": [], "tier": "product" },
+    { "name": "qa", "may": [], "tier": "product", "aliases": ["tester"] }
   ],
   "members": [
     { "handle": "mira", "name": "Mira Hale", "role": "assistant", "reports_to": "owner", "products": ["*"], "skills": ["planning", "triage"],

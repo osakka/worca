@@ -61,45 +61,47 @@ if [[ $rc == 0 ]]; then ok "a release with a folder and a package passes"; else 
 
 # roles
 refuses "a role without a name" "$(with '{ "name": "qa", ' '{ ')" "role 6: no name"
-refuses "a tier that does not match the role" "$(with '{ "name": "engineer", "may": ["ticket_read", "ticket_comment"], "tier": "product" }' '{ "name": "engineer", "may": ["ticket_read", "ticket_comment"], "tier": "assistant" }')" "role engineer: its tier is product, not assistant"
+refuses "a tier that does not match the role" "$(with '{ "name": "engineer", "may": [], "tier": "product" }' '{ "name": "engineer", "may": [], "tier": "assistant" }')" "role engineer: its tier is product, not assistant"
 refuses "a role Worca does not have" "$(with '"name": "qa"' '"name": "tester"')" "role tester: not one of Worca's roles"
 refuses "a role defined twice" "$(with '"name": "qa"' '"name": "engineer"')" "role engineer: defined twice"
 refuses "a product with repos in two organisations" "$(with '"repos": ["acme/shell", "acme/shell-apps"]' '"repos": ["acme/shell", "other/shell-apps"]')" "product shell: repo other/shell-apps is in other, but its other repos are in acme"
 run "$(with '"repos": ["acme/recipes"]' '"repos": ["The-Other-Org/recipes"]')"
 if [[ $rc == 0 ]]; then ok "products in different organisations pass"; else bad "products in different organisations pass" "rc=$rc $out"; fi
 refuses "a bad tier" "$(with '"tier": "assistant"' '"tier": "boss"')" "role assistant: tier must be one of"
-refuses "a tool the server does not offer" "$(with '{ "name": "qa", "may": ["ticket_read"' '{ "name": "qa", "may": ["land_anything"')" "role qa: may names 'land_anything'"
-refuses "may that is not a list" "$(with '{ "name": "qa", "may": ["ticket_read", "ticket_comment", "ticket_open"]' '{ "name": "qa", "may": "ticket_read"')" "role qa: may must be a list"
+refuses "a tool the server does not offer" "$(with '{ "name": "qa", "may": []' '{ "name": "qa", "may": ["land_anything"]')" "role qa: may names 'land_anything'"
+refuses "may that is not a list" "$(with '{ "name": "qa", "may": []' '{ "name": "qa", "may": "ticket_read"')" "role qa: may must be a list"
+refuses "a default may that names a tool the server does not offer" "$(with '"may": ["ticket_read", "ticket_comment", "ticket_view"' '"may": ["land_anything", "ticket_comment", "ticket_view"')" "may: names 'land_anything'"
+refuses "a default may that is not a list" "$(with '"may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "ticket_close", "room_say", "milestone_list"]' '"may": "ticket_read"')" "may must be a list of MCP tools"
 run "$ex"
 if [[ $rc == 0 && $ex == *'"milestone_create", "ticket_milestone"'* ]]; then ok "16 the milestone tools are accepted in a role may"; else bad "16 the milestone tools are accepted in a role may" "rc=$rc $out"; fi
 # #79: a handbook that tells a role to use a tool its may does not hold is refused, naming both (the example's engineer: its handbook is the repository's)
 mkdir -p "$T/roles79"
-printf '%s\n' 'Open a ticket with `ticket_open` and read with `search`.' > "$T/roles79/engineer.md"
-printf '%s\n' '<!-- DRAFT: not read' 'Use `ticket_open`.' > "$T/roles79/architect.md"
+printf '%s\n' 'Pass the owner word with `owner_word` and read with `search`; open a ticket with `ticket_open`, which every member holds.' > "$T/roles79/engineer.md"
+printf '%s\n' '<!-- DRAFT: not read' 'Use `owner_word`.' > "$T/roles79/architect.md"
 printf '%s\n' "$ex" > "$T/ex79.json"
 out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex79.json" 2>&1); rc=$?
-if [[ $rc == 0 && $out == *"warning: role engineer: its handbook ($T/roles79/engineer.md) tells it to use ticket_open, which is not granted to it"* && $out == *"ok: "* && $out != *"role architect"* && $out != *"use search"* ]]; then ok "79 201 a handbook that names a tool its role may not use is a warning, naming both, and passes; a draft and search are not"; else bad "79 handbook tool not in may" "rc=$rc $out"; fi
+if [[ $rc == 0 && $out == *"warning: role engineer: its handbook ($T/roles79/engineer.md) tells it to use owner_word, which is not granted to it"* && $out == *"ok: "* && $out != *"role architect"* && $out != *"use search"* && $out != *"use ticket_open"* ]]; then ok "79 201 a handbook that names a tool its role may not use is a warning, naming both, and passes; a draft, search and a default tool are not"; else bad "79 handbook tool not in may" "rc=$rc $out"; fi
 # the same handbook with the tool in may passes (the fault of #43 and #73: no role had ticket_open)
-from79='{ "name": "engineer", "may": ["ticket_read", "ticket_comment"]' to79='{ "name": "engineer", "may": ["ticket_read", "ticket_comment", "ticket_open"]'
+from79='{ "name": "engineer", "may": []' to79='{ "name": "engineer", "may": ["owner_word"]'
 printf '%s\n' "${ex/"$from79"/"$to79"}" > "$T/ex79.json"
 out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex79.json" 2>&1); rc=$?
 if [[ $rc == 0 && $out != *"warning"* ]]; then ok "79 the same handbook passes without a warning when may holds the tool"; else bad "79 handbook tool in may" "rc=$rc $out"; fi
 # #184: a tool named right after "do not use" or "never use" is a prohibition: it passes with the tool not in may; the same tool as an instruction is refused
-printf '%s\n' 'Do not use `ticket_open`, and never use `ticket_open` either.' > "$T/roles79/engineer.md"
+printf '%s\n' 'Do not use `owner_word`, and never use `owner_word` either.' > "$T/roles79/engineer.md"
 printf '%s\n' "$ex" > "$T/ex79.json"
 out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex79.json" 2>&1); rc=$?
 if [[ $rc == 0 && $out != *"warning"* ]]; then ok "184 a handbook that says not to use a tool is not warned for naming it"; else bad "184 handbook prohibition" "rc=$rc $out"; fi
-printf '%s\n' 'Never use `ticket_open`. NOT USE `ticket_open`.' > "$T/roles79/engineer.md"
+printf '%s\n' 'Never use `owner_word`. NOT USE `owner_word`.' > "$T/roles79/engineer.md"
 out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex79.json" 2>&1); rc=$?
 if [[ $rc == 0 && $out != *"warning"* ]]; then ok "192 a prohibition counts in any letter case"; else bad "192 handbook prohibition in capitals" "rc=$rc $out"; fi
-printf '%s\n' 'Do not use `search`, then use `ticket_open`.' > "$T/roles79/engineer.md"
+printf '%s\n' 'Do not use `search`, then use `owner_word`.' > "$T/roles79/engineer.md"
 out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex79.json" 2>&1); rc=$?
-if [[ $rc == 0 && $out == *"warning: "*"tells it to use ticket_open"* ]]; then ok "184 a tool named after a prohibition does not excuse a later instruction"; else bad "184 handbook instruction after prohibition" "rc=$rc $out"; fi
+if [[ $rc == 0 && $out == *"warning: "*"tells it to use owner_word"* ]]; then ok "184 a tool named after a prohibition does not excuse a later instruction"; else bad "184 handbook instruction after prohibition" "rc=$rc $out"; fi
 # #202: a warning does not hide a real refusal in the same file: the refusal is printed, the exit is 1 and there is no ok line
-printf '%s\n' 'Open a ticket with `ticket_open`.' > "$T/roles79/engineer.md"
-printf '%s\n' "$(with '{ "name": "qa", "may": ["ticket_read"' '{ "name": "qa", "may": ["land_anything"')" > "$T/ex202.json"
+printf '%s\n' 'Pass the owner word with `owner_word`.' > "$T/roles79/engineer.md"
+printf '%s\n' "$(with '{ "name": "qa", "may": []' '{ "name": "qa", "may": ["land_anything"]')" > "$T/ex202.json"
 out=$(PATH=/nonexistent WORCA_ROLES=$T/roles79 "$HIBR" "$here/org/check" "$T/ex202.json" 2>&1); rc=$?
-if [[ $rc == 1 && $out == *"warning: role engineer: "*"tells it to use ticket_open"* && $out == *"role qa: may names 'land_anything'"* && $out != *"ok: "* ]]; then ok "202 a warning and a real refusal in one file: both are printed, the file is refused"; else bad "202 warning with refusal" "rc=$rc $out"; fi
+if [[ $rc == 1 && $out == *"warning: role engineer: "*"tells it to use owner_word"* && $out == *"role qa: may names 'land_anything'"* && $out != *"ok: "* ]]; then ok "202 a warning and a real refusal in one file: both are printed, the file is refused"; else bad "202 warning with refusal" "rc=$rc $out"; fi
 rm -f "$T/roles79/engineer.md"
 # this repository's own handbooks pass with the example
 run "$ex"
@@ -238,6 +240,14 @@ while [[ $rest == *'"may":['* ]]; do
 	[[ $lst == *'"search"'* && $lst == *'"document_read"'* ]] && nboth=$((nboth + 1))
 done
 if (( nmay > 0 && nmay == nboth )); then ok "table: every member may use search and document_read, with no setting of its own"; else bad "table default tools" "$nmay members, $nboth with both: $tout"; fi
+# #247: the file broad default is every member, an engineer (no tool of its own) has it, and only the project manager can start work
+nr=0 nc=0 rest=$tout
+while [[ $rest == *'"may":['* ]]; do
+	rest=${rest#*'"may":['} lst=${rest%%']'*}
+	[[ $lst == *'"room_say"'* && $lst == *'"ticket_close"'* && $lst == *'"ticket_open"'* && $lst == *'"ticket_comment"'* ]] && nr=$((nr + 1))
+	[[ $lst == *'"ticket_ready"'* ]] && nc=$((nc + 1))
+done
+if (( nr == 6 && nc == 1 )); then ok "247 table: every member has the broad default (comment, open, close, room_say), only the project manager adds ticket_ready"; else bad "247 broad default" "$nr members with the default, $nc with ticket_ready: $tout"; fi
 f='"room": "#shell", "deploys": false' r='"room": "#shell", "deploys": false, "lands": "qa"'
 printf '%s\n' "${ex/"$f"/"$r"}" > "$T/qa.json"
 TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/qa.json")"

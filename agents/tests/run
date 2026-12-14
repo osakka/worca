@@ -1303,7 +1303,7 @@ owner_says 333 "Another wake in the same pass."
 dispatch
 check "72 a ticket going to agent:owner wakes the project manager once, and says which ticket waits" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "#331 waits on the owner"'
 check "72 a wake already pending in the same pass does not hide the wait" 'contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "the owner wrote on #333"'
-check "72 the handbook tells it what to do when a ticket waits on the owner (the choice itself is its judgment, not tested here)" 'contains "$T/guides/roles/project-manager.md" "waits on the owner" && contains "$T/guides/roles/project-manager.md" "touch the same files"'
+check "72 247 the handbook holds no rule the dispatcher already enforces: no flow limit and no wait on the owner" '! contains "$T/guides/roles/project-manager.md" "per_project" && ! contains "$T/guides/roles/project-manager.md" "waits on the owner"'
 runner work
 dispatch; dispatch
 check "72 the same wait wakes it no more" '[[ $(plans) == 0 ]]'
@@ -1323,7 +1323,7 @@ check "189 a blocked ticket wakes it again, offered to close with ticket_close o
 runner work
 # 199: the flow labels are one list (JB_FLOW_LABELS in jobs.lib); the handbook, which the project manager reads, spells the same list
 flow_text=$(declare -gA JB_CFG; SITE_TABLE=$T/table.json; SITE_PROJECTS=$T/projects.json; SITE_JOBS=$T/p; . "$here/jobs.lib"; echo "$JB_FLOW_TEXT")
-check "199 the handbook names the flow labels as jobs.lib lists them, and the tool description is built from that list" '[[ -n $flow_text ]] && contains "$T/guides/roles/project-manager.md" "(${flow_text}): the tool" && contains "$here/site-tools.hibr" "a ticket in the flow (\$JB_FLOW_TEXT)"'
+check "199 247 the tool description is built from the flow labels of jobs.lib; the handbook does not copy them" '[[ -n $flow_text ]] && ! contains "$T/guides/roles/project-manager.md" "(${flow_text})" && contains "$here/site-tools.hibr" "a ticket in the flow (\$JB_FLOW_TEXT)"'
 check "199 the flow labels are written once in the code" '! contains "$here/dispatch" "agent:review \"*|*\" agent:changes" && ! contains "$here/site-tools.hibr" "agent:review \"*|*\" agent:changes"'
 # 199: a blocked ticket that also carries needs:owner waits on the owner: the wake says so, not "blocked"
 ticket 331 '[[change]]' owner
@@ -1470,9 +1470,9 @@ rm -f "$T/tokens/member.lena~1700000000.sandbox.330"
 v=$(< "$T/forge/issue-3310.json") f='{"name":"agent:ready"}'; printf '%s\n' "${v/"$f"/}" > "$T/forge/issue-3310.json"
 done_with 3310
 check "102 the handbooks say it: the product manager, the architect and the project manager each have a goal part" 'contains "$T/guides/roles/product-manager.md" "## A goal" && contains "$T/guides/roles/architect.md" "## A goal" && contains "$T/guides/roles/project-manager.md" "## A goal" && contains "$T/guides/roles/project-manager.md" "Start no ticket"'
-check "210 the project manager handbook no longer lists ticket_close as missing, and says whose the missing tools are" '! contains "$T/guides/roles/project-manager.md" "worca#189" && contains "$T/guides/roles/project-manager.md" "All of them are this role" && contains "$T/guides/roles/project-manager.md" "closes a ticket of your project"'
+check "210 247 the project manager handbook gives ticket_close, with its reason, as the manager own and lists no missing tool" '! contains "$T/guides/roles/project-manager.md" "worca#189" && ! contains "$T/guides/roles/project-manager.md" "All of them are this role" && contains "$T/guides/roles/project-manager.md" "ticket_close"'
 runner work
-check "103 the handbook tells it to fill every free place and say why the others wait" 'contains "$T/guides/roles/project-manager.md" "Fill every free place" && contains "$T/guides/roles/project-manager.md" "same files as"'
+check "103 247 the handbook leaves the free places to ticket_ready, which refuses past the limit" '! contains "$T/guides/roles/project-manager.md" "Fill every free place" && contains "$here/site-tools.hibr" "per_project"'
 # ---- 93. waiting tickets (docs/workflows.md, "Waiting tickets"): a ticket that waits holds no place; the project manager releases a blocked ticket and answers a waiting question ----
 v=$(< "$T/table.json") f='"ticket_open"]},"pia"' r='"ticket_open","question_answer"]},"pia"'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
@@ -1846,7 +1846,7 @@ check "91 1 the decide prompt says to pass up only by rule, and that a missing f
 check "97 the decide job carries the WOW" '[[ $(< "$T/prompts.log") == *"HOW THIS ORGANISATION WORKS"*"WOW-MARK"* ]]' "$(< "$T/prompts.log")"
 check "91 1 the decide job is given ticket_view and ticket_comment" '[[ $(< "$T/calls.log") == *mcp__site-tools__ticket_view*mcp__site-tools__ticket_comment* ]]' "$(< "$T/calls.log")"
 check "128 the decide job was given search and document_read, and a key" 'default_tools' "$(< "$T/calls.log")"
-check "91 1 both manager handbooks say it" 'contains "$T/guides/roles/project-manager.md" "A missing fact is never passed up" && contains "$T/guides/roles/product-manager.md" "A missing fact is never passed up" && contains "$T/guides/roles/project-manager.md" "access, money, publishing outside the site"'
+check "91 1 both manager handbooks say it" 'contains "$T/guides/roles/project-manager.md" "A missing fact is not a reason" && contains "$T/guides/roles/product-manager.md" "A missing fact is never passed up" && contains "$T/guides/roles/project-manager.md" "Only access, money, publishing outside the site"'
 done_with 911
 
 # #91 2: a manager deciding a question reads the tickets it names, not only its own; a key that is not a taken decide job reads no other ticket
