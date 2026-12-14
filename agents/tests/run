@@ -3597,6 +3597,9 @@ git -C "$T/seed" add .
 git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "the recipe lists hibr-mcpc"
 git -C "$T/seed" push -q origin HEAD:main
 r0=$(rcount); n0=$(released)
+# #269: from here the stand-in platform takes HTTP Basic only (the login file as user:app-password, base64): the 404 below proves the gate sent it
+b64login := bytes b64 "$(< "$T/platform.login")"
+printf '%s' "$b64login" > "$T/forge/pkg-basic"
 : > "$T/forge/nopkg-hibr-mcpc"
 issue 626 '[[change]]' agent:ready owner
 rounds 1
@@ -3606,10 +3609,21 @@ mv "$T/platform.login" "$T/platform.login.away"
 issue 627 '[[change]]' agent:ready owner
 rounds 1
 mv "$T/platform.login.away" "$T/platform.login"
-check "238 with no platform login the gate says so and refuses, it never passes silently" '[[ $(state 627) == closed && $(comments 627) == *"the platform login is not set"* && $(comments 627) == *"nothing is published"* && $(rcount) == "$r0" && $(released) == "$n0" ]]' "$(comments 627)"
+check "269 with no platform login the package check is skipped with a warning on the ticket, and the release goes on" '[[ $(state 627) == closed && $(comments 627) == *"Warning: projects.json names no platform_api, or the platform login"* && $(comments 627) == *"Released as worca"* && $(comments 627) != *"nothing is published"* && $(released) == $((n0 + 1)) ]]' "$(comments 627)"
+r0=$(rcount); n0=$(released)
 issue 628 '[[change]]' agent:ready owner
 rounds 1
-check "238 once the recipe lists the package and the platform knows it, the release goes on, and the portal warning lines are relayed on the ticket" '[[ $(state 628) == closed && $(comments 628) == *"Warning: stand-in portal says mind the keep folder"* && $(comments 628) == *"Released as worca"* && $(comments 628) != *"nothing is published"* && $(released) == $((n0 + 1)) ]]' "$(comments 628)"
+check "238 once the recipe lists the package and the platform knows it, the release goes on, and the portal warning lines are relayed on the ticket" '[[ $(state 628) == closed && $(comments 628) == *"Warning: stand-in portal says mind the keep folder"* && $(comments 628) == *"Released as worca"* && $(comments 628) != *"nothing is published"* && $(comments 628) != *"platform login"* && $(released) == $((n0 + 1)) ]]' "$(comments 628)"
+check "269 the login is sent as Basic and never said: the stand-in answers 401 to anything else, and neither the login nor its base64 is on the ticket or in the log" '[[ $(comments 628) != *"platform-login-s3cret"* && $(comments 628) != *"$b64login"* && $(comments 626) != *"401"* ]] && ! contains "$T/dispatch.log" "platform-login-s3cret" && ! contains "$T/dispatch.log" "$b64login"' "$(comments 626)"
+# #269: the refusal line is the first thing said: a gate that warns first and refuses after is read from its refusal
+r0=$(rcount); n0=$(released)
+: > "$T/forge/nopkg-hibr-mcpc"
+issue 630 '[[change]]' agent:ready owner
+rounds 1
+rm -f "$T/forge/nopkg-hibr-mcpc"
+c630=$(comments 630)
+c630head=${c630%%"refused, nothing is published"*}
+check "269 a refusal after warning lines puts the refusal line first on the ticket, and the warnings after it" '[[ $(state 630) == closed && $(rcount) == "$r0" && $(released) == "$n0" && $c630head != *"stand-in portal says"* && $c630 == *"refused, nothing is published"*"hibr-mcpc"*"stand-in portal says mind the keep folder"* ]]' "$c630"
 # an OLDER recipe naming a package the platform does not know is refused too, naming that recipe (the newest recipe is fine)
 git -C "$T/seed" fetch -q origin main
 git -C "$T/seed" reset -q --hard FETCH_HEAD

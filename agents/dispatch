@@ -834,6 +834,9 @@ release() {
 	if ! lg --work-tree="$LD.chk" checkout -q "$commit" -- . 2> "$LD.err"; then rel_fail "$repo" "$num" "the landed commit could not be unpacked to run its release gate: $(< "$LD.err")"; rm -rf "$LD.chk"; return 0; fi
 	if [[ ! -f $LD.chk/agents/release-check ]]; then rel_fail "$repo" "$num" "the landed commit has no agents/release-check (its release gate), so nothing is published"; rm -rf "$LD.chk"; return 0; fi
 	if ! chk=$("$HIBR" "$LD.chk/agents/release-check" "$orgf" "$webc" "$guides" "$rdir" "$pkg" "${JB_CFG[platform_api]-}" 2>&1); then
+		# the refusal line comes first, so no reader of the ticket or the log meets only the warning lines before it (#269)
+		pre=${chk%%"refused, nothing is published"*}
+		if [[ $pre != "$chk" ]]; then chk="${chk:${#pre}}${pre:+ (the gate also said: ${pre%$'\n'})}"; fi
 		rel_fail "$repo" "$num" "the release gate of the landed commit (agents/release-check) refused this release: $chk"
 		rm -rf "$LD.chk"; return 0
 	fi

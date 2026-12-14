@@ -291,9 +291,9 @@ After each landing of such a project (`land()` in `agents/dispatch`, right after
    (a line `warning: TEXT` on its output is said on the ticket, the portal's `--check-shape` ones too). The gate also refuses a release whose `web/serve` (or `web/core.lib`) loads a
    hibr library `lib/NAME` (found by the library name in the load of `$d/NAME.hibr`, not by the text of one line) that the newest recipe does not declare as the runtime package `hibr-NAME`,
    and a release whose newest recipe names a runtime package the platform does not know: the gate asks the platform's package catalogue, `GET /v1/pkg/NAME` on `projects.json "platform_api"`
-   with the read-only platform login (`SITE_PLATFORM_TOKEN_FILE`, in the dispatcher's environment), and refuses on a 404 (#238). There is no list of packages in the gate; the platform is the one
-   list. With no `platform_api` or no login the gate says so and refuses, it never passes silently. The library check reads the newest recipe only (it is the template of the next); the platform check reads every recipe. If it refuses, or the landed commit has no `agents/release-check`, the dispatcher stops here:
-   nothing is published and the ticket says why. So a landing that fixes the gate is judged by the fixed gate;
+   with the read-only platform login (`SITE_PLATFORM_TOKEN_FILE`, in the dispatcher's environment: `user:app-password`, sent as HTTP Basic, the platform's REST API takes no Bearer; never printed), and refuses on a 404 (#238). There is no list of packages in the gate; the platform is the one
+   list. With no `platform_api` or no login the gate skips that check and says so in a `warning:` line (a new required setting is optional in its first release, #257, #269). The library check reads the newest recipe only (it is the template of the next); the platform check reads every recipe. If it refuses, or the landed commit has no `agents/release-check`, the dispatcher stops here:
+   nothing is published and the ticket says why: the refusal line comes first, the warnings the gate said before it after it. So a landing that fixes the gate is judged by the fixed gate;
 1. takes the next version: 0.2.N, one more than the highest recipe in the folder;
 2. fetches the forge's archive of the landed commit (`FORGE/REPO/archive/COMMIT.tar.gz`, no token, as the package source does) and
    measures its sha256;

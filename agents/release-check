@@ -6,7 +6,8 @@
 #     WEB-CONFIG  the portal's config (web_config in projects.json); empty when the site gives none
 #     GUIDES      1 to also run org/guides (projects.json names no "organization"), 0 to skip it
 #     RECIPES, PACKAGE  the folder of the package recipes in the landed commit and their package (projects.json release)
-#     PLATFORM-API  the platform's REST API (projects.json platform_api); the read-only login is the file SITE_PLATFORM_TOKEN_FILE, never printed
+#     PLATFORM-API  the platform's REST API (projects.json platform_api); the read-only login is the file SITE_PLATFORM_TOKEN_FILE (user:app-password, sent as Basic), never printed.
+#                   With either missing, the package check is skipped with a warning
 # Exit 0: the release may go on; a line "warning: TEXT" on stdout is said on the ticket. Exit 1: the release is refused; the output says why.
 app worca-release-check 1.1.0
 strict
@@ -74,12 +75,16 @@ done
 for name in "${!libs[@]}"; do
 	[[ -n ${pkgs["hibr-$name"]-} ]] || fail "web/serve loads hibr's lib/$name, but the newest recipe (${rec##*/}) does not declare the runtime package \"hibr-$name\", so the portal would not start on the site: add it to the recipe's runtime requires"
 done
-if (( ${#seen[@]} )); then
-	[[ -n $api ]] || fail "projects.json names no platform_api, so the packages of the recipes cannot be checked against the platform"
-	[[ -r ${SITE_PLATFORM_TOKEN_FILE-} ]] || fail "the platform login is not set (SITE_PLATFORM_TOKEN_FILE), so the packages of the recipes cannot be checked against the platform"
+if (( ${#seen[@]} == 0 )); then :
+elif [[ -z $api || ! -r ${SITE_PLATFORM_TOKEN_FILE-} ]]; then
+	# the platform check is new: a site that has not set it up yet is not locked out of its first release with it (#257, #269)
+	echo "warning: projects.json names no platform_api, or the platform login (SITE_PLATFORM_TOKEN_FILE) is not set, so the packages of the recipes were not checked against the platform for this release. The release goes on. Set both to have them checked."
+else
+	# the platform's REST API takes HTTP Basic only (#269): the login file holds user:app-password, the gate sends its base64 and never prints it
 	login=$(< "$SITE_PLATFORM_TOKEN_FILE")
+	login=$(bytes b64 "${login%$'\n'}")
 	for name in "${!seen[@]}"; do
-		R=(); R := fetch get "$api/v1/pkg/$name" -t 20 -H "Authorization: Bearer $login"
+		R=(); R := fetch get "$api/v1/pkg/$name" -t 20 -H "Authorization: Basic $login"
 		case ${R["status"]-0} in
 			200) ;;
 			404) fail "the recipe ${seen[$name]} names the runtime package \"$name\", which the platform does not know (GET /v1/pkg/$name answered 404)" ;;
