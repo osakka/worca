@@ -171,7 +171,7 @@ runner() {
 	# runner work|review
 	local key=runner.r1 w=$T/work-r
 	[[ $1 == review ]] && { key=reviewer.v1; w=$T/work-v; }
-	RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/$key RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$w CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1
+	RUNNER_TOOLING_PAUSE=0 RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/$key RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$w CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1
 }
 for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 1))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && break; sleepms 200; done
 (( i < 50 )) || { echo "site-tools did not start: $(< "$T/mcp.log")"; exit 1; }
@@ -4588,6 +4588,74 @@ check "250 the first of two patches that change the same line lands" '[[ $(state
 check "250 the other goes back to the engineer: not landed, marked ready and picked up again, with the error on the ticket" '[[ $(state $l250) == open && $(comments $l250) == *"no longer applies to main"* && $(comments $l250) != *"Landed on main"* ]] && [[ $(comments $l250) == *"Picked up by the dispatcher"* ]] && [[ $(git -C "$rb" show main:code250.txt) != *$ll250* ]]' "$(comments $l250)"
 done_with $l250
 fi # sect 250
+if sect 252; then
+# ---- 252. tooling failures (docs/design.md, "Tooling failures"): a snapshot the platform cannot give is not the ticket's failure ----
+declare -g lf252 nb252 at252 tp252 tl252
+copy "$T/projects.json" "$T/projects.keep252"; copy "$T/table.json" "$T/table.keep252"
+v=$(< "$T/projects.json") f='"per_project":1,' r='"per_project":1,"pm":{"sandbox":{"backlog":2529,"qa_lands":true}},"tooling_limit":2,"tooling_backoff":600,"tooling_cooldown":600,'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"tess":{"role":"project-manager","effort":"low","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","ticket_ready"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+(umask 077; printf 'member-token-tess\n' > "$T/members/tess.forge.token")
+rm -f "$T/jobs/tooling" "$T/forge/ticket-posted.json"
+# the forge answers 404 for the bundle: the runner tries 4 times, then hands the job back as a tooling failure
+: > "$T/forge/bundle-broken"
+issue 2520 '[[change]]' agent:ready owner
+dispatch
+runner work
+lf252=$(echo "$T"/jobs/queued/*.sandbox.2520.json)
+nb252="" at252=""
+if [[ -e $lf252 ]]; then json parse LJ < "$lf252"; nb252=${LJ["not_before"]-0}; at252=${LJ["attempts"]-}; fi
+check "252 the runner tried the snapshot 4 times before it gave up" 'contains "$T/runner.log" "try 4 of 4 failed: the forge answered 404 for the bundle of o/r"'
+check "252 a bundle the forge does not give: the job is queued again after the backoff, and it is not a try" '[[ -n $nb252 && $nb252 -gt $(( ${EPOCHREALTIME%.*} + 500 )) && $at252 == 0 ]]' "$nb252 $at252"
+check "252 the ticket keeps its label and is not blocked, and says the platform failed, naming the repository" '! has_label 2520 agent:blocked && ! has_label 2520 agent:failed && has_label 2520 agent:working && [[ $(comments 2520) == *"could not give this job its repository (the forge answered 404 for the bundle of o/r)"* && $(comments 2520) != *"Marking this blocked"* ]]' "$(comments 2520)"
+check "252 one failure is counted, and no ticket is opened for it" '[[ $(< "$T/jobs/tooling") == "1 0 0" && ! -e $T/forge/ticket-posted.json ]]' "$(< "$T/jobs/tooling")"
+# the second in a row reaches tooling_limit (2): the one ticket for the owner is opened, with the label agent:owner (id 8 on the stand-in forge)
+v=$(< "$lf252"); printf '%s\n' "${v/$nb252/1}" > "$lf252"
+runner work
+json parse LJ < "$T/forge/ticket-posted.json"
+tp252=${LJ["title"]-}\|${LJ["labels"][0]-}
+tl252=$(< "$T/jobs/tooling")
+check "252 tooling_limit failures in a row open one ticket for the owner in the job's repository" '[[ $tp252 == "The platform cannot give jobs their repository: 2 failures in a row|8" && $tl252 == "2 "*" 1" ]]' "$tp252 | $tl252"
+# the pickup is stopped: the job is due again, and no runner takes it
+json parse LJ < "$lf252"; nb252=${LJ["not_before"]-0}
+v=$(< "$lf252"); printf '%s\n' "${v/$nb252/1}" > "$lf252"
+rm -f "$T/forge/ticket-posted.json"
+runner work
+check "252 while the pickup is stopped the due job is not taken, and nothing more is counted" '[[ -e $lf252 && $(< "$T/jobs/tooling") == "$tl252" ]]' "$(< "$T/jobs/tooling")"
+# a blocked ticket is not released while the pickup is stopped
+issue 2521 'x' agent:blocked owner
+ticket 2529 'the backlog' owner
+mkey "tess~1700000000.sandbox.2529"
+call19 ticket_ready '{"number":2521,"engineer":"ada","note":"again"}'
+check "252 ticket_ready refuses to release a blocked ticket while the pickup is stopped" '[[ $MCPC_ISERR == true && $t == *"the pickup of work is stopped until"* ]] && has_label 2521 agent:blocked && ! has_label 2521 agent:ready' "$t"
+# the cooldown is over: one probe job is taken, fails again, and the cooldown starts again; no second ticket
+printf '2 1 1\n' > "$T/jobs/tooling"
+runner work
+check "252 after the cooldown one probe job is taken: it fails, the count goes on and no second ticket is opened" '[[ $(< "$T/jobs/tooling") == "3 "*" 1" && ! -e $T/forge/ticket-posted.json ]]' "$(< "$T/jobs/tooling")"
+json parse LJ < "$lf252"; nb252=${LJ["not_before"]-0}
+v=$(< "$lf252"); printf '%s\n' "${v/$nb252/1}" > "$lf252"
+runner work
+check "252 the failed probe stops the pickup again" '[[ -e $lf252 && $(< "$T/jobs/tooling") == "3 "*" 1" ]]' "$(< "$T/jobs/tooling")"
+# the forge gives the bundle again: the probe succeeds, the count is cleared, and the job goes on to review
+rm -f "$T/forge/bundle-broken"
+printf '3 1 1\n' > "$T/jobs/tooling"
+runner work
+check "252 a good snapshot clears the count, and the job runs" '[[ ! -e $T/jobs/tooling ]] && has_label 2520 agent:review' "$(labels 2520)"
+done_with 2520; done_with 2521
+# blocks that were only tooling do not use up the release: a release followed by a snapshot block is not counted, a release followed by another block is
+issue 2522 'x' agent:blocked owner
+issue 2523 'x' agent:blocked owner
+printf '[{"id":9371,"body":"Ready for ada (the project manager, tess). Released from agent:blocked: the note says why and what is different now.\\n\\nTried again.","user":{"login":"tess"}},{"id":9372,"body":"The worker finished without a change (failed: no repository snapshot: the forge answered 404 for the bundle of o/r). Marking this blocked; reply here to continue.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-2522.json"
+printf '[{"id":9373,"body":"Ready for ada (the project manager, tess). Released from agent:blocked: the note says why and what is different now.\\n\\nTried again.","user":{"login":"tess"}},{"id":9374,"body":"The worker finished without a change (failed: stopped at the time limit of 1 minutes). Marking this blocked; reply here to continue.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-2523.json"
+call19 ticket_ready '{"number":2523,"engineer":"ada","note":"again"}'
+check "252 a release followed by a block that was not tooling still counts: the second release is refused" '[[ $MCPC_ISERR == true && $t == *"split it or ask the owner"* ]] && has_label 2523 agent:blocked' "$t"
+call19 ticket_ready '{"number":2522,"engineer":"ada","note":"the forge works now"}'
+check "252 a release followed by a failed snapshot block does not count: the ticket is released again" '[[ $MCPC_ISERR == false ]] && has_label 2522 agent:ready && ! has_label 2522 agent:blocked' "$t"
+for v in 2522 2523 2529; do done_with $v; done
+rm -f "$T/jobs/tooling" "$T/forge/ticket-posted.json" "$T/tokens/member.tess~1700000000.sandbox.2529"
+copy "$T/projects.keep252" "$T/projects.json"; copy "$T/table.keep252" "$T/table.json"
+fi # sect 252
 
 # ---- whole run, second part: the metrics the whole run pushed, and the filter itself (#100) ----
 if [[ -z $filter ]]; then

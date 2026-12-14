@@ -367,6 +367,25 @@ outcome `unfinished` and the text: why it stopped, and what the tests last said 
 - **A warning.** In the last 5 minutes of a work job, the answer of its test box run (the run tool) ends with "TIME IS NEARLY UP": leave the files in a good state and
   post a note on the ticket saying what is left. The job prompt also states its limits. A job without the test box has no such channel and is only told in the prompt.
 
+## Tooling failures
+A job that cannot get its repository (`job_snapshot`, or the clone of what it returned) failed because of the platform, not because of its ticket. It never marks the
+ticket `agent:blocked` (before #252 it did, and a project manager's release failed the same way: six hibr tickets were stuck so).
+- **The runner tries again** (`repo_get` in `agents/runner`): `RUNNER_TOOLING_TRIES` times (default 4), `RUNNER_TOOLING_PAUSE` seconds apart (default 5, tripled each
+  time), when the answer says the platform failed: no session (a 429 or a refused connection at `initialize`), a call that did not complete (a 404 or 500 on the
+  call), an answer of the forge (`the forge answered N for the bundle of OWNER/NAME`, the repository named), or a bundle that does not clone. Any other refusal (the job
+  is not the runner's) still fails the job.
+- **Then it hands the job back** with `job_release` reason `tooling` and `why`. Site-tools queues it again after `tooling_backoff` seconds (`not_before`, as for an
+  engine limit; default 60), counts no try, leaves the ticket's labels as they are and says on the ticket that the platform failed (`st_tooling_failed`).
+- **The circuit breaker.** `$SITE_JOBS/tooling` holds the failures in a row. At `tooling_limit` (default 3) `job_next` gives no work or review job for
+  `tooling_cooldown` seconds (default 600); plan, decide and chat jobs need no repository and go on. The failure that reaches the limit opens one `agent:owner` ticket
+  in the job's repository. After the cooldown the next job taken is the probe (it restarts the cooldown, so no second one is taken until it is known); a good
+  `job_snapshot` removes the file, so the count and the one-ticket rule start again. A probe that fails keeps the count going, with no second ticket.
+- **`ticket_ready`.** It refuses to release a blocked ticket while the pickup is stopped (the release would fail the same way). A release whose next block was only
+  "failed: no repository snapshot" or "failed: could not clone the snapshot" (blocks made before this section) is not counted by the "released once" rule.
+- **Not done here.** The repository still travels through MCP as one base64 reply (its size is the likely cause of the early failures of #252): fetching the bundle from
+  the forge in the runner is its own ticket. A repository whose branch is not `main` answers 404 for the bundle and now trips the breaker; the default-branch fix is
+  its own ticket as well.
+
 ## Talking with a member in chat
 The owner writes to any member (Mira, Leif, ...) in any room the members are in, by naming the member, or in a direct room with that member
 by writing anything. The member answers there, from its own chat account: in a direct room as an ordinary message (in the thread only when the owner

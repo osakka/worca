@@ -183,6 +183,8 @@ handle() {
 		"GET /issues/"*) n=${p#/issues/}; if [[ -e $ST/issue-broken-$n ]]; then reply 500 '{"message":"issue broken on purpose"}'
 			elif [[ -f $ST/issue-$n.json ]]; then reply 200 "$(< "$ST/issue-$n.json")"; else reply 404 '{"message":"no such issue"}'; fi ;;
 		"GET /archive/main.bundle")
+			# the file bundle-broken makes the forge answer 404 for the bundle, as it did for a repository whose branch is not main (case 252)
+			[[ ! -e $ST/bundle-broken ]] || { reply 404 '{"message":"bundle broken on purpose"}'; return 0; }
 			# like the real forge: the bundle's one branch is named "bundle"
 			git -C "$ST/o/r.git" branch -f bundle main 2> /dev/null
 			git -C "$ST/o/r.git" bundle create "$ST/out.bundle" bundle 2> /dev/null
