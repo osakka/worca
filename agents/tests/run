@@ -2824,6 +2824,11 @@ cs197=("$T"/jobs/chat-say/*.json)
 check "197 room_say in the room of the member's own product leaves one file naming the member, the product and the words" '[[ $MCPC_ISERR == false && ${#cs197[@]} == 1 && ${I["from"]} == mira && ${I["project"]} == sandbox && ${I["text"]} == "Team, lets kick off the sandbox work." ]]' "$t ${cs197[*]}"
 dispatch
 check "197 the dispatcher posts it in the product room as mira, once, and the file is gone" '[[ $(posts_by "@mira:chat.test" "Team, lets kick off the sandbox work.") == 1 && $(room_posts "@mira:chat.test" "$R7") -ge 1 ]] && ! nonempty "$T/jobs/chat-say"' "$(< "$T/dispatch.log")"
+call19 room_say '{"room":"#agents","text":"odin: please look at this"}'
+dispatch
+chat_says "$R7" @mira:chat.test '$x197' "odin: please look at this"
+dispatch
+check "197 a mention in what a member says starts no chat job and files no message" '[[ $(cjobs) == 0 && $(cin) == 0 ]]' "$(< "$T/dispatch.log")"
 call19 room_say '{"room":"#elsewhere","text":"hello"}'
 check "197 room_say for a room that is no product room of the member is refused and leaves nothing" '[[ $MCPC_ISERR == true && $t == *"not the room of a product you work on"* ]] && ! nonempty "$T/jobs/chat-say"' "$t"
 call19 room_say '{"room":"#agents","text":"   "}'
@@ -3043,7 +3048,7 @@ json parse I < "$(cfile)"
 check "77 1 a direct chat is read as the member: its state and messages, the member's own earlier answer among them" '[[ ${I["member"]} == leif && ${I["room_info"]} == *"name: Leif and the owner"* && ${I["room_info"]} == *"kind: private"* && ${I["history"]} == *"  leif: an earlier answer of leif"* && ${I["history"]} != *"not readable just now"* && -z ${I["since"]} ]] && contains "$T/mx/requests" "/rooms/%21r20%3Achat.test/state?user_id=%40leif%3Achat.test" && contains "$T/mx/requests" "/rooms/%21r20%3Achat.test/messages?dir=b&limit=100&user_id=%40leif%3Achat.test"' "${I["history"]}"
 a0=$(post_of "@leif:chat.test" "Message: what is open?")
 runner work
-# the first dispatch queued the job and posted nothing (a0 is empty); the runner then answers; this second dispatch posts that answer. Check 77 2 3 holds both: that check fails when a0 is not empty.
+# the first dispatch queued the job and posted nothing (a0 is empty); the runner then answers; this second dispatch posts that answer. Check 77 2 3 tests both: it needs a0 empty and the answer present.
 dispatch
 a=$(post_of "@leif:chat.test" "Message: what is open?")
 check "77 2 3 in a direct chat the answer is an ordinary message (no thread) with no name in front, posted by the second dispatch only" '[[ -z $a0 && -n $a && $a != *"m.relates_to"* && $a != *"Leif:"* && $a != *"\"body\":\"leif"* ]]' "$a0 | $a"

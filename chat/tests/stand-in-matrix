@@ -165,8 +165,8 @@ handle() {
 			local room want="" from=-1 q kv k=0 r s e b t u ts got=0 page=100 out="" ev="" last
 			a=${p#/rooms/%21}; a=${a%%%3A*}; room="!$a:chat.test"
 			[[ -s $ST/page ]] && read -r page < "$ST/page"
-				if [[ -s $ST/fail-$a ]]; then local fs; read -r fs < "$ST/fail-$a"; reply "$fs" '{"errcode":"M_UNKNOWN"}'; return; fi
-				if [[ -e $ST/strict-members && ( ! -s $ST/state-$a || $(< "$ST/state-$a") != *"\"state_key\":\"@$user:chat.test\""* ) ]]; then reply "403 Forbidden" '{"errcode":"M_FORBIDDEN","error":"not in the room"}'; return; fi
+			if [[ -s $ST/fail-$a ]]; then local fs; read -r fs < "$ST/fail-$a"; reply "$fs" '{"errcode":"M_UNKNOWN"}'; return; fi
+			if [[ -e $ST/strict-members && ( ! -s $ST/state-$a || $(< "$ST/state-$a") != *"\"state_key\":\"@$user:chat.test\""* ) ]]; then reply "403 Forbidden" '{"errcode":"M_FORBIDDEN","error":"not in the room"}'; return; fi
 			if [[ $p == *"dir=b"* ]]; then
 				# backwards: the last `limit` events of the room, newest first (the end of the room's history)
 				# from=LINE (the end of an earlier page) goes on before that line; end is the line of the oldest event given
