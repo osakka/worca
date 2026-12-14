@@ -4723,6 +4723,19 @@ q253() { printf '%s' "$1" > "$T/q253"; "$HIBR" -c ". \"$here/engines/openrouter.
 check "253 quota: a key with no limit is unlimited, with its spend" '[[ $(q253 "{\"data\":{\"limit\":null,\"usage\":1.25,\"limit_remaining\":null}}") == "unlimited|1250000|" ]]' "$(q253 "{\"data\":{\"limit\":null,\"usage\":1.25,\"limit_remaining\":null}}")"
 check "253 quota: a key with a limit gives the limit, the spend and what remains" '[[ $(q253 "{\"data\":{\"limit\":10,\"usage\":2.5,\"limit_remaining\":7.5}}") == "10000000|2500000|7500000" ]]' "$(q253 "{\"data\":{\"limit\":10,\"usage\":2.5,\"limit_remaining\":7.5}}")"
 check "253 quota: an answer that is not a key is refused" '[[ $(q253 "{\"error\":\"no\"}") == notakey ]]' "$(q253 "{\"error\":\"no\"}")"
+# engine_quota itself: the key goes in the Authorization header (the stand-in answers only to k-253), a status other than 200 is no answer, and no key is no request
+printf '{"data":{"limit":10,"usage":2.5,"limit_remaining":7.5}}' > "$T/forge/or-key.json"
+eq253() { "$HIBR" -c "declare -gA ENG_Q; . \"$here/engines/openrouter.lib\"; engine_quota || { echo \"none rc=\$?\"; exit 0; }; echo \"\${ENG_Q[quota]}|\${ENG_Q[spent_micro_usd]}|\${ENG_Q[remaining_micro_usd]-}\"" 2>&1; }
+r253=$(OPENROUTER_BASE_URL=$forge/or OPENROUTER_API_KEY=k-253 eq253)
+check "253 quota fetch: the key goes in the Authorization header and the answer is read" '[[ $r253 == "10000000|2500000|7500000" ]]' "$r253"
+r253=$(OPENROUTER_BASE_URL=$forge/or OPENROUTER_API_KEY=k-other eq253)
+check "253 quota fetch: a refusal by OpenRouter (status 401) is no answer" '[[ $r253 == "none rc=1" ]]' "$r253"
+: > "$T/forge/or-key-down"
+r253=$(OPENROUTER_BASE_URL=$forge/or OPENROUTER_API_KEY=k-253 eq253)
+check "253 quota fetch: a status other than 200 is no answer, whatever the body" '[[ $r253 == "none rc=1" ]]' "$r253"
+rm -f "$T/forge/or-key-down"
+r253=$(OPENROUTER_BASE_URL=$forge/or OPENROUTER_API_KEY="" eq253)
+check "253 quota fetch: without a key nothing is asked" '[[ $r253 == "none rc=1" ]]' "$r253"
 # the time limit is the runner's, as for every engine: stopped, the files kept as unfinished work
 if [[ $quick == 0 ]]; then
 	issue 2531 '[[sleepwrite]]' agent:ready owner

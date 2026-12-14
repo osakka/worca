@@ -47,6 +47,8 @@ POOL_NAME='^[a-z0-9][a-z0-9-]*$'
 # a portrait is safe to put in an img src: no spaces, quotes, < > & or backslash
 # a role's title or alias: what the owner types in chat (org/table puts it in the table; a quote or a backslash would break the JSON there)
 CALL="^[[:alnum:]][[:alnum:] '-]{0,59}\$"
+# a model name: one word, or vendor/name (OpenRouter's form); a part starts with a letter or digit, so no part is . or ..
+MODEL_NAME='^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?$'
 PORTRAIT_URL='^https://[A-Za-z0-9._~%/?#:@+=,;-]+$'
 PORTRAIT_PATH='^/static/portraits/[A-Za-z0-9._-]+$'
 here=${0%/*}/..
@@ -152,7 +154,7 @@ for ((i = 0; i < n; i++)); do
 	if [[ $(json type D ".engines[$i].models" 2> /dev/null) == array ]] && (( $(json len D ".engines[$i].models") > 0 )); then
 		for ((j = 0; j < $(json len D ".engines[$i].models"); j++)); do
 			m=$(json get D ".engines[$i].models[$j].name" 2> /dev/null)
-			if ! str ".engines[$i].models[$j].name" || [[ ! $m =~ ^[A-Za-z0-9._/-]+$ ]]; then bad "engine $e: a model needs a name (letters, digits, . _ - /)"; continue; fi
+			if ! str ".engines[$i].models[$j].name" || [[ ! $m =~ $MODEL_NAME ]]; then bad "engine $e: a model needs a name (letters, digits, . _ -, or vendor/name)"; continue; fi
 			[[ ${EMOD[$e]} != *" $m "* ]] || bad "engine $e: model $m is listed twice"
 			EMOD[$e]+="$m "
 			EEFF["$e/$m"]=" "
@@ -365,7 +367,7 @@ for ((i = 0; i < n; i++)); do
 		t=$(json type D ".members[$i].model" 2> /dev/null)
 		if [[ -n $t ]]; then
 			m=$(json get D ".members[$i].model" 2> /dev/null)
-			[[ $t == string && $m =~ ^[A-Za-z0-9._/-]+$ ]] || bad "member $h: model must be a model name (letters, digits, . _ - /)"
+			[[ $t == string && $m =~ $MODEL_NAME ]] || bad "member $h: model must be a model name (letters, digits, . _ -, or vendor/name)"
 		fi
 		t=$(json type D ".members[$i].effort" 2> /dev/null)
 		if [[ -n $t ]]; then

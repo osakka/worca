@@ -296,7 +296,7 @@ Recorded by $ST_WHO ($(jb_role "$ST_WHO")) from the owner's own chat message; th
 # The tool takes no text: the words are the job's own message and the talk is the job's own room text, so nothing a member writes is passed as the owner's.
 # It leaves one file in $SITE_JOBS/chat-pass; the dispatcher (pass_step) makes the chat-in file in the owner's direct room with that member.
 mcp_tool tell_member st_tell_member --description "Chat job only: pass the owner's message to another member, when the owner's own message asks you to tell, ask or pass something to that member. The member gets the owner's words (not yours), the last messages of this room, and your name, and answers the owner in its own direct chat with the owner. Give the member's handle. Once only: a message that was passed on to you is never passed on. Say in one line what you passed and to whom." --role member
-mcp_arg tell_member to string --required --description "The handle of the member, for example odin"
+mcp_arg tell_member to string --required --description "The handle of the member, as the organisation file gives it"
 mcp_arg tell_member lines integer --default 6 --min 0 --max 30 --description "How many of the last messages of this room go with it, as what the owner's words refer to"
 fn st_tell_member() {
 	local to=${MCP_ARGS["to"],,} n=${MCP_ARGS["lines"]-6} f msg room ev hist ctx="" l i id

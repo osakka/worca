@@ -204,6 +204,11 @@ handle() {
 			fi ;;
 		# the platform's package catalogue (GET /v1/pkg/NAME, as the release gate asks it): 200, or 404 when the file $ST/nopkg-NAME exists
 		"GET /v1/pkg/"*) n=${p##*/}; if [[ -e $ST/nopkg-$n ]]; then reply 404 '{"error":"no such package"}'; else reply 200 "{\"name\":\"$n\",\"versions\":[\"1.0.0\"]}"; fi ;;
+		# OpenRouter's key endpoint (case 253, engine_quota): the file $ST/or-key.json for the key k-253 only, 401 for any other header, 500 when $ST/or-key-down exists
+		"GET /or/key")
+			if [[ $auth != "Authorization: Bearer k-253" ]]; then reply 401 '{"error":{"message":"no key"}}'
+			elif [[ -e $ST/or-key-down ]]; then reply 500 '{"error":{"message":"down"}}'
+			else reply 200 "$(< "$ST/or-key.json")"; fi ;;
 		"GET /api/v1/repos/"*)
 			# the reads of web/core.lib (the wiki and the search; case 128) for the repositories of an organisation file, as web/tests/stand-in-forge answers them:
 			# state in $ST/wiki/ORG_REPO.repo.json (the repository), .tree.json, .files/PATH (a document), .files/PATH.commits.json, .all.json (issues) and .comments.json

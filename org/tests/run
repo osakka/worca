@@ -162,6 +162,13 @@ from='"engine": "claude"' to='"engine": "other"'
 refuses "without engines the engine is still Claude" "${noeng/"$from"/"$to"}" "engine must be claude"
 from='"model": "claude-haiku-5-5"' to='"model": "a b"'
 refuses "without engines a model is still a plain word" "${noeng/"$from"/"$to"}" "model must be a model name"
+from='"model": "claude-haiku-5-5"' to='"model": "deepseek/deepseek-chat"'
+run "${noeng/"$from"/"$to"}"
+if [[ $rc == 0 ]]; then ok "a model name of the form vendor/name passes"; else bad "a model name of the form vendor/name passes" "rc=$rc $out"; fi
+for mn in "a/../b" ".." "a/b/c" "/a" "a/"; do
+	refuses "the model name $mn is refused" "${noeng/"$from"/"\"model\": \"$mn\""}" "model must be a model name"
+done
+refuses "an engine model named with a .. part" "$(with '"name": "claude-haiku-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"]' '"name": "a/../b", "efforts": ["low"]')" "engine claude: a model needs a name"
 refuses "engines that is not a list" "$(with '"engines": [' '"engines": {}, "spare": [')" "engines must be a list"
 refuses "an engine without models" "$(with '"models": [
         { "name": "claude-fable-5-2", "efforts": ["low", "medium", "high", "xhigh", "max"] },' '"models": [] ,"spare": [')" "engine claude: models must be a non-empty list"
@@ -491,9 +498,19 @@ SITE_NAMES=()
 
 # #223: the Documentation Map in CLAUDE.md and the documents in the tree hold each other both ways (WOW Part IV, Part V). A document is every
 # .md file and every file named README. A row is the first backticked word of a line of the map: a file, a directory (ends in /) or a pattern (has *).
-declare -g DF="" cm map_res
+# hibr reads a backtick inside ${...} as a command substitution, even in single quotes: the patterns below spell it through $bt
+declare -g DF="" cm map_res bt='`'
 declare -ga MAPROWS
 walk_docs() { local e; for e in "$1"/*; do if [[ -d $e ]]; then walk_docs "$e"; elif [[ $e == *.md || ${e##*/} == README ]]; then DF+="${e#"$here"/}"$'\n'; fi; done; }
+# row_has ROW FILE: the row is the file, a directory (ends in /) that holds it, or a pattern with one * that matches it. Under strict an
+# unquoted pattern in [[ ]] is compared as text, so the pattern is cut at its * and each side is matched quoted.
+row_has() {
+	local pre suf
+	if [[ $1 == */ ]]; then [[ $2 == "$1"* ]]; return; fi
+	if [[ $1 != *"*"* ]]; then [[ $2 == "$1" ]]; return; fi
+	pre=${1%%"*"*}; suf=${1#*"*"}
+	[[ $2 == "$pre"*"$suf" && ${#2} -ge $(( ${#pre} + ${#suf} )) ]]
+}
 # docmap TEXT FILES: map_res is empty when every file has a row and every row names something that exists; FILES is one path per line
 docmap() {
 	local line p f hit in=0
@@ -503,8 +520,8 @@ docmap() {
 			if [[ $line == "## Documentation Map" ]]; then in=1; else in=0; fi
 			continue
 		fi
-		[[ $in == 1 && $line == '| `'* ]] || continue
-		p=${line#'| `'}; MAPROWS+=("${p%%'`'*}")
+		[[ $in == 1 && $line == "| $bt"* ]] || continue
+		p=${line#"| $bt"}; MAPROWS+=("${p%%"$bt"*}")
 	done <<< "$1"
 	(( ${#MAPROWS[@]} > 0 )) || { map_res="no rows found in the Documentation Map"; return; }
 	for p in "${MAPROWS[@]}"; do
@@ -512,7 +529,7 @@ docmap() {
 		if [[ $p == */ ]]; then
 			[[ -d $here/$p ]] && hit=1
 		elif [[ $p == *"*"* ]]; then
-			while IFS= read -r f; do [[ -n $f && $f == $p ]] && hit=1; done <<< "$2"
+			while IFS= read -r f; do [[ -n $f ]] && row_has "$p" "$f" && hit=1; done <<< "$2"
 		else
 			[[ -e $here/$p ]] && hit=1
 		fi
@@ -522,7 +539,7 @@ docmap() {
 		[[ -n $f ]] || continue
 		hit=0
 		for p in "${MAPROWS[@]}"; do
-			if [[ $p == */ ]]; then [[ $f == "$p"* ]] && hit=1; else [[ $f == $p ]] && hit=1; fi
+			row_has "$p" "$f" && hit=1
 		done
 		(( hit == 1 )) || map_res+=" document-without-row:$f"
 	done <<< "$2"
@@ -535,13 +552,13 @@ if [[ -z $map_res ]]; then ok "every document has a row in the Documentation Map
 docmap "$cm" "${DF}docs/unlisted.md"$'\n'
 if [[ $map_res == *"document-without-row:docs/unlisted.md"* ]]; then ok "a document with no row in the map is refused"; else bad "a document with no row is refused" "$map_res"; fi
 mrow=$'| `docs/gone.md` | nothing | never |\n'
-docmap "${cm/'| `README.md`'/"$mrow| \`README.md\`"}" "$DF"
+docmap "${cm/"| ${bt}README.md$bt"/"$mrow| ${bt}README.md$bt"}" "$DF"
 if [[ $map_res == *"row-names-missing-file:docs/gone.md"* ]]; then ok "a row that names a missing file is refused"; else bad "a row for a missing file is refused" "$map_res"; fi
 mrow=$'| `nowhere/` | nothing | never |\n'
-docmap "${cm/'| `README.md`'/"$mrow| \`README.md\`"}" "$DF"
+docmap "${cm/"| ${bt}README.md$bt"/"$mrow| ${bt}README.md$bt"}" "$DF"
 if [[ $map_res == *"row-names-missing-file:nowhere/"* ]]; then ok "a row that names a missing directory is refused"; else bad "a row for a missing directory is refused" "$map_res"; fi
 mrow=$'| `nowhere/*.md` | nothing | never |\n'
-docmap "${cm/'| `README.md`'/"$mrow| \`README.md\`"}" "$DF"
+docmap "${cm/"| ${bt}README.md$bt"/"$mrow| ${bt}README.md$bt"}" "$DF"
 if [[ $map_res == *"row-names-missing-file:nowhere/*.md"* ]]; then ok "a pattern row that matches no document is refused"; else bad "a pattern row with no match is refused" "$map_res"; fi
 
 echo "$passes passed, $fails failed (files in $T)"

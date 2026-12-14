@@ -9,15 +9,7 @@
 #    with a limit, remaining_micro_usd, all in millionths of a US dollar. It returns 1 when OpenRouter does not answer or the answer is not a key's. A quota in dollars is not the
 #    organisation file's quota in tokens: what the owner does with the two is #244's.
 #
-# What cannot be held (docs/design.md, "Engines"), so that nobody assumes it can:
-#  - Only the role's tools: the built-in tools are denied by name except the ones the role allows (Read, Glob, Grep, Edit, Write); the shell and the web tools are always denied, so no
-#    git command can be run (a role's Bash(...) tool is not given). A server none of whose tools the role allows is left out of the MCP config.
-#  - The turn limit: `opencode run` has no turn option, so ENG_TURNS is not used and `stop` is always end. The time limit is the runner's and holds.
-#  - OpenCode's own configuration (its files under the container's home) is merged with the one given here: it must hold no MCP server and no allowed shell of its own.
-#  - The usage-limit notice: OpenRouter's out-of-credit and rate-limit errors give no reset time, so limit_reset and limit_window are never given.
-# Not measured on a real OpenCode or OpenRouter run (none is possible in the tests; tests/stand-in-opencode gives the events as this file reads them): the option names (--format,
-# --model, --session, --variant), the config keys (mcp, tools, permission, instructions, OPENCODE_CONFIG_CONTENT), the event names and fields, that a prompt on standard input is read,
-# and the fields and units of the key endpoint.
+# What this engine cannot be held to, and what is not measured on a real run: docs/design.md, "What OpenRouter cannot be held to" (the tests' stand-in is tests/stand-in-opencode).
 declare -gA ENG_EV ENG_MC ENG_KEY
 declare -g JSON_S=""
 
