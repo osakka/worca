@@ -596,7 +596,7 @@ ${JOB["body"]-}$tb"
 	(( ${#sum} > 500 )) && sum="${sum:0:500} [cut]"
 	make_patch "$sum"; mr=$?
 	(( mr == 2 )) && { J=(); hand_back failed "could not rebuild the repository: $(< "$work/$id.clone.err")"; return; }
-	(( mr == 1 )) && { hand_back no-change "nothing to change, or it needs the owner's input"; return; }
+	(( mr == 1 )) && { hand_back no-change "nothing to change, or it needs a decision"; return; }
 	hand_back committed "" "$PATCH"
 }
 # the files kept by an earlier stop are handed in first (job_done with kept 1: the job's own path, a job still held by this key included), before any job is released or taken.

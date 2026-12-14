@@ -1027,6 +1027,25 @@ st_say() { jb_as "${ST_JOB["member"]-}" || { jb_as_none; JB_RS=0; JB_RB=""; retu
 # the member's result could not be posted as the member: say so as the dispatcher and block (LABEL is the ticket's label now)
 st_unsaid() { jb_comment "$repo" "$num" "$JB_TOOLING_MARK
 ${ST_JOB["member"]-}'s $kind result could not be posted on the ticket as ${ST_JOB["member"]-} (the forge answered $JB_RS). Marking this blocked for the owner."; jb_setlabel "$repo" "$num" "$1" agent:blocked; }
+# st_ask ABOUT TEXT: the worker's question on the ticket, for whoever decides first (ABOUT: what, site, other); a project with no delegation is answered by the owner
+# on the ticket. Labels the ticket agent:question; returns 1 (and blocks it, st_unsaid) when the note could not be posted
+st_ask() {
+	local who c
+	if jb_delegates "$proj"; then
+		if [[ $1 == what ]]; then who="The product manager decides it, and passes it up when they cannot:"
+		elif [[ $1 == site ]]; then who="IT answers it (it is about the site), and passes up only what is the owner's:"
+		else who="The project manager decides it, and passes it up when they cannot:"; fi
+		c="<!-- agent-question -->
+<!-- about:$1 -->
+The worker has a question and cannot go on without an answer. $who"
+	else c="<!-- agent-question -->
+The worker has a question and cannot go on without an answer. Reply here and it continues with your answer:"; fi
+	st_say "$repo" "$num" "$c
+
+**$2**"
+	if [[ $JB_RS == 201 ]]; then jb_setlabel "$repo" "$num" agent:working agent:question
+	else st_unsaid agent:working; return 1; fi
+}
 fn st_job_done() {
 	local c redo id=${MCP_ARGS["id"]} f repo num kind out=${MCP_ARGS["outcome"]} text=${MCP_ARGS["text"]-} patch=${MCP_ARGS["patch"]-} proj rounds maxr took total kept=0 lb k nl who
 	f=$(st_taken "$id")
@@ -1096,21 +1115,15 @@ The change could not be posted on the ticket (the forge answered $JB_RS). Markin
 The change posted above does not read back exactly as the worker made it (damaged on the way). Marking this blocked; nothing will be landed from it."; jb_setlabel "$repo" "$num" agent:working agent:blocked; out=damaged; fi
 			fi ;;
 		work:question)
-			if jb_delegates "$proj"; then
-				if [[ ${MCP_ARGS["about"]-other} == what ]]; then who="The product manager decides it, and passes it up when they cannot:"
-				elif [[ ${MCP_ARGS["about"]-other} == site ]]; then who="IT answers it (it is about the site), and passes up only what is the owner's:"
-				else who="The project manager decides it, and passes it up when they cannot:"; fi
-				c="<!-- agent-question -->
-<!-- about:${MCP_ARGS["about"]-other} -->
-The worker has a question and cannot go on without an answer. $who"
-			else c="<!-- agent-question -->
-The worker has a question and cannot go on without an answer. Reply here and it continues with your answer:"; fi
-			st_say "$repo" "$num" "$c
-
-**$text**"
-			if [[ $JB_RS == 201 ]]; then jb_setlabel "$repo" "$num" agent:working agent:question
-			else st_unsaid agent:working; out=not-posted; fi ;;
-		work:no-change|work:failed)
+			st_ask "${MCP_ARGS["about"]-other}" "$text" || out=not-posted ;;
+		work:no-change)
+			# nothing to change, or a decision is needed: the project manager is asked (a decide job, as for a question); a project without delegation blocks
+			if jb_delegates "$proj"; then st_ask other "The worker finished without a change${text:+: $text}. Release it, rescope it, or pass it up with a reason." || out=not-posted
+			else
+				jb_comment "$repo" "$num" "The worker finished without a change ($out${text:+: $text}). Marking this blocked; reply here to continue."
+				jb_setlabel "$repo" "$num" agent:working agent:blocked
+			fi ;;
+		work:failed)
 			jb_comment "$repo" "$num" "The worker finished without a change ($out${text:+: $text}). Marking this blocked; reply here to continue."
 			jb_setlabel "$repo" "$num" agent:working agent:blocked ;;
 		review:approve)

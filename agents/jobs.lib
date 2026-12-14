@@ -473,6 +473,11 @@ JB_REDONE_LINE="Redone from the new main: the earlier patch no longer applied."
 # the marker a block caused by tooling (a runner lost, the forge refusing or damaging a post) carries in its note: site-tools and dispatch write it, dispatch's
 # last_block_is_tooling reads it back; only such a block may be released by IT (feedback_from)
 JB_TOOLING_MARK="<!-- agent-tooling -->"
+# jb_note_is_tooling NOTE: NOTE is a dispatcher note of a block caused by tooling: it carries JB_TOOLING_MARK, or it is one of the two notes written before the mark
+# existed (a snapshot failure, "no repository snapshot"; a lost job, "took this work job twice"). The one list of them (#293).
+jb_note_is_tooling() {
+	[[ $1 == "$JB_TOOLING_MARK"* || $1 == "The worker finished without a change (failed: no repository snapshot"* || $1 == "A runner took this work job twice and never handed it back"* ]]
+}
 # the note of the dispatcher that releases a ticket blocked only by tooling, once (agents/dispatch, release_tooling_block)
 JB_TOOLING_RELEASED="<!-- agent-tooling-released -->"
 # jb_tooling_wait TRIES: the seconds a job waits after its TRIES-th tooling failure: projects.json tooling_backoff (default 60), doubled for each earlier one,

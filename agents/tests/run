@@ -579,6 +579,7 @@ dispatch
 lq8=$(qfile 8); t8=${EPOCHREALTIME%.*}
 json parse LJ < "$lq8"; nb8=${LJ["not_before"]-0}; w8b=$(( nb8 - t8 ))
 check "8 lost twice: not blocked, the ticket keeps its label, and says the platform failed" '! has_label 8 agent:blocked && has_label 8 agent:working && [[ $(comments 8) == *"never handed it back"*"not the ticket"* && $(comments 8) != *"Marking this blocked"* ]]' "$(labels 8)"
+check "293 the lost-twice note carries the tooling mark and does not send the ticket to the owner" '[[ $(comments 8) == *"<!-- agent-tooling -->"*"never handed it back"* && $(comments 8) != *"for the owner"* ]]' "$(comments 8)"
 check "8 lost after two tooling failures: the wait grows from tooling_tries (240 seconds, not 120 from attempts)" '[[ $w8b -ge 220 && $w8b -le 240 ]]' "$w8b"
 done_with 8
 
@@ -1793,6 +1794,12 @@ json parse I < "$(qfile 360)"
 check "36 the answer starts the engineer again, with lena's decision as feedback; the owner never wrote" '[[ ${I["kind"]} == work && ${I["feedback"]} == *"lena (project-manager) decided:"*"Yes, test.txt."* && $(comments 360) != *"\"login\":\"owner\""* ]]' "${I["feedback"]-}"
 runner work; dispatch; runner review; dispatch
 check "36 it lands with no word from the owner" '[[ $(state 360) == closed ]]' "$(comments 360)"
+
+# a worker with nothing to change asks the project manager (a decide job), not the owner (#293)
+issue 2930 '[[nochange]]' agent:ready owner
+dispatch; runner work; dispatch
+check "293 a no-change asks the project manager: a question, a decide job for lena, no block" '! has_label 2930 agent:blocked && [[ $(djob 2930) == lena && $(comments 2930) == *"agent-question"*"The worker finished without a change"*"pass it up with a reason"* ]]' "$(labels 2930) $(comments 2930)"
+done_with 2930
 
 # a question about what goes to the product manager; she passes it up to lena; lena passes it up to the owner: each once
 issue 361 '[[question-what]]' agent:ready owner
@@ -5222,6 +5229,18 @@ printf '[{"id":9506,"body":"<!-- agent-tooling -->\\nA runner took this work job
 dispatch
 check "282 a tooling block with a later comment of someone else is not released" 'has_label 2723 agent:blocked && ! has_label 2723 agent:ready && [[ $(comments 2723) != *"agent-tooling-released"* ]]' "$(labels 2723)"
 for v in 2721 2722 2723; do done_with $v; done
+# #293: the two notes written before the mark existed are read as tooling too, and a release is never repeated
+issue 2931 'x' agent:blocked owner
+issue 2932 'x' agent:blocked owner
+issue 2933 'x' agent:blocked owner
+printf '[{"id":9511,"body":"The worker finished without a change (failed: no repository snapshot: the session ended during the call (-32603)). Marking this blocked; reply here to continue.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-2931.json"
+printf '[{"id":9512,"body":"A runner took this work job twice and never handed it back within 45 minutes. Marking this blocked for the owner.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-2932.json"
+printf '[{"id":9513,"body":"The worker finished without a change (failed: no repository snapshot: x). Marking this blocked; reply here to continue.","user":{"login":"claude-worker"}},{"id":9514,"body":"<!-- agent-tooling-released -->\\nReleased.","user":{"login":"claude-worker"}},{"id":9515,"body":"The worker finished without a change (failed: no repository snapshot: x). Marking this blocked; reply here to continue.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-2933.json"
+dispatch
+check "293 a block whose last note is an old snapshot failure is released once" '! has_label 2931 agent:blocked && has_label 2931 agent:ready && [[ $(comments 2931) == *"<!-- agent-tooling-released -->"* ]]' "$(labels 2931) $(comments 2931)"
+check "293 a block whose last note is an old took-twice note is released once" '! has_label 2932 agent:blocked && has_label 2932 agent:ready && [[ $(comments 2932) == *"<!-- agent-tooling-released -->"* ]]' "$(labels 2932) $(comments 2932)"
+check "293 a ticket already released and blocked by an old note again is not released twice" 'has_label 2933 agent:blocked && ! has_label 2933 agent:ready' "$(labels 2933)"
+for v in 2931 2932 2933; do done_with $v; done
 fi # sect 272
 
 # ---- whole run, second part: the metrics the whole run pushed, and the filter itself (#100) ----

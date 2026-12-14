@@ -410,7 +410,7 @@ add_tokens() {
 # Comments of others after it (the owner's go, the project manager) do not undo it: #205 (#154 stood still because the owner's word came after the note)
 last_is_stale() { last_worker_note "$1" "$2"; [[ $LAST_NOTE == "The approved change no longer applies"* ]]; }
 # last_block_is_tooling REPO NUM: the dispatcher's last note on the ticket carries JB_TOOLING_MARK, so the block on it was caused by tooling
-last_block_is_tooling() { last_worker_note "$1" "$2"; [[ $LAST_NOTE == "$JB_TOOLING_MARK"* ]]; }
+last_block_is_tooling() { last_worker_note "$1" "$2"; jb_note_is_tooling "$LAST_NOTE"; }
 # last_worker_note REPO NUM: LAST_NOTE is the body of the dispatcher's last comment on the ticket ("" when it has none); LAST_RELEASES counts its notes that
 # start with JB_TOOLING_RELEASED; LAST_SPOKEN is 1 when someone else commented after that note
 declare -g LAST_NOTE="" LAST_RELEASES=0 LAST_SPOKEN=0
@@ -432,7 +432,7 @@ last_worker_note() {
 # someone else (the owner, the project manager) commented after that note: they have spoken, and the block is theirs to lift.
 release_tooling_block() {
 	last_worker_note "$1" "$2"
-	[[ $LAST_NOTE == "$JB_TOOLING_MARK"* ]] && (( LAST_RELEASES == 0 && ! LAST_SPOKEN )) || return 1
+	jb_note_is_tooling "$LAST_NOTE" && (( LAST_RELEASES == 0 && ! LAST_SPOKEN )) || return 1
 	jb_comment "$1" "$2" "$JB_TOOLING_RELEASED
 This ticket was blocked only because the platform failed, not because of its task. Releasing it once: it is ready again."
 	jb_setlabel "$1" "$2" agent:blocked "${JB_CFG["ready_label"]}"
@@ -951,7 +951,8 @@ requeue_stale() {
 		tries=$(( ${T["tooling_tries"]-0} + 1 ))
 		wait=$(jb_tooling_wait "$tries")
 		if (( att >= 2 )); then
-			jb_comment "${T["repo"]}" "${T["number"]}" "A runner took this ${T["kind"]} job $att times and never handed it back within ${T["job_minutes"]-45} minutes. That is not the ticket's failure: the job is queued again in $wait seconds, and the ticket keeps its labels."
+			jb_comment "${T["repo"]}" "${T["number"]}" "$JB_TOOLING_MARK
+A runner took this ${T["kind"]} job $att times and never handed it back within ${T["job_minutes"]-45} minutes. That is not the ticket's failure: the job is queued again in $wait seconds, and the ticket keeps its labels."
 		fi
 		json set T .not_before "$(( ${EPOCHREALTIME%.*} + wait ))" -n
 		json set T .attempts "$att" -n
