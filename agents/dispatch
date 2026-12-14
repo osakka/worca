@@ -11,7 +11,7 @@
 # One at a time per project: an idle pass starts nothing, and nothing the project manager does wakes it again.
 # The owner's talk to a member in chat (projects.json chat.talk, off unless true): a chat job for each member a message of the owner's is for, answered in the room by that member (talk, send_replies below), by a chat loop beside the pass (chat_loop below), not by the pass.
 # Chat is not read here: agents/chat-receiver takes the events chat pushes and leaves one file per member addressed in $SITE_JOBS/chat-in.
-# per_project jobs per project at a time (default 1); a job taken but not handed back within its job_minutes + 10 is queued again, and blocked after 2 tries. Runners (claude container) take jobs through site-tools' job tools.
+# per_project jobs per project at a time (default 1); a job taken but not handed back within its job_minutes + 10 is queued again after a wait that grows with each loss. Runners (claude container) take jobs through site-tools' job tools.
 # Each job names the member who does it (the table, SITE_TABLE, read again every pass): an engineer of the ticket's repo for work, its QA for review: the
 # ticket's assignee when it is one, else the first by handle; with none, the ticket is blocked for the owner. A marker comment counts only from a member with the role that writes it (patch and question: engineer; review: qa) on that repo.
 # usage: dispatch [--live] [--once]   env: SITE_CHAT_PASSWORD_FILE (the dispatcher's own chat account), SITE_CHAT_AS_TOKEN_FILE (members speak through the application service) and SITE_MATRIX_LIB (chat, optional), SITE_FORGE, SITE_FORGE_GIT (git remote base, default SITE_FORGE), SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_JOBS, SITE_TABLE, SITE_MEMBERS (each member's forge token HANDLE.forge.token), HIBR_TLS_CAFILE, VM_URL (metrics), AGENT_POLL (s, default 30)
@@ -408,31 +408,36 @@ add_tokens() {
 }
 # last_is_stale REPO NUM: the dispatcher's own last comment is its "approved change no longer applies" note (the only agent:ready it may set itself).
 # Comments of others after it (the owner's go, the project manager) do not undo it: #205 (#154 stood still because the owner's word came after the note)
-last_is_stale() {
-	local n i
-	jb_api GET "/repos/$1/issues/$2/comments?limit=100"
-	json parse LS "$JB_RB"
-	n := json len LS .
-	for ((i = n - 1; i >= 0; i--)); do
-		[[ ${LS[$i]["user"]["login"]-} == "$worker" ]] || continue
-		[[ ${LS[$i]["body"]-} == "The approved change no longer applies"* ]]
-		return
-	done
-	return 1
-}
+last_is_stale() { last_worker_note "$1" "$2"; [[ $LAST_NOTE == "The approved change no longer applies"* ]]; }
 # last_block_is_tooling REPO NUM: the dispatcher's last note on the ticket carries JB_TOOLING_MARK, so the block on it was caused by tooling
-last_block_is_tooling() {
-	local n i
+last_block_is_tooling() { last_worker_note "$1" "$2"; [[ $LAST_NOTE == "$JB_TOOLING_MARK"* ]]; }
+# last_worker_note REPO NUM: LAST_NOTE is the body of the dispatcher's last comment on the ticket ("" when it has none); LAST_RELEASES counts its notes that
+# start with JB_TOOLING_RELEASED
+declare -g LAST_NOTE="" LAST_RELEASES=0
+last_worker_note() {
+	local n i b
+	LAST_NOTE="" LAST_RELEASES=0
 	jb_api GET "/repos/$1/issues/$2/comments?limit=100"
 	json parse LS "$JB_RB"
 	n := json len LS .
-	for ((i = n - 1; i >= 0; i--)); do
+	for ((i = 0; i < n; i++)); do
 		[[ ${LS[$i]["user"]["login"]-} == "$worker" ]] || continue
-		[[ ${LS[$i]["body"]-} == "$JB_TOOLING_MARK"* ]]
-		return
+		b=${LS[$i]["body"]-}
+		if [[ $b == "$JB_TOOLING_RELEASED"* ]]; then LAST_RELEASES=$((LAST_RELEASES + 1)); fi
+		LAST_NOTE=$b
 	done
-	return 1
 }
+# release_tooling_block REPO NUM TITLE: a ticket blocked only by tooling (the dispatcher's last note carries JB_TOOLING_MARK) is released, once: the dispatcher says so
+# and sets agent:ready itself; the next pass takes it up (last_is_released accepts that label from the dispatcher). Returns 1 when it does not apply.
+release_tooling_block() {
+	last_worker_note "$1" "$2"
+	[[ $LAST_NOTE == "$JB_TOOLING_MARK"* ]] && (( LAST_RELEASES == 0 )) || return 1
+	jb_comment "$1" "$2" "$JB_TOOLING_RELEASED
+This ticket was blocked only because the platform failed, not because of its task. Releasing it once: it is ready again."
+	jb_setlabel "$1" "$2" agent:blocked "${JB_CFG["ready_label"]}"
+}
+# last_is_released REPO NUM: the dispatcher's last comment is its release note (release_tooling_block)
+last_is_released() { last_worker_note "$1" "$2"; [[ $LAST_NOTE == "$JB_TOOLING_RELEASED"* ]]; }
 # waits_only_to_land REPO NUM: the last comment is the dispatcher's own "QA approved, it waits for the owner to land" (JB_WAITS_LAND), so nothing else
 # (a capped review, an owner_yes ask, a question) holds the ticket
 waits_only_to_land() {
@@ -890,10 +895,10 @@ release() {
 	jb_metric agent_releases "project=$proj"
 	echo "  #$num: released $pkg $ver-1 as ${rc:0:7}"
 }
-# a job taken longer ago than its time limit plus 10 minutes was lost (the runner stops Claude at the limit): revoke its secret and worker key, and queue it again;
-# after 2 attempts the ticket is blocked for the owner
+# a job taken longer ago than its time limit plus 10 minutes was lost (the runner stops Claude at the limit): revoke its secret and worker key, and queue it again
+# after a wait that grows with each loss (jb_tooling_wait); the ticket is never blocked for it
 requeue_stale() {
-	local f took n att lim
+	local f took n att lim wait
 	for f in "$SITE_JOBS"/taken/*.json; do
 		[[ -e $f ]] || continue
 		# taken/ID@EPOCH.json: EPOCH is when a runner took it
@@ -920,15 +925,12 @@ requeue_stale() {
 			echo "  $n: a plan job lost twice, dropped"
 			continue
 		fi
+		# the ticket keeps its labels: a lost job is the platform's failure (the runner or its call was cut), never the ticket's
+		wait=$(jb_tooling_wait "$att")
 		if (( att >= 2 )); then
-			jb_comment "${T["repo"]}" "${T["number"]}" "$JB_TOOLING_MARK
-A runner took this ${T["kind"]} job twice and never handed it back within ${T["job_minutes"]-45} minutes. Marking this blocked for the owner."
-			jb_setlabel "${T["repo"]}" "${T["number"]}" "$([[ ${T["kind"]} == review ]] && echo agent:review || echo agent:working)" agent:blocked
-			jb_jl "$f"; jb_metric agent_job_outcome "project=$JB_JP" "kind=${T["kind"]}" outcome=lost "${JB_JL[@]}"
-			mv "$f" "$SITE_JOBS/done/$n.json"
-			echo "  $n: lost twice, blocked"
-			continue
+			jb_comment "${T["repo"]}" "${T["number"]}" "A runner took this ${T["kind"]} job $att times and never handed it back within ${T["job_minutes"]-45} minutes. That is not the ticket's failure: the job is queued again in $wait seconds, and the ticket keeps its labels."
 		fi
+		json set T .not_before "$(( ${EPOCHREALTIME%.*} + wait ))" -n
 		json set T .attempts "$att" -n
 		json set T .secret "" -s
 		json set T .taker "" -s
@@ -1811,12 +1813,18 @@ pass() {
 				land_approved "$repo" "$num" "$title"
 				continue
 			fi
+			# blocked only by tooling (the dispatcher's last note carries JB_TOOLING_MARK), and not yet released: released once, never one that waits on the owner
+			if [[ -z $act && $lbls == *" agent:blocked "* && $lbls != *" needs:owner "* && $lbls != *" agent:owner "* ]]; then
+				if [[ $live == 0 ]]; then last_block_is_tooling "$repo" "$num" && echo "  $proj #$num \"$title\": blocked only by tooling -> WOULD release"; continue; fi
+				release_tooling_block "$repo" "$num" && echo "  $proj #$num: blocked only by tooling: released"
+				continue
+			fi
 			[[ -n $act ]] || continue
 			who=$(setter "$repo" "$num" "$act")
 			if [[ $act == "${JB_CFG["ready_label"]}" ]]; then
-				# agent:ready counts from the owner, from the dispatcher itself only right after its own stale-patch note (the last comment), or from the project's project manager (a member whose role may call ticket_ready, on this repo)
+				# agent:ready counts from the owner, from the dispatcher itself only right after its own stale-patch note or its release of a tooling block (the last comment), or from the project's project manager (a member whose role may call ticket_ready, on this repo)
 				# IT (feedback_from) also releases a block caused by tooling (the dispatcher's last note carries JB_TOOLING_MARK), never one that waits on the owner; it starts no other ticket
-				[[ $who == "$owner" ]] || { [[ $who == "$worker" ]] && last_is_stale "$repo" "$num"; } || { jb_it "$who" && [[ $lbls == *" agent:blocked "* && $lbls != *" needs:owner "* && $lbls != *" agent:owner "* ]] && last_block_is_tooling "$repo" "$num"; } || { [[ -n $bl ]] && jb_may "$who" ticket_ready && jb_works_on "$who" "$repo"; } || { echo "  $proj #$num: $act set by '${who:-unknown}' (not the owner or the project manager): ignored"; continue; }
+				[[ $who == "$owner" ]] || { [[ $who == "$worker" ]] && { last_is_stale "$repo" "$num" || last_is_released "$repo" "$num"; }; } || { jb_it "$who" && [[ $lbls == *" agent:blocked "* && $lbls != *" needs:owner "* && $lbls != *" agent:owner "* ]] && last_block_is_tooling "$repo" "$num"; } || { [[ -n $bl ]] && jb_may "$who" ticket_ready && jb_works_on "$who" "$repo"; } || { echo "  $proj #$num: $act set by '${who:-unknown}' (not the owner or the project manager): ignored"; continue; }
 			elif [[ $act == agent:approved ]] && jb_owner_lands "$proj" && [[ $lbls != *" needs:owner "* ]]; then
 				# agent:approved on a repo where only the owner lands counts only from the owner. A marked ticket (needs:owner) skips this: owner_step lands it
 					# only on the owner's word, and only the owner or the dispatcher account is trusted to set agent:approved on it

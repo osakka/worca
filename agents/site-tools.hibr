@@ -1177,7 +1177,7 @@ ${text:-done}"
 mcp_tool job_release st_job_release --description "Hand back a job you took and did not finish (the runner is stopping, or it starts and finds a job of an earlier run): it is queued again at once and does not count as a try. With id and secret: that job. Without them: every job this key still holds." --role runner --role reviewer
 mcp_arg job_release id string --pattern '^[0-9]+[.][a-z0-9-]+[.][0-9]+$' --description "The job id (leave out, with the secret, to hand back every job this key holds)"
 mcp_arg job_release secret string --pattern '^[0-9a-f]{32}$' --description "The job's secret, from job_next"
-mcp_arg job_release reason string --default stopped --enum stopped,limit,tooling --description "Why: stopped (the runner was stopped), limit (the job's engine said its own limit is reached: needs id, secret, until and window; the job is queued again not before until, and the ticket says so), or tooling (the platform could not give the job its repository, after the runner's tries: needs id and secret, and why; the job is queued again after projects.json tooling_backoff seconds, no try counted, the ticket keeps its labels; tooling_limit of these in a row stop the pickup of work and review jobs for tooling_cooldown seconds)"
+mcp_arg job_release reason string --default stopped --enum stopped,limit,tooling --description "Why: stopped (the runner was stopped), limit (the job's engine said its own limit is reached: needs id, secret, until and window; the job is queued again not before until, and the ticket says so), or tooling (the platform failed the job: no repository, or the engine gave no readable answer; needs id and secret, and why; the job is queued again after projects.json tooling_backoff seconds, doubled for each earlier tooling failure of the job up to tooling_backoff_max, no try counted, the ticket keeps its labels; tooling_limit of these in a row stop the pickup of work and review jobs for tooling_cooldown seconds)"
 mcp_arg job_release why string --default "" --description "With reason tooling: what failed, as the runner saw it (the last error text)"
 mcp_arg job_release until integer --default 0 --min 0 --description "With reason limit: when the engine's limit resets (Unix seconds)"
 mcp_arg job_release window string --default any --pattern '^[a-z0-9]{1,16}$' --description "With reason limit: the limit's window as the engine named it (5h, 7d, or any)"
@@ -1243,13 +1243,17 @@ Check the forge, the bundle path (\`archive/main.bundle\` of the repository) and
 	jb_api POST "/repos/${ST_JOB["repo"]}/issues" "$(json emit JB_O)"
 	[[ $JB_RS == 201 ]]
 }
-# st_tooling_failed: the taken job in ST_JOB is handed back with reason tooling. It waits tooling_backoff seconds (not_before, as for a limit), is not a try, keeps its
+# st_tooling_failed: the taken job in ST_JOB is handed back with reason tooling. It waits tooling_backoff seconds, doubled for each earlier tooling failure of the same job and
+# at most tooling_backoff_max (not_before, as for a limit), is not a try, keeps its
 # ticket's labels, and counts as one failure in a row; the failure that reaches tooling_limit stops the pickup for tooling_cooldown seconds and opens the one ticket for the owner.
 st_tooling_failed() {
-	local now=${EPOCHREALTIME%.*} why
+	local now=${EPOCHREALTIME%.*} why tries wait
 	why=$(st_defang "${MCP_ARGS["why"]-}")
 	[[ -n $why ]] || why="not said"
-	json set ST_JOB .not_before "$(( now + ${JB_CFG["tooling_backoff"]-60} ))" -n
+	tries=$(( ${ST_JOB["tooling_tries"]-0} + 1 ))
+	wait=$(jb_tooling_wait "$tries")
+	json set ST_JOB .tooling_tries "$tries" -n
+	json set ST_JOB .not_before "$(( now + wait ))" -n
 	st_tooling_read
 	TL_N=$(( TL_N + 1 ))
 	if (( TL_N >= ${JB_CFG["tooling_limit"]-3} )); then
@@ -1258,7 +1262,7 @@ st_tooling_failed() {
 	fi
 	st_tooling_write
 	echo "site-tools: tooling failure $TL_N for ${ST_JOB["id"]}: $why" >&2
-	[[ ${ST_JOB["kind"]} == chat || -z ${ST_JOB["number"]-} ]] || jb_comment "${ST_JOB["repo"]}" "${ST_JOB["number"]}" "The platform could not give this job its repository ($why). That is not the ticket's failure: the job is queued again in ${JB_CFG["tooling_backoff"]-60} seconds, it is not a try, and the ticket keeps its labels."
+	[[ ${ST_JOB["kind"]} == chat || -z ${ST_JOB["number"]-} ]] || jb_comment "${ST_JOB["repo"]}" "${ST_JOB["number"]}" "The platform failed this job ($why). That is not the ticket's failure: the job is queued again in $wait seconds, it is not a try, and the ticket keeps its labels."
 }
 fn st_job_release() {
 	local id=${MCP_ARGS["id"]-} f n=0

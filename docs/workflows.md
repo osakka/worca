@@ -89,7 +89,7 @@ place, so no other ticket is picked ahead of half-done work. Its rounds count ag
 |---|---|---|
 | `backlog` | specified, waiting its turn | `pick` moving it to `start` |
 | `waiting` | waiting for the owner: a question, `max_jobs`, a request outside the rules | the owner's reply: back to the state that asked |
-| `blocked` | a job failed: no change, failed, crashed, lost twice, refused, a patch that goes stale twice in a row (see `stale` under Steps) | the owner's `agent:ready`: back to the state it blocked in, going on from the last patch (as today, 2c371aa) |
+| `blocked` | a job failed: no change, failed, crashed, refused, a patch that goes stale twice in a row (see `stale` under Steps) | the owner's `agent:ready`: back to the state it blocked in, going on from the last patch (as today, 2c371aa) |
 | `done` | closed: landed, answered, or split into new tickets | nothing |
 
 Every job kind also has the outcome `failed`, which always goes to `blocked` (no `then` entry needed).

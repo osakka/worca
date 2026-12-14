@@ -457,6 +457,16 @@ JB_REDONE_LINE="Redone from the new main: the earlier patch no longer applied."
 # the marker a block caused by tooling (a runner lost, the forge refusing or damaging a post) carries in its note: site-tools and dispatch write it, dispatch's
 # last_block_is_tooling reads it back; only such a block may be released by IT (feedback_from)
 JB_TOOLING_MARK="<!-- agent-tooling -->"
+# the note of the dispatcher that releases a ticket blocked only by tooling, once (agents/dispatch, release_tooling_block)
+JB_TOOLING_RELEASED="<!-- agent-tooling-released -->"
+# jb_tooling_wait TRIES: the seconds a job waits after its TRIES-th tooling failure: projects.json tooling_backoff (default 60), doubled for each earlier one,
+# at most tooling_backoff_max (default 3600). The one calculation for site-tools (job_release) and the dispatcher (a lost job).
+jb_tooling_wait() {
+	local w=${JB_CFG["tooling_backoff"]-60} max=${JB_CFG["tooling_backoff_max"]-3600} i
+	for ((i = 1; i < $1 && w < max; i++)); do w=$(( w * 2 )); done
+	(( w <= max )) || w=$max
+	printf '%s' "$w"
+}
 # the one line an unfinished patch carries when the runner was restarted (not stopped at its limit): site-tools writes it before the diff; dispatch reads it back
 # (scan_comments: such a stop is not counted towards the second stop in a row)
 JB_RESTART_LINE="The runner was restarted (a release), not stopped at its limit."
