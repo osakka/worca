@@ -311,6 +311,8 @@ tk() { vmval "agent_tickets{project=\"sandbox\",state=\"$1\"}"; }
 moves() { local v; v=$(vmval "agent_ticket_moves_total{project=\"sandbox\",from=\"$1\",to=\"$2\"}"); [[ $v == none ]] && v=0; echo "$v"; }
 # fdel PATH: calls the tool; ft is its text, fe true when it refused
 fdel() { local p=$1; ft := mcpc_text "$fh" file_delete "{\"path\":\"$p\"}"; fe=$MCPC_ISERR; }
+# frep PATTERN SEARCH REPLACE: call file_replace (arguments given as JSON text, so a quote or backslash in them is the caller's to escape)
+frep() { ft := mcpc_text "$fh" file_replace "{\"pattern\":\"$1\",\"search\":\"$2\",\"replace\":\"$3\"}"; fe=$MCPC_ISERR; }
 tfile() { local f; for f in "$T"/jobs/taken/*.sandbox.$1@*.json; do [[ -e $f ]] && echo "$f"; done; }
 # a runner in the background, to be sent SIGTERM
 runner_bg() { # runner_bg [ARG]: ARG replaces --once (a name that is not --once: the runner keeps asking for jobs until it is stopped)
@@ -3281,7 +3283,7 @@ issue 391 '[[box]]' agent:ready owner
 rounds 2
 check "39 a work job ran a command in the box on its own change: the box read the file the job had just written" '[[ $(git -C "$T/forge/o/r.git" show main:test.txt) == *"box: exit: 0"*"boxed-391"* ]]' "$(tail -5 "$T/runner.log")"
 check "39 the work and review jobs had the run tool and the box server; the runner logged each command" 'contains "$T/calls.log" "mcp__box__run" && contains "$T/calls.log" "run-tool.hibr" && contains "$T/runner.log" "test box: echo"'
-check "70 a work job got the delete tool and its server, with its own folder (case 70 below tests the tool itself)" 'contains "$T/calls.log" "mcp__files__file_delete" && contains "$T/calls.log" "file-tool.hibr" && contains "$T/calls.log" "FILES_DIR"'
+check "70 a work job got the delete and replace tools and their server, with its own folder (case 70 below tests the tools themselves)" 'contains "$T/calls.log" "mcp__files__file_delete" && contains "$T/calls.log" "mcp__files__file_replace" && contains "$T/calls.log" "file-tool.hibr" && contains "$T/calls.log" "FILES_DIR"'
 check "39 the review quotes what the box returned" '[[ $(comments 391) == *"Ran in the box: exit: 0"* ]]'
 check "39 the box holds nothing after a run, and site-tools counted the runs" '[[ -z $(ls -A "$T/box" 2> /dev/null) ]] && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"}"'
 # a suite that fails on the base too (#50): the review ran it with the change and on the base (an empty patch), said "already failing on main" and gave no CHANGES
@@ -3844,6 +3846,45 @@ fdel "linkdir/again.txt"
 check "70 a file reached through a linked folder is refused" '[[ $fe == true && -e "$T/co/sub/again.txt" ]]' "$ft"
 fdel "nothing-here.txt"
 check "70 a file that is not there is refused" '[[ $fe == true ]]' "$ft"
+# file_replace (#290): the same checkout, with a folder rep of files that hold foo
+mkdir -p "$T/co/rep/deep" "$T/co/rep/.hid" "$T/co/cap"
+printf 'foo foo bar\n' > "$T/co/rep/a.txt"; printf 'foo\n' > "$T/co/rep/deep/b.txt"; printf 'foo\n' > "$T/co/rep/c.md"; printf 'foo\n' > "$T/co/rep/.hid/d.txt"
+printf 'foo' > "$T/co/rep/nonl.txt"; printf 'foo\0foo\n' > "$T/co/rep/bin.dat"; printf 'x.y xzy a*b aab\n' > "$T/co/rep/lit.txt"; printf 'gitonly\n' > "$T/co/.git/foo"
+printf 'foo\n' > "$T/co/sub/linked.txt"; printf 'out\n' > "$T/outside.txt"
+frep "rep/*.txt" "foo" "baz"
+check "70 file_replace changes every match of the glob, in folders too, and counts per file" '[[ $fe == false && $(< "$T/co/rep/a.txt") == "baz baz bar" && $(< "$T/co/rep/deep/b.txt") == baz && $ft == *"rep/a.txt: 2"* && $ft == *"rep/deep/b.txt: 1"* ]]' "$ft"
+check "70 file_replace leaves a file the glob does not match, and keeps a missing last newline" '[[ $(< "$T/co/rep/c.md") == foo && $(< "$T/co/rep/nonl.txt") == baz && $(< "$T/co/rep/.hid/d.txt") == baz ]]' "$ft"
+IFS= read -r -d '' bin_first < "$T/co/rep/bin.dat"
+check "70 file_replace skips a binary file" '[[ $bin_first == foo && $(wc_lines "$T/co/rep/bin.dat") == 1 ]]' "$ft"
+frep "*" "gitonly" "baz"
+check "70 file_replace never touches .git, even with a glob that matches everything" '[[ $fe == false && $(< "$T/co/.git/foo") == gitonly ]]' "$ft"
+frep ".git/*" "gitonly" "baz"
+check "70 a glob into .git is refused" '[[ $fe == true && $(< "$T/co/.git/foo") == gitonly ]]' "$ft"
+frep "../*" "out" "in"
+check "70 file_replace refuses a glob with .. and the file outside stays" '[[ $fe == true && $(< "$T/outside.txt") == out ]]' "$ft"
+frep "$T/outside.txt" "out" "in"
+check "70 file_replace refuses a full path outside the checkout and the file stays" '[[ $fe == true && $(< "$T/outside.txt") == out ]]' "$ft"
+frep "link.txt" "out" "in"
+check "70 file_replace does not follow a link to a file" '[[ $(< "$T/outside.txt") == out ]]' "$ft"
+frep "linkdir/*" "foo" "baz"
+check "70 file_replace does not follow a link to a folder" '[[ $(< "$T/co/sub/linked.txt") == foo ]]' "$ft"
+frep "rep/lit.txt" "x.y" "Q"
+check "70 file_replace takes the search as plain text, a dot is only a dot" '[[ $(< "$T/co/rep/lit.txt") == "Q xzy a*b aab" ]]' "$ft"
+frep "rep/lit.txt" "a*b" "R"
+check "70 file_replace takes a star as only a star" '[[ $(< "$T/co/rep/lit.txt") == "Q xzy R aab" ]]' "$ft"
+frep "rep/lit.txt" "xzy" "a&b\\\\n"
+check "70 file_replace puts the replacement in as plain text, with an ampersand and a backslash" '[[ $(< "$T/co/rep/lit.txt") == "Q a&b\\n R aab" ]]' "$ft"
+frep "rep/lit.txt" "Q " ""
+check "70 file_replace can replace with nothing" '[[ $fe == false && $(< "$T/co/rep/lit.txt") == "a&b\\n R aab" ]]' "$ft"
+frep "rep/*" "" "z"
+check "70 file_replace refuses an empty search" '[[ $fe == true ]]' "$ft"
+frep "rep/*" "no-such-text" "z"
+check "70 file_replace says so when nothing matches, and that is not an error" '[[ $fe == false && $ft == *"no file changed"* ]]' "$ft"
+for ((i = 0; i < 201; i++)); do printf 'cap\n' > "$T/co/cap/f$i.txt"; done
+frep "cap/*" "cap" "done"
+check "70 file_replace refuses more files than the cap, and changes none" '[[ $fe == true && $ft == *"nothing was changed"* && $(< "$T/co/cap/f0.txt") == cap && $(< "$T/co/cap/f200.txt") == cap ]]' "$ft"
+frep "cap/f1*.txt" "cap" "done"
+check "70 file_replace changes a narrower glob within the cap" '[[ $fe == false && $(< "$T/co/cap/f1.txt") == done && $(< "$T/co/cap/f2.txt") == cap ]]' "$ft"
 mcpc_close "$fh"
 
 fi # sect 70
@@ -4838,7 +4879,7 @@ issue 2450 '[[change]]' agent:ready owner
 dispatch; runner work codex; dispatch; runner review; dispatch
 check "245 a codex job ran the change and it landed (reviewed by Claude)" '[[ $(state 2450) == closed && $(git -C "$T/forge/o/r.git" show main:test.txt) == *"made by the stand-in"* ]]' "$(comments 2450)"
 check "245 the command line: the model, the effort, no sandbox write beyond the folder, the approval never asked" 'contains "$T/codex.log" "model=gpt-5-codex resume=none|approval_policy=\"never\"|sandbox_mode=\"workspace-write\"|model_reasoning_effort=\"low\""'
-check "245 each MCP server gets only the tools of the role" 'contains "$T/codex.log" "mcp_servers.site-tools.enabled_tools=[\"ticket_read\",\"ticket_comment\",\"search\",\"document_read\"]" && contains "$T/codex.log" "mcp_servers.files.enabled_tools=[\"file_delete\"]"'
+check "245 each MCP server gets only the tools of the role" 'contains "$T/codex.log" "mcp_servers.site-tools.enabled_tools=[\"ticket_read\",\"ticket_comment\",\"search\",\"document_read\"]" && contains "$T/codex.log" "mcp_servers.files.enabled_tools=[\"file_delete\",\"file_replace\"]"'
 check "245 the key is named, never given on the command line" 'contains "$T/codex.log" "mcp_servers.site-tools.bearer_token_env_var=\"CODEX_MCP_TOKEN_SITE_TOOLS\"" && ! contains "$T/codex.log" "Authorization" && ! contains "$T/codex.log" "Bearer"'
 check "245 the numbers carry the answer, the tokens (cached input split out), the model and the engine" 'contains "$T/jobs/metrics.log" "agent_tokens_in{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"gpt-5-codex\",effort=\"low\",engine=\"codex\"} 6" && contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"gpt-5-codex\",effort=\"low\",engine=\"codex\"} 4" && contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"gpt-5-codex\",effort=\"low\",engine=\"codex\"} 2"'
 # the usage-limit notice of Codex: the job waits for the reset and is not a try
@@ -4912,7 +4953,7 @@ dispatch; runner work openrouter; dispatch; runner review; dispatch
 check "253 an openrouter job ran the change and it landed (reviewed by Claude)" '[[ $(state 2530) == closed && $(git -C "$T/forge/o/r.git" show main:test.txt) == *"made by the stand-in"* ]]' "$(comments 2530)"
 check "253 the command line: the model under openrouter, the effort as variant, no session, no prompt and no key" 'contains "$T/opencode.log" "model=openrouter/acme/model-1 variant=low session=none|run|--format|json|--model|openrouter/acme/model-1|--variant|low" && ! contains "$T/opencode.log" "Bearer" && ! contains "$T/opencode.log" "OPENROUTER"'
 check "253 the config denies the shell and the web, and allows the files only to a role that edits" 'contains "$T/opencode.config" "\"bash\":false" && contains "$T/opencode.config" "\"webfetch\":false" && contains "$T/opencode.config" "\"bash\":\"deny\""'
-check "253 the config gives each MCP server only the tools of the role" 'contains "$T/opencode.config" "\"site-tools_*\":false,\"site-tools_ticket_read\":true" && contains "$T/opencode.config" "\"files_file_delete\":true" && ! contains "$T/opencode.config" "\"site-tools_ticket_close\":true"'
+check "253 the config gives each MCP server only the tools of the role" 'contains "$T/opencode.config" "\"site-tools_*\":false,\"site-tools_ticket_read\":true" && contains "$T/opencode.config" "\"files_file_delete\":true" && contains "$T/opencode.config" "\"files_file_replace\":true" && ! contains "$T/opencode.config" "\"site-tools_ticket_close\":true"'
 check "253 the numbers carry the tokens, the model (no slash) and the engine" 'contains "$T/jobs/metrics.log" "agent_tokens_in{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"acme-model-1\",effort=\"low\",engine=\"openrouter\"} 6" && contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"acme-model-1\",effort=\"low\",engine=\"openrouter\"} 4" && contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"acme-model-1\",effort=\"low\",engine=\"openrouter\"} 2"'
 done_with 2530
 # the adapter reads the events: the answer, the tokens, the spend, an error, and output that is no answer

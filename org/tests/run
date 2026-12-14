@@ -476,11 +476,8 @@ site_res=""
 while IFS= read -r f; do
 	[[ -n $f ]] || continue
 	site_text=$(< "$here/$f")
-	# the one exception: the site forge's address in the url of a recipe from 0.2.144 up (owner decision 2026-12-14; docs/design.md, "Releasing Worca")
-	if [[ $f == recipes/package/worca@0.2.*-1.cbs ]]; then
-		rn=${f#recipes/package/worca@0.2.}; rn=${rn%-1.cbs}
-		if (( rn >= 144 )); then site_text=${site_text//"url \"$FORGE_SRC/archive/"/"url \"https://example.org/archive/"}; fi
-	fi
+	# the one exception: the site forge's address in the url of a recipe (owner decision 2026-12-14; docs/design.md, "Releasing Worca")
+	if [[ $f == recipes/package/worca@0.2.*-1.cbs ]]; then site_text=${site_text//"url \"$FORGE_SRC/archive/"/"url \"https://example.org/archive/"}; fi
 	site_scan "$site_text"
 	[[ -z $site_hit ]] || site_res+=" $f: $site_hit;"
 done <<< "$SF"
@@ -508,14 +505,14 @@ last_f=$(< "$here/recipes/package/worca@0.2.$last_n-1.cbs")
 last_prefix=${last_f#*'url "'}; last_prefix=${last_prefix%%archive/*}
 next_url="${last_prefix}archive/0123456789abcdef0123456789abcdef01234567.tar.gz"
 if (( last_n > 0 )) && [[ $next_url == "$FORGE_SRC/archive/0123456789abcdef0123456789abcdef01234567.tar.gz" ]]; then ok "the release path of the previous dispatcher (the last recipe, 0.2.$last_n, as template) writes a recipe url at the forge address"; else bad "the last recipe as template writes a forge address url" "0.2.$last_n gives $next_url"; fi
-# no recipe from 0.2.144 up names the placeholder address (the older ones follow in #290)
+# no recipe names the placeholder address (#290)
 declare -g ph_res="" ph_n ph_src="https://forge.example.""org/owner/worca"
 for rf in "$here"/recipes/package/worca@0.2.*-1.cbs; do
 	rn=${rf##*/worca@0.2.}; rn=${rn%-1.cbs}
 	rtext=$(< "$rf")
-	if [[ $rtext == *"$ph_src"* ]] && (( rn >= 144 )); then ph_res+=" 0.2.$rn;"; fi
+	if [[ $rtext == *"$ph_src"* ]]; then ph_res+=" 0.2.$rn;"; fi
 done
-if [[ -z $ph_res ]]; then ok "no recipe from 0.2.144 up names the placeholder address"; else bad "recipes from 0.2.144 up naming the placeholder address" "$ph_res"; fi
+if [[ -z $ph_res ]]; then ok "no recipe names the placeholder address"; else bad "recipes naming the placeholder address" "$ph_res"; fi
 SITE_NAMES=(bluefin)
 site_scan "the Bluefin box"
 if [[ -z $site_hit ]]; then ok "a name from the names file matches by case (bluefin is not Bluefin)"; else bad "case" "$site_hit"; fi

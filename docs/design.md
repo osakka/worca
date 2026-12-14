@@ -302,9 +302,9 @@ After each landing of such a project (`land()` in `agents/dispatch`, right after
    `projects.json "release_source"` (an http(s) address without a trailing slash, such as `https://forge.example.org/owner/worca`). With no usable `release_source` nothing is published and the ticket says so;
 4. says the version on the ticket and counts it (`agent_releases{project}`).
 
-The recipes name the release source: the site forge's address (the same as the site's `release_source`). The owner decided this on 2026-12-14 ("Accept the forge address"). The newest recipes name it now; the older ones follow in #290.
+The recipes name the release source: the site forge's address (the same as the site's `release_source`). The owner decided this on 2026-12-14 ("Accept the forge address"). Every recipe names it (the older ones were rewritten in #290).
 The previously released dispatcher writes each recipe from the last one and keeps its url prefix, so a placeholder prefix gave every new recipe an address the platform cannot fetch (#289). The sha256 is
-measured from the forge's archive, so only the forge address verifies. Recipes 0.2.144 and up name the forge address, and differ from the platform's copies on purpose: those copies name the placeholder `https://forge.example.org/owner/worca`, which was never fetchable. The suite checks that no recipe from 0.2.144 up names the placeholder.
+measured from the forge's archive, so only the forge address verifies. The recipes name the forge address, and differ from the platform's copies on purpose: those copies name the placeholder `https://forge.example.org/owner/worca`, which was never fetchable. The suite checks that no recipe names the placeholder.
 `org/tests/run` scans every tracked file and fails when one holds the site domain, an RFC 1918 address or a name from
 the file `SITE_NAMES_FILE` (one name per line, given by the site, never kept here); the one exception is the forge address in a recipe's `url`. The same suite fails when the last recipe, the template of the next, does not give a url at the forge address.
 
@@ -697,11 +697,18 @@ talk, or the owner writes it; either way it changes nothing until the owner appr
 Chat text never changes a member by itself: in a shared room others write too, and an approved, written change can be read and undone.
 
 ## Deleting a file
-A work job has no shell, so it cannot remove a file. It has one more tool for that (#70), `file_delete(path)`
-(agents/file-tool.hibr), served by the runner over stdio with the job's own folder. It deletes one plain file inside that folder
+A work job has no shell, so it cannot remove a file or change many files at once. The tools for that are `file_delete(path)` (#70) and
+`file_replace(pattern, search, replace)` (#290), both in agents/file-tool.hibr, served by the runner over stdio with the job's own folder. `file_delete` deletes one plain file inside that folder
 and refuses everything else: a path outside the folder, a `.` or `..` or `.git` in the path, a folder, a link (also on the way to
 the file), a file that is not there. The runner's one commit (`git add -A`) then carries the deletion in the patch, and it lands
 on main like any change. It holds no key and runs no program.
+
+One literal change in many files does not fit in a job's turns, so the same server has `file_replace(pattern, search, replace)` (#290).
+`pattern` is a shell glob on the path from the job's folder (`recipes/package/*.cbs`; `*` also matches a `/`), `search` and `replace` are
+plain text: no regex, and `replace` may be empty. It reads plain files only: links, `.git` and files holding a NUL byte are skipped, and a
+pattern with `.` or `..` in it, a leading `/` or a `.git` part is refused. When more than 200 files (`FT_MAX_FILES`) would change it changes
+none and says so, and the job narrows the glob. It returns each file changed with its number of replacements. Case 70 of `agents/tests/run`
+holds these bounds.
 
 ## Running tests: the test box
 A job has no shell: the runner's container holds the runner keys and the model login, and a shell there would hand both to whatever a

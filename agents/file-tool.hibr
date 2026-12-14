@@ -1,9 +1,9 @@
-# file-tool: the one tool a work job uses to delete a file (served to the job's Claude over stdio by hibr's `mcp`; the runner starts it for
-# every work job, with FILES_DIR set to the job's own checkout). It deletes one plain file inside FILES_DIR and nothing else: no directory,
-# no link (also none on the way to the file), nothing in .git, nothing outside. The runner's own commit (git add -A) then carries the
-# deletion in the patch. It holds no key and runs no program.
+# file-tool: the files tools of a work job (served to the job's Claude over stdio by hibr's `mcp`; the runner starts it for
+# every work job, with FILES_DIR set to the job's own checkout). file_delete deletes one plain file inside FILES_DIR and nothing else: no
+# directory, no link (also none on the way to the file), nothing in .git, nothing outside. file_replace changes a literal text in the plain
+# files that match a glob (below). The runner's own commit (git add -A) then carries both in the patch. It holds no key and runs no program.
 declare -gr FT_VERSION=1.0.0
-mcp_server file-tool "$FT_VERSION" --instructions "Delete one file in your own checkout."
+mcp_server file-tool "$FT_VERSION" --instructions "Delete one file, or replace a literal text in many files, in your own checkout."
 FILES_DIR=${FILES_DIR:?FILES_DIR is not set}
 
 mcp_tool file_delete ft_delete --description "Delete one plain file in your own checkout, for example a scratch file you made or a file the change should remove. PATH is relative to the top folder of the checkout. Refused: a path outside the checkout, anything in .git, a directory, a link, a file that is not there."
@@ -29,4 +29,51 @@ fn ft_delete() {
 	[[ -f $cur ]] || { mcp_error "refused: $rel is not a plain file"; return 0; }
 	rm -f "$cur" || { mcp_error "could not delete $rel"; return 0; }
 	mcp_text "deleted $rel"
+}
+
+# file_replace (#290): one literal change in many files, for a job that has no shell and few turns. No pattern language: SEARCH is matched as plain text
+# and PATTERN is a shell glob on the path relative to the checkout. Only plain files are read; links, .git and files holding a NUL byte are skipped.
+# Nothing is written when more than FT_MAX_FILES files would change: the job narrows the glob and calls again.
+declare -gr FT_MAX_FILES=200
+mcp_tool file_replace ft_replace --description "Replace a literal text with another in every plain file of your own checkout whose path matches a glob. SEARCH is plain text, not a pattern; PATTERN is a glob on the path from the top folder (for example: recipes/package/*.cbs; * also matches a /). Links, .git and binary files are skipped. If more than $FT_MAX_FILES files would change, nothing is changed and you are told to narrow the glob. Returns each file changed with its number of replacements."
+mcp_arg file_replace pattern string --required --description "Glob on the path from the top folder, for example: recipes/package/*.cbs"
+mcp_arg file_replace search string --required --description "The literal text to find (not empty)"
+mcp_arg file_replace replace string --required --description "The literal text to put in its place (may be empty)"
+declare -ga FT_HIT_PATH=() FT_HIT_TEXT=() FT_HIT_COUNT=()
+# ft_scan DIR REL: collect the files under DIR (REL is DIR's path from the top folder) that match the glob and hold the search text
+ft_scan() {
+	local dir=$1 rel=$2 e name sub text rest n
+	for e in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+		name=${e##*/}
+		sub=${rel:+$rel/}$name
+		# a glob that matched nothing stays as typed, so the entry must be there
+		[[ -e $e || -L $e ]] || continue
+		[[ $name != .git && ! -L $e ]] || continue
+		if [[ -d $e ]]; then ft_scan "$e" "$sub"; continue; fi
+		[[ -f $e && $sub == $FT_PATTERN ]] || continue
+		# read stops at a NUL byte (status 0): such a file is binary and is skipped; status 1 means the whole file was read
+		IFS= read -r -d '' text < "$e" && continue
+		[[ $text == *"$FT_SEARCH"* ]] || continue
+		n=0
+		rest=$text
+		while [[ $rest == *"$FT_SEARCH"* ]]; do rest=${rest#*"$FT_SEARCH"}; n=$((n + 1)); done
+		FT_HIT_PATH+=("$sub"); FT_HIT_TEXT+=("$text"); FT_HIT_COUNT+=("$n")
+	done
+}
+fn ft_replace() {
+	local root=${FILES_DIR%/} i out=""
+	declare -g FT_PATTERN=${MCP_ARGS["pattern"]} FT_SEARCH=${MCP_ARGS["search"]}
+	local with=${MCP_ARGS["replace"]-}
+	[[ -n $FT_PATTERN && $FT_PATTERN != /* && $FT_PATTERN != *$'\n'* && "/$FT_PATTERN/" != *"/../"* && "/$FT_PATTERN/" != *"/./"* ]] || { mcp_error "refused: PATTERN must be a glob on the path from the top folder, without . or .. and not starting with /"; return 0; }
+	[[ "/$FT_PATTERN/" != *"/.git/"* && $FT_PATTERN != .git* ]] || { mcp_error "refused: nothing in .git can be changed"; return 0; }
+	[[ -n $FT_SEARCH ]] || { mcp_error "refused: SEARCH must not be empty"; return 0; }
+	FT_HIT_PATH=(); FT_HIT_TEXT=(); FT_HIT_COUNT=()
+	ft_scan "$root" ""
+	(( ${#FT_HIT_PATH[@]} > 0 )) || { mcp_text "no file changed: none of the files matching $FT_PATTERN holds the text"; return 0; }
+	(( ${#FT_HIT_PATH[@]} <= FT_MAX_FILES )) || { mcp_error "refused: ${#FT_HIT_PATH[@]} files would change, more than $FT_MAX_FILES; nothing was changed. Narrow PATTERN and call again"; return 0; }
+	for i in "${!FT_HIT_PATH[@]}"; do
+		printf '%s' "${FT_HIT_TEXT[i]//"$FT_SEARCH"/"$with"}" > "$root/${FT_HIT_PATH[i]}" || { mcp_error "could not write ${FT_HIT_PATH[i]}; changed so far:"$'\n'"$out"; return 0; }
+		out+="${FT_HIT_PATH[i]}: ${FT_HIT_COUNT[i]}"$'\n'
+	done
+	mcp_text "changed ${#FT_HIT_PATH[@]} files:"$'\n'"$out"
 }

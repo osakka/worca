@@ -20,7 +20,7 @@ package "worca" {
 
     sources {
         main "worca" {
-            url "https://forge.example.org/owner/worca/archive/d207d9ff0b1188731185470ee8b51de4809995c2.tar.gz"
+            url "https://git.uk.home.arpa/itdlabs/worca/archive/d207d9ff0b1188731185470ee8b51de4809995c2.tar.gz"
             sha256 "a893b34e784b05858866c3af254a1f673a5ac739b98325edfb8aa344c8f82c27"
         }
     }
