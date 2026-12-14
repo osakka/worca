@@ -282,6 +282,7 @@ runin() {
 	[[ -z ${3-} ]] || cmd=$3
 	json set TA .command "$cmd" -s
 	json set TA .timeout "${4:-60}" -n
+	[[ -z ${5-} ]] || json set TA .patch "$5" -s
 	a := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test -w 120
 	t := mcpc_text "$a" test_run "$(json emit TA)"
 	printf '%s' "$t" > "$2"
@@ -3269,6 +3270,16 @@ runin 1 "$T/p8"
 a8=$(< "$T/p8")
 check "40 all boxes busy and the wait over: it says all 2 boxes of hibr are busy" '[[ $(< "$T/p8.err") == true && $a8 == "all 2 boxes of hibr are busy" ]]' "$a8"
 wait "$r1" "$r2"
+check "275 the tool errors are counted by cause (all busy, a pool without boxes) and each started run is counted as a call" 'contains "$T/jobs/metrics.log" "agent_test_errors{pool=\"hibr\",cause=\"all_busy\"} 1" && contains "$T/jobs/metrics.log" "agent_test_calls{pool=\"hibr\"} 1" && ! contains "$T/jobs/metrics.log" "agent_test_errors{pool=\"hibr\",cause=\"box_setup\"}"'
+# no box of the pool answers at all (nothing listens on the port): an error that says so, counted as cause box_unreachable
+dead='"test_pools":{"hibr":{"boxes":["127.0.0.1:'$((port + 40))'"]}}'
+v=$(< "$T/projects.keep") f='{"forge":' r='{"test_box":["sandbox"],'$dead',"test_wait_seconds":1,"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+runin 0 "$T/p10" 'echo should-not-run'
+a10=$(< "$T/p10")
+check "275 a pool whose boxes cannot be reached is an error, nothing runs, and it is counted as cause box_unreachable" '[[ $(< "$T/p10.err") == true && $a10 == "no box of test pool hibr can be reached"* && $a10 != *"exit:"* ]] && contains "$T/jobs/metrics.log" "agent_test_errors{pool=\"hibr\",cause=\"box_unreachable\"} 1"' "$a10"
+v=$(< "$T/projects.keep") f='{"forge":' r='{"test_box":["sandbox"],'$pools',"test_wait_seconds":1,"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 # (#262) a product's test_with: the run sees the second tree (here o/r again: the stand-in forge has one repository) at the path the name holds, beside the product's own folder
 keep262=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":false,"test_with":{"OTHER_TREE":"o/r"}'
 printf '%s\n' "${keep262/"$f"/"$r"}" > "$T/projects.json"
@@ -3279,6 +3290,20 @@ printf '%s\n' "$keep262" > "$T/projects.json"
 runin 0 "$T/w2" 'echo "SET=${OTHER_TREE-none}"'
 a=$(< "$T/w2")
 check "262 a product without test_with has no such name set" '[[ $a == *"SET=none"* ]]' "$a"
+# (#275) a test_with bundle the forge cannot give (it answers 404): an error, nothing runs, counted as cause forge_bundle
+v=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":false,"test_with":{"OTHER_TREE":"o/r"}'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+: > "$T/forge/bundle-broken"
+runin 0 "$T/w3" 'echo should-not-run'
+rm -f "$T/forge/bundle-broken"
+a=$(< "$T/w3")
+check "275 a test_with bundle the forge cannot give is an error, nothing runs, and it is counted as cause forge_bundle" '[[ $(< "$T/w3.err") == true && $a == "OTHER_TREE: the forge answered 404"* && $a != *"exit:"* ]] && contains "$T/jobs/metrics.log" "agent_test_errors{pool=\"hibr\",cause=\"forge_bundle\"} 1"' "$a"
+printf '%s\n' "$keep262" > "$T/projects.json"
+# a change that does not apply: the box answers exit 126 and testbox: ...; site-tools passes the answer on as it is and counts cause box_setup
+nl=$'\n'
+runin 0 "$T/w4" 'echo should-not-run' 60 'this is not a patch'
+a=$(< "$T/w4")
+check "275 a box that cannot apply the change answers exit 126 and testbox, site-tools passes the answer on and counts cause box_setup" '[[ $(< "$T/w4.err") == false && $a == "exit: 126${nl}"* && $a == *"${nl}testbox: the patch does not apply"* &&$a != *should-not-run* ]] && contains "$T/jobs/metrics.log" "agent_test_errors{pool=\"hibr\",cause=\"box_setup\"} 1"' "$a"
 # (#187) a run leaves nothing: the command writes in its work folder and its TMPDIR; afterwards the folder, the run folder and the lock are gone,
 # whether the command succeeded, failed, or was killed at its time limit
 leave='echo "W=$TMPDIR"; echo x > "$TMPDIR/left"; echo y > left-in-src'
@@ -3303,6 +3328,7 @@ printf '%s\n' $((2000 * 1048576)) > "$T/cg/memory.current"
 runin 0 "$T/q4" "echo should-not-run > $T/q4.ran"
 a=$(< "$T/q4")
 check "187 a full box answers that it is out of memory, with the numbers, and runs nothing" '[[ $(< "$T/q4.err") == true && $a == "the box is out of memory: 2000 MiB of 2048 MiB" && ! -e $T/q4.ran && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$a"
+check "275 the refusal of the full box is counted as cause box_refused" 'contains "$T/jobs/metrics.log" "agent_test_errors{pool=\"hibr\",cause=\"box_refused\"} 1"'
 read -r -a g < "$T/jobs/testbox-memory/hibr@127.0.0.1:$((port + 9))"
 check "187 site-tools kept what the full box said, with when it asked, for the metric" '[[ ${g[*]:0:4} == "hibr 127.0.0.1:$((port + 9)) 2000 2048" && ${g[4]} -ge $((${EPOCHREALTIME%.*} - 600)) ]]'
 printf '%s\n' $((100 * 1048576)) > "$T/cg/memory.current"

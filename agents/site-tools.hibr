@@ -885,6 +885,11 @@ mcp_arg test_run bundle string --required --description "The job's base: the sna
 mcp_arg test_run patch string --default "" --description "The job's change on the base: git diff --binary"
 mcp_arg test_run command string --required --description "The command (hibr -c), run in the repository's top folder"
 mcp_arg test_run timeout integer --default 600 --min 1 --max 1000 --description "Seconds before it is killed"
+# st_test_fail POOL CAUSE MESSAGE: a test run that ended in the tool, not in the tests: counted by pool and cause (agent_test_errors), then answered as an error
+st_test_fail() {
+	jb_metric agent_test_errors "pool=$1" "cause=$2"
+	mcp_error "$3"
+}
 fn st_test_run() {
 	local id=${MCP_ARGS["id"]} f h t b pool rc=1 n busy used=0 first=1 err="" limit now at
 	local -a BOXES
@@ -897,7 +902,9 @@ fn st_test_run() {
 	pool=$(jb_pool "${ST_JOB["project"]}")
 	read -r -a BOXES <<< "$(jb_pool_boxes "$pool")"
 	n=${#BOXES[@]}
+	# a pool without boxes is a site setting that is missing, not a run that failed: not counted as a call or an error
 	(( n > 0 )) || { mcp_error "the site declares no boxes for test pool $pool (projects.json test_pools)"; return 0; }
+	jb_metric agent_test_calls "pool=$pool"
 	# how long a run waits for a free box (projects.json test_wait_seconds): the runner waits 180 seconds beyond the command's limit, so never more than 170
 	limit=${JB_CFG["test_wait_seconds"]-120}
 	(( limit <= 170 )) || limit=170
@@ -914,7 +921,7 @@ fn st_test_run() {
 		json parse WJ '{}'
 		for w in "${WN[@]}"; do
 			r=${JB_CFG["projects"][${ST_JOB["project"]}]["test_with"][$w]}
-			st_bundle "$id" "$r" || { mcp_error "$w: $ST_BERR"; return 0; }
+			st_bundle "$id" "$r" || { st_test_fail "$pool" forge_bundle "$w: $ST_BERR"; return 0; }
 			json set WJ ".$w" "$ST_BUNDLE" -s
 		done
 		json set TBA .with "$(json emit WJ)" -s
@@ -934,7 +941,7 @@ fn st_test_run() {
 			break
 		done
 		(( used )) && break
-		(( busy )) || { mcp_error "no box of test pool $pool can be reached: $err"; return 0; }
+		(( busy )) || { st_test_fail "$pool" box_unreachable "no box of test pool $pool can be reached: $err"; return 0; }
 		# every box busy: counted once per run, then wait up to the limit
 		(( first )) && jb_metric agent_test_busy "pool=$pool"
 		first=0
@@ -942,7 +949,7 @@ fn st_test_run() {
 		if (( now - ms >= limit )); then
 			jb_metric agent_test_wait_seconds "pool=$pool" -- "$(( now - ms ))"
 			[[ -z $err ]] || err=", the others could not be reached: $err"
-			mcp_error "all $n boxes of $pool are busy$err"
+			st_test_fail "$pool" all_busy "all $n boxes of $pool are busy$err"
 			return 0
 		fi
 		sleepms 1000
@@ -952,8 +959,10 @@ fn st_test_run() {
 	echo "site-tools: test_run $id (${ST_JOB["kind"]}): pool $pool, box $b, waited $(( at - ms ))s, ${t%%$'\n'*}" >&2
 	jb_jl "$f"
 	jb_metric agent_test_runs "pool=$pool" "project=$JB_JP" "kind=${ST_JOB["kind"]}" "${JB_JL[@]}"
-	(( rc == 0 )) || { mcp_error "the test box did not answer: $MCPC_ERR"; return 0; }
-	[[ $MCPC_ISERR == false ]] || { mcp_error "$t"; return 0; }
+	(( rc == 0 )) || { st_test_fail "$pool" box_no_answer "the test box did not answer: $MCPC_ERR"; return 0; }
+	[[ $MCPC_ISERR == false ]] || { st_test_fail "$pool" box_refused "$t"; return 0; }
+	# the box could not set the run up (exit 125 or 126, and a line "testbox: ..." after git's own message, if any): the tool failed, not the tests; the answer is still given as it is
+	if [[ $t == "exit: 12"[56]$'\n'* && $t == *$'\n'"testbox: "* ]]; then jb_metric agent_test_errors "pool=$pool" cause=box_setup; fi
 	mcp_text "$t"
 }
 mcp_tool job_snapshot st_job_snapshot --description "The repository of a job you took, as a git bundle (base64) of its main branch (the bundle names it 'bundle')." --read-only --role runner --role reviewer

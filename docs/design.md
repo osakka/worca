@@ -800,6 +800,8 @@ The queue:
 The test box:
 
 - `agent_test_runs{pool,project,kind,member,role,team,model,effort,engine}` (counter; series `agent_test_runs_total`): each test run that reached a box
+- `agent_test_calls{pool}` (counter; series `agent_test_calls_total`): each test run started for a job whose pool has boxes: the denominator of the tool-error rate (agent_test_errors / agent_test_calls)
+- `agent_test_errors{pool,cause}` (counter; series `agent_test_errors_total`): each test run that ended in the tool, not in the tests, by cause: forge_bundle, box_unreachable, all_busy, box_no_answer, box_refused (out of memory, bad bundle), box_setup (the box could not unpack the base or apply the change)
 - `agent_test_wait_seconds{pool}` (counter; series `agent_test_wait_seconds_total`): the seconds runs spent finding a box (not the time the command then ran)
 - `agent_test_busy{pool}` (counter; series `agent_test_busy_total`): once for each run that found every box busy (to alert on waiting and to resize a pool)
 - `agent_test_box_memory_free_mib{pool,box}` (gauge; series `agent_test_box_memory_free_mib`): the memory (in MiB) a box had free when site-tools last ran something on it (its limit minus what it holds; files under /tmp count as memory): alert before it reaches 0, because a full box refuses every run (#187)
