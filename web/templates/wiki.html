@@ -1,6 +1,9 @@
 <main id="main">
 <h1>Wiki</h1>
 <p class="age">The Markdown documents of each product, from its repositories' default branch; a document loads when you open it.</p>
+{{#guidance}}<h2>{{level}}</h2>
+<ul class="plain">{{#docs}}<li><a href="{{href}}">{{label}}</a></li>{{/docs}}</ul>
+{{/guidance}}
 <ul class="wtree plain">
 {{#rows}}<li class="{{depth}}">{{#node}}<a class="tg {{state}}" href="{{href}}" aria-expanded="{{expanded}}">{{label}}</a> <span class="n">{{count}}</span>{{#note}} <span class="err">{{note}}</span>{{/note}}{{/node}}{{^node}}<a href="{{href}}">{{label}}</a>{{/node}}</li>
 {{/rows}}</ul>

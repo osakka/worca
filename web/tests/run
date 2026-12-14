@@ -486,7 +486,9 @@ printf '# Shell\nSee [the guide](docs/guide.md) and [away](https://example.org/a
 printf 'Back to [readme](../README.md#top), [too far](../../x.md), <b>bold</b>.\n' > "$F/acme_shell.files/docs/guide.md"
 printf '[{"commit":{"author":{"name":"Ada <Lind>","date":"2026-12-05T10:00:00Z"}}}]' > "$F/acme_shell.files/README.md.commits.json"
 printf '{"default_branch":"main"}' > "$F/acme_recipes.repo.json"
-printf '{"tree":[],"truncated":false}' > "$F/acme_recipes.tree.json"
+mkdir -p "$F/acme_recipes.files/roles/deep"
+printf '{"tree":[{"path":"WOW.md","type":"blob"},{"path":"roles/engineer.md","type":"blob"},{"path":"roles/deep/x.md","type":"blob"}],"truncated":false}' > "$F/acme_recipes.tree.json"
+printf '# WOW\n' > "$F/acme_recipes.files/WOW.md"
 printf '{"default_branch":"main"}' > "$F/acme_site.repo.json"
 printf '{"tree":[{"path":"runbooks/net.md","type":"blob"}],"truncated":false}' > "$F/acme_site.tree.json"
 printf 'The address is SECRETADDR.\n' > "$F/acme_site.files/runbooks/net.md"
@@ -504,6 +506,10 @@ get "/wiki?open=shell,shell/docs,site,site/runbooks"
 check "106 the wiki page links each document and hides the site from anybody, even when its place is asked for" '[[ $s == 200 && $b == *"href=\"/wiki/doc?repo=acme/shell&amp;path=docs/guide.md\""* && $b != *"runbooks"* && $b != *"acme/site"* && $b != *"net.md"* && $b == *"href=\"/wiki\""* ]]' "$b"
 get "/wiki?as=odin&open=site,site/runbooks"
 check "106 the wiki page shows the site documents to the maintainer" '[[ $s == 200 && $b == *"runbooks/net.md"* ]]' "$b"
+get /wiki
+check "106 the wiki opens with the company and role guidance, before the products, for a member with no site right" '[[ $s == 200 && $b == *"<h2>Company</h2>"*"path=WOW.md\">WOW.md</a>"*"<h2>Role</h2>"*"path=roles/engineer.md\">engineer.md</a>"*"class=\"wtree plain\""* && $b != *"x.md"* && $b != *"<h2>Team</h2>"* && $b != *"<h2>Job</h2>"* && $b != *"<h2>Person</h2>"* ]]' "$b"
+get "/wiki/doc?repo=acme/recipes&path=WOW.md"
+check "106 a guidance document opens" '[[ $s == 200 && $b == *"# WOW"* ]]' "$s $b"
 # ---- the wiki as a tree (#133): products, then categories (the first folder), then documents; the place is in the address ----
 get /wiki
 check "133 the tree opens closed: the product with its count, no category or document, a link that opens it" '[[ $s == 200 && $b == *"class=\"tg closed\" href=\"/wiki?open=shell\" aria-expanded=\"false\">shell</a>"* && $b == *"2 documents"* && $b != *"guide.md"* && $b != *"README.md"* ]]' "$b"

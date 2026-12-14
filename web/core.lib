@@ -145,6 +145,18 @@ wc_menu() {
 	done
 	printf '[%s]' "$out"
 }
+# wc_guide_repo: the repository that holds WOW.md and roles/ in WC_GREPO (the first repository of the first product that has a release); return 1 when there is none
+declare -g WC_GREPO=""
+wc_guide_repo() {
+	local i
+	WC_GREPO=""
+	for ((i = 0; i < $(json len WC_O .products); i++)); do
+		[[ -n ${WC_O[products][$i][release][package]-} ]] || continue
+		WC_GREPO=${WC_O[products][$i][repos][0]-}
+		break
+	done
+	[[ -n $WC_GREPO ]]
+}
 # wc_frame PAGE ROOT: the frame's JSON members (no braces): the menu, and the footer's facts: the Worca release, the organisation's commit, the WOW's address.
 # The release rule (which product, which recipe folder, why one more than the highest recipe) is in docs/design.md, "One page frame".
 # The commit is the organisation version site-tools answered with (org_get), first 7 characters; empty when the files were read instead or site-tools could not answer.
@@ -153,7 +165,6 @@ wc_frame() {
 	for ((i = 0; i < $(json len WC_O .products); i++)); do
 		pkg=${WC_O[products][$i][release][package]-}
 		[[ -n $pkg ]] || continue
-		repo=${WC_O[products][$i][repos][0]-}
 		dir=$2/${WC_O[products][$i][release][recipes]}
 		for f in "$dir/$pkg@0.2."*-1.cbs; do
 			[[ -e $f ]] || continue
@@ -166,6 +177,7 @@ wc_frame() {
 		break
 	done
 	(( best < 0 )) || rel=0.2.$((best + 1))
+	wc_guide_repo && repo=$WC_GREPO
 	printf '"menu":%s,"release":%s,"commit":%s,"wow":%s' "$(wc_menu "$1")" "$(wc_js "$rel")" "$(wc_js "${WC_OVER:0:7}")" \
 		"$(wc_js "${repo:+${WC[forge][url]}/$repo/src/branch/main/WOW.md}")"
 }
@@ -863,7 +875,27 @@ wc_wiki_row() {
 }
 # wc_docs_n N: "1 document", "5 documents"
 wc_docs_n() { (( $1 == 1 )) && printf '1 document' || printf '%s documents' "$1"; }
-# wc_wiki LOGIN [OPEN]: {"repos":[{product, repo, branch, note, docs:[{path, href}]}], "rows":[..]}: every repository of every product the login may see, with the
+# WC_LEVELS: the levels of guidance the wiki shows before the products' documents, widest to narrowest, one entry "LABEL|PATH" each, the one list of them
+# (docs/design.md, "The wiki"): PATH is one document of the guidance repository (wc_guide_repo), or a folder ending in "/" for each Markdown file in it.
+# A level with no document is not shown. #107 adds the team, job and person levels here, and nowhere else.
+declare -ga WC_LEVELS=("Company|WOW.md" "Role|roles/")
+# wc_guidance: the members of the "guidance" array of wc_wiki, one {level, docs:[{label, href}]} per level that has a document, read from the default branch
+# of the guidance repository. Guidance is for every member, not a site document, so no right is asked. Prints nothing when the repository cannot be read.
+wc_guidance() {
+	local e x r out="" docs pat
+	wc_guide_repo && r=$WC_GREPO || return 0
+	wc_docs "$r" || return 0
+	for e in "${WC_LEVELS[@]}"; do
+		pat=${e#*|} docs=""
+		for x in "${WC_DOCS[@]}"; do
+			if [[ $pat == */ ]]; then [[ $x == "$pat"* && ${x#"$pat"} != */* ]] || continue; else [[ $x == "$pat" ]] || continue; fi
+			docs+="${docs:+,}{\"label\":$(wc_js "${x##*/}"),\"href\":$(wc_js "/wiki/doc?repo=$r&path=$x")}"
+		done
+		[[ -z $docs ]] || out+="${out:+,}{\"level\":$(wc_js "${e%%|*}"),\"docs\":[$docs]}"
+	done
+	printf '%s' "$out"
+}
+# wc_wiki LOGIN [OPEN]: {"guidance":[..], "repos":[{product, repo, branch, note, docs:[{path, href}]}], "rows":[..]}: every repository of every product the login may see, with the
 # Markdown documents of its default branch (wc_docs), and the tree of them: the rows to show, each {depth (d0 product, d1 category, d2 document), node
 # ("yes" for a place that opens and closes), state, expanded, label, count, href (a document, or the address that toggles the place), note}.
 # A category is the first folder of a path ("~": documents at the top of the repository), merged across the repositories of a product. OPEN is the
@@ -871,9 +903,10 @@ wc_docs_n() { (( $1 == 1 )) && printf '1 document' || printf '%s documents' "$1"
 # not listed, not counted, not named, not even in an error. A repository the forge cannot read shows with a note and never fails the page.
 # "repos" is for /api/wiki on purpose (the "106" tests in web/tests/run read the document paths from it, as "path":"..."); the page draws only "rows".
 wc_wiki() {
-	local i j n out="" p r docs note site="" x g pn tc
+	local i j n out="" p r docs note site="" x g pn tc gd
 	local -a CL
 	local -A CD CC
+	gd=$(wc_guidance)
 	wc_viewer_site "$1" && site=yes
 	wc_wiki_open "${2-}"
 	WC_ROWS=""
@@ -917,7 +950,7 @@ wc_wiki() {
 			done <<< "${CD[$g]}"
 		done
 	done
-	printf '{"repos":[%s],"rows":[%s]}' "$out" "$WC_ROWS"
+	printf '{"guidance":[%s],"repos":[%s],"rows":[%s]}' "$gd" "$out" "$WC_ROWS"
 }
 # wc_resolve DIR TARGET: the repository path of a relative link TARGET found in a document of directory DIR, in WC_RES; return 1 when it is not a
 # link to a Markdown document of the same repository (another site, an anchor, a path above the root, a file of another kind)

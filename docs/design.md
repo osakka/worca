@@ -199,6 +199,12 @@ One place changes the organisation: the owner's file in the site's repository on
 - **The parts cannot disagree unseen (#79).** Three settings must agree, and each has a check. (1) `org/check` fails when a role's handbook (`roles/ROLE.md`, not a draft) names between backticks a tool that exists on the MCP server and its `may` does not hold, naming both (`search` and `document_read` are every member's). (2) When the dispatcher starts, it asks chat as each member of the table, through the application service (`GET /account/whoami`), whether the member may speak; a member chat refuses is a log line, `worca_chat_cannot_speak{member}` and one alert in #it naming the member (a member chat could not be asked is asked again at the next step). (3) A tool call site-tools refuses because the member's role may not use the tool is counted as `worca_tool_refused{member,tool}` and is an alert in #it, said again only after an hour for the same member and tool.
 - **`projects.json` stays a file.** It has other readers (the dispatcher, site-tools, the receiver), and following the same path would need a second mechanism, so it is left as it is.
 
+## The wiki
+
+The portal's `/wiki` is a view of the repositories: it reads each document from the default branch on every request and copies nothing. It opens with the guidance, then lists each product's Markdown documents. The guidance is read from the repository of the first product that has a release (the footer's WOW link uses the same one), and every member who can open the portal sees it. Site documents (a product with `"worked_by": "maintainer"`) are shown only to the owner and the maintainer: not in a list, a count or a title.
+
+The wiki's guidance levels come from one list, `WC_LEVELS` in `web/core.lib`, widest to narrowest: company (`WOW.md`) and role (`roles/*.md`) today. A level with no document is not shown. #107 extends that list with its team, job and person levels; nothing else changes.
+
 ## Roles
 | role | per | does |
 |---|---|---|
