@@ -106,6 +106,8 @@ printf '%s\n' "$(< "$here/../org/example.json")" > "$T/org-file.json"
 # the stand-in chat server (chat/tests/stand-in-matrix) on port+7: the dispatcher posts ticket state changes into #agents as claude-worker
 mkdir -p "$T/mx"
 printf 'claude-worker\n' > "$T/mx/user"; printf 'chat-pw\n' > "$T/mx/password"; printf 'chat-pw\n' > "$T/chat.password"
+# each member answers from its own chat account, through the application service (SITE_CHAT_AS_TOKEN_FILE, ?user_id=): no member password
+printf 'as-secret\n' > "$T/chat-as.token"; printf 'as-secret\n' > "$T/mx/astoken"
 echo 0 > "$T/mx/logins"; echo 0 > "$T/mx/events"; echo 0 > "$T/mx/rooms"
 # the organisation's table (org/table's shape): ada builds, greta checks; eve is an engineer whose role may only read (it is never picked: ada
 # comes first); each member's own forge token, as the generator keeps them
@@ -2071,8 +2073,6 @@ if sect 38; then
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
 v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"mira":{"role":"assistant","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment","ticket_open"]},"leif":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment","ticket_open"]},"ines":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"odin":{"role":"maintainer","reports_to":"owner","products":[],"repos":[],"may":["ticket_read","ticket_comment"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
-# each member answers from its own chat account, through the application service (SITE_CHAT_AS_TOKEN_FILE, ?user_id=): no member password
-printf 'as-secret\n' > "$T/chat-as.token"; printf 'as-secret\n' > "$T/mx/astoken"
 printf '[{"title":"First release","open_issues":2,"closed_issues":1}]' > "$T/forge/milestones.json"
 # the rooms as the chat server shows them (GET /state): R7 is the sandbox product room (its alias is the project room), a group with a stranger in it;
 # R8 is a private room of the owner and mira, in no product. The dispatcher's own account is in both, and is left out of the job.
@@ -4268,7 +4268,6 @@ v=$(< "$T/table.json") f='{"members":{' r='{"members":{"mira":{"role":"assistant
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 v=$(< "$T/projects.json") f='"owner":"@owner:chat.test"' r='"owner":"@owner:chat.test","talk":true'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
-printf 'as-secret\n' > "$T/chat-as.token"; printf 'as-secret\n' > "$T/mx/astoken"
 for f in "$T"/jobs/queued/*.chat.*.json; do [[ -e $f ]] && rm -f "$f"; done
 # the failed jobs of case 89 are handed back to chat-in by the next pass: let that pass run now, then clear what it left
 dispatch
@@ -4382,7 +4381,6 @@ if sect 76; then
 copy "$T/table.json" "$T/table.keep76"; copy "$T/projects.json" "$T/projects.keep76"
 v=$(< "$T/table.keep76") f='{"members":{' r='{"members":{"mira":{"role":"assistant","reports_to":"owner","model":"claude-test-b","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},"leif":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
-printf 'as-secret\n' > "$T/chat-as.token"; printf 'as-secret\n' > "$T/mx/astoken"
 # the probe's room is R7: the chat server resolves #agents to it (restored at the end)
 room76=""; [[ -s $T/mx/room-agents ]] && room76=$(< "$T/mx/room-agents")
 printf '%s\n' "$R7" > "$T/mx/room-agents"

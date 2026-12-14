@@ -361,13 +361,10 @@ handed back within its time limit plus 10 minutes, `requeue_stale` in the dispat
   that job, it goes on, and the files are on the ticket for the job after it. A kept file whose ticket is closed, or is no longer `agent:working` (landed, blocked, in
   review), is removed with one log line and nothing is posted. Any other answer keeps the file and the runner says so in its log at every start.
 - **site-tools away** (it restarts in the same release): the runner tries `job_release` again every 2 seconds until it is answered or the platform kills it.
-- **A job in flight survives a restart of site-tools** (#273). The runner's `hand_back` tries `job_done` again, `RUNNER_HANDIN_PAUSE` seconds apart (default 2, doubled
-  each time, at most `RUNNER_HANDIN_PAUSE_MAX`, default 60), for as long as the answer is "no session" or "the call did not complete" (site-tools or the claude container is
-  restarting). The job is not handed back for tooling and no try is counted. Any other refusal ends the tries: the job stays held and a stop or the next start hands it back.
-  A stopping runner tries once, because `on_term` has its own loop and its own time.
-  `repo_get` asks for the snapshot again (without counting a try, same pause) while site-tools is away. A stop ends the wait: the pause polls, so `on_term` runs and exits.
-  A `job_next` poll that is cut is asked again by the loop. The runner sees a restart of the claude container as the same answers ("no session", "the call did not
-  complete"); the tests restart site-tools only.
+- **A job in flight survives a restart of site-tools** (#273). While the answer is "no session" or "the call did not complete", the runner asks again instead of handing
+  the job back for tooling and counts no try: `hand_back` for `job_done`, `repo_get` for `job_snapshot`. The pause, its cap, the refusals that end the tries and the
+  behaviour of a stopping runner are written once, in the comments of `hand_back` and `repo_get` in `agents/runner`. The runner sees a restart of the claude container as
+  the same answers, but only a restart of site-tools is tested (cases 273); the container restart is unchecked.
 - **Metric for tooling hand-backs** (#273): hand-backs for tooling are `worca_tooling_handback`, jobs taken `worca_job_taken` (listed with the other job metrics). The target
   is the first under 5% of the second; IT reads it as the ratio of the two series, no third series carries it.
 - **Cause of the ~9,000 failed runner calls: not established**, see #287 (IT supplies the logs; the project manager moved that criterion there). Once the two metrics run in
