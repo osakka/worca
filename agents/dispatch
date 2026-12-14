@@ -773,7 +773,7 @@ owner_step() {
 # Before anything is written, the landed commit's own agents/release-check (never this file's copy, #170) must pass on the site's settings; this file keeps only
 # what a landing cannot change: the archive is measured, the recipe is the last one with five lines changed, the commit is the landed one. A release that fails on
 # the site's settings would crash the runners (docs/design.md, "Two steps"). The runner's guides (org/guides) and the portal's --check (projects.json web_config) are run on
-# the site's settings too (#129).
+# the site's settings too (#129). The gate also gets the recipe folder, the package and projects.json platform_api (#238).
 # A failure is said on the ticket and nothing is undone: the landing stands, and the next landing writes the next version.
 # release REPO NUM COMMIT (in land(): LD is the bare clone with the landing pushed, lg works in it; proj is the project)
 HIBR=/usr/bin/hibr # the interpreter that runs the landed gate (the one place this path is named)
@@ -797,7 +797,7 @@ release() {
 	rm -rf "$LD.chk"; mkdir -p "$LD.chk"
 	if ! lg --work-tree="$LD.chk" checkout -q "$commit" -- . 2> "$LD.err"; then rel_fail "$repo" "$num" "the landed commit could not be unpacked to run its release gate: $(< "$LD.err")"; rm -rf "$LD.chk"; return 0; fi
 	if [[ ! -f $LD.chk/agents/release-check ]]; then rel_fail "$repo" "$num" "the landed commit has no agents/release-check (its release gate), so nothing is published"; rm -rf "$LD.chk"; return 0; fi
-	if ! chk=$("$HIBR" "$LD.chk/agents/release-check" "$orgf" "$webc" "$guides" 2>&1); then
+	if ! chk=$("$HIBR" "$LD.chk/agents/release-check" "$orgf" "$webc" "$guides" "$rdir" "$pkg" "${JB_CFG[platform_api]-}" 2>&1); then
 		rel_fail "$repo" "$num" "the release gate of the landed commit (agents/release-check) refused this release: $chk"
 		rm -rf "$LD.chk"; return 0
 	fi

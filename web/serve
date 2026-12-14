@@ -36,6 +36,9 @@ shape() { [[ $2 == /* ]] || die "$1 must be an absolute path (${2:-unset})"; }
 # refresh: how often an open page asks again, in seconds (the one setting; 0 turns it off; unset means 30)
 declare -g refresh=${WC[refresh]-30}
 [[ $refresh =~ ^[0-9]+$ ]] && (( refresh == 0 || (refresh >= 5 && refresh <= 3600) )) || die "refresh must be 0 (off) or a number of seconds from 5 to 3600 (${WC[refresh]-})"
+if (( from_files )); then
+	echo "warning: site_tools is not set: the organisation is read from the files organization and table; the next release requires site_tools (url, key_file) and keep" >&2
+fi
 if [[ ${2-} == --check-shape ]]; then
 	shape forge.token_file "${WC[forge][token_file]-}"
 	if (( from_files )); then
@@ -48,7 +51,6 @@ if [[ ${2-} == --check-shape ]]; then
 	echo "web/serve: config shape ok"; exit 0
 fi
 if (( from_files )); then
-	echo "warning: site_tools is not set: the organisation is read from the files organization and table; the next release requires site_tools (url, key_file) and keep" >&2
 	[[ -r ${WC[organization]} ]] || die "cannot read the organization file (${WC[organization]})"
 	[[ -r ${WC[table]-} ]] || die "cannot read the table file (${WC[table]-unset})"
 else

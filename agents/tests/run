@@ -87,7 +87,7 @@ owner_says() {
 	json set R .body "$2" -s
 	R := fetch post "$A/issues/$1/comments" -H "Authorization: token owner-token" -H "Content-Type: application/json" -d "$(json emit R)" -t 10
 }
-dispatch() { SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_CHAT_PASSWORD_FILE=$T/chat.password SITE_CHAT_AS_TOKEN_FILE=$T/chat-as.token SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_FORGE=$forge SITE_FORGE_GIT=$T/forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens VM_URL=$forge PATH=$T/bin "$HIBR" "$here/dispatch" --live --once >> "$T/dispatch.log" 2>&1; }
+dispatch() { SITE_PLATFORM_TOKEN_FILE=$T/platform.login SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_CHAT_PASSWORD_FILE=$T/chat.password SITE_CHAT_AS_TOKEN_FILE=$T/chat-as.token SITE_MATRIX_LIB=$here/../chat/matrix.lib SITE_FORGE=$forge SITE_FORGE_GIT=$T/forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens VM_URL=$forge PATH=$T/bin "$HIBR" "$here/dispatch" --live --once >> "$T/dispatch.log" 2>&1; }
 # one round: dispatch, the work runner, dispatch, the review runner, dispatch (lands an approval)
 round() { dispatch; runner work; dispatch; runner review; dispatch; }
 rounds() { local i; for ((i = 0; i < $1; i++)); do round; done; }
@@ -3346,7 +3346,7 @@ git -C "$T/seed" push -q origin HEAD:main
 copy "$T/projects.json" "$T/projects.rel0"
 v=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":false,"release":{"recipes":"recipes/package","package":"worca"}'
 v=${v/"$f"/"$r"}
-f="\"organization_file\":\"$T/org-file.json\"" r="\"organization_file\":\"$T/site-org.json\",\"web_config\":\"$T/web-config.json\""
+f="\"organization_file\":\"$T/org-file.json\"" r="\"organization_file\":\"$T/site-org.json\",\"web_config\":\"$T/web-config.json\",\"platform_api\":\"$forge\""
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 head0=$(git -C "$rb" rev-parse main)
 issue 610 '[[change]]' agent:ready owner
@@ -3474,10 +3474,65 @@ git -C "$T/seed" push -q origin HEAD:main
 issue 624 '[[change]]' agent:ready owner
 rounds 1
 check "257 a release whose org/check requires a key the site file lacks is refused, with the one-release rule said on the ticket" '[[ $(state 624) == closed && $(comments 624) == *"engine claude: newkey must be given"* && $(comments 624) == *"optional with a warning in the release that introduces it"* && $(comments 624) == *"nothing is published"* && $(rcount) == 8 && $(released) == 7 ]]' "$(comments 624)"
+# (g) #238: web/serve loads a library (lib/mcpc) that the newest recipe must declare as the runtime package hibr-mcpc, and every runtime package must be one the platform knows.
+# The stand-in web/serve loads the library in a way that differs from the real load line: the gate keys on the library name, not on that text.
+git -C "$T/seed" fetch -q origin main
+git -C "$T/seed" reset -q --hard FETCH_HEAD
+printf '#!/usr/bin/hibr\nstrict\nfor d in /nowhere; do [[ -r $d/mcpc.hibr ]] && . "$d/mcpc.hibr"; done\n[[ ${2-} == --check-shape ]] || exit 2\necho "warning: stand-in portal says mind the keep folder"\necho ok\n' > "$T/seed/web/serve"
+fmode -s 755 "$T/seed/web/serve"
+printf '#!/usr/bin/hibr\nstrict\necho ok\n' > "$T/seed/org/check"
+fmode -s 755 "$T/seed/org/check"
+git -C "$T/seed" add .
+git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "a portal that loads lib/mcpc"
+git -C "$T/seed" push -q origin HEAD:main
+v=$(< "$T/projects.json") f='"platform_api":' r="\"web_config\":\"$T/web-config.json\",\"platform_api\":"
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+r0=$(rcount); n0=$(released)
+issue 625 '[[change]]' agent:ready owner
+rounds 1
+check "238 a release whose web/serve loads lib/mcpc while the newest recipe lacks the runtime package hibr-mcpc is refused, naming the library and the recipe" '[[ $(state 625) == closed && $(comments 625) == *"nothing is published"* && $(comments 625) == *"lib/mcpc"* && $(comments 625) == *"hibr-mcpc"* && $(comments 625) == *"worca@0.2."* && $(rcount) == "$r0" && $(released) == "$n0" ]]' "$(comments 625)"
+# the fix: a newer recipe that lists the package (the template for the next release)
+git -C "$T/seed" fetch -q origin main
+git -C "$T/seed" reset -q --hard FETCH_HEAD
+t238=$(< "$here/../recipes/package/worca@0.2.16-1.cbs")
+f='            package "hibr"' r=$'            package "hibr"\n            package "hibr-mcpc"'
+printf '%s\n' "${t238/"$f"/"$r"}" > "$T/seed/$(rpath 99)"
+git -C "$T/seed" add .
+git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "the recipe lists hibr-mcpc"
+git -C "$T/seed" push -q origin HEAD:main
+r0=$(rcount); n0=$(released)
+: > "$T/forge/nopkg-hibr-mcpc"
+issue 626 '[[change]]' agent:ready owner
+rounds 1
+check "238 a recipe naming a runtime package the platform answers 404 for is refused, naming the package" '[[ $(state 626) == closed && $(comments 626) == *"nothing is published"* && $(comments 626) == *"hibr-mcpc"* && $(comments 626) == *"which the platform does not know"* && $(rcount) == "$r0" && $(released) == "$n0" ]]' "$(comments 626)"
+rm -f "$T/forge/nopkg-hibr-mcpc"
+mv "$T/platform.login" "$T/platform.login.away"
+issue 627 '[[change]]' agent:ready owner
+rounds 1
+mv "$T/platform.login.away" "$T/platform.login"
+check "238 with no platform login the gate says so and refuses, it never passes silently" '[[ $(state 627) == closed && $(comments 627) == *"the platform login is not set"* && $(comments 627) == *"nothing is published"* && $(rcount) == "$r0" && $(released) == "$n0" ]]' "$(comments 627)"
+issue 628 '[[change]]' agent:ready owner
+rounds 1
+check "238 once the recipe lists the package and the platform knows it, the release goes on, and the portal warning lines are relayed on the ticket" '[[ $(state 628) == closed && $(comments 628) == *"Warning: stand-in portal says mind the keep folder"* && $(comments 628) == *"Released as worca"* && $(comments 628) != *"nothing is published"* && $(released) == $((n0 + 1)) ]]' "$(comments 628)"
+# an OLDER recipe naming a package the platform does not know is refused too, naming that recipe (the newest recipe is fine)
+git -C "$T/seed" fetch -q origin main
+git -C "$T/seed" reset -q --hard FETCH_HEAD
+f='            package "hibr"' r=$'            package "hibr"\n            package "hibr-gone"'
+printf '%s\n' "${t238/"$f"/"$r"}" > "$T/seed/$(rpath 1)"
+git -C "$T/seed" add .
+git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "an older recipe names a package the platform lacks"
+git -C "$T/seed" push -q origin HEAD:main
+r0=$(rcount); n0=$(released)
+: > "$T/forge/nopkg-hibr-gone"
+issue 629 '[[change]]' agent:ready owner
+rounds 1
+rm -f "$T/forge/nopkg-hibr-gone"
+check "238 an older recipe naming a runtime package the platform answers 404 for is refused, naming the recipe and the package" '[[ $(state 629) == closed && $(comments 629) == *"nothing is published"* && $(comments 629) == *"worca@0.2.1-1.cbs"* && $(comments 629) == *"hibr-gone"* && $(rcount) == "$r0" && $(released) == "$n0" ]]' "$(comments 629)"
 copy "$T/projects.rel0" "$T/projects.json"
+r0=$(rcount); n0=$(released)
 issue 614 '[[change]]' agent:ready owner
 rounds 1
-check "61 a project without a release entry gets no recipe" '[[ $(state 614) == closed && $(comments 614) == *"Landed on main"* && $(comments 614) != *"Released as"* && $(comments 614) != *"release recipe"* && $(rcount) == 8 && $(released) == 7 ]]'
+check "61 a project without a release entry gets no recipe" '[[ $(state 614) == closed && $(comments 614) == *"Landed on main"* && $(comments 614) != *"Released as"* && $(comments 614) != *"release recipe"* && $(rcount) == "$r0" && $(released) == "$n0" ]]'
 
 fi # sect 61
 if sect 52; then

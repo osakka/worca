@@ -170,7 +170,7 @@ One place changes the organisation: the owner's file in the site's repository on
     - Step one, release 0.2.127: a config with no `site_tools` but with `organization` and `table` (file paths) still works from those files, and `web/serve` prints `warning: site_tools is not set ...`.
     - Step two, a later release than 0.2.127 (its version is not decided; the recipes do not show it): `site_tools` and `keep` are required and the file settings are removed; `web/serve` (`--check`, `--check-shape`) refuses a config without `site_tools.url`, saying that the organisation comes from site-tools. IT applies the config between the two releases.
     - A config with neither is refused in both steps.
-  - The worca package recipe declares the `mcp` package (the client, `lib/mcpc`) that `web/serve` loads when `site_tools` is set (#231).
+  - The worca package recipe declares the runtime package `hibr-mcpc` (the client, `lib/mcpc`) that `web/serve` loads when `site_tools` is set (#231); the release gate checks it (#238, "Releasing Worca").
   - To turn them on: add `organization` to `projects.json` (once the owner has decided where the live file is read from and has given the dispatcher the read it needs), and `site_tools` and `keep`
     to the portal's config. Nothing has to roll back.
 - **The limits stay with the owner (#130 decided: "yes with the limits").** The held settings, all of them in this one list, in the live table:
@@ -273,7 +273,11 @@ product without one gets no recipe.
 After each landing of such a project (`land()` in `agents/dispatch`, right after "landed as COMMIT"), the dispatcher:
 0. runs the release gate of the **landed commit**, `agents/release-check` from that commit (never the dispatcher's own copy), with the site's settings:
    `organization_file`, `web_config`, and whether `organization` is set (see "Two steps"). The gate decides what is refused, which settings are needed and what only warns
-   (a line `warning: TEXT` on its output is said on the ticket). If it refuses, or the landed commit has no `agents/release-check`, the dispatcher stops here:
+   (a line `warning: TEXT` on its output is said on the ticket, the portal's `--check-shape` ones too). The gate also refuses a release whose `web/serve` (or `web/core.lib`) loads a
+   hibr library `lib/NAME` (found by the library name in the load of `$d/NAME.hibr`, not by the text of one line) that the newest recipe does not declare as the runtime package `hibr-NAME`,
+   and a release whose newest recipe names a runtime package the platform does not know: the gate asks the platform's package catalogue, `GET /v1/pkg/NAME` on `projects.json "platform_api"`
+   with the read-only platform login (`SITE_PLATFORM_TOKEN_FILE`, in the dispatcher's environment), and refuses on a 404 (#238). There is no list of packages in the gate; the platform is the one
+   list. With no `platform_api` or no login the gate says so and refuses, it never passes silently. The library check reads the newest recipe only (it is the template of the next); the platform check reads every recipe. If it refuses, or the landed commit has no `agents/release-check`, the dispatcher stops here:
    nothing is published and the ticket says why. So a landing that fixes the gate is judged by the fixed gate;
 1. takes the next version: 0.2.N, one more than the highest recipe in the folder;
 2. fetches the forge's archive of the landed commit (`FORGE/REPO/archive/COMMIT.tar.gz`, no token, as the package source does) and
