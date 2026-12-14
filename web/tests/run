@@ -478,6 +478,16 @@ pat='{ "name": "shell", "repos"'; new='{ "name": "site", "repos": ["acme/site"],
 v=${org/"$pat"/"$new"}
 pat='"members": ['; new='"members": [ { "handle": "odin", "name": "Odin", "role": "maintainer" },'
 printf '%s\n' "${v/"$pat"/"$new"}" > "$T/org.json"
+# 303 closed per day on the home page: shell closed #3 three days ago (and #2 twenty days ago: outside the 14 days); the site product (Worca) closed two
+# tickets yesterday and one forty days ago. Day 14 is today, so three days ago is the 11th cell and yesterday the 13th.
+printf '[{"number":21,"title":"a","state":"closed","closed_at":"%s","labels":[]},{"number":22,"title":"b","state":"closed","closed_at":"%s","labels":[]},{"number":20,"title":"c","state":"closed","closed_at":"%s","labels":[]}]' "$(ago 1)" "$(ago 1)" "$(ago 40)" > "$T/forge/acme_site.closed.json"
+get /
+z="<td>0</td>"; want_shell="<tr><th>shell</th>${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}<td>1</td>${z}${z}${z}<td>1</td></tr>"
+want_recipes="<tr><th>recipes</th>${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}<td>0</td></tr>"
+want_site="<tr><th>Worca</th>${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}<td>2</td>${z}<td>2</td></tr>"
+check "303 the home page counts the tickets each product closed per day over 14 days, from the forge, and leaves out older ones" '[[ $b == *"Closed per day, last 14 days"* && $b == *"$want_shell"* && $b == *"$want_recipes"* ]]' "$b"
+check "303 Worca (the site product) is its own line, after the products, and is not among them" '[[ $b == *"$want_shell"*"</tbody>"*"<tbody>"*"$want_site"* && $b != *"<th>site</th>"* ]]' "$b"
+printf '[]' > "$T/forge/acme_site.closed.json"
 F=$T/forge
 mkdir -p "$F/acme_shell.files/docs" "$F/acme_site.files/runbooks"
 printf '{"default_branch":"main"}' > "$F/acme_shell.repo.json"

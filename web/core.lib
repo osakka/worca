@@ -213,14 +213,67 @@ wc_overview() {
 }
 
 # wc_home: the home page for the owner (#131, docs/portal-brief.md): {"wait":[..],"move":[..],"stuck":[..],"n_wait","n_move","n_stuck",
-# "failed" ("yes" when the queue cannot be read at all: the page then shows no counts, never zero), "errors":[..] (the sources that are down, named)}.
+# "failed" ("yes" when the queue cannot be read at all: the page then shows no counts, never zero), "errors":[..] (the sources that are down, named),
+# and the closed-per-day table of wc_closed (cd_head, cd_rows, cd_site)}.
 # Each line: {number, title, project, url, kind (wait, work, stuck, fail), tag (the word), who (the assignee's name, or their login), when ("3h ago",
 # or "no change for 31h")}. One read, the queue's (wc_queue), so the page and the queue agree. Every open agent ticket falls in one list, first
 # rule first: needs:owner is waiting; agent:blocked (a job failed) and no change for over WC_STUCK_HOURS is stuck; agent:working is moving;
 # any other ticket that changed lately is on neither list. Needs wc_load first.
-declare -g WC_STUCK_HOURS=24
+declare -g WC_STUCK_HOURS=24 WC_CLOSED_DAYS=14
+# wc_closed: the tickets each product closed per UTC day over the last WC_CLOSED_DAYS days (today included), counted from the forge's closed tickets
+# on every call; nothing is kept. Sets WC_CJ to the page's fields: "cd_days" (their number), "cd_head":[{d}] (the days, oldest first, as MM-DD), "cd_rows":[{name, total,
+# cells:[{n}]}] (one row per product that engineers work), "cd_site":[{...}] (one row, "Worca", for the products the maintainer works: worked_by
+# maintainer; none when there is no such product), and WC_CERR to the "REPO: why" of each repository that could not be read (it counts nothing).
+# The forge is asked for the closed tickets updated since the first day, a page of 50 at a time (a ticket closed in the window was updated in it).
+# Needs wc_load first.
+declare -g WC_CJ="" WC_CERR=()
+wc_closed() {
+	local now=${EPOCHREALTIME%.*} t0 first i j m n p r pg d t cells tot rows="" site="" head="" q row key
+	local -A CD
+	local -a DAYS
+	WC_CERR=()
+	t0=$((now - now % 86400)) first=$((now - now % 86400 - (WC_CLOSED_DAYS - 1) * 86400))
+	for ((i = 0; i < WC_CLOSED_DAYS; i++)); do
+		TZ=UTC printf -v d '%(%Y-%m-%d)T' $((first + i * 86400)); DAYS+=("$d"); head+="${head:+,}{\"d\":\"${d:5}\"}"
+	done
+	TZ=UTC printf -v q 'issues?state=closed&type=issues&limit=50&sort=recentupdate&since=%(%Y-%m-%dT%H:%M:%SZ)T' "$first"
+	for ((i = 0; i < $(json len WC_O .products); i++)); do
+		p=${WC_O[products][$i][name]} key=$p
+		[[ ${WC_O[products][$i][worked_by]-engineer} != maintainer ]] || key=""
+		for ((j = 0; j < $(json len WC_O ".products[$i].repos"); j++)); do
+			r=${WC_O[products][$i][repos][$j]}
+			for ((pg = 1; pg <= WC_PAGES_MAX; pg++)); do
+				wc_read "$r" "$q&page=$pg" || { WC_CERR+=("$WC_ERR"); break; }
+				t=$(json len WC_L .l)
+				for ((m = 0; m < t; m++)); do
+					[[ ${WC_L[l][$m][state]-closed} == closed ]] && wc_epoch "${WC_L[l][$m][closed_at]-}" || continue
+					(( WC_EP >= first && WC_EP < t0 + 86400 )) || continue
+					TZ=UTC printf -v d '%(%Y-%m-%d)T' "$WC_EP"
+					CD["${key:-/}|$d"]=$(( ${CD["${key:-/}|$d"]-0} + 1 ))
+				done
+				(( t >= 50 )) || break
+			done
+		done
+	done
+	for ((i = 0; i < $(json len WC_O .products); i++)); do
+		p=${WC_O[products][$i][name]}
+		[[ ${WC_O[products][$i][worked_by]-engineer} != maintainer ]] || continue
+		cells="" tot=0
+		for d in "${DAYS[@]}"; do n=${CD["$p|$d"]-0}; tot=$((tot + n)); cells+="${cells:+,}{\"n\":$n}"; done
+		rows+="${rows:+,}{\"name\":$(wc_js "$p"),\"total\":$tot,\"cells\":[$cells]}"
+	done
+	for ((i = 0; i < $(json len WC_O .products); i++)); do
+		[[ ${WC_O[products][$i][worked_by]-engineer} == maintainer ]] && { row=1; break; } || row=""
+	done
+	if [[ -n $row ]]; then
+		cells="" tot=0
+		for d in "${DAYS[@]}"; do n=${CD["/|$d"]-0}; tot=$((tot + n)); cells+="${cells:+,}{\"n\":$n}"; done
+		site="{\"name\":\"Worca\",\"total\":$tot,\"cells\":[$cells]}"
+	fi
+	WC_CJ="\"cd_days\":$WC_CLOSED_DAYS,\"cd_head\":[$head],\"cd_rows\":[$rows],\"cd_site\":[$site]"
+}
 wc_home() {
-	local i j n now ag a st k tag w who lw="" lm="" ls="" nw=0 nm=0 ns=0 er="" ln
+	local i j n now ag a st k tag w who lw="" lm="" ls="" nw=0 nm=0 ns=0 er="" ln e
 	WC_Q=()
 	json parse WC_Q "$(wc_queue)" 2> /dev/null || { printf '{"wait":[],"move":[],"stuck":[],"n_wait":0,"n_move":0,"n_stuck":0,"failed":"yes","errors":["the queue cannot be read"]}'; return 0; }
 	now=${EPOCHREALTIME%.*}
@@ -250,7 +303,10 @@ wc_home() {
 		esac
 	done
 	for ((i = 0; i < $(json len WC_Q .errors); i++)); do er+="${er:+,}$(wc_js "${WC_Q[errors][$i]}")"; done
-	printf '{"wait":[%s],"move":[%s],"stuck":[%s],"n_wait":%s,"n_move":%s,"n_stuck":%s,"failed":"","errors":[%s]}' "$lw" "$lm" "$ls" "$nw" "$nm" "$ns" "$er"
+	wc_closed
+	# a repository the queue could not read is already named: the same words are not said twice
+	for e in "${WC_CERR[@]}"; do [[ $er == *"$(wc_js "$e")"* ]] || er+="${er:+,}$(wc_js "$e")"; done
+	printf '{"wait":[%s],"move":[%s],"stuck":[%s],"n_wait":%s,"n_move":%s,"n_stuck":%s,"failed":"","errors":[%s],%s}' "$lw" "$lm" "$ls" "$nw" "$nm" "$ns" "$er" "$WC_CJ"
 }
 
 # wc_members: {"members":[{handle, name, role, products:[..] or ["*"], product_list (text), engine}]}

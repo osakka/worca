@@ -113,6 +113,10 @@ The organisation file's `engines` list is the only place that says which engines
   left out. Rows are epics: a forge milestone by title across the repositories, then "no epic". A card is number and title (linked to the
   forge), repository, assignee and age; the age is the time since the ticket was last updated (closed, for done), as the forge does not
   record when a label was set. An unreadable repository is named on the page. Moving a card waits for the one status gate (#13).
+- **Closed per day on the home page (#303):** a table of the tickets each product closed on each of the last 14 UTC days (today included), counted on every
+  page load from the forge's closed tickets of the product's repositories (`wc_closed` in `web/core.lib`; no copy is kept). The products that the maintainer
+  works (`worked_by: maintainer`) are not listed among the others: their count is one line, Worca, after them. A repository the forge cannot read is named
+  on the page and counts nothing.
 - **Pages that update themselves (#132):** the home page, the queue and a team's board ask again while they are open, by one shared file, `web/static/refresh.js`
   (no page has its own). A page opts in with `<main data-refresh="N">` and marks what may change with `data-live="NAME"`; the script asks the same page
   again (the same reader, no second path), redraws only a region whose markup differs (so the reader's scroll and place stay), shows "Last updated TIME", and,
