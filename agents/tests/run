@@ -3048,7 +3048,7 @@ json parse I < "$(cfile)"
 check "77 1 a direct chat is read as the member: its state and messages, the member's own earlier answer among them" '[[ ${I["member"]} == leif && ${I["room_info"]} == *"name: Leif and the owner"* && ${I["room_info"]} == *"kind: private"* && ${I["history"]} == *"  leif: an earlier answer of leif"* && ${I["history"]} != *"not readable just now"* && -z ${I["since"]} ]] && contains "$T/mx/requests" "/rooms/%21r20%3Achat.test/state?user_id=%40leif%3Achat.test" && contains "$T/mx/requests" "/rooms/%21r20%3Achat.test/messages?dir=b&limit=100&user_id=%40leif%3Achat.test"' "${I["history"]}"
 a0=$(post_of "@leif:chat.test" "Message: what is open?")
 runner work
-# the first dispatch queued the job and posted nothing (a0 is empty); the runner then answers; this second dispatch posts that answer. Check 77 2 3 tests both: it needs a0 empty and the answer present.
+# the first dispatch queued the job and posted nothing (a0 is empty); the runner then answers; this second dispatch posts that answer.
 dispatch
 a=$(post_of "@leif:chat.test" "Message: what is open?")
 check "77 2 3 in a direct chat the answer is an ordinary message (no thread) with no name in front, posted by the second dispatch only" '[[ -z $a0 && -n $a && $a != *"m.relates_to"* && $a != *"Leif:"* && $a != *"\"body\":\"leif"* ]]' "$a0 | $a"
@@ -4347,7 +4347,8 @@ mkdir -p "$T/forge/site-tree/site/members"; printf '%s\n' "MEMBERS-FOLDER-LESSON
 c7=7777777777777777777777777777777777777777
 printf '%s\n' "$c7" > "$T/forge/site-commit"
 live90 > /dev/null
-check "129 without organization.guides the package's handbooks and WOW are used, and the notes come from organization.notes" '[[ $(< "$T/jobs/org/version") == "$c7" ]] && contains "$T/jobs/org/guides.json" "MEMBERS-FOLDER-LESSON" && ! contains "$T/jobs/org/guides.json" "WOW-MARK" && ! contains "$T/jobs/org/guides.json" "ADA-LESSON"' "$(head -c 300 "$T/jobs/org/guides.json")"
+g129=$(< "$T/jobs/org/guides.json")
+check "129 without organization.guides the package's handbooks and WOW are used, and the notes come from organization.notes" '[[ $(< "$T/jobs/org/version") == "$c7" ]] && contains "$T/jobs/org/guides.json" "MEMBERS-FOLDER-LESSON" && ! contains "$T/jobs/org/guides.json" "WOW-MARK" && ! contains "$T/jobs/org/guides.json" "ADA-LESSON"' "${g129:0:300}"
 copy "$T/projects.g90" "$T/projects.json"; rm -rf "$T/forge/site-tree/site"
 printf '%s\n' "$c2" > "$T/forge/site-commit"
 live90 > /dev/null
