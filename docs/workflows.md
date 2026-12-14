@@ -126,7 +126,7 @@ The project manager runs the flow, not the owner (the owner, on the backlog tick
   member's, IT's or a manager's) is enough. The ticket goes on at once. The owner's reply works as before.
 - The project manager releases a ticket that carries only `agent:blocked` with `ticket_ready`: the note says why it was blocked and what is
   different now, and `agent:blocked` is taken off. A ticket is released once: blocked again, it is split or asked about, and `ticket_ready`
-  refuses a second release.
+  refuses a third release until IT notes on the ticket that the cause is fixed (docs/delegation.md).
 - The project manager closes a ticket that is not needed with `ticket_close` (a blocked ticket whose worker found nothing to change, a duplicate,
   a ticket the order no longer wants). The reason is posted on the ticket as the manager, then the ticket is closed. It refuses the backlog
   ticket, a ticket that waits for the owner (`agent:owner`, `needs:owner`) and a ticket in the flow. A ticket that turns blocked wakes the

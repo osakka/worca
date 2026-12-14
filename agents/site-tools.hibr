@@ -421,13 +421,15 @@ st_shape_held() {
 	while read -r k v; do [[ $k == "$ST_PROJ.shape" && -n $v ]] && return 0; done < "$SITE_JOBS/pm-seen"
 	return 1
 }
-mcp_tool ticket_ready st_ticket_ready --description "Start the next ticket: assigns the engineer, posts your note on the ticket (its acceptance criteria and what the engineer must know) and marks it agent:ready, which starts the engineer. Refused when the project already has per_project tickets in the flow (default 1; ready, working, review, changes, approved: a ticket that waits, with agent:question, agent:owner or agent:blocked, does not count; see docs/delegation.md), and for a ticket that already carries an agent label. A ticket that carries only agent:blocked is released: the note says why and what is different now, and agent:blocked is taken off. It is released once: blocked again, it is split or asked about (a block caused only by a failed repository snapshot or clone does not count, and no ticket is released while the pickup is stopped for such failures). Refused while a goal is being shaped or waits for the owner's approval. The answer names per_project, the tickets in the flow and the free places: read them there, never guess." --role member
+mcp_tool ticket_ready st_ticket_ready --description "Start the next ticket: assigns the engineer, posts your note on the ticket (its acceptance criteria and what the engineer must know) and marks it agent:ready, which starts the engineer. Refused when the project already has per_project tickets in the flow (default 1; ready, working, review, changes, approved: a ticket that waits, with agent:question, agent:owner or agent:blocked, does not count; see docs/delegation.md), and for a ticket that already carries an agent label. A ticket that carries only agent:blocked is released: the note says why and what is different now, and agent:blocked is taken off. It is released once: blocked again, it is split or asked about (a block caused only by a failed repository snapshot or clone does not count; a note of IT on the ticket that starts with <!-- agent-cause-fixed --> and says what was fixed counts the releases from zero again; and no ticket is released while the pickup is stopped for such failures). Refused while a goal is being shaped or waits for the owner's approval. The answer names per_project, the tickets in the flow and the free places: read them there, never guess." --role member
 mcp_arg ticket_ready number integer --required --min 1 --description "The ticket"
 mcp_arg ticket_ready engineer string --required --pattern '^[a-z][a-z0-9-]*$' --description "The engineer's handle: an engineer of this project"
 mcp_arg ticket_ready note string --required --description "For the engineer: the acceptance criteria and anything it must know, Markdown"
 mcp_arg ticket_ready owner_yes integer --default 0 --min 0 --max 1 --description "1 when the owner must say yes before this lands (text the owner approves, such as a handbook or a product text): the ticket gets the label needs:owner; after QA approves it waits as agent:owner and lands only on the owner's yes. 0 (the default): QA's approval lands it as the site says. A page the owner can judge live is not marked: it lands first and the next ticket changes it."
+# a comment of IT (feedback_from) that starts with this mark, then says what was fixed, records that the tooling cause of a ticket's blocks is fixed: ticket_ready counts its releases from zero again
+ST_CAUSE_FIXED_MARK="<!-- agent-cause-fixed -->"
 fn st_ticket_ready() {
-	local num=${MCP_ARGS["number"]} eng=${MCP_ARGS["engineer"]} note=${MCP_ARGS["note"]} n i k nl lb found=0 id nf=0 inflow="" blocked=0 bid head="" login oid=""
+	local num=${MCP_ARGS["number"]} eng=${MCP_ARGS["engineer"]} note=${MCP_ARGS["note"]} n i k nl lb found=0 id nf=0 inflow="" blocked=0 bid head="" login oid="" what
 	st_pm ticket_ready || { mcp_error "$ST_ERR"; return 0; }
 	# a goal being shaped, or waiting for the owner's approval, starts no ticket (the dispatcher's shape_step keeps where it is in pm-seen: PROJECT.shape)
 	st_shape_held && { mcp_error "a goal is being shaped or waits for the owner's approval: no ticket is started until the owner approves it (docs/delegation.md)"; return 0; }
@@ -479,7 +481,11 @@ fn st_ticket_ready() {
 		for ((i = 0; i < n; i++)); do
 			login=${JB_J[$i]["user"]["login"]-}
 			lb=${JB_J[$i]["body"]-}
-			if [[ $lb == "Ready for "*"Released from agent:blocked"* ]] && jb_may "$login" ticket_ready && jb_works_on "$login" "$ST_REPO"; then
+			what=${lb#"$ST_CAUSE_FIXED_MARK"}
+			if [[ $lb == "$ST_CAUSE_FIXED_MARK"* && -n ${what//[[:space:]]/} ]] && jb_it "$login"; then
+				# IT's note that the cause of the blocks is fixed: the count starts again from zero
+				k=0 nl=0
+			elif [[ $lb == "Ready for "*"Released from agent:blocked"* ]] && jb_may "$login" ticket_ready && jb_works_on "$login" "$ST_REPO"; then
 				k=$((k + 1)) nl=1
 			elif (( nl )) && [[ $lb == "The worker finished without a change (failed: no repository snapshot"* || $lb == "The worker finished without a change (failed: could not clone the snapshot"* ]]; then
 				k=$((k - 1)) nl=0

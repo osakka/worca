@@ -5202,7 +5202,31 @@ call19 ticket_ready '{"number":2523,"engineer":"ada","note":"again"}'
 check "252 a release followed by a block that was not tooling still counts: the second release is refused" '[[ $MCPC_ISERR == true && $t == *"split it or ask the owner"* ]] && has_label 2523 agent:blocked' "$t"
 call19 ticket_ready '{"number":2522,"engineer":"ada","note":"the forge works now"}'
 check "252 a release followed by a failed snapshot block does not count: the ticket is released again" '[[ $MCPC_ISERR == false ]] && has_label 2522 agent:ready && ! has_label 2522 agent:blocked' "$t"
-for v in 2522 2523 2529; do done_with $v; done
+# #299: IT's cause-fixed note counts the releases from zero again; nobody else's note does, and a note that says nothing does not
+v=$(< "$T/projects.json") f='"forge":' r='"feedback_from":["odin"],"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+rel='{"id":%s,"body":"Ready for ada (the project manager, tess). Released from agent:blocked: the note says why and what is different now.\\n\\nAgain.","user":{"login":"tess"}}'
+blk='{"id":%s,"body":"The worker finished without a change (no-change: nothing to change). Marking this blocked; reply here to continue.","user":{"login":"claude-worker"}}'
+fix='{"id":%s,"body":"<!-- agent-cause-fixed -->\\n%s","user":{"login":"%s"}}'
+done_with 2522
+for v in 2990 2991 2992 2993; do issue $v 'x' agent:blocked owner; done
+printf '[%s,%s,%s,%s]' "$(printf "$rel" 9801)" "$(printf "$blk" 9802)" "$(printf "$rel" 9803)" "$(printf "$blk" 9804)" > "$T/forge/comments-2990.json"
+call19 ticket_ready '{"number":2990,"engineer":"ada","note":"again"}'
+check "299 a ticket released twice and blocked again is refused" '[[ $MCPC_ISERR == true && $t == *"split it or ask the owner"* ]] && has_label 2990 agent:blocked' "$t"
+printf '[%s,%s,%s,%s,%s]' "$(printf "$rel" 9811)" "$(printf "$blk" 9812)" "$(printf "$rel" 9813)" "$(printf "$blk" 9814)" "$(printf "$fix" 9815 'The test box has make, tcc and python3 now.' odin)" > "$T/forge/comments-2990.json"
+call19 ticket_ready '{"number":2990,"engineer":"ada","note":"the test box is fixed"}'
+check "299 after the cause-fixed note of IT the ticket is released once" '[[ $MCPC_ISERR == false ]] && has_label 2990 agent:ready && ! has_label 2990 agent:blocked' "$t"
+done_with 2990
+printf '[%s,%s,%s,%s,%s]' "$(printf "$fix" 9825 'The test box has make, tcc and python3 now.' odin)" "$(printf "$rel" 9826)" "$(printf "$blk" 9827)" "$(printf "$rel" 9828)" "$(printf "$blk" 9829)" > "$T/forge/comments-2991.json"
+call19 ticket_ready '{"number":2991,"engineer":"ada","note":"again"}'
+check "299 after that release and a block it is refused again until the next note" '[[ $MCPC_ISERR == true && $t == *"split it or ask the owner"* ]] && has_label 2991 agent:blocked' "$t"
+printf '[%s,%s,%s,%s]' "$(printf "$rel" 9831)" "$(printf "$blk" 9832)" "$(printf "$fix" 9833 'Fixed it.' tess)" "$(printf "$blk" 9834)" > "$T/forge/comments-2992.json"
+call19 ticket_ready '{"number":2992,"engineer":"ada","note":"again"}'
+check "299 a cause-fixed note of anyone but IT does not count" '[[ $MCPC_ISERR == true && $t == *"split it or ask the owner"* ]]' "$t"
+printf '[%s,%s,%s]' "$(printf "$rel" 9841)" "$(printf "$blk" 9842)" "$(printf "$fix" 9843 '' odin)" > "$T/forge/comments-2993.json"
+call19 ticket_ready '{"number":2993,"engineer":"ada","note":"again"}'
+check "299 a cause-fixed note that says nothing was fixed does not count" '[[ $MCPC_ISERR == true && $t == *"split it or ask the owner"* ]]' "$t"
+for v in 2523 2529 2990 2991 2992 2993; do done_with $v; done
 rm -f "$T/jobs/tooling" "$T/forge/ticket-posted.json" "$T/tokens/member.tess~1700000000.sandbox.2529"
 copy "$T/projects.keep252" "$T/projects.json"; copy "$T/table.keep252" "$T/table.json"
 fi # sect 252

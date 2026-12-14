@@ -433,7 +433,8 @@ ticket `agent:blocked` (before #252 it did, and a project manager's release fail
   owner label, and one alert in #it (`$SITE_JOBS/org/alerts/tooling.*`): it is IT's, never the owner's (docs/delegation.md). After the cooldown the next job taken is the probe (it restarts the cooldown, so no second one is taken until it is known); a good
   `job_snapshot` removes the file, so the count and the one-ticket rule start again. A probe that fails keeps the count going, with no second ticket.
 - **`ticket_ready`.** It refuses to release a blocked ticket while the pickup is stopped (the release would fail the same way). A release whose next block was only
-  "failed: no repository snapshot" or "failed: could not clone the snapshot" (blocks made before this section) is not counted by the "released once" rule.
+  "failed: no repository snapshot" or "failed: could not clone the snapshot" (blocks made before this section) is not counted by the "released once" rule. A comment of IT (`feedback_from`) on the ticket that starts with `<!-- agent-cause-fixed -->` and then says what was fixed
+  (`ST_CAUSE_FIXED_MARK` in `agents/site-tools.hibr`) counts the project manager's releases from zero again: one more release, then refused until the next such note. It stays on the ticket as the reason it runs again; a note from anyone else, or with no text after the mark, is ignored.
 - **Not done here.** The repository still travels through MCP as one base64 reply (its size is the likely cause of the early failures of #252): fetching the bundle from
   the forge in the runner is its own ticket. A repository whose branch is not `main` answers 404 for the bundle and now trips the breaker; the default-branch fix is
   its own ticket as well.
