@@ -424,8 +424,8 @@ ticket `agent:blocked` (before #252 it did, and a project manager's release fail
   pass takes up as it does a release by the project manager. A ticket that carries the release note already is not released again. A worker's `no-change` or `failed`
   carries no tooling mark and blocks as before.
 - **The circuit breaker.** `$SITE_JOBS/tooling` holds the failures in a row. At `tooling_limit` (default 3) `job_next` gives no work or review job for
-  `tooling_cooldown` seconds (default 600); plan, decide and chat jobs need no repository and go on. The failure that reaches the limit opens one `agent:owner` ticket
-  in the job's repository. After the cooldown the next job taken is the probe (it restarts the cooldown, so no second one is taken until it is known); a good
+  `tooling_cooldown` seconds (default 600); plan, decide and chat jobs need no repository and go on. The failure that reaches the limit opens one ticket for IT (`feedback_from`) in the job's repository, with no
+  owner label, and one alert in #it (`$SITE_JOBS/org/alerts/tooling.*`): it is IT's, never the owner's (docs/delegation.md). After the cooldown the next job taken is the probe (it restarts the cooldown, so no second one is taken until it is known); a good
   `job_snapshot` removes the file, so the count and the one-ticket rule start again. A probe that fails keeps the count going, with no second ticket.
 - **`ticket_ready`.** It refuses to release a blocked ticket while the pickup is stopped (the release would fail the same way). A release whose next block was only
   "failed: no repository snapshot" or "failed: could not clone the snapshot" (blocks made before this section) is not counted by the "released once" rule.
@@ -782,7 +782,7 @@ The board:
 - `agent_ticket_moves{project,from,to}` (counter; series `agent_ticket_moves_total`): +1 when a ticket's state differs from its last pass; from=new when the ticket was not there before, to=closed when it is no longer open (not counted when a read was cut at the page limit). The last state of each ticket is kept in $SITE_JOBS/board-seen; the first run with no such file only records, and moves are kept only with --live
 - `agent_owner_waiting{project}` (gauge; series `agent_owner_waiting`): the tickets in state owner
 - `agent_owner_waiting_oldest_seconds{project}` (gauge; series `agent_owner_waiting_oldest_seconds`): the age of the oldest ticket in state owner, counted from the pass where the dispatcher first saw it there (0 when none)
-- `worca_owner_touch{project,reason}` (counter; series `worca_owner_touch_total`): each time the owner is needed, and why (docs/delegation.md)
+- `worca_owner_touch{project,reason}` (counter; series `worca_owner_touch_total`): each time the owner is needed, and why: the reason is one of owner_reasons in agents/routing.json (docs/delegation.md, "Always the owner's"), or blocked
 - `worca_tickets_cut{project}` (counter; series `worca_tickets_cut_total`): each time a read of open tickets was cut at the page limit (40 pages of 50), so the oldest were not read
 
 Jobs:

@@ -55,8 +55,25 @@ If they differ, it goes one level up with both positions written out. Nobody neg
 Anything that cannot be undone, anything that widens access or exposure, spending money, publishing outside the site, changes to the
 organisation, the WOW (`WOW.md`) or a member's notes, and approving a milestone.
 
+These are the reasons, and `owner_reasons` in `agents/routing.json` is their one list. Every path that labels a ticket `agent:owner`
+or asks the owner names one (`jb_setlabel` refuses `agent:owner` without it), the portal counts each ask by it (`worca_owner_touch`,
+Metrics in docs/design.md), and a test holds the paths to the list:
+- `access`: access outside the site, or access widened;
+- `money`: spending money;
+- `publishing`: publishing outside the site; a landing the owner does (the project says the owner lands);
+- `irreversible`: anything that cannot be undone;
+- `organisation`: a change to the organisation, the WOW (`WOW.md`) or a member's notes, text the owner must approve (`owner_yes`), or a role the organisation lacks;
+- `milestone`: approving a milestone;
+- `manager_limit`: a decision a manager's handbook says it may not make, such as raising the review cap (`max_rounds_total`).
+
+A tool that failed is none of these. A failed call of site-tools, `box` or a snapshot is tooling: the dispatcher retries the job
+(docs/design.md, "Tooling failures"), and the engineer never asks about it. A question that names site-tools, `box`, a snapshot
+or a key is a `site` question, whatever prefix it has (the runner decides). The dispatcher's own tooling alarm goes to IT
+(`feedback_from`) and the #it room, never to the owner. A manager's decide job that ends with no decision is asked again, up to
+`max_decide_failures`; then the ticket is blocked as tooling, which IT releases.
+
 **A question reaches the owner only by rule:** access, money, publishing outside the site, or a decision a manager's handbook says
-it may not make. A missing fact is never passed up: the manager reads the tickets the question names (`ticket_view`, any ticket of
+it may not make. A manager passes it up with `question_escalate` and names the reason. A missing fact is never passed up: the manager reads the tickets the question names (`ticket_view`, any ticket of
 its project) and, if the fact is still missing, asks the member who knows, by name, on the ticket (`ticket_comment`), then decides
 with what it has.
 
@@ -67,8 +84,10 @@ with what it has.
   answers is never a guess. The kinds are the keys of `questions` in `agents/routing.json`; a test holds the `job_done` enum and the runner's prefixes to that list.
 - **IT's comment on a waiting question is the answer**, as a manager's `question_answer` is (`CANSWERED` in `agents/dispatch`), except on a stuck review (the project
   manager's). The IT logins are `feedback_from` in projects.json, read through `jb_it`, nowhere else.
-- **Every loop is bounded.** At most 3 questions per pickup, as review rounds are. An answer wakes only the engineer. An escalation
-  reaches each level once per question. Nothing a manager does wakes another manager's job.
+- **Every loop is bounded.** Each member is asked once per question, as review rounds are capped. An answer wakes only the engineer. An escalation
+  reaches each level once per question. Nothing a manager does wakes another manager's job. Questions per pickup are not capped: each one
+  goes the same way, and each is bounded by the rules above (asked once per member). A manager's decide job that ends with no decision is asked
+  again, at most `max_decide_failures` times, then the ticket is blocked as tooling.
 - **Review rounds have a hard cap.** The rounds of one pickup are bounded as above, but a manager's decision starts a new pickup. So the
   total of CHANGES reviews over every pickup is also capped: `max_rounds_total` in projects.json, default 8. At the cap the ticket goes
   to the owner (`agent:owner`) with the count, the tokens of all patches and reviews and the last review's blocking points, and

@@ -424,13 +424,29 @@ jb_labelid() {
 	done
 	return 1
 }
+# jb_owner_reason_ok REASON: REASON is one of owner_reasons in agents/routing.json, the rules of docs/delegation.md ("Always the owner's"): the one list every path to the owner is held to
+declare -gA JB_OR
+jb_owner_reason_ok() {
+	local r list=()
+	[[ -n ${1-} ]] || return 1
+	JB_OR=()
+	json parse JB_OR < "${SITE_ROUTING:?SITE_ROUTING is not set}" 2> /dev/null || return 1
+	read -r -a list <<< "${JB_OR["owner_reasons"][*]-}"
+	for r in "${list[@]}"; do [[ $r == "$1" ]] && return 0; done
+	return 1
+}
+# jb_setlabel REPO NUM DROP ADD [REASON]: adding agent:owner needs a REASON from owner_reasons (jb_owner_reason_ok); without one nothing is added, and the refusal is said
 jb_setlabel() {
-	local repo=$1 num=$2 drop=$3 add=$4 id proj
+	local repo=$1 num=$2 drop=$3 add=$4 reason=${5-} id proj
+	if [[ $add == agent:owner ]] && ! jb_owner_reason_ok "$reason"; then
+		echo "jb_setlabel: $repo#$num is not sent to the owner: '$reason' is not a reason in owner_reasons (agents/routing.json)" >&2
+		add=""
+	fi
 	if [[ -n $drop ]] && id=$(jb_labelid "$repo" "$drop"); then jb_api DELETE "/repos/$repo/issues/$num/labels/$id"; fi
 	if [[ -n $add ]] && id=$(jb_labelid "$repo" "$add"); then jb_api POST "/repos/$repo/issues/$num/labels" "{\"labels\":[$id]}"; fi
 	# every time a ticket comes to wait for the owner, counted: whether the owner is still the bottleneck (docs/delegation.md)
 	# a repo that is no project's is not counted: no made-up project label
-	if [[ $add == agent:blocked || $add == agent:owner ]] && proj=$(jb_project_of "$repo"); then jb_metric worca_owner_touch "project=$proj" "reason=${add#agent:}"; fi
+	if [[ $add == agent:blocked || $add == agent:owner ]] && proj=$(jb_project_of "$repo"); then jb_metric worca_owner_touch "project=$proj" "reason=${reason:-${add#agent:}}"; fi
 	return 0
 }
 # the labels that put a ticket in the flow, the one list (dispatch counts with it, ticket_ready and ticket_close read it; JB_FLOW_TEXT is the same list as text)

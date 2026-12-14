@@ -396,7 +396,7 @@ setter() {
 # description (spec), so the reviewer judges against exactly what the engineer was told (#4: it saw the description only)
 # CUNF: 1 when CPATCH is UNFINISHED work (a job stopped at its limit): it goes to the next work job as prev_patch like any earlier patch, but it is never reviewed or landed;
 # CUNFN: how many such stops in a row (a new patch, a pick-up note or a manager's answer starts the count again)
-declare -g CUNF CUNFN CSTALE CTOTAL CBASE CTIN CTOUT CPATCH CREDONE CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CQN
+declare -g CUNF CUNFN CSTALE CTOTAL CBASE CTIN CTOUT CPATCH CREDONE CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CESCREASON CDFAIL
 # add_tokens COMMENT: the tokens a patch note or a review comment reports ("Tokens: N in, R cache read, W cache write, M out") join CTIN and CTOUT
 add_tokens() {
 	local tk tin tout
@@ -458,15 +458,17 @@ scan_comments() {
 	jb_api GET "/repos/$repo/issues/$num/comments?limit=100"
 	json parse CM "$JB_RB"
 	n := json len CM .
-	CUNF=0 CUNFN=0 CSTALE=0 CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CREDONE=0 CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CQN=0
+	CUNF=0 CUNFN=0 CSTALE=0 CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CREDONE=0 CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CESCREASON="" CDFAIL=0
 	for ((i = 0; i < n; i++)); do
 		cb=${CM[$i]["body"]}
 		login=${CM[$i]["user"]["login"]-}
 		# the dispatcher's own pick-up note: the review rounds and the questions count from here
-		if [[ $login == "$worker" && $cb == "Picked up by the dispatcher"* ]]; then CBASE=$CTOTAL CQN=0 CUNFN=0; continue; fi
+		if [[ $login == "$worker" && $cb == "Picked up by the dispatcher"* ]]; then CBASE=$CTOTAL CUNFN=0; continue; fi
 		# delegation (docs/delegation.md): the dispatcher's own notes, who it asked to decide (<!-- agent-asked:HANDLE -->), and a review that ran out of
 		# rounds (<!-- agent-stuck -->: a question for the project manager); a manager's answer or escalation, as that member, from site-tools' tools
 		if [[ $login == "$worker" && $cb == "<!-- agent-asked:"* ]]; then cb=${cb#<!-- agent-asked:}; CASKED+="${cb%% *} "; continue; fi
+		# a decide job that ended with no decision (its tooling died) did not ask anyone: the manager is asked again, at most max_decide_failures times (agents/routing.json)
+		if [[ $login == "$worker" && $cb == "<!-- agent-decide-failed:"* ]]; then cb=${cb#<!-- agent-decide-failed:}; k=${cb%% *}; CASKED=${CASKED/" $k "/" "}; CDFAIL=$((CDFAIL + 1)); continue; fi
 		if [[ $login == "$worker" && $cb == "<!-- agent-stuck -->"* ]]; then CANSWERED=0 CQABOUT=stuck_review CQTEXT=${cb#<!-- agent-stuck -->} CESC="" CESCTEXT="" CASKED=" "; continue; fi
 		if [[ $cb == "<!-- agent-answer -->"* ]] && jb_may "$login" question_answer && jb_works_on "$login" "$repo"; then
 			CANSWERED=1 CBASE=$CTOTAL CUNFN=0
@@ -477,6 +479,9 @@ ${cb#*<!-- agent-answer -->}
 			continue
 		fi
 		if [[ $cb == "<!-- agent-escalate -->"* ]] && jb_may "$login" question_escalate && jb_works_on "$login" "$repo"; then
+			# the reason of the rule that sends it to the owner, on the line after the marker (st_post): one of owner_reasons in agents/routing.json
+			CESCREASON=""
+			[[ $cb == "<!-- agent-escalate -->"$'\n<!-- reason:'*' -->'* ]] && { CESCREASON=${cb#"<!-- agent-escalate -->"$'\n<!-- reason:'}; CESCREASON=${CESCREASON%%' -->'*}; }
 			CESC=$login CESCTEXT="$CESCTEXT
 --- $login ($(jb_role "$login")) passed it up:
 ${cb#*<!-- agent-escalate -->}
@@ -517,7 +522,7 @@ $cb
 		fi
 		if [[ $cb == "<!-- agent-question -->"* ]] && jb_works_on "$login" "$repo" "$(jb_worker "$repo")"; then
 			# a new question: nobody has been asked or has passed it up yet; its kind (<!-- about:what --> on the next line) says who decides first
-			CANSWERED=0 CQABOUT=other CQTEXT=${cb#<!-- agent-question -->} CESC="" CESCTEXT="" CASKED=" " CQN=$((CQN + 1))
+			CANSWERED=0 CQABOUT=other CQTEXT=${cb#<!-- agent-question -->} CESC="" CESCTEXT="" CASKED=" " CESCREASON="" CDFAIL=0
 			# the kinds are the keys of "questions" in agents/routing.json (stuck_review is the dispatcher's own, never an engineer's)
 			if [[ $CQTEXT == $'\n<!-- about:'*' -->'* ]]; then
 				k=${CQTEXT#$'\n<!-- about:'}; k=${k%%' -->'*}
@@ -611,37 +616,51 @@ queue_job() {
 	echo "  $proj #$num: queued a $kind job${STAGE:+ ($STAGE step of a goal)}"
 }
 # ---- delegation (docs/delegation.md): an unanswered question goes to the manager who decides it (agents/routing.json), then one level up
-# (the table's reports_to) each time a manager passes it up, and to the owner only at the top, when a manager asked did neither, or after
-# too many questions since the ticket was picked up. Each member is asked once per question (<!-- agent-asked:HANDLE -->, the dispatcher's own note).
+# (the table's reports_to) each time a manager passes it up, and to the owner only at the top, by a rule (owner_reasons in agents/routing.json, jb_owner_reason_ok).
+# A manager asked who ended with no decision is asked again (max_decide_failures), never sent to the owner for it. Each member is asked once per question (<!-- agent-asked:HANDLE -->, the dispatcher's own note).
 declare -g DECIDER=""
 route_question() {
-	local proj=$1 repo=$2 num=$3 title=$4 body=$5 who max why=""
+	local proj=$1 repo=$2 num=$3 title=$4 body=$5 who max why="" reason=""
 	json parse JB_K < "$SITE_ROUTING" 2> /dev/null
-	max=${JB_K["max_questions"]-3}
-	if (( CQN > max )); then why="the engineer asked more than $max questions on this pickup"
-	elif [[ ${JB_K["questions"][$CQABOUT]-} == feedback_from ]]; then
+	max=${JB_K["max_decide_failures"]-3}
+	if (( CDFAIL >= max )); then
+		# a manager's decide job ended with no decision $max times: that is the tooling, not a question for the owner. It is blocked as a tooling block, which IT releases.
+		jb_comment "$repo" "$num" "$JB_TOOLING_MARK
+The decide job of the manager ended with no decision $CDFAIL times. That is the platform, not a question for the owner: this is blocked, and IT releases it."
+		jb_setlabel "$repo" "$num" agent:question agent:blocked
+		echo "  $proj #$num: the decide job failed $CDFAIL times: blocked as tooling"
+		return 0
+	fi
+	if [[ ${JB_K["questions"][$CQABOUT]-} == feedback_from ]]; then
 		# a question about the site goes to IT (feedback_from), once, on the ticket: no decide job, and no manager asked first. IT's comment on the ticket is the
 		# answer (scan_comments); IT passes up to the owner only what is the owner's (access outside the site, money, publishing).
 		[[ $CASKED == *" IT "* ]] && return 0
 		who=${JB_CFG["feedback_from"][*]-}
-		if [[ -z $who ]]; then why="the site has no IT (feedback_from) to ask"
+		if [[ -z $who ]]; then why="the site has no IT (feedback_from) to ask: the organisation needs one" reason=organisation
 		else
 			jb_comment "$repo" "$num" "<!-- agent-asked:IT -->
 Asked IT (@${who// /, @}) about the site. Reply here and the engineer goes on with your answer. Only what is the owner's (access outside the site, money, publishing) goes up to the owner."
 			echo "  $proj #$num: question about the site: asked IT ($who)"
 			return 0
 		fi
-	elif [[ -n $CESC ]]; then who=$(jb_up "$CESC"); [[ $who == owner ]] && why="$CESC passed it up, and $CESC reports to the owner"
-	elif ! who=$(jb_decider "$CQABOUT" "$repo"); then why="no $( [[ $CQABOUT == what ]] && echo "product manager" || echo "project manager") on $repo decides it"; fi
-	[[ -z $why && $CASKED == *" $who "* ]] && why="$who was asked and neither decided nor passed it up"
+	elif [[ -n $CESC ]]; then who=$(jb_up "$CESC"); [[ $who == owner ]] && why="$CESC passed it up, and $CESC reports to the owner" reason=$CESCREASON
+	elif ! who=$(jb_decider "$CQABOUT" "$repo"); then why="no $( [[ $CQABOUT == what ]] && echo "product manager" || echo "project manager") on $repo decides it: the organisation needs one" reason=organisation; fi
+	if [[ -z $why && $CASKED == *" $who "* ]]; then
+		# asked, and the job ended with no decision and no passing up: its tooling died. Asked again on the next pass (CDFAIL counts it), never sent to the owner for it.
+		jb_comment "$repo" "$num" "<!-- agent-decide-failed:$who -->
+$who was asked and ended with no decision or passing up. Asking again."
+		echo "  $proj #$num: $who ended with no decision: asked again on the next pass"
+		return 0
+	fi
 	if [[ -n $why ]]; then
 		[[ $CASKED == *" owner "* ]] && return 0
+		jb_owner_reason_ok "$reason" || { echo "  $proj #$num: not sent to the owner: '$reason' is not a reason in owner_reasons of $SITE_ROUTING ($why)"; return 0; }
 		jb_comment "$repo" "$num" "<!-- agent-asked:owner -->
-This needs the owner: $why. Reply here and the engineer goes on with your answer.${CESCTEXT:+
+This needs the owner ($reason): $why. Reply here and the engineer goes on with your answer.${CESCTEXT:+
 
 What the managers said:
 $CESCTEXT}"
-		jb_metric worca_owner_touch "project=$proj" reason=question
+		jb_metric worca_owner_touch "project=$proj" "reason=$reason"
 		note "$proj" "$proj #$num needs the owner: $why  $SITE_FORGE/$repo/issues/$num"
 		echo "  $proj #$num: question to the owner ($why)"
 		return 0
@@ -782,7 +801,6 @@ owner_step() {
 	[[ -n $askid ]] || { echo "  $proj #$num: waits on the owner, but has no ask from the review: nothing done"; return 0; }
 	if [[ ${PMS["$proj.o$num"]-} != "$askid" ]]; then
 		PMS["$proj.o$num"]=$askid
-		jb_metric worca_owner_touch "project=$proj" reason=owner_yes
 		note "$proj" "$proj #$num needs the owner's yes before it lands: \"$title\". Read it: $SITE_FORGE/$repo/issues/$num. To say yes: ${pd}#$num go. To ask for a change: write what to change on the ticket or here."
 		echo "  $proj #$num: the owner is asked for a yes"
 	fi

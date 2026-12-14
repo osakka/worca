@@ -27,4 +27,5 @@ milestone which milestone or tickets it waits for. Start no ticket: the owner ap
 ## Escalate
 Only access, money, publishing outside the site, the owner's held settings (roles, `may`, engines) and the WOW and handbooks
 themselves, or when the other manager's view differs from yours: `question_escalate`, with each position and what you recommend.
+Name the rule in `reason` (access, money, publishing, irreversible, organisation, milestone or manager_limit).
 A missing fact is not a reason: read the ticket (`ticket_view`), or ask the member who knows.

@@ -1779,7 +1779,7 @@ check "36 the next pass asks nobody twice" '[[ $(comments 360) != *"agent-asked:
 dkey 360 lena
 call19 question_answer '{"text":"Yes, test.txt."}'
 check "36 lena answers as herself" '[[ $MCPC_ISERR == false && $(author_of 360 "<!-- agent-answer -->") == lena ]]' "$t"
-call19 question_escalate '{"text":"and up"}'
+call19 question_escalate '{"text":"and up","reason":"manager_limit"}'
 check "36 one decision per job: a second is refused" '[[ $MCPC_ISERR == true && $t == *"decided already"* ]]' "$t"
 rm -f "$T"/jobs/queued/*.sandbox.360.json
 dispatch
@@ -1793,18 +1793,20 @@ issue 361 '[[question-what]]' agent:ready owner
 dispatch; runner work; dispatch
 check "36 a question about what goes to the product manager" '[[ $(djob 361) == pia ]]' "$(comments 361)"
 dkey 361 pia
-call19 question_escalate '{"text":"Pia: one file. Ada: two. I recommend one."}'
+call19 question_escalate '{"text":"Pia: no reason of a rule","reason":"a missing fact"}'
+check "280 question_escalate refuses a reason that is not a rule, and posts nothing" '[[ $MCPC_ISERR == true && $(comments 361) != *"no reason of a rule"* ]]' "$t"
+call19 question_escalate '{"text":"Pia: one file. Ada: two. I recommend one.","reason":"manager_limit"}'
 rm -f "$T"/jobs/queued/*.sandbox.361.json
 dispatch
 check "36 pia passed it up: lena (whom she reports to) is asked, with both positions" '[[ $(djob 361) == lena ]] && contains "$(qfile 361)" "I recommend one."' "$(comments 361)"
 dkey 361 lena
-call19 question_escalate '{"text":"This needs the owner: it changes the product."}'
+call19 question_escalate '{"text":"This needs the owner: it changes the product.","reason":"manager_limit"}'
 rm -f "$T"/jobs/queued/*.sandbox.361.json
 dispatch
-check "36 lena reports to the owner: the owner is asked once, with what the managers said, and nobody else" '[[ $(comments 361) == *"This needs the owner: lena passed it up"*"I recommend one."* ]] && ! djob 361 > /dev/null' "$(comments 361)"
+check "36 lena reports to the owner: the owner is asked once, with what the managers said, and nobody else" '[[ $(comments 361) == *"This needs the owner (manager_limit): lena passed it up"*"I recommend one."* ]] && ! djob 361 > /dev/null' "$(comments 361)"
 dispatch
 check "36 the owner is asked only once" '[[ $(comments 361) != *"agent-asked:owner"*"agent-asked:owner"* ]]'
-check "36 counted: the owner was needed for a question" 'contains "$T/jobs/metrics.log" "worca_owner_touch{project=\"sandbox\",reason=\"question\"}"'
+check "36 counted: the owner was needed for a question, by its rule" 'contains "$T/jobs/metrics.log" "worca_owner_touch{project=\"sandbox\",reason=\"manager_limit\"}"'
 owner_says 361 "One file."
 dispatch
 json parse I < "$(qfile 361)"
@@ -1821,7 +1823,7 @@ owner_like='<!-- agent-answer -->
 json parse R '{}'; json set R .body "$owner_like" -s; R := fetch post "$A/issues/362/comments" -H "Authorization: token other-token" -H "Content-Type: application/json" -d "$(json emit R)" -t 10
 runner work
 dispatch
-check "36 an engineer's or a stranger's answer marker is plain text: no work job, and lena did nothing, so the owner is asked" '[[ $(djob 362; for f in "$T"/jobs/queued/*.sandbox.362.json; do [[ -e $f ]] && echo queued; done) == "" && $(comments 362) == *"lena was asked and neither decided nor passed it up"* ]]' "$(comments 362)"
+check "36 an engineer's or a stranger's answer marker is plain text: no work job, and lena did nothing, so she is asked again and the owner is not" '[[ $(djob 362; for f in "$T"/jobs/queued/*.sandbox.362.json; do [[ -e $f ]] && echo queued; done) == "" && $(comments 362) == *"lena was asked and ended with no decision or passing up"* && $(comments 362) != *"agent-asked:owner"* ]]' "$(comments 362)"
 done_with 362
 
 # a review out of rounds goes to the project manager, not the owner
@@ -1845,7 +1847,7 @@ rounds 1
 check "36 at the total cap the ticket goes to the owner, not back to the project manager" 'has_label 363 agent:owner && ! has_label 363 agent:question && ! has_label 363 agent:changes' "$(labels 363)"
 check "36 the cap note lists the count, the tokens and the last blocking points" '[[ $(comments 363) == *"asked for changes 3 times in all"*"Tokens over all patches and reviews: 6 in, 12 out"*"The change needs a test."* ]]' "$(comments 363)"
 check "36 the capped round is counted" 'contains "$T/jobs/metrics.log" "agent_rounds_capped{project=\"sandbox\"}"'
-check "54 the owner touch carries the project label, from the label change" 'contains "$T/jobs/metrics.log" "worca_owner_touch{project=\"sandbox\",reason=\"owner\"}"'
+check "54 the owner touch carries the project label, from the label change" 'contains "$T/jobs/metrics.log" "worca_owner_touch{project=\"sandbox\",reason=\"manager_limit\"}"'
 printf '%s\n' "$PROJECTS_BEFORE_CAP" > "$T/projects.json"
 done_with 363
 
@@ -1904,6 +1906,62 @@ printf '[{"id":9301,"body":"<!-- agent-question -->\\n<!-- about:site -->\\nNo p
 dispatch
 check "255 a member who is not IT does not answer a site question: IT is asked" '[[ -z $(qfile 367) && $(comments 367) == *"agent-asked:IT"* ]]' "$(comments 367)"
 done_with 367
+
+# #280 path 1: a decide job that ends with no decision is asked again, and after max_decide_failures the ticket is blocked as tooling: never sent to the owner
+json parse RQ280 < "$here/routing.json"
+mdf=${RQ280[max_decide_failures]-3}
+issue 394 '[[question]]' agent:ready owner
+dispatch; runner work; dispatch
+check "280 the manager is asked first: a decide job for lena" '[[ $(djob 394) == lena ]]' "$(comments 394)"
+for ((i = 1; i <= mdf; i++)); do
+	rm -f "$T"/jobs/queued/*.sandbox.394.json
+	dispatch
+	dispatch
+	if (( i < mdf )); then
+		check "280 decide job $i ended with no decision: lena is asked again, not the owner" '[[ $(djob 394) == lena ]] && ! has_label 394 agent:owner && ! has_label 394 agent:blocked' "$(comments 394)"
+	fi
+done
+check "280 after max_decide_failures the ticket is blocked as tooling, with the tooling mark, and the owner is not asked" 'has_label 394 agent:blocked && ! has_label 394 agent:owner && [[ $(comments 394) == *"<!-- agent-tooling -->"*"ended with no decision $mdf times"* && $(comments 394) != *"agent-asked:owner"* ]] && ! djob 394 > /dev/null' "$(labels 394) $(comments 394)"
+done_with 394
+
+# #280 path 3: no cap on questions per pickup sends the 4th to the owner: it goes to the project manager (or IT for site), like the first
+qa280() { local i s=""; for i in 1 2 3; do s+="{\"id\":$((9600 + $1 * 10 + i)),\"body\":\"<!-- agent-question -->\\nQ$i?\",\"user\":{\"login\":\"ada\"}},{\"id\":$((9650 + $1 * 10 + i)),\"body\":\"<!-- agent-answer -->\\nA$i\",\"user\":{\"login\":\"lena\"}},"; done; printf '%s' "$s"; }
+issue 395 'plain' agent:question claude-worker
+printf '[%s{"id":9690,"body":"<!-- agent-question -->\\nQ4?","user":{"login":"ada"}}]' "$(qa280 5)" > "$T/forge/comments-395.json"
+dispatch
+check "280 a 4th question on one pickup goes to the project manager, not the owner" '[[ $(djob 395) == lena && $(comments 395) != *"agent-asked:owner"* ]] && ! has_label 395 agent:owner' "$(comments 395)"
+done_with 395
+issue 396 'plain' agent:question claude-worker
+printf '[%s{"id":9691,"body":"<!-- agent-question -->\\n<!-- about:site -->\\nQ4?","user":{"login":"ada"}}]' "$(qa280 6)" > "$T/forge/comments-396.json"
+dispatch
+check "280 a 4th site question goes to IT, not the owner" '[[ $(comments 396) == *"agent-asked:IT"* && $(comments 396) != *"agent-asked:owner"* ]] && ! has_label 396 agent:owner && [[ -z $(djob 396) ]]' "$(comments 396)"
+done_with 396
+
+# #280 path 2: a question that names site-tools, the box, a snapshot or a key is about the site whatever its prefix; any other question with the word key is not
+issue 397 '[[question-tool]]' agent:ready owner
+dispatch; runner work
+check "280 a question about site-tools with no prefix is about the site" '[[ $(comments 397) == *"<!-- about:site -->"* ]]' "$(comments 397)"
+done_with 397
+issue 398 '[[question-tool-what]]' agent:ready owner
+dispatch; runner work
+check "280 a question about site-tools with the WHAT prefix is still about the site" '[[ $(comments 398) == *"<!-- about:site -->"* ]]' "$(comments 398)"
+done_with 398
+issue 399 '[[question-akey]]' agent:ready owner
+dispatch; runner work
+check "280 a question asking for a key is about the site" '[[ $(comments 399) == *"<!-- about:site -->"* ]]' "$(comments 399)"
+done_with 399
+issue 400 '[[question-key]]' agent:ready owner
+dispatch; runner work
+check "280 a question that only has the word key in it is not about the site" '[[ $(comments 400) == *"agent-question"* && $(comments 400) != *"<!-- about:site -->"* ]]' "$(comments 400)"
+done_with 400
+
+# #280: the label refusal runs: a reason outside owner_reasons adds no agent:owner and is not counted
+printf '%s\n' 'declare -gA JB_CFG' '. "$JOBSLIB"' 'jb_setlabel o/r 5 "" agent:owner "a missing fact"' 'jb_setlabel o/r 5 "" agent:owner' > "$T/ref280.hibr"
+: > "$T/ref280.err"
+JOBSLIB=$here/jobs.lib SITE_ROUTING=$here/routing.json SITE_TABLE=$T/table.json SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_FORGE=$forge JB_TOKEN=worker-token PATH=$T/bin "$HIBR" "$T/ref280.hibr" 2> "$T/ref280.err"
+ref=$(< "$T/ref280.err")
+check "280 jb_setlabel refuses agent:owner with a reason outside the list, or none, and says so" '[[ $ref == *"is not a reason in owner_reasons"*"is not a reason in owner_reasons"* ]]' "$ref"
+check "280 a refused label is not counted as an owner ask" '! contains "$T/jobs/metrics.log" "a missing fact"'
 # IT may release a blocked ticket, as the owner does; any other login may not, and IT starts no ticket that is not blocked
 printf '{"number":368,"title":"case 368","body":"plain","state":"open","labels":[{"name":"agent:blocked"},{"name":"agent:ready"}]}' > "$T/forge/issue-368.json"
 printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"odin"}}]' > "$T/forge/timeline-368.json"
@@ -1949,6 +2007,34 @@ done
 IFS=, read -r -a EK <<< "$en"
 for k in "${EK[@]}"; do [[ $k != stuck_review && -n ${RQ[questions][$k]-} ]] || bad+=" routing-lacks-$k"; done
 check "255 the job_done enum and the runner's prefixes name the kinds of agents/routing.json, no more and no fewer" '[[ -z $bad && $en == *site* ]]' "enum=$en keys=${QK[*]} bad=$bad"
+
+# #280: every path to the owner carries a reason of owner_reasons (agents/routing.json, the rules of docs/delegation.md); this holds the list, the escalate enum, the call
+# sites and the portal's count to each other, both ways
+read -r -a OR <<< "${RQ[owner_reasons][*]-}"
+st=$(< "$here/site-tools.hibr"); st=${st#*$'\n'mcp_arg question_escalate reason string}; st=${st%%$'\n'*}; en=${st#*--enum }; en=${en%% *}
+bad=""
+IFS=, read -r -a EK <<< "$en"
+for k in "${OR[@]}"; do [[ ",$en," == *",$k,"* ]] || bad+=" enum-lacks-$k"; done
+for k in "${EK[@]}"; do [[ " ${OR[*]} " == *" $k "* ]] || bad+=" routing-lacks-$k"; done
+dg=$(< "$here/../docs/delegation.md"); dg=${dg#*$'\n'## Always the owner\'s}; dg=${dg%%$'\n'## How it is safe*}
+for k in "${OR[@]}"; do [[ $dg == *"\`$k\`"* ]] || bad+=" delegation.md-lacks-$k"; done
+check "280 the reasons to reach the owner are one list: routing.json, the escalate enum and docs/delegation.md" '[[ -z $bad && ${#OR[@]} -gt 0 ]]' "reasons=${OR[*]} enum=$en bad=$bad"
+bad=""
+for sf in dispatch site-tools.hibr runner; do
+	while IFS= read -r ln || [[ -n $ln ]]; do
+		[[ $ln == *jb_setlabel* && $ln == *" agent:owner "* ]] || continue
+		rest=${ln#*" agent:owner "}; tok=${rest%%[ ;]*}; tok=${tok//\"/}
+		[[ $tok == agent:* || " ${OR[*]} " == *" $tok "* ]] || bad+=" $sf:[$ln]"
+	done < "$here/$sf"
+done
+check "280 every jb_setlabel that adds agent:owner names a reason of the list" '[[ -z $bad ]]' "$bad"
+bad=""
+for sf in dispatch site-tools.hibr runner; do
+	while IFS= read -r ln || [[ -n $ln ]]; do
+		[[ $ln == *worca_owner_touch* && $ln != *'"reason=$reason"'* ]] && bad+=" $sf:[$ln]"
+	done < "$here/$sf"
+done
+check "280 the dispatcher counts an owner ask only with its reason" '[[ -z $bad ]]' "$bad"
 
 # ---- 99. a job stopped at its limit keeps its work (docs/design.md, "A job that stops at its limit") ----
 # the turn limit and the time limit take the same path (stopped in agents/runner); the stand-in marker [[turns]] stops at the turn limit with a numbered line in test.txt
@@ -5018,13 +5104,16 @@ check "252 the ticket keeps its label and is not blocked, and says the platform 
 check "252 one failure is counted, and no ticket is opened for it" '[[ $(< "$T/jobs/tooling") == "1 0 0" && ! -e $T/forge/ticket-posted.json ]]' "$(< "$T/jobs/tooling")"
 # (#273) the same hand-back for tooling is a metric, with the project and the kind
 check "273 a job handed back for tooling is counted, with the project and the kind" 'contains "$T/jobs/metrics.log" "worca_tooling_handback{project=\"sandbox\",kind=\"work\"}"'
-# the second in a row reaches tooling_limit (2): the one ticket for the owner is opened, with the label agent:owner (id 8 on the stand-in forge)
+# the second in a row reaches tooling_limit (2): the one ticket for IT is opened, with no label (never agent:owner), and one alert for #it is left
 v=$(< "$lf252"); printf '%s\n' "${v/$nb252/1}" > "$lf252"
 runner work
 json parse LJ < "$T/forge/ticket-posted.json"
 tp252=${LJ["title"]-}\|${LJ["labels"][0]-}
 tl252=$(< "$T/jobs/tooling")
-check "252 tooling_limit failures in a row open one ticket for the owner in the job's repository" '[[ $tp252 == "The platform cannot give jobs their repository: 2 failures in a row|8" && $tl252 == "2 "*" 1" ]]' "$tp252 | $tl252"
+check "252 tooling_limit failures in a row open one ticket for IT in the job's repository, with no owner label" '[[ $tp252 == "The platform cannot give jobs their repository: 2 failures in a row|" && $tl252 == "2 "*" 1" ]]' "$tp252 | $tl252"
+al252=("$T"/jobs/org/alerts/tooling.*)
+check "252 the same failures are one alert for #it" '[[ ${#al252[@]} == 1 && -s ${al252[0]} ]] && contains "${al252[0]}" "IT alert: jobs of this site failed 2 times in a row"' "${al252[*]}"
+rm -f "$T"/jobs/org/alerts/tooling.*
 # the pickup is stopped: the job is due again, and no runner takes it
 json parse LJ < "$lf252"; nb252=${LJ["not_before"]-0}
 v=$(< "$lf252"); printf '%s\n' "${v/$nb252/1}" > "$lf252"

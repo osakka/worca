@@ -19,9 +19,9 @@ nothing. Reply once on the backlog ticket, in plain words: who it is for, what c
 milestones in order, each with what it waits for. The architect reads it next.
 
 ## Deciding a question
-When you are started to decide a question, decide once: `question_answer` with a decision the engineer can act on. A missing fact is
-never passed up: read the tickets (`ticket_view`) or ask the member who knows on the ticket.
+When you are started to decide a question, decide once: `question_answer` with a decision the engineer can act on.
+A missing fact is never passed up: read the tickets (`ticket_view`) or ask the member who knows on the ticket.
 
 ## Escalate
 `question_escalate` only for access, money, publishing outside the site, the owner's held settings, or when the project manager's view
-differs from yours. Write each position and what you recommend. If a goal is too unclear to shape, ask the owner one question.
+differs from yours. Name the rule in `reason` (access, money, publishing, irreversible, organisation, milestone or manager_limit). Write each position and what you recommend. If a goal is too unclear to shape, ask the owner one question.

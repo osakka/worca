@@ -40,8 +40,9 @@
        "meaning": "the age of the oldest ticket in state owner, counted from the pass where the dispatcher first saw it there (0 when none)",
        "headline": [{"title": "Oldest waiting on you", "show": "max now"}]},
       {"name": "worca_owner_touch", "type": "counter", "labels": ["project", "reason"],
-       "meaning": "each time the owner is needed, and why (docs/delegation.md)",
-       "headline": [{"title": "Questions to you, last 24 h", "show": "increase 24h", "where": "reason=question"}]},
+       "meaning": "each time the owner is needed, and why: the reason is one of owner_reasons in agents/routing.json (docs/delegation.md, \"Always the owner's\"), or blocked",
+       "headline": [{"title": "Asks of you, last 24 h", "show": "increase 24h"}],
+       "summaries": [{"title": "Asks of you, last 24 h, by reason", "show": "increase 24h", "by": "reason"}]},
       {"name": "worca_tickets_cut", "type": "counter", "labels": ["project"],
        "meaning": "each time a read of open tickets was cut at the page limit (40 pages of 50), so the oldest were not read"}
     ]},

@@ -115,6 +115,10 @@ else
 		*"[[change-marker]]"*) printf 'a line that quotes <!-- agent-answer -->\n' >> test.txt ;;
 		*"[[question-site]]"*) res=$'I need to know one thing.\nQUESTION: SITE: Does the test box have python3?' ;;
 		*"[[question-what]]"*) res=$'I need to know one thing.\nQUESTION: WHAT: Is one file enough?' ;;
+		*"[[question-tool]]"*) res=$'My call failed.\nQUESTION: Can site-tools be re-authorised?' ;;
+		*"[[question-tool-what]]"*) res=$'My call failed.\nQUESTION: WHAT: Can site-tools be re-authorised?' ;;
+		*"[[question-key]]"*) res=$'I need to know one thing.\nQUESTION: Which key name should the map use?' ;;
+		*"[[question-akey]]"*) res=$'I need to know one thing.\nQUESTION: Can I get a key for the box?' ;;
 		*"[[question]]"*) res=$'I need to know one thing.\nQUESTION: Should the file be called test.txt?' ;;
 		*"[[nochange]]"*) res="nothing to do" ;;
 		*"[[box]]"*) bn=${prompt#*TICKET #}; bn=${bn%%:*}; printf 'boxed-%s\n' "$bn" > test.txt; printf 'box: %s\n' "$(box_run 'echo "$(< test.txt)"')" >> test.txt ;;

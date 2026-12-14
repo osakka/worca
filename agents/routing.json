@@ -5,7 +5,8 @@
     "site": "feedback_from",
     "stuck_review": "project-manager"
   },
-  "max_questions": 3,
+  "max_decide_failures": 3,
+  "owner_reasons": ["access", "money", "publishing", "irreversible", "organisation", "milestone", "manager_limit"],
   "goal": {
     "word": "goal:",
     "approve_words": ["approve", "approved", "go"],
