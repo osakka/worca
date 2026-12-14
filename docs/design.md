@@ -67,7 +67,7 @@ The organisation file's `engines` list is the only place that says which engines
   from the member's next job once the owner has applied it (they are held settings, see "One live organisation file"). A member that leaves out `model` gets the engine's own default, and the result then carries the model the engine says it ran.
 - **One contract.** The runner (agents/runner) never knows which engine runs. It loads the job's adapter, which has two functions (written at the top of agents/engines/claude.lib):
   `engine_argv` makes the command line from the prompt, the MCP servers file (the job's key is in it), the tools the role allows, the turn limit, the system prompt, the session, the model and the
-  effort; `engine_read` turns the engine's output into the answer, why it stopped (`end` or `turns`), the model that really ran, and the tokens. The adapters are `claude` and `codex`;
+  effort; `engine_read` turns the engine's output into the answer, why it stopped (`end` or `turns`), the model that really ran, and the tokens. The adapters are `claude`, `codex` and `openrouter`;
   the Claude adapter's `CLAUDE_BIN` environment variable still overrides `start` (the container's own path to the program). The variables the runner sets for an adapter (`ENG_*`) are
   declared once, in the runner.
 - **The same limits for every engine** are the runner's, not an adapter's: only the tools the role allows are on the command line, the folder has no git data, and the engine and
@@ -76,6 +76,12 @@ The organisation file's `engines` list is the only place that says which engines
   (each gets only the role's tools) and Codex's sandbox does the rest (read-only, or the job's folder only without network when the role may edit); `codex exec` has no turn limit, so a job
   never stops at "turns" (the time limit holds); its own `CODEX_HOME` must hold no MCP server (no flag ignores it); its events name no model, so the model that ran is the one the job asked
   for; a usage-limit notice gives a reset only when it says "try again in N days, hours, minutes". The event and option names are not measured on a real Codex run.
+- **What OpenRouter cannot be held to** (`agents/engines/openrouter.lib`, run by `opencode run --format json`): the model is the member's `model` (an OpenRouter id, `vendor/name`, so a model name may hold `/`),
+  given as `openrouter/MODEL`; the key (`OPENROUTER_API_KEY`) comes from the container's environment, never the command line. OpenCode's config is given in its environment: the shell and web tools
+  are always denied, the file tools only as the role allows, and each MCP server gets only the role's tools (a server with none is left out). `opencode run` has no turn limit, so a job never stops at
+  "turns" (the time limit holds); its own configuration must hold no MCP server; its events name no model, so the model that ran is the one asked for (a `/` written as `-`); OpenRouter's errors give no reset, so
+  there is no limit reset. For the usage and limits of #244 the adapter gives the run's spend (`cost_micro_usd`) and `engine_quota`, which reads OpenRouter's key endpoint: the quota is `unlimited` when
+  OpenRouter reports no limit. The event, option and config names and the key endpoint's fields are not measured on a real run.
 - Not built yet (the next tickets of #111): the engine that does not answer (the job says so and waits; it never changes engine by itself),
   the OpenAI-format adapter, and the cost per engine and model. Each further engine needs from the owner an account and key, a cost limit, and a yes to our tickets and code being sent to that company.
 - A member may also have a `title` (plain text, at most 60 characters) and a `portrait` (an https URL or a path under

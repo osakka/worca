@@ -1,0 +1,48 @@
+#!/usr/bin/hibr
+# stand-in-opencode: answers like `opencode run --format json ...` for the agents' tests, without a model: the events engines/openrouter.lib reads, one JSON object per line. What it does is
+# chosen by a marker in the prompt (on standard input): [[change]] writes test.txt, [[sleepwrite]] writes test.txt and runs past any limit, [[iserror]] fails the run. The options are
+# checked as the runner must give them: an unknown one is an error (exit 1). Each run is one line in TEST_DIR/opencode.log (the model, the variant, the session, and the whole argument list
+# between | signs) and its config (the environment's OPENCODE_CONFIG_CONTENT) one line in TEST_DIR/opencode.config. Not measured on a real OpenCode run: the events are the stand-in's copy
+# of what openrouter.lib reads.
+strict
+need sys
+declare -g prompt="" a want="" model="" variant="" session="" sub="" res="done" ev all=""
+declare -gA E
+for a in "$@"; do
+	all+="|$a"
+	if [[ -n $want ]]; then
+		[[ $want == model ]] && model=$a
+		[[ $want == variant ]] && variant=$a
+		[[ $want == session ]] && session=$a
+		[[ $want == format && $a != json ]] && { echo "error: format must be json" >&2; exit 1; }
+		want=""
+		continue
+	fi
+	case $a in
+		run) sub=run ;;
+		--format) want=format ;;
+		--model) want=model ;;
+		--variant) want=variant ;;
+		--session) want=session ;;
+		*) echo "error: unknown option '$a'" >&2; exit 1 ;;
+	esac
+done
+[[ $sub == run ]] || { echo "error: not started as run" >&2; exit 1; }
+IFS= read -r -d "" prompt || true
+if [[ -n ${TEST_DIR-} ]]; then
+	printf 'model=%s variant=%s session=%s%s\n' "${model:-none}" "${variant:-none}" "${session:-none}" "$all" >> "$TEST_DIR/opencode.log"
+	printf '%s\n' "${OPENCODE_CONFIG_CONTENT-none}" >> "$TEST_DIR/opencode.config"
+fi
+case $prompt in
+	*"[[sleepwrite]]"*) printf 'partial\n' >> test.txt; sleepms 600000 ;;
+	*"[[change]]"*) printf 'made by the stand-in\n' >> test.txt ;;
+esac
+emit() { json parse E "$1"; [[ -z ${2-} ]] || json set E "$2" "$3" -s; json emit E; }
+emit '{"type":"step_start","sessionID":"oc-session-1","part":{"type":"step-start"}}'
+if [[ $prompt == *"VERDICT: APPROVE"* && $prompt == *"or"*"VERDICT: CHANGES"* ]]; then res=$'Checked.\n\nVERDICT: APPROVE'; fi
+if [[ $prompt == *"[[iserror]]"* ]]; then
+	emit '{"type":"error","sessionID":"oc-session-1","error":{"name":"APIError","data":{}}}' .error.data.message "STANDIN-ERROR-TEXT"
+else
+	emit '{"type":"text","sessionID":"oc-session-1","part":{"type":"text"}}' .part.text "$res"
+	emit '{"type":"step_finish","sessionID":"oc-session-1","part":{"type":"step-finish","reason":"stop","cost":0.000123,"tokens":{"input":6,"output":2,"reasoning":0,"cache":{"read":4,"write":1}}}}'
+fi

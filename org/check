@@ -151,7 +151,7 @@ for ((i = 0; i < n; i++)); do
 	if [[ $(json type D ".engines[$i].models" 2> /dev/null) == array ]] && (( $(json len D ".engines[$i].models") > 0 )); then
 		for ((j = 0; j < $(json len D ".engines[$i].models"); j++)); do
 			m=$(json get D ".engines[$i].models[$j].name" 2> /dev/null)
-			if ! str ".engines[$i].models[$j].name" || [[ ! $m =~ ^[A-Za-z0-9._-]+$ ]]; then bad "engine $e: a model needs a name (letters, digits, . _ -)"; continue; fi
+			if ! str ".engines[$i].models[$j].name" || [[ ! $m =~ ^[A-Za-z0-9._/-]+$ ]]; then bad "engine $e: a model needs a name (letters, digits, . _ - /)"; continue; fi
 			[[ ${EMOD[$e]} != *" $m "* ]] || bad "engine $e: model $m is listed twice"
 			EMOD[$e]+="$m "
 			EEFF["$e/$m"]=" "
@@ -364,7 +364,7 @@ for ((i = 0; i < n; i++)); do
 		t=$(json type D ".members[$i].model" 2> /dev/null)
 		if [[ -n $t ]]; then
 			m=$(json get D ".members[$i].model" 2> /dev/null)
-			[[ $t == string && $m =~ ^[A-Za-z0-9._-]+$ ]] || bad "member $h: model must be a model name (letters, digits, . _ -)"
+			[[ $t == string && $m =~ ^[A-Za-z0-9._/-]+$ ]] || bad "member $h: model must be a model name (letters, digits, . _ - /)"
 		fi
 		t=$(json type D ".members[$i].effort" 2> /dev/null)
 		if [[ -n $t ]]; then

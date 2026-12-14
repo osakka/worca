@@ -1,0 +1,173 @@
+# engines/openrouter.lib: the adapter for models through OpenRouter, run by the OpenCode CLI (`opencode run --format json`; OpenCode has OpenRouter as a provider and takes MCP servers from its
+# config). The contract (engine_argv, engine_read, the ENG_* variables the runner sets and the keys of J) is the one written at the top of engines/claude.lib: read it there. This file
+# only says what is OpenRouter's. The model is the member's (ENG_MODEL, the table's `model`, an OpenRouter id such as vendor/name) and is given as openrouter/MODEL: none is fixed here.
+# The key is never here: it is named in the settings (OPENROUTER_API_KEY) and reaches OpenCode and engine_quota through the container's environment, never the command line.
+#
+# More than the contract, for the usage and limits of #244:
+#  - engine_read gives J.cost_micro_usd: the spend OpenRouter reported for the run, in millionths of a US dollar (a whole number; a cost it wrote in another form than 0.000123 is not counted).
+#  - engine_quota reads OpenRouter's key endpoint (GET /key, the same key): ENG_Q gets quota ("unlimited" when OpenRouter reports no limit, else the limit), spent_micro_usd and,
+#    with a limit, remaining_micro_usd, all in millionths of a US dollar. It returns 1 when OpenRouter does not answer or the answer is not a key's. A quota in dollars is not the
+#    organisation file's quota in tokens: what the owner does with the two is #244's.
+#
+# What cannot be held (docs/design.md, "Engines"), so that nobody assumes it can:
+#  - Only the role's tools: the built-in tools are denied by name except the ones the role allows (Read, Glob, Grep, Edit, Write); the shell and the web tools are always denied, so no
+#    git command can be run (a role's Bash(...) tool is not given). A server none of whose tools the role allows is left out of the MCP config.
+#  - The turn limit: `opencode run` has no turn option, so ENG_TURNS is not used and `stop` is always end. The time limit is the runner's and holds.
+#  - OpenCode's own configuration (its files under the container's home) is merged with the one given here: it must hold no MCP server and no allowed shell of its own.
+#  - The usage-limit notice: OpenRouter's out-of-credit and rate-limit errors give no reset time, so limit_reset and limit_window are never given.
+# Not measured on a real OpenCode or OpenRouter run (none is possible in the tests; tests/stand-in-opencode gives the events as this file reads them): the option names (--format,
+# --model, --session, --variant), the config keys (mcp, tools, permission, instructions, OPENCODE_CONFIG_CONTENT), the event names and fields, that a prompt on standard input is read,
+# and the fields and units of the key endpoint.
+declare -gA ENG_EV ENG_MC ENG_KEY
+declare -g JSON_S=""
+
+# json_s TEXT: JSON_S is TEXT as a JSON string
+json_s() {
+	local v=${1//\\/\\\\}
+	v=${v//\"/\\\"}
+	v=${v//$'\n'/\\n}
+	v=${v//$'\t'/\\t}
+	v=${v//$'\r'/\\r}
+	JSON_S="\"$v\""
+}
+
+# usd_micro TEXT: USD_MICRO is a dollar amount such as 0.0123 in millionths of a dollar (cut at the sixth digit), 0 when TEXT is not a plain decimal
+declare -g USD_MICRO=0
+usd_micro() {
+	local i f
+	USD_MICRO=0
+	[[ $1 =~ ^([0-9]{1,12})(\.([0-9]+))?$ ]] || return 0
+	i=${BASH_REMATCH[1]} f=${BASH_REMATCH[3]}000000
+	USD_MICRO=$((10#$i * 1000000 + 10#${f:0:6}))
+}
+
+# openrouter_config: the OpenCode config as JSON, in OC_JSON: the built-in tools the role allows, every MCP server with tools of the role, the system prompt file. A bearer token is in
+# this config, which goes to OpenCode through its environment, never the command line.
+declare -g OC_JSON=""
+openrouter_config() {
+	local t s k v n i tools perm edit=deny mcp="" ins="" list first=1 sep tk
+	local -a SV KV AV
+	tools='"bash":false,"webfetch":false,"task":false,"todowrite":false,"todoread":false'
+	local read=false glob=false grep=false write=false
+	for t in "${ENG_TOOLS[@]}"; do
+		case $t in
+			Read) read=true ;;
+			Glob) glob=true ;;
+			Grep) grep=true ;;
+			Edit|Write) edit=allow write=true ;;
+		esac
+	done
+	tools+=",\"read\":$read,\"list\":$read,\"glob\":$glob,\"grep\":$grep,\"edit\":$write,\"write\":$write,\"patch\":$write"
+	json parse ENG_MC "$(< "$ENG_MCP")" 2> /dev/null && read -r -a SV <<< "$(json keys ENG_MC .mcpServers 2> /dev/null)" || SV=()
+	for s in "${SV[@]}"; do
+		[[ $s =~ ^[a-z0-9-]+$ ]] || continue
+		list=""
+		for t in "${ENG_TOOLS[@]}"; do
+			[[ $t == "mcp__${s}__"* ]] || continue
+			json_s "${s}_${t#"mcp__${s}__"}"
+			list+=",$JSON_S:true"
+		done
+		[[ -n $list ]] || continue
+		# every tool of the server off, then the ones of the role on
+		json_s "${s}_*"; tools+=",$JSON_S:false$list"
+		v=$(json get ENG_MC ".mcpServers.$s.url" 2> /dev/null) || v=""
+		sep=${mcp:+,}
+		if [[ -n $v ]]; then
+			json_s "$s"; mcp+="$sep$JSON_S:{\"type\":\"remote\",\"enabled\":true"
+			json_s "$v"; mcp+=",\"url\":$JSON_S"
+			v=$(json get ENG_MC ".mcpServers.$s.headers.Authorization" 2> /dev/null) || v=""
+			if [[ -n $v ]]; then json_s "$v"; mcp+=",\"headers\":{\"Authorization\":$JSON_S}"; fi
+			mcp+="}"
+			continue
+		fi
+		v=$(json get ENG_MC ".mcpServers.$s.command" 2> /dev/null) || continue
+		json_s "$s"; mcp+="$sep$JSON_S:{\"type\":\"local\",\"enabled\":true"
+		json_s "$v"; list=$JSON_S
+		n=$(json len ENG_MC ".mcpServers.$s.args" 2> /dev/null) || n=0
+		for ((i = 0; i < n; i++)); do json_s "$(json get ENG_MC ".mcpServers.$s.args[$i]")"; list+=",$JSON_S"; done
+		mcp+=",\"command\":[$list]"
+		read -r -a KV <<< "$(json keys ENG_MC ".mcpServers.$s.env" 2> /dev/null)"
+		list=""
+		for k in "${KV[@]}"; do
+			json_s "$k"; tk=$JSON_S
+			json_s "$(json get ENG_MC ".mcpServers.$s.env.$k")"
+			list+="${list:+,}$tk:$JSON_S"
+		done
+		[[ -z $list ]] || mcp+=",\"environment\":{$list}"
+		mcp+="}"
+	done
+	perm="\"bash\":\"deny\",\"webfetch\":\"deny\",\"edit\":\"$edit\""
+	if [[ -n $ENG_SYSTEM_FILE ]]; then json_s "$ENG_SYSTEM_FILE"; ins=",\"instructions\":[$JSON_S]"; fi
+	OC_JSON="{\"tools\":{$tools},\"permission\":{$perm},\"mcp\":{$mcp}$ins}"
+}
+
+engine_argv() {
+	ENG_ARGV=("${ENG_START:-opencode}" run --format json)
+	[[ -z $ENG_MODEL ]] || ENG_ARGV+=(--model "openrouter/$ENG_MODEL")
+	[[ -z $ENG_EFFORT ]] || ENG_ARGV+=(--variant "$ENG_EFFORT")
+	[[ -z $ENG_RESUME ]] || ENG_ARGV+=(--session "$ENG_RESUME")
+	# the config goes in through the environment; the prompt is read from standard input
+	openrouter_config
+	export OPENCODE_CONFIG_CONTENT=$OC_JSON
+}
+
+# engine_read: one JSON event per line. The answer is the text of the last text event; the tokens and the cost are summed over the steps (OpenCode gives cache read and write apart from
+# input); a failed run is an error event, or no finished step. Events name no model: the one the job asked for, with / written as - (a label has no /).
+engine_read() {
+	local l ans="" err="" sid="" steps=0 inp=0 cr=0 cw=0 out=0 cost=0 seen=0 failed=false
+	while IFS= read -r l; do
+		[[ $l == "{"* ]] && json parse ENG_EV "$l" 2> /dev/null || continue
+		[[ -z ${ENG_EV["sessionID"]-} ]] || sid=${ENG_EV["sessionID"]}
+		case ${ENG_EV["type"]-} in
+			text) seen=1; ans=${ENG_EV["part"]["text"]-} ;;
+			step_finish)
+				seen=1 steps=$((steps + 1))
+				inp=$((inp + ${ENG_EV["part"]["tokens"]["input"]-0})); out=$((out + ${ENG_EV["part"]["tokens"]["output"]-0}))
+				cr=$((cr + ${ENG_EV["part"]["tokens"]["cache"]["read"]-0})); cw=$((cw + ${ENG_EV["part"]["tokens"]["cache"]["write"]-0}))
+				usd_micro "${ENG_EV["part"]["cost"]-0}"; cost=$((cost + USD_MICRO)) ;;
+			error) seen=1 failed=true err=${ENG_EV["error"]["data"]["message"]:-${ENG_EV["error"]["name"]-}} ;;
+		esac
+	done <<< "$1"
+	(( seen )) || return 1
+	(( steps )) || failed=true
+	json parse J '{}'
+	[[ $failed == true ]] && ans=${err:-the engine gave no answer}
+	json set J .result "$ans" -s
+	json set J .stop end -s
+	json set J .failed "$failed" -s
+	json set J .session_id "$sid" -s
+	json set J .turns "$steps" -n
+	json set J .input_tokens "$inp" -n
+	json set J .cache_read_input_tokens "$cr" -n
+	json set J .cache_creation_input_tokens "$cw" -n
+	json set J .output_tokens "$out" -n
+	json set J .cost_micro_usd "$cost" -n
+	l=${ENG_MODEL//\//-}
+	json set J .model "${l//[^A-Za-z0-9._-]/}" -s
+}
+
+# engine_quota_read BODY: ENG_Q from the answer of OpenRouter's key endpoint ({"data":{"limit":null|USD,"usage":USD,"limit_remaining":null|USD}}); returns 1 when it is not that
+engine_quota_read() {
+	local v
+	declare -gA ENG_Q=()
+	json parse ENG_KEY "$1" 2> /dev/null || return 1
+	[[ $(json type ENG_KEY .data 2> /dev/null) == object ]] || return 1
+	usd_micro "$(json get ENG_KEY .data.usage 2> /dev/null)"; ENG_Q[spent_micro_usd]=$USD_MICRO
+	if [[ $(json type ENG_KEY .data.limit 2> /dev/null) == number ]]; then
+		usd_micro "$(json get ENG_KEY .data.limit)"; ENG_Q[quota]=$USD_MICRO
+		v=$(json get ENG_KEY .data.limit_remaining 2> /dev/null) || v=0
+		usd_micro "$v"; ENG_Q[remaining_micro_usd]=$USD_MICRO
+	else
+		ENG_Q[quota]=unlimited
+	fi
+}
+
+# engine_quota: asks OpenRouter (OPENROUTER_BASE_URL, default https://openrouter.ai/api/v1) what the key may spend and has spent. The key is read from the environment at this moment
+# and goes only in the request's header.
+engine_quota() {
+	local -A R
+	[[ -n ${OPENROUTER_API_KEY-} ]] || return 1
+	R=(); R := fetch get "${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}/key" -t 20 -H "Authorization: Bearer $OPENROUTER_API_KEY" 2> /dev/null || return 1
+	[[ ${R["status"]-0} == 200 ]] || return 1
+	engine_quota_read "${R["body"]-}"
+}

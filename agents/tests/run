@@ -4583,6 +4583,52 @@ if [[ $quick == 0 ]]; then
 fi
 copy "$T/table.keep245" "$T/table.json"
 fi # sect 245
+if sect 253; then
+# ---- 253. the OpenRouter adapter (OpenCode): its command line and config, its output, the spend and the quota, and the time limit, with a stand-in opencode program ----
+copy "$here/tests/stand-in-opencode" "$T/stand-in-opencode"
+fmode -s 755 "$T/stand-in-opencode"
+# ada runs engine openrouter here (the start is the stand-in); greta stays on Claude
+copy "$T/table.json" "$T/table.keep253"
+v=$(< "$T/table.json")
+v=${v/'"ada":{"role":"engineer","effort":"high",'/'"ada":{"role":"engineer","engine":"openrouter","adapter":"openrouter","start":"'"$T"'/stand-in-opencode","model":"acme/model-1","effort":"low",'}
+printf '%s\n' "$v" > "$T/table.json"
+rm -f "$T/opencode.log" "$T/opencode.config"
+issue 2530 '[[change]]' agent:ready owner
+rounds 1
+check "253 an openrouter job ran the change and it landed (reviewed by Claude)" '[[ $(state 2530) == closed && $(git -C "$T/forge/o/r.git" show main:test.txt) == *"made by the stand-in"* ]]' "$(comments 2530)"
+check "253 the command line: the model under openrouter, the effort as variant, no session, no prompt and no key" 'contains "$T/opencode.log" "model=openrouter/acme/model-1 variant=low session=none|run|--format|json|--model|openrouter/acme/model-1|--variant|low" && ! contains "$T/opencode.log" "Bearer" && ! contains "$T/opencode.log" "OPENROUTER"'
+check "253 the config denies the shell and the web, and allows the files only to a role that edits" 'contains "$T/opencode.config" "\"bash\":false" && contains "$T/opencode.config" "\"webfetch\":false" && contains "$T/opencode.config" "\"bash\":\"deny\""'
+check "253 the config gives each MCP server only the tools of the role" 'contains "$T/opencode.config" "\"site-tools_*\":false,\"site-tools_ticket_read\":true" && contains "$T/opencode.config" "\"files_file_delete\":true" && ! contains "$T/opencode.config" "\"site-tools_ticket_close\":true"'
+check "253 the numbers carry the tokens, the model (no slash) and the engine" 'contains "$T/jobs/metrics.log" "agent_tokens_in{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"acme-model-1\",effort=\"low\",engine=\"openrouter\"} 6" && contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"acme-model-1\",effort=\"low\",engine=\"openrouter\"} 4" && contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"acme-model-1\",effort=\"low\",engine=\"openrouter\"} 2"'
+done_with 2530
+# the adapter reads the events: the answer, the tokens, the spend, an error, and output that is no answer
+or253() { "$HIBR" -c "declare -gA J; ENG_MODEL=acme/m.1; . \"$here/engines/openrouter.lib\"; engine_read \"\$(< \"$T/ev253\")\" || { echo notanswer; exit 0; }; echo \"\${J[result]}|\${J[failed]}|\${J[stop]}|\${J[input_tokens]}|\${J[cache_read_input_tokens]}|\${J[cache_creation_input_tokens]}|\${J[output_tokens]}|\${J[turns]}|\${J[session_id]}|\${J[cost_micro_usd]}|\${J[model]}|\${J[limit_reset]-}\"" 2>&1; }
+printf '%s\n' '{"type":"step_start","sessionID":"s1"}' '{"type":"text","sessionID":"s1","part":{"text":"first"}}' '{"type":"step_finish","sessionID":"s1","part":{"cost":0.0012,"tokens":{"input":10,"output":3,"cache":{"read":4,"write":1}}}}' '{"type":"text","sessionID":"s1","part":{"text":"hello"}}' '{"type":"step_finish","sessionID":"s1","part":{"cost":0.5,"tokens":{"input":1,"output":2,"cache":{"read":0,"write":0}}}}' > "$T/ev253"
+r253=$(or253)
+check "253 reading: the last text is the answer, the tokens and the spend are summed over the steps, the model is the asked one" '[[ $r253 == "hello|false|end|11|4|1|5|2|s1|501200|acme-m.1|" ]]' "$r253"
+printf '%s\n' '{"type":"step_start","sessionID":"s2"}' '{"type":"error","sessionID":"s2","error":{"name":"APIError","data":{"message":"no credits left"}}}' > "$T/ev253"
+r253=$(or253)
+check "253 reading: an error event is the engine own error, its text is the result, and there is no reset to wait for" '[[ $r253 == "no credits left|true|end|0|0|0|0|0|s2|0|acme-m.1|" ]]' "$r253"
+printf '%s\n' '{"type":"text","sessionID":"s3","part":{"text":"words, no finished step"}}' > "$T/ev253"
+r253=$(or253)
+check "253 reading: an answer with no finished step is a failure" '[[ $r253 == *"|true|end|"* ]]' "$r253"
+printf '%s\n' 'not json at all' > "$T/ev253"
+r253=$(or253)
+check "253 reading: output that holds no event is not an answer" '[[ $r253 == notanswer ]]' "$r253"
+# the key endpoint: no limit is unlimited, a limit has what remains; a cost in another form than a plain decimal is not counted
+q253() { printf '%s' "$1" > "$T/q253"; "$HIBR" -c ". \"$here/engines/openrouter.lib\"; engine_quota_read \"\$(< \"$T/q253\")\" || { echo notakey; exit 0; }; echo \"\${ENG_Q[quota]}|\${ENG_Q[spent_micro_usd]}|\${ENG_Q[remaining_micro_usd]-}\"" 2>&1; }
+check "253 quota: a key with no limit is unlimited, with its spend" '[[ $(q253 "{\"data\":{\"limit\":null,\"usage\":1.25,\"limit_remaining\":null}}") == "unlimited|1250000|" ]]' "$(q253 "{\"data\":{\"limit\":null,\"usage\":1.25,\"limit_remaining\":null}}")"
+check "253 quota: a key with a limit gives the limit, the spend and what remains" '[[ $(q253 "{\"data\":{\"limit\":10,\"usage\":2.5,\"limit_remaining\":7.5}}") == "10000000|2500000|7500000" ]]' "$(q253 "{\"data\":{\"limit\":10,\"usage\":2.5,\"limit_remaining\":7.5}}")"
+check "253 quota: an answer that is not a key is refused" '[[ $(q253 "{\"error\":\"no\"}") == notakey ]]' "$(q253 "{\"error\":\"no\"}")"
+# the time limit is the runner's, as for every engine: stopped, the files kept as unfinished work
+if [[ $quick == 0 ]]; then
+	issue 2531 '[[sleepwrite]]' agent:ready owner
+	dispatch; runner work
+	check "253 the time limit stops an openrouter job: the files are kept as an unfinished patch, the ticket still working" '[[ $(comments 2531) == *"agent-unfinished"*"stopped at the time limit of 1 minutes"*"+partial"* ]] && has_label 2531 agent:working && ! has_label 2531 agent:blocked' "$(comments 2531)"
+	done_with 2531
+fi
+copy "$T/table.keep253" "$T/table.json"
+fi # sect 253
 
 # ---- whole run: what the cases above did together (the numbers they pushed), so only a run without a filter checks it ----
 if [[ -z $filter ]]; then

@@ -1,4 +1,4 @@
-agents/tests: the tests of the agents (run) and the stand-ins they talk to (stand-in-forge, stand-in-claude, stand-in-codex, stand-in-gateway).
+agents/tests: the tests of the agents (run) and the stand-ins they talk to (stand-in-forge, stand-in-claude, stand-in-codex, stand-in-opencode, stand-in-gateway).
 
 What stand-in-forge copies from the real forge (Gitea), by what the list of open tickets (GET /issues?...) does.
 "Checked" means NOT run against a real Gitea: nothing here was compared with a running forge.

@@ -45,6 +45,10 @@
       "models": [
         { "name": "gpt-5-codex", "efforts": ["low", "medium", "high"] },
         { "name": "gpt-5", "efforts": ["low", "medium", "high"] }
+      ] },
+    { "name": "openrouter", "adapter": "openrouter", "start": "opencode", "key": "OPENROUTER_API_KEY", "quota": "unlimited",
+      "models": [
+        { "name": "deepseek/deepseek-chat", "efforts": ["low", "medium", "high"] }
       ] }
   ]
 }
