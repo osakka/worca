@@ -4032,6 +4032,35 @@ check "82 6 with the ticket slot taken a new work job stays queued and a chat jo
 free82
 rm -f "$T/jobs/queued/$now82.sandbox.8304.json" "$T/jobs/stash82.json"
 done_with 823
+# a held call (wait): an empty queue holds it for the wait and answers none; a job queued meanwhile reaches it at once; every call is counted (worca_job_next_calls)
+nextcalls() { local l c=0; while IFS= read -r l; do [[ $l == 'worca_job_next_calls{role="runner"}'* ]] && c=$((c + 1)); done < "$T/jobs/metrics.log"; echo "$c"; }
+c0=$(nextcalls)
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test -w 40
+us0=${EPOCHREALTIME/./}
+t := mcpc_text "$h" job_next '{"engine":"claude","wait":3}'
+us1=${EPOCHREALTIME/./}
+t82=$t
+check "82 7 a call with a wait of 3 seconds on an empty queue is held for them and answers none" '[[ $t82 == none && $(( us1 - us0 )) -ge 2900000 ]]' "$t82 $(( us1 - us0 ))"
+( sleepms 2000; mk82 "${EPOCHREALTIME%.*}.chat.8205" mira 8205 ) &
+us0=${EPOCHREALTIME/./}
+t := mcpc_text "$h" job_next '{"engine":"claude","wait":20}'
+us1=${EPOCHREALTIME/./}
+wait $!
+json parse JOB "$t"
+k7=${JOB["id"]-}
+check "82 8 a chat job queued while a call is held reaches it within 2 seconds of being queued, not at the end of the wait" '[[ $k7 == *.chat.8205 && $(( us1 - us0 )) -lt 5000000 ]]' "$k7 $(( us1 - us0 ))"
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
+t82=$t
+mcpc_close "$h"
+check "82 9 a call with no wait answers at once, and the three calls were counted" '[[ $t82 == none && $(( $(nextcalls) - c0 )) == 3 ]]' "$t82 $(( $(nextcalls) - c0 ))"
+free82
+# an idle runner makes at most a few calls a minute: in 6 seconds on an empty queue the runner asks twice (the first answers at once and makes it ready, the second is held; it asked every 2 seconds before: 3 or more)
+c0=$(nextcalls)
+runner_bg keep
+sleepms 6000
+kill -TERM "$RP"
+for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+check "82 10 an idle runner asks for work twice in 6 seconds, not every 2 seconds" '[[ $(( $(nextcalls) - c0 )) == 2 ]]' "$(( $(nextcalls) - c0 ))"
 copy "$T/projects.keep82" "$T/projects.json"
 copy "$T/table.keep82" "$T/table.json"
 

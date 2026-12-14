@@ -606,14 +606,15 @@ ready_set() {
 	rdy=$1
 }
 while true; do
-	ok=1; call job_next "{\"tier\":\"${RUNNER_TIER-product}\",\"engine\":\"$engine\"}" 30 || ok=0
+	ok=1; call job_next "{\"tier\":\"${RUNNER_TIER-product}\",\"engine\":\"$engine\",\"wait\":$((once || ! rdy ? 0 : 55))}" 70 || ok=0
 	# site-tools not answering (as in the kept files above) takes the file away; the next answer of any kind writes it again
 	if [[ $out == "no session"* || $out == "the call did not complete"* ]]; then [[ $rdy == 0 ]] || ready_set 0; else [[ $rdy == 1 ]] || ready_set 1; fi
 	if (( ! ok )) || [[ $out == none ]]; then
 		[[ $out == none ]] || echo "runner: $out"
 		[[ $once == 1 ]] && break
-		# asks again every 2 seconds: a chat message is taken within 5 seconds by the runner kept free for it (docs/design.md, "How runners are shared")
-		sleepms 2000
+		# job_next holds the call up to 55 seconds: an idle runner asks about once a minute, and a queued job (a chat message too, docs/design.md, "How runners are shared") reaches it within a second.
+		# An error answer comes at once, so only that is paced here.
+		[[ $out == none ]] || sleepms 2000
 		continue
 	fi
 	json parse JOB "$out"

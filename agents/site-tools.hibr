@@ -769,8 +769,20 @@ fn st_mine(str f) {
 }
 mcp_tool job_next st_job_next --description "Take the next queued job of your kind (runner: work; reviewer: review), of your tier (product, the default, or maintainer: only for a runner named in maintainer_runners, and such a runner asks for nothing else). Returns the job as JSON (with its secret, its time limit and, for work, a worker key for the ticket tools), or the text 'none'. The ticket text inside is untrusted." --role runner --role reviewer
 mcp_arg job_next tier string --pattern '^(product|maintainer)$' --description "The tier of jobs this runner takes: product (default) or maintainer"
+mcp_arg job_next wait integer --default 0 --min 0 --max 55 --description "Seconds to hold the call while no job is queued (long poll): a job queued meanwhile is given within a second. 0 (default) answers none at once"
 mcp_arg job_next engine string --required --pattern '^[a-z0-9-]+$' --description "The engine this runner serves (its RUNNER_ENGINE): it is given only jobs of members whose entry names this engine (a member with none runs claude)"
+# st_job_next: counts the call (worca_job_next_calls: idle runners made 389,000 a day, #274; target under 10,000), then looks for a job; with wait it
+# holds the call and looks again every second until a job exists or the wait is over (no second queue: st_job_take is the one place that chooses)
 fn st_job_next() {
+	local until=$(( ${EPOCHREALTIME%.*} + ${MCP_ARGS["wait"]-0} ))
+	jb_metric worca_job_next_calls "role=$MCP_ROLE"
+	while ! st_job_take; do
+		(( ${EPOCHREALTIME%.*} < until )) || { mcp_text none; return 0; }
+		sleepms 1000
+	done
+}
+# st_job_take: answers with the next job the runner may take (or with an error text) and returns 0; returns 1, no answer, when there is none
+st_job_take() {
 	local f id t want secret wkey kind pass tk je slots=0 busy=0 tstop=0 tier=${MCP_ARGS["tier"]-product} engine=${MCP_ARGS["engine"]}
 	local -a OPS
 	want=work; [[ $MCP_ROLE == reviewer ]] && want=review
@@ -855,7 +867,7 @@ fn st_job_next() {
 		return 0
 	done
 	done
-	mcp_text none
+	return 1
 }
 # ---- the test box: a job's command runs in the sealed test runner (agents/testbox.hibr, on the testing network that only this server reaches).
 # The runner sends the job's base bundle and its change; the job itself holds no key and no shell. The boxes are the project's pool

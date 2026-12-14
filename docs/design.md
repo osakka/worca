@@ -779,6 +779,7 @@ The board:
 
 Jobs:
 
+- `worca_job_next_calls{role}` (counter; series `worca_job_next_calls_total`): each job_next call a runner made (a held call is one call), by the key's role; target under 10,000 a day (it was about 389,000 when idle runners asked every 2 seconds, #274)
 - `agent_job_outcome{project,kind,outcome,member,role,team,model,effort,engine}` (counter; series `agent_job_outcome_total`): how each job ended
 - `agent_job_seconds{project,kind,member,role,team,model,effort,engine}` (summary; series `agent_job_seconds_sum`, `agent_job_seconds_count`): how long a job took, from taken to handed back (the panel shows the average)
 - `agent_tokens_in{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_tokens_in_total`): input tokens the jobs reported, not counting the cache
