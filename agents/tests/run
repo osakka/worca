@@ -571,8 +571,10 @@ issue 9 '[[change]]' agent:ready owner
 dispatch
 runner work
 left=""
-for f in "$T"/work-r/*.in "$T"/work-r/*.sys; do [[ -e $f ]] && left+=" ${f##*/}"; done
-check "9 after a work job the prompt and system prompt files are gone from the work folder" '[[ -z $left ]] && contains "$T/runner.log" "runner: took "' "$left"
+for f in "$T"/work-r/*.in; do [[ -e $f ]] && left+=" ${f##*/}"; done
+log9=$(< "$T/runner.log")
+# the took line of ticket 9 is written by this job only; a work job has no .sys file (only a chat job does: case 89 checks it)
+check "9 after a work job the prompt file is gone from the work folder" '[[ -z $left && $log9 == *"(work, "*" #9)"* ]]' "$left"
 dispatch
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
 t := mcpc_text "$h" job_next '{}'
@@ -3845,6 +3847,9 @@ read89
 s89=${SL[0]#session=}; s89=${s89%% *}; h89=${SL[0]##*sys=}
 check "89 1 the first turn of a room starts a new session with the room and its last 30 messages, once" '[[ ${#SL[@]} == 1 && ${SL[0]} == *"resumed=no"* && ${PL[0]} == *"ROOM-INFO"* && ${PL[0]} == *"THE LAST 30 MESSAGES OF THE ROOM"*"HISTORY-LINES"* && ${PL[0]} == *"THE TIME NOW"* ]]' "${SL[0]-} ${PL[0]-}"
 check "89 2 chat jobs record cache reads and writes, as work jobs do" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"chat\",kind=\"chat\",member=\"mira\",role=\"assistant\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"\",engine=\"\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"chat\",kind=\"chat\",member=\"mira\",role=\"assistant\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"\",engine=\"\"} 400"'
+left89=""
+for f in "$T"/work-r/*.in "$T"/work-r/*.sys; do [[ -e $f ]] && left89+=" ${f##*/}"; done
+check "89 1b the chat job removed its prompt and system prompt files from the work folder" '[[ -z $left89 && $(< "$T/runner.log") == *"(chat, "*" #8901)"* ]]' "$left89"
 mk89 8902 "second question" "" "eve: hello again"
 runner work
 read89
