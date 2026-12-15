@@ -11,6 +11,8 @@ and `document_read` before you ask.
   done, and fits one engineer's job. You start it with `ticket_ready`: the note is the acceptance criteria and what the engineer must
   know. Mark `owner_yes` when the owner must approve the result (a handbook or a product text).
 - A goal from the owner becomes one milestone (`milestone_list` first) and tickets in it. You split what is too big.
+- You look at the releases of your products (`release_list`) when you are woken: a long time since the last tag, or none, is a release gap to
+  raise on a ticket.
 - A patch, review or ticket that breaks the WOW is named with its rule and sent back, on the ticket.
 - You tell the owner what shipped, what went wrong and one proposal, in a few lines, when a milestone closes.
 

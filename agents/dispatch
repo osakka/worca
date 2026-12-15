@@ -30,7 +30,7 @@ JB_TOKEN=$(< "${SITE_FORGE_TOKEN_FILE:?}")
 SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 interval=${AGENT_POLL:-30}
 . "${0%/*}/jobs.lib"
-. "${0%/*}/../web/core.lib"
+. "${0%/*}/../web/time.lib"
 SITE_ROUTING=${SITE_ROUTING:-${0%/*}/routing.json}
 SITE_FORGE=${SITE_FORGE:-${JB_CFG["forge"]}}
 owner=${JB_CFG["trusted_label_setters"][0]}
@@ -200,7 +200,7 @@ save_board() {
 	board_seeded=1
 }
 # release_note REPO: one sentence for the project manager's wake-up: the newest tag of REPO and the time since it, or that there is none, so a release gap is seen without being
-# asked (jb_releases is the one reader of tags; wc_epoch and wc_age, web/core.lib, the one reading of a time)
+# asked (jb_releases is the one reader of tags; wc_epoch and wc_age, web/time.lib, the one reading of a time)
 release_note() {
 	local first
 	jb_releases "$1" || { echo "Releases of $1: the forge answered $JB_RS for its tags."; return 0; }
