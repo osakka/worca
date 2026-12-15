@@ -23,7 +23,7 @@ declare -g live=0 once=0 interval JB_TOKEN SITE_FORGE owner worker pk now
 declare -ga pa
 declare -gA C T CM LS PI SC BS BO OWS
 # the ticket being handled: its first assignee (jb_pick prefers it)
-declare -g ASSIGNEE="" cbhead="" STAGE="" QUEUED=0
+declare -g ASSIGNEE="" cbhead="" STAGE="" QUEUED=0 PARALLEL=0
 declare -gA SR
 for a in "$@"; do case $a in --live) live=1 ;; --once) once=1 ;; esac; done
 JB_TOKEN=$(< "${SITE_FORGE_TOKEN_FILE:?}")
@@ -343,6 +343,18 @@ pm_comments() {
 	done
 	PMS["$proj.t"]=$t
 }
+# parallel_tag PROJ REPO NUM LBLS: sets PARALLEL to 1 when the ticket carries parallel:ok set by the owner, the architect or the project manager (docs/delegation.md, Parallel stories).
+# A tag set by anyone else is taken off, and the ticket says so once.
+parallel_tag() {
+	local who
+	PARALLEL=0
+	[[ $4 == *" parallel:ok "* ]] || return 0
+	who=$(setter "$2" "$3" parallel:ok)
+	if [[ $who == "$owner" ]] || jb_works_on "$who" "$2" architect || { jb_may "$who" ticket_ready && jb_works_on "$who" "$2"; }; then PARALLEL=1; return 0; fi
+	jb_setlabel "$2" "$3" parallel:ok ""
+	jb_comment "$2" "$3" "The label parallel:ok was set by '${who:-unknown}', who is not the owner, the architect or the project manager: ignored and taken off. This story runs alone."
+	echo "  $1 #$3: parallel:ok set by '${who:-unknown}': ignored"
+}
 # who applied LABEL last on ticket NUM (from its own history)
 setter() {
 	local repo=$1 num=$2 label=$3 ne j who=""
@@ -574,6 +586,7 @@ queue_job() {
 	json set JB_O .prev_patch "$prev" -s
 	json set JB_O .patch "$patch" -s
 	json set JB_O .rounds "$rounds" -n
+	json set JB_O .parallel "$PARALLEL" -n
 	json set JB_O .stale_before "${CREDONE:-0}" -n
 	json set JB_O .unfinished "$([[ $kind == work ]] && echo "${CUNF:-0}" || echo 0)" -n
 	json set JB_O .rounds_total "${CTOTAL:-0}" -n
@@ -1863,7 +1876,7 @@ pass() {
 		for ((i = 0; i < n; i++)); do
 			num=${C[$i]["number"]} title=${C[$i]["title"]} body=${C[$i]["body"]-} ASSIGNEE=${C[$i]["assignees"][0]["login"]-}
 			[[ -z ${got[$num]-} ]] || continue   # listed by both reads
-			got[$num]=1
+			got[$num]=1 PARALLEL=0
 			lbls=" "
 			nl := json len C .[$i].labels
 			for ((k = 0; k < nl; k++)); do
@@ -1924,16 +1937,17 @@ pass() {
 			fi
 			[[ -n ${JB_BUSY["$proj.$num"]-} ]] && continue
 			if [[ $live == 0 ]]; then echo "  $proj #$num \"$title\": $act -> WOULD act"; continue; fi
+			parallel_tag "$proj" "$repo" "$num" "$lbls"
 			case $act in
 				# unfinished work (CUNF) is never landed and never reviewed
 				agent:approved) land_approved "$repo" "$num" "$title" ;;
 				agent:owner) owner_step "$proj" "$repo" "$num" "$title" ;;
-				agent:review) scan_comments "$repo" "$num"; [[ $CUNF == 0 ]] || { echo "  $proj #$num: the last patch is unfinished work: not reviewed"; continue; }; jb_project_busy "$proj" && continue; queue_job review "$proj" "$repo" "$num" "$title" "$(spec "$body")" "" "" "$CPATCH" "$CROUNDS" ;;
-				agent:changes) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:changes agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
-				agent:question) scan_comments "$repo" "$num"; [[ $CANSWERED == 1 ]] || { jb_delegates "$proj" && route_question "$proj" "$repo" "$num" "$title" "$body"; continue; }; jb_project_busy "$proj" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
+				agent:review) scan_comments "$repo" "$num"; [[ $CUNF == 0 ]] || { echo "  $proj #$num: the last patch is unfinished work: not reviewed"; continue; }; jb_project_busy "$proj" "$PARALLEL" && continue; queue_job review "$proj" "$repo" "$num" "$title" "$(spec "$body")" "" "" "$CPATCH" "$CROUNDS" ;;
+				agent:changes) scan_comments "$repo" "$num"; jb_project_busy "$proj" "$PARALLEL" && continue; jb_setlabel "$repo" "$num" agent:changes agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
+				agent:question) scan_comments "$repo" "$num"; [[ $CANSWERED == 1 ]] || { jb_delegates "$proj" && route_question "$proj" "$repo" "$num" "$title" "$body"; continue; }; jb_project_busy "$proj" "$PARALLEL" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				# working but no job queued or taken (a restart lost it): rebuild the work job from the ticket
 				# (the first stop of a job at its limit starts the next job by itself, from the unfinished patch; the second in a row goes to the project manager, as a stuck review does)
-				agent:working) scan_comments "$repo" "$num"; jb_project_busy "$proj" && continue
+				agent:working) scan_comments "$repo" "$num"; jb_project_busy "$proj" "$PARALLEL" && continue
 				   if (( CUNFN >= 2 )); then
 					   if jb_delegates "$proj"; then
 						   jb_comment "$repo" "$num" "<!-- agent-stuck -->
@@ -1943,7 +1957,7 @@ The engineer stopped at its time or turn limit $CUNFN times in a row; the unfini
 					   continue
 				   fi
 				   echo "  $proj #$num: working without a job, recovered"; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
-				*) jb_project_busy "$proj" && continue
+				*) jb_project_busy "$proj" "$PARALLEL" && continue
 				   if ! who=$(jb_pick "$(jb_worker "$repo")" "$repo" "$ASSIGNEE"); then
 					   jb_comment "$repo" "$num" "No $(jb_worker "$repo") works on $repo in the organisation (the table). Marking this blocked for the owner."
 					   jb_setlabel "$repo" "$num" "$act" agent:blocked; continue

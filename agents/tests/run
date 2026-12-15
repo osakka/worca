@@ -4892,6 +4892,37 @@ copy "$T/projects.keep78" "$T/projects.json"
 copy "$T/table.keep78" "$T/table.json"
 
 fi # sect 78
+if sect 383; then
+# ---- 383. a story says whether it can run beside others (docs/delegation.md, Parallel stories): parallel:ok stories start together up to per_project; an untagged one runs alone; the tag counts only from the owner, the architect or the project manager ----
+copy "$T/projects.json" "$T/projects.keep383"
+v=$(< "$T/projects.keep383") f='"per_project":1' r='"per_project":2'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+# clear the way: no queued job of the project, no ready ticket of earlier cases
+for f in "$T"/jobs/queued/*.sandbox.*.json; do [[ -e $f ]] && rm -f "$f"; done
+# story N, ready (set by the owner), with parallel:ok set by SETTER
+story() {
+	printf '{"number":%s,"title":"case %s","body":"[[change]]","state":"open","labels":[{"name":"agent:ready"},{"name":"parallel:ok"}]}' "$1" "$1" > "$T/forge/issue-$1.json"
+	printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"owner"}},{"type":"label","label":{"name":"parallel:ok"},"user":{"login":"%s"}}]' "$2" > "$T/forge/timeline-$1.json"
+	printf '[]' > "$T/forge/comments-$1.json"
+}
+story 3831 owner; story 3832 owner
+dispatch
+check "383 two parallel:ok stories of one product start together" '[[ -n $(qfile 3831) && -n $(qfile 3832) ]] && has_label 3831 agent:working && has_label 3832 agent:working'
+issue 3833 '[[change]]' agent:ready owner
+dispatch
+check "383 an untagged story waits while stories are being worked" '[[ -z $(qfile 3833) ]] && has_label 3833 agent:ready'
+done_with 3831; done_with 3832
+issue 3834 '[[change]]' agent:ready owner; issue 3835 '[[change]]' agent:ready owner
+dispatch
+check "383 two untagged stories are never started together, though per_project is 2" '[[ -n $(qfile 3833) && -z $(qfile 3834) && -z $(qfile 3835) ]]'
+done_with 3833; done_with 3834; done_with 3835
+story 3836 ada; story 3837 ada
+dispatch
+check "383 a parallel:ok set by an engineer is ignored: only one of the two starts" '{ [[ -n $(qfile 3836) ]] && [[ -z $(qfile 3837) ]]; } || { [[ -z $(qfile 3836) ]] && [[ -n $(qfile 3837) ]]; }'
+check "383 the ticket says the tag is ignored and the label is taken off" '[[ $(comments 3836)$(comments 3837) == *"parallel:ok was set by"*"ignored"* ]] && ! has_label 3836 parallel:ok && ! has_label 3837 parallel:ok'
+done_with 3836; done_with 3837
+copy "$T/projects.keep383" "$T/projects.json"
+fi # sect 383
 if sect 82; then
 # ---- 82. chat never waits behind ticket work: a waiting chat job goes first, one runner is kept for chat (projects.json chat_runners, default 1; max_concurrent here is 2), two members answer at once ----
 copy "$T/table.json" "$T/table.keep82"; copy "$T/projects.json" "$T/projects.keep82"
