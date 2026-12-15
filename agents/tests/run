@@ -5387,12 +5387,13 @@ lim314() { JOBSLIB=$here/jobs.lib SITE_TABLE=$T/table90.json SITE_PROJECTS=$T/pr
 printf '{"members":{"odin":{"role":"maintainer","products":["site"],"repos":["acme/site"],"may":["ticket_read"]}},"projects":{"site":{"repo":"acme/site","product":"site","room":"#shell","owner_lands":true,"worker":"maintainer"}}}\n' > "$T/table90.json"
 printf '%s' "$lm314" > "$T/forge/site-file"; printf '%s\n' "$c9" > "$T/forge/site-commit"
 out90=$(lim314)
-check "314 1 a landed change of the roles, the repos and who lands has no effect until the owner applies it" '[[ $(< "$T/jobs/org/version") == "$c9" && $out90 == "maintainer|ticket_read|acme/site|true|listDeployments|updateDeployment" ]]' "$out90"
-check "314 2 the maintainer own landing cannot widen what it works under: role, tools, repos and who lands stay the owner applied" '[[ $out90 != *platform_change\|* && $out90 != *platform_call* && $out90 != *false* ]]' "$out90"
+check "314 1 a landed change of the roles, the repos and who lands has no effect until the owner applies it" '[[ $(< "$T/jobs/org/version") == "$c9" ]] && contains "$T/jobs/org/organization.json" "platform_call" && [[ $out90 == "maintainer|ticket_read|acme/site|true|listDeployments|updateDeployment" ]]' "$out90"
+IFS='|' read -r -a f314 <<< "$out90"
+check "314 2 the maintainer own landing cannot widen what it works under: role, tools, repos and who lands stay the owner applied" '[[ ${#f314[@]} == 6 && ${f314[0]} == maintainer && ${f314[1]} == ticket_read && ${f314[2]} == acme/site && ${f314[3]} == true ]]' "$out90"
 # the allow-lists are not the file's to name at all: a file that names one fails org/check, so it is not used and the lists stay projects.json's
 printf '%s' "$lm314x" > "$T/forge/site-file"; printf '%s\n' "$ca" > "$T/forge/site-commit"
 out90=$(lim314)
-check "314 3 a landed file that names an allow-list is refused whole, and the lists stay projects.json's" '[[ $(< "$T/jobs/org/version") == "$c9" && -s "$T/jobs/org/alerts/$ca" && $out90 == "maintainer|ticket_read|acme/site|true|listDeployments|updateDeployment" ]]' "$out90"
+check "314 3 a landed file that names an allow-list is refused whole, and the lists stay projects.json's" '[[ $(< "$T/jobs/org/version") == "$c9" && -s "$T/jobs/org/alerts/$ca" ]] && contains "$T/jobs/org/alerts/$ca" "${ca:0:12}" && contains "$T/jobs/org/alerts/$ca" "platform_tools" && [[ $out90 == "maintainer|ticket_read|acme/site|true|listDeployments|updateDeployment" ]]' "$out90"
 printf '%s' "$lm314" > "$T/forge/site-file"; printf '%s\n' "$c9" > "$T/forge/site-commit"
 printf '{"members":{"odin":{"role":"maintainer","products":["site"],"repos":["acme/site"],"may":["ticket_read","platform_change"]}},"projects":{"site":{"repo":"acme/site","product":"site","room":"#shell","owner_lands":false,"worker":"maintainer"}}}\n' > "$T/table90.json"
 out90=$(lim314)

@@ -990,8 +990,7 @@ counted as `agent_platform_calls{project,tool}`. Changes to the site stay in the
 
 **The apply job (#39, part A).** When a change of a product a maintainer works has been approved by QA and has landed, `land()` in `agents/dispatch` queues exactly one job of kind `apply` for a maintainer
 (`apply_queue`), naming the landed commit. Only a landing queues it: a retry (a push refused, a patch that no longer applies), a rework and a held-back landing queue none, and a mark file
-`$SITE_JOBS/apply/PROJECT.NUMBER`, written before the job is queued, keeps a restart from queuing a second. The job runs only on a maintainer runner, with no repository, no file and no command: its tools are
-`ticket_read`, `ticket_comment` and `platform_change`. `platform_change` calls a tool of the second allow-list, `projects.json "platform_change_tools"`; it is refused for every other kind of job
+`$SITE_JOBS/apply/PROJECT.NUMBER`, written before the job is queued, keeps a restart from queuing a second. The job runs only on a maintainer runner, with no repository, no file and no command: its tools are listed in `roles/maintainer.md` ("The apply job and its limits"), the one place for that list. `platform_change` calls a tool of the second allow-list, `projects.json "platform_change_tools"`; it is refused for every other kind of job
 and every other member, and the read tool `platform_call` is not given to the apply job. A name in that list that deletes, detaches, removes or creates by hand (`jb_change_tool_refused`: the words
 delete, detach, remove or create anywhere in the name, any case, so `updateRemovalPolicy` is refused too) stops the start of the dispatcher and of site-tools, with a message naming it, and is refused again at the call.
 The content of a change is never the job's: site-tools reads the file at `path` from the forge at the landed commit and puts it in the arguments as `content`; a `content` that differs is refused.
@@ -1002,7 +1001,7 @@ Each change is logged (job, tool, arguments) and counted as `agent_platform_chan
 **The limits the maintainer cannot reach (#39, part C).** What the apply job and the maintainer may do is held by the owner, never by a file the maintainer can land:
 - *The allow-lists* (`platform_tools`, `platform_change_tools`) and the gateway live in `projects.json` on the site, which no landing writes. The organisation file does not carry them: `org/check` fails a file
   with such a top-level key, and a failed file is not used at all (the last good one stays, with the reason left for IT).
-- *The roles, their `may`, a member's role, products and repos, who lands a project and what runs it* come from the table the owner applied (`SITE_TABLE`, `org/table` with its second argument; see "One live organisation file").
+- *The roles, their `may`, a member's role, products and repos, who lands a project and what runs it* come from the table the owner applied (`SITE_TABLE`, `org/table` with its second argument; see [One live organisation file](#one-live-organisation-file)).
   A landed change of any of them, the maintainer's own landing included, has no effect until the owner applies it.
 - The maintainer's landing changes the repository and nothing else: the apply job only puts the landed files on the site, through the change allow-list, and cannot widen the list, its own `may` or its own scope.
 
