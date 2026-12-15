@@ -1422,72 +1422,18 @@ dispatch
 check "103 IT's comment on the backlog wakes it" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "IT wrote on the backlog #330"' "$(< "$T/dispatch.log") $(echo "$T"/jobs/queued/*.sandbox.330.json)"
 copy "$T/projects.keep103" "$T/projects.json"
 runner work
-# 224: a project with free places and open tickets is woken at most every pm_idle_minutes (default 30), though no event came; a full project is not
-# The timer is aged by appending a second "sandbox.idle 1" line to pm-seen: the loader keeps the last line of a key, so epoch second 1 wins. Only the positive
-# case proves the wake; the negative cases would also pass without the change.
-printf '{"number":950,"title":"case 950","body":"idle","state":"open","labels":[]}' > "$T/forge/issue-950.json"
+# 277: a free place and an open ticket with no new ticket, comment or freed place start no plan job
+# The old idle timer (#224) is aged as case 224 did: a second "sandbox.idle 1" line in pm-seen, which the loader read as epoch second 1 (the last line of a key wins).
+# Without that line this case would also pass on the old code; with it, the old code queued a plan job on the next pass.
+printf '{"number":950,"title":"case 950","body":"open","state":"open","labels":[]}' > "$T/forge/issue-950.json"
 printf '[]' > "$T/forge/timeline-950.json"
 printf '[]' > "$T/forge/comments-950.json"
-issue 951 'x' agent:working owner
 dispatch
 runner work
 printf 'sandbox.idle 1\n' >> "$T/jobs/pm-seen"
-dispatch
-check "224 a full project (per_project 1, one in the flow) is not woken for being idle" '[[ $(plans) == 0 ]]' "$(< "$T/dispatch.log")"
-done_with 951
-dispatch
-runner work
-printf 'sandbox.idle 1\n' >> "$T/jobs/pm-seen"
-dispatch
-check "224 an idle project with a free place and an open ticket gets a plan job saying how many places and tickets" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "1 places free, " && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" " open tickets"' "$(< "$T/dispatch.log")"
-runner work
 dispatch; dispatch
-check "224 a project woken less than one interval ago gets none" '[[ $(plans) == 0 ]]' "$(< "$T/dispatch.log")"
+check "277 a pass with a free place and an open ticket but no new ticket, comment or freed place starts no plan job" '[[ $(plans) == 0 ]]' "$(< "$T/dispatch.log")"
 done_with 950
-# a failed read of the ticket list leaves the timer: the next pass (no ageing) tries again and wakes. Before the change the failed pass set the timer, so the next pass woke nothing.
-# list-down-at N: the Nth list request of the next pass fails once; N is the idle wake's read (the passes read the list once before it)
-printf '{"number":952,"title":"case 952","body":"idle","state":"open","labels":[]}' > "$T/forge/issue-952.json"
-printf '[]' > "$T/forge/timeline-952.json"
-printf '[]' > "$T/forge/comments-952.json"
-dispatch
-runner work
-printf 'sandbox.idle 1\n' >> "$T/jobs/pm-seen"
-printf '2\n' > "$T/forge/list-down-at"
-dispatch
-check "224 the idle wake's failed list read wakes nothing, and the fault was used" '[[ $(plans) == 0 && ! -e $T/forge/list-down-at ]]' "$(< "$T/dispatch.log")"
-dispatch
-check "224 the next pass, with the timer not aged, reads the list again and wakes" '[[ $(plans) == 1 ]]' "$(< "$T/dispatch.log")"
-runner work
-done_with 952
-# a pm_idle_minutes that is not a whole number of minutes (1 or more) stops the dispatcher, naming the key
-copy "$T/projects.json" "$T/projects.keep224"
-for v in abc 0; do
-	r='"per_project":1,"pm_idle_minutes":"'$v'",'
-	f='"per_project":1,'
-	w=$(< "$T/projects.json")
-	printf '%s\n' "${w/"$f"/"$r"}" > "$T/projects.json"
-	rc=0
-	dispatch || rc=$?
-	check "224 pm_idle_minutes $v is refused, naming the key" '[[ $rc != 0 ]] && contains "$T/dispatch.log" "pm_idle_minutes in projects.json must be a whole number of minutes, 1 or more, no leading zero (got \"$v\")"' "$rc $(< "$T/dispatch.log")"
-	copy "$T/projects.keep224" "$T/projects.json"
-done
-# an empty pm_idle_minutes means the default: the dispatcher starts and the idle project is woken (the empty string was an arithmetic error before)
-printf '{"number":953,"title":"case 953","body":"idle","state":"open","labels":[]}' > "$T/forge/issue-953.json"
-printf '[]' > "$T/forge/timeline-953.json"
-printf '[]' > "$T/forge/comments-953.json"
-r='"per_project":1,"pm_idle_minutes":"",'
-f='"per_project":1,'
-w=$(< "$T/projects.json")
-printf '%s\n' "${w/"$f"/"$r"}" > "$T/projects.json"
-check "224 the test config now holds the empty pm_idle_minutes" 'contains "$T/projects.json" "\"pm_idle_minutes\":\"\","' "$(< "$T/projects.json")"
-dispatch
-runner work
-printf 'sandbox.idle 1\n' >> "$T/jobs/pm-seen"
-dispatch
-check "224 an empty pm_idle_minutes uses the default and wakes the idle project" '[[ $(plans) == 1 ]]' "$(< "$T/dispatch.log")"
-runner work
-copy "$T/projects.keep224" "$T/projects.json"
-done_with 953
 # ---- 102. a goal: the product manager, then the architect, then the project manager, then the owner's one approval; only then a ticket may start ----
 # ava is the architect of o/r (a table entry and a forge token, as the generator keeps them)
 v=$(< "$T/table.json") f='{"members":{' r='{"members":{"ava":{"role":"architect","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_view","milestone_list"]},'

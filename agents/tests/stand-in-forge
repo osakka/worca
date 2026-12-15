@@ -110,11 +110,6 @@ handle() {
 			for ((i = (pg - 1) * lim; i < pg * lim && i < ${#nums[@]}; i++)); do
 				r="$r$([[ $r == "[" ]] || echo ,)$(< "$ST/issue-${nums[$i]}.json")"
 			done
-			# the file "list-down-at" holds N: the Nth list request after it was written fails once (500), then the file is gone (#229, the idle wake's read)
-			if [[ -e $ST/list-down-at ]]; then
-				read -r k < "$ST/list-down-at"
-				if (( k <= 1 )); then rm -f "$ST/list-down-at"; down=1; else printf '%s\n' "$((k - 1))" > "$ST/list-down-at"; fi
-			fi
 			if (( down )); then reply 500 '{"message":"page 2 is down"}'; else reply 200 "$r]"; fi ;;
 		# a file of the work repository at a commit (the apply job's content, case 312): $ST/raw/COMMIT/PATH, 404 when there is none
 		"GET /raw/"*) f=${p#/raw/}; k=${f#*\?ref=}; f=${f%%\?*}
