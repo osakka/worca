@@ -394,6 +394,25 @@ jb_branch() {
 	JB_BRANCH=${JB_BR["default_branch"]-}
 	[[ $JB_BRANCH =~ ^[A-Za-z0-9._/-]+$ ]] || { JB_BRANCH=""; return 1; }
 }
+# jb_releases REPO: the latest tags of REPO, the first JB_RELEASES_MAX as the forge lists them (newest first), the one reader of them (the release_list tool and the project
+# manager's wake-up both use it). JB_REL_TEXT is one line each, "NAME, DATE, COMMIT" (the commit's date, the first 12 characters of its id); JB_REL_LAST the date of the
+# newest, empty when REPO has no tag. Returns 1, with JB_RS the forge's answer, when the forge does not give the list.
+declare -gr JB_RELEASES_MAX=20
+declare -g JB_REL_TEXT="" JB_REL_LAST=""
+declare -gA JB_REL_J
+jb_releases() {
+	local n i name date sha
+	JB_REL_TEXT="" JB_REL_LAST=""
+	jb_api GET "/repos/$1/tags?limit=$JB_RELEASES_MAX&page=1"
+	[[ $JB_RS == 200 ]] || return 1
+	json parse JB_REL_J "$JB_RB" 2> /dev/null || return 1
+	n=$(json len JB_REL_J .) || return 1
+	for ((i = 0; i < n && i < JB_RELEASES_MAX; i++)); do
+		name=${JB_REL_J[$i]["name"]-} date=${JB_REL_J[$i]["commit"]["created"]-} sha=${JB_REL_J[$i]["commit"]["sha"]-}
+		JB_REL_TEXT+="$name, ${date:-no date}, ${sha:0:12}"$'\n'
+		[[ -n $JB_REL_LAST ]] || JB_REL_LAST=$date
+	done
+}
 # jb_issues REPO [-1] [-u LOGIN] [LABEL...]: the open tickets of REPO, every page, in JB_RB as one JSON array (the one reader of open tickets; the forge answers newest first,
 # so no order is relied on). With labels, only tickets with any of them; with -u, only those opened by LOGIN. Callers that need every ticket give neither.
 # The forge's labels= filter keeps only tickets that carry ALL the labels given, so each label is asked for on its own and the answers are merged, each

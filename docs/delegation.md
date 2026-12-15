@@ -120,6 +120,7 @@ with what it has.
   The dispatcher wakes it once per wait and decides nothing else: the project manager decides what is free
   (it skips tickets the order puts after the waiting one, and tickets on the same files),
   and if none is, it starts nothing and says why in its one-line reply on the backlog ticket.
+  Every wake-up also says the newest tag of the project's repository and the time since it (`release_note` in `agents/dispatch`), so a release gap is seen unasked.
   The tests prove the wake, not the choice.
   A ticket that waits (`agent:question`, `agent:owner`, `agent:blocked`) does not count toward `per_project`.
   The project manager may answer a waiting `agent:question` ticket of its project with

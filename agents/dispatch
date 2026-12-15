@@ -30,6 +30,7 @@ JB_TOKEN=$(< "${SITE_FORGE_TOKEN_FILE:?}")
 SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 interval=${AGENT_POLL:-30}
 . "${0%/*}/jobs.lib"
+. "${0%/*}/../web/core.lib"
 SITE_ROUTING=${SITE_ROUTING:-${0%/*}/routing.json}
 SITE_FORGE=${SITE_FORGE:-${JB_CFG["forge"]}}
 owner=${JB_CFG["trusted_label_setters"][0]}
@@ -197,6 +198,16 @@ save_board() {
 	for k in "${!BS[@]}"; do [[ -n ${BS[$k]} ]] && out+="$k ${BS[$k]}"$'\n'; done
 	printf '%s' "$out" > "$SITE_JOBS/board-seen.new" && mv "$SITE_JOBS/board-seen.new" "$SITE_JOBS/board-seen"
 	board_seeded=1
+}
+# release_note REPO: one sentence for the project manager's wake-up: the newest tag of REPO and the time since it, or that there is none, so a release gap is seen without being
+# asked (jb_releases is the one reader of tags; wc_epoch and wc_age, web/core.lib, the one reading of a time)
+release_note() {
+	local first
+	jb_releases "$1" || { echo "Releases of $1: the forge answered $JB_RS for its tags."; return 0; }
+	[[ -n $JB_REL_TEXT ]] || { echo "Releases of $1: no tags."; return 0; }
+	first=${JB_REL_TEXT%%$'\n'*}
+	if wc_epoch "$JB_REL_LAST"; then echo "Last release of $1: $first, $(wc_age $((EPOCHSECONDS - WC_EP))) ago (release_list shows the latest 20)."
+	else echo "Last release of $1: $first (its date cannot be read)."; fi
 }
 # pm_wake PROJ WHY: a reason already pending is kept and WHY is added after it, so no wake is lost
 pm_wake() { if [[ -z ${PMS["$1.pend"]-} ]]; then PMS["$1.pend"]=$2; elif [[ ${PMS["$1.pend"]} != *"$2"* ]]; then PMS["$1.pend"]+="; $2"; fi; echo "  $1: wake the project manager: $2"; }
@@ -2046,7 +2057,7 @@ The engineer stopped at its time or turn limit $CUNFN times in a row; the unfini
 		case ${PMS["$proj.shape"]-} in ""|approval) ;; *) continue ;; esac
 		[[ -n ${PMS["$proj.pend"]-} ]] || continue
 		jb_kind_busy plan "$proj" && continue
-		if (( live )); then queue_job plan "$proj" "$repo" "$bl" "the backlog" "THE ENGINEERS YOU MAY CHOOSE: $(engineers "$repo")" "${PMS["$proj.pend"]}"; PMS["$proj.pend"]=""
+		if (( live )); then queue_job plan "$proj" "$repo" "$bl" "the backlog" "THE ENGINEERS YOU MAY CHOOSE: $(engineers "$repo")" "${PMS["$proj.pend"]}. $(release_note "$repo")"; PMS["$proj.pend"]=""
 		else echo "  $proj: project manager (${PMS["$proj.pend"]}) -> WOULD start"; fi
 	done
 }

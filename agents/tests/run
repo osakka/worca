@@ -214,7 +214,7 @@ owner_ready() {
 	R := fetch post "$A/issues/$1/labels" -H "Authorization: token owner-token" -H "Content-Type: application/json" -d '{"labels":[1]}' -t 10
 }
 # success when every run in calls.log was given search and document_read of site-tools and a key for site-tools (#128; clear calls.log first, and there must be a run)
-default_tools() { local l n=0; while IFS= read -r l; do n=$((n + 1)); [[ $l == *" mcp__site-tools__search mcp__site-tools__document_read | "*"\"site-tools\""*"\"Authorization\":\"Bearer "* ]] || return 1; done < "$T/calls.log"; (( n > 0 )); }
+default_tools() { local l n=0; while IFS= read -r l; do n=$((n + 1)); [[ $l == *" mcp__site-tools__search mcp__site-tools__document_read mcp__site-tools__release_list | "*"\"site-tools\""*"\"Authorization\":\"Bearer "* ]] || return 1; done < "$T/calls.log"; (( n > 0 )); }
 qfile() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && echo "$f"; done; }
 # the decide job queued for ticket N, its member, and a key for it (as a runner would mint)
 djob() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && { json parse I < "$f"; [[ ${I["kind"]} == decide ]] && { echo "${I["member"]}"; return 0; }; }; done; return 1; }
@@ -1143,6 +1143,7 @@ check "33 idle passes start nothing" '[[ $(plans) == 0 ]]'
 ticket 332 '[[change]]' owner
 ticket 333 '[[change]]' mallory
 dispatch
+plan42=$(< "$T"/jobs/queued/*.sandbox.330.json)
 check "33 the owner opens a ticket: one plan job, for lena, on the backlog ticket" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "\"member\":\"lena\""' "$(< "$T/dispatch.log")"
 dispatch
 check "33 the next pass adds no second plan job" '[[ $(plans) == 1 ]]'
@@ -1155,6 +1156,22 @@ check "128 the plan job was given search and document_read, and a key" 'default_
 dispatch
 check "33 the project manager's own comment does not start it again" '[[ $(plans) == 0 ]]'
 check "33 someone else opening a ticket (333) did not start it" '[[ $(< "$T/dispatch.log") != *"opened #333"* ]]'
+# 42: the wake-up of the project manager says the newest tag of the backlog repository and its age, that it has none, or what the forge answered
+# (o/r had no tags file when the plan job above was queued: the first check is on that job, kept in $plan42)
+check "42 the wake-up of a repository with no tags says no tags" '[[ $plan42 == *"Releases of o/r: no tags."* ]]' "$plan42"
+printf '[{"name":"v0.99.600","commit":{"sha":"aaaaaaaaaaaa1111","created":"2020-01-01T00:00:00Z"}}]\n' > "$T/forge/wiki/o_r.tags.json"
+ticket 3320 '[[change]]' owner
+dispatch
+plan42=$(< "$T"/jobs/queued/*.sandbox.330.json)
+check "42 the wake-up gives the newest tag, its date and the time since it" '[[ $plan42 == *"Last release of o/r: v0.99.600, 2020-01-01T00:00:00Z, aaaaaaaaaaaa, "*"d ago"* ]]' "$plan42"
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
+printf '503\n' > "$T/forge/wiki/o_r.tags.status"
+ticket 3321 '[[change]]' owner
+dispatch
+plan42=$(< "$T"/jobs/queued/*.sandbox.330.json)
+check "42 the wake-up says what the forge answered when the tags cannot be read" '[[ $plan42 == *"Releases of o/r: the forge answered 503 for its tags."* ]]' "$plan42"
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json "$T/forge/wiki/o_r.tags.json" "$T/forge/wiki/o_r.tags.status"
+done_with 3320; done_with 3321
 # its tools, with a plan job's key (on the backlog ticket)
 mkey "lena~1700000000.sandbox.330"
 call19 backlog_list '{}'
@@ -1187,6 +1204,21 @@ big283=""; for ((i = 0; i < 100; i++)); do big283+="0123456789012345678901234567
 printf '%s\n' "$big283" > "$T/forge/wiki/o_web.files/CLAUDE.md"
 call19 repo_view '{"repo":"o/web"}'
 check "283 repo_view cuts a file longer than 8000 characters and says so" '[[ $MCPC_ISERR == false && $t == *"[cut: the file is longer than 8000 characters]"* && ${#t} -lt 9000 ]]' "${#t}"
+# release_list (42): the latest tags with date and commit, newest first, at most 20; a repository with no tags says so; only the member own products
+printf '[{"name":"v0.99.600","commit":{"sha":"aaaaaaaaaaaa1111","created":"2026-12-08T16:58:00Z"}},{"name":"v0.99.599","commit":{"sha":"bbbbbbbbbbbb2222","created":"2026-12-08T12:00:00Z"}}]\n' > "$T/forge/wiki/o_web.tags.json"
+call19 release_list '{"repo":"o/web"}'
+check "42 release_list gives the name, date and commit of each tag, newest first" '[[ $MCPC_ISERR == false && $t == *"v0.99.600, 2026-12-08T16:58:00Z, aaaaaaaaaaaa"*"v0.99.599, 2026-12-08T12:00:00Z, bbbbbbbbbbbb"* ]]' "$t"
+call19 release_list '{"repo":"o/r"}'
+check "42 release_list says a repository with no tags has none" '[[ $MCPC_ISERR == false && $t == *"o/r: no tags"* ]]' "$t"
+call19 release_list '{"repo":"o/other"}'
+check "42 release_list refuses a repository that is not a product of the member" '[[ $MCPC_ISERR == true && $t == *"your own products only"* ]]' "$t"
+call19 release_list '{}'
+check "42 release_list with no repository lists the member own repositories and no other" '[[ $MCPC_ISERR == false && $t == *"Repository o/web"* && $t == *"Repository o/r: no tags"* && $t != *"o/other"* ]]' "$t"
+many42="["; sep42=""; for ((i = 0; i < 25; i++)); do many42+="$sep42{\"name\":\"t$i\",\"commit\":{\"sha\":\"cccccccccccc$i\",\"created\":\"2026-12-01T00:00:00Z\"}}"; sep42=","; done; many42+="]"
+printf '%s\n' "$many42" > "$T/forge/wiki/o_web.tags.json"
+call19 release_list '{"repo":"o/web"}'
+check "42 release_list gives the first 20 tags and no more" '[[ $t == *"t19, "* && $t != *"t20, "* ]]' "$t"
+rm -f "$T/forge/wiki/o_web.tags.json"
 call19 org_get '{}'
 check "283 org_get gives a member whose may holds it the file and the table" '[[ $MCPC_ISERR == false && $t == *"organization"* && $t == *"table"* ]]' "${t:0:300}"
 check "283 org_get gives a member no guides" '[[ $t != *"guides"* ]]' "${t:0:300}"
@@ -2299,7 +2331,7 @@ mv "$(qfile 380)" "$T/aside-380.json"
 done_with 380
 : > "$T/calls.log"; : > "$T/prompts.log"
 runner work
-check "38 the chat job runs with the ticket tools and its member key, on the owner's words and the facts" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__room_say mcp__site-tools__org_get mcp__site-tools__tell_member mcp__site-tools__search mcp__site-tools__document_read | "*"\"site-tools\""*"\"Authorization\":\"Bearer "* && $(< "$T/calls.log") != *platform_call* && $(< "$T/calls.log") != *" Read"* && $(< "$T/calls.log") != *" Write"* && $(< "$T/calls.log") != *" Bash"* &&$(< "$T/prompts.log") == *"what is in the queue?"* && $(< "$T/prompts.log") == *"BEGIN WHAT WORCA SEES"* ]]' "$(< "$T/calls.log")"
+check "38 the chat job runs with the ticket tools and its member key, on the owner's words and the facts" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__room_say mcp__site-tools__org_get mcp__site-tools__tell_member mcp__site-tools__search mcp__site-tools__document_read mcp__site-tools__release_list | "*"\"site-tools\""*"\"Authorization\":\"Bearer "* && $(< "$T/calls.log") != *platform_call* && $(< "$T/calls.log") != *" Read"* && $(< "$T/calls.log") != *" Write"* && $(< "$T/calls.log") != *" Bash"* &&$(< "$T/prompts.log") == *"what is in the queue?"* && $(< "$T/prompts.log") == *"BEGIN WHAT WORCA SEES"* ]]' "$(< "$T/calls.log")"
 check "87 the job names the repos of the room for the tickets it may read" '[[ ${I["read_repos"]-} == "o/r" ]]' "${I["read_repos"]-}"
 dispatch
 check "38 the answer is in the room, in the thread of the owner's message, and it is right" 'in_one_post "$T/mx/by-room" "\"body\":\"Message: what is in the queue?" "$(restart_marker)" ". In the queue: " && contains "$T/mx/by-room" "waiting: work job on sandbox#380 for ada" && contains "$T/mx/by-room" "\"event_id\":\"\$m1\"" && [[ $(cjobs) == 0 ]] && ! nonempty "$T/jobs/replies"' "$(< "$T/mx/by-room")"
@@ -2472,7 +2504,7 @@ check "45 the owner asking leif makes one chat job for leif with the owner's wor
 : > "$T/calls.log"; : > "$T/prompts.log"
 runner work
 dispatch
-check "45 the job had the ticket tools and a key, and its prompt says: quote the owner, no label, say the result with the link, or say it failed" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__room_say mcp__site-tools__org_get mcp__site-tools__tell_member mcp__site-tools__search mcp__site-tools__document_read | "*"\"Authorization\":\"Bearer "* && $(< "$T/system.log") == *"WHEN THE OWNER ASKS YOU TO DO SOMETHING ON THE TICKETS"*"Quote the owner"*"Never set a label"*"with the link the tool gave"*"say plainly that it failed"* && $(< "$T/prompts.log") == *"propose as a comment in #7"* ]]' "$(< "$T/calls.log")"
+check "45 the job had the ticket tools and a key, and its prompt says: quote the owner, no label, say the result with the link, or say it failed" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__room_say mcp__site-tools__org_get mcp__site-tools__tell_member mcp__site-tools__search mcp__site-tools__document_read mcp__site-tools__release_list | "*"\"Authorization\":\"Bearer "* && $(< "$T/system.log") == *"WHEN THE OWNER ASKS YOU TO DO SOMETHING ON THE TICKETS"*"Quote the owner"*"Never set a label"*"with the link the tool gave"*"say plainly that it failed"* && $(< "$T/prompts.log") == *"propose as a comment in #7"* ]]' "$(< "$T/calls.log")"
 ks=""; for f in "$T"/tokens/member.leif~*; do [[ -e $f ]] && ks=$f; done
 sy=$(< "$T/system.log") lk=${sy#*"LOOK IT UP FIRST"}
 check "45 a question that needs no lookup forces none: the prompt says answer at once and call nothing, the look-up rule is one paragraph, and the job is only given tools" '[[ $sy == *"LOOK IT UP FIRST"* && $sy == *"When the answer needs nothing looked up, answer at once and call nothing"* && $lk != *"LOOK IT UP FIRST"* && $(< "$T/calls.log") != *"tool_choice"* && $(< "$T/calls.log") != *"required"* ]]' "$sy"

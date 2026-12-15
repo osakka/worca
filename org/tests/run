@@ -254,9 +254,9 @@ nmay=0 nboth=0 rest=$tout
 while [[ $rest == *'"may":['* ]]; do
 	rest=${rest#*'"may":['} lst=${rest%%']'*}
 	nmay=$((nmay + 1))
-	[[ $lst == *'"search"'* && $lst == *'"document_read"'* ]] && nboth=$((nboth + 1))
+	[[ $lst == *'"search"'* && $lst == *'"document_read"'* && $lst == *'"release_list"'* ]] && nboth=$((nboth + 1))
 done
-if (( nmay > 0 && nmay == nboth )); then ok "table: every member may use search and document_read, with no setting of its own"; else bad "table default tools" "$nmay members, $nboth with both: $tout"; fi
+if (( nmay > 0 && nmay == nboth )); then ok "table: every member may use search, document_read and release_list, with no setting of its own"; else bad "table default tools" "$nmay members, $nboth with both: $tout"; fi
 # #247: the file broad default is every member, an engineer (no tool of its own) has it, and only the project manager can start work
 nr=0 nc=0 rest=$tout
 while [[ $rest == *'"may":['* ]]; do

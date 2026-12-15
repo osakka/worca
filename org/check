@@ -299,7 +299,7 @@ for ((i = 0; i < n; i++)); do
 done
 
 # handbooks: a tool a role's handbook (roles/ROLE.md, or WORCA_ROLES) names between backticks is one it is told to use; if its may does not hold it, that is a warning (search and
-# document_read are held by every member: org/table adds them; a tool named straight after "not use " or "never use " is a prohibition and is not counted). A draft handbook is not read by any job, so it is not checked.
+# document_read and release_list are held by every member: org/table adds them; a tool named straight after "not use " or "never use " is a prohibition and is not counted). A draft handbook is not read by any job, so it is not checked.
 hb=${WORCA_ROLES:-$here/roles}
 for r in "${!ROLE[@]}"; do
 	[[ -f $hb/$r.md ]] || continue
@@ -313,7 +313,7 @@ for r in "${!ROLE[@]}"; do
 		# a tool named right after "not use " or "never use " is a prohibition, not an instruction
 		pre=${pre,,}
 		[[ $pre != *"not use " && $pre != *"never use " ]] || continue
-		[[ -n ${TOOL[$v]-} && $v != search && $v != document_read && -z ${DEFAULT[$v]-} && -z ${HELD["$r/$v"]-} && -z ${SEEN["$r/$v"]-} ]] || continue
+		[[ -n ${TOOL[$v]-} && $v != search && $v != document_read && $v != release_list && -z ${DEFAULT[$v]-} && -z ${HELD["$r/$v"]-} && -z ${SEEN["$r/$v"]-} ]] || continue
 		SEEN["$r/$v"]=1
 		# the site decides what a role is granted: this is a warning, never a refusal (#201)
 		echo "warning: role $r: its handbook ($hb/$r.md) tells it to use $v, which is not granted to it (its may does not hold it)"

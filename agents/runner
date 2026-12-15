@@ -182,7 +182,7 @@ trap on_term TERM
 # box_call_seconds: how long one tool call may last (the engine's wait, the box server's --call-timeout): the job's test_max_seconds (JOB["test_max"], the one
 # source, see jb_test_max) plus 300 s; a job with no test box keeps the engine's 1000 s default of that setting.
 box_call_seconds() { echo $(( ${JOB["test_max"]:-1000} + 300 )); }
-# run the job's engine once in $dir: run_engine PROMPT MAXTURNS TOOLS... (the tools named, and always search and document_read of site-tools (#128): every
+# run the job's engine once in $dir: run_engine PROMPT MAXTURNS TOOLS... (the tools named, and always search, document_read and release_list of site-tools (#128, #42): every
 # member has them, in every kind of job, and every job has a member key). The same limits for every engine, held here and
 # not in an adapter: the engine's own command line comes from its adapter (engines/NAME.lib, see there), and it is stopped with everything it started at the job's limit.
 # Returns 0 with the answer in J (the adapter's flat keys), 1 at the time limit, 2 when the engine gave no readable answer (see why), 3 when the engine said its limit is
@@ -190,7 +190,7 @@ box_call_seconds() { echo $(( ${JOB["test_max"]:-1000} + 300 )); }
 # system prompt and session) are for this one run and used up here.
 run_engine() {
 	local pid
-	ENG_TURNS=$2 ENG_TOOLS=("${@:3}" mcp__site-tools__search mcp__site-tools__document_read)
+	ENG_TURNS=$2 ENG_TOOLS=("${@:3}" mcp__site-tools__search mcp__site-tools__document_read mcp__site-tools__release_list)
 	ENG_START=${JOB["start"]-} ENG_MODEL=${JOB["model"]-} ENG_EFFORT=${JOB["effort"]-} ENG_MCP=$MCPF
 	# The prompt goes in on standard input and the system prompt in a file, never as a command-line argument: Linux allows 128 KiB for one argument,
 	# and the rules, a long ticket and a patch must meet no limit.

@@ -12,13 +12,13 @@
 # written only when the product names one (the default, hibr, is jobs.lib's); test_with is the product's, as it is, written only when it has one; release is the product's, passed on as it is, written only when
 # the product has one (agents/dispatch writes a package recipe after each landing only for a project that has it).
 # A member whose products are "*" works on every product.
-# Every member's "may" holds the file's top-level "may" (the broad default, #247) and also search and document_read (DEFAULT_TOOLS), whatever its role lists.
+# Every member's "may" holds the file's top-level "may" (the broad default, #247) and also search, document_read and release_list (DEFAULT_TOOLS), whatever its role lists.
 app worca-org-table 1.0.0
 strict
 declare -g org=${1:?usage: org/table ORG-FILE [APPLIED-TABLE]} applied=${2-} here out="" m i j k r p h w t n prods repos may ks q='"' bs='\'
 declare -gA O MAY CALLS ADAPTER START A
-# every member may search and read documents (#128), whatever its role lists: added to each role's list below, so no role and no member sets it
-declare -ga DEFAULT_TOOLS=(search document_read)
+# every member may search, read documents (#128) and list its products' releases (#42), whatever its role lists: added to each role's list below, so no role and no member sets it
+declare -ga DEFAULT_TOOLS=(search document_read release_list)
 here=${0%/*}/..
 # jesc TEXT: TEXT as it goes between the quotes of a JSON string (backslash and quote escaped); used for the values read from the applied table
 jesc() { local s=$1; s=${s//"$bs"/"$bs$bs"}; s=${s//"$q"/"$bs$q"}; printf '%s' "$s"; }
