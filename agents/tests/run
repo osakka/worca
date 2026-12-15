@@ -177,7 +177,7 @@ runner() {
 	# runner work|review [ENGINE: claude when none]
 	local key=runner.r1 w=$T/work-r
 	[[ $1 == review ]] && { key=reviewer.v1; w=$T/work-v; }
-	RUNNER_ENGINE=${2-claude} RUNNER_TOOLING_PAUSE=0 RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/$key RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$w CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1
+	RUNNER_ENGINE=${2-claude} RUNNER_TOOLING_PAUSE=0 RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/$key RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$w CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin RUNNER_EVERY_TOOLS=${RUNNER_EVERY_TOOLS-off} "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1
 }
 for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 1))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && break; sleepms 200; done
 (( i < 50 )) || { echo "site-tools did not start: $(< "$T/mcp.log")"; exit 1; }
@@ -221,7 +221,7 @@ qfile() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] &
 # the decide job queued for ticket N, its member, and a key for it (as a runner would mint)
 djob() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && { json parse I < "$f"; [[ ${I["kind"]} == decide ]] && { echo "${I["member"]}"; return 0; }; }; done; return 1; }
 dkey() { local f n; for f in "$T"/jobs/queued/*.sandbox.$1.json "$T"/jobs/done/*.sandbox.$1.json; do [[ -e $f ]] && n=${f##*/}; done; mkey "$2~${n%.json}"; }
-opsrunner() { RUNNER_ENGINE=claude RUNNER_TIER=maintainer RUNNER_KEY_FILE=$T/tokens/runner.ops RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$T/work-o CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1; }
+opsrunner() { RUNNER_ENGINE=claude RUNNER_TIER=maintainer RUNNER_KEY_FILE=$T/tokens/runner.ops RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$T/work-o CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin RUNNER_EVERY_TOOLS=${RUNNER_EVERY_TOOLS-off} "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1; }
 # a transaction pushed to the receiver, as chat does: TXN-ID EVENTS-JSON [TOKEN (default: the right HS token)]; the status in PS, the answer in PB
 push() {
 	local tok=${3-}
@@ -327,7 +327,7 @@ frep() { ft := mcpc_text "$fh" file_replace "{\"pattern\":\"$1\",\"search\":\"$2
 tfile() { local f; for f in "$T"/jobs/taken/*.sandbox.$1@*.json; do [[ -e $f ]] && echo "$f"; done; }
 # a runner in the background, to be sent SIGTERM
 runner_bg() { # runner_bg [ARG]: ARG replaces --once (a name that is not --once: the runner keeps asking for jobs until it is stopped)
-	RUNNER_ENGINE=claude RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + ${P78:-1}))/mcp RUNNER_WORK=$T/work-r CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home RUNNER_STOP_SECONDS=${STOP78:-8} PATH=$T/bin "$HIBR" "$here/runner" "${1---once}" >> "$T/runner.log" 2>&1 & RP=$!; }
+	RUNNER_ENGINE=claude RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + ${P78:-1}))/mcp RUNNER_WORK=$T/work-r CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home RUNNER_STOP_SECONDS=${STOP78:-8} PATH=$T/bin RUNNER_EVERY_TOOLS=${RUNNER_EVERY_TOOLS-off} "$HIBR" "$here/runner" "${1---once}" >> "$T/runner.log" 2>&1 & RP=$!; }
 srv78() {
 	SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_MATRIX_LIB=$here/../chat/matrix.lib \
 		PATH=$T/bin "$MCPBIN" serve http --tools "$here/site-tools.hibr" --listen 127.0.0.1:$((port + P78)) --tokens "$T/tokens" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/at78$$" > "$T/mcp78.log" 2>&1 &
@@ -1239,6 +1239,10 @@ check "408 the load line of dispatch gives wc_epoch and wc_age (web/time.lib) an
 mkdir -p "$T/c416/agents" "$T/c416/web" "$T/c416/cwd"
 printf '%s\n' "$webload416" > "$T/c416/agents/load"
 for f416 in core.lib time.lib; do copy "$here/../web/$f416" "$T/c416/web/$f416"; done
+# core.lib reads the board rule beside it (agents/dashboard.lib and agents/metrics.json, one rule with the dispatcher)
+for f416 in dashboard.lib metrics.json; do copy "$here/$f416" "$T/c416/agents/$f416"; done
+# core.lib reads the board rule beside it (agents/dashboard.lib and agents/metrics.json, one rule with the dispatcher)
+for f416 in dashboard.lib metrics.json; do copy "$here/$f416" "$T/c416/agents/$f416"; done
 out416=$(unset SITE_WEB_LIB; "$HIBR" -c "cd \"$T/c416/cwd\"; need fetch; need bytes; . \"$T/c416/agents/load\""'; echo "$(type -t wc_search)"; echo "$(type -t wc_epoch)"; echo "$(type -t wc_age)"' 2>&1)
 check "416 site-tools loads web/core.lib by its own path, and core.lib loads time.lib by its own path, so wc_epoch and wc_age are defined there too" '[[ -n $webload416 && $out416 == $'"'"'function\nfunction\nfunction'"'"' ]]' "${webload416:-no line of agents/site-tools.hibr loads web/core.lib} => $out416"
 many42="["; sep42=""; for ((i = 0; i < 25; i++)); do many42+="$sep42{\"name\":\"t$i\",\"commit\":{\"sha\":\"cccccccccccc$i\",\"created\":\"2026-12-01T00:00:00Z\"}}"; sep42=","; done; many42+="]"
@@ -1876,6 +1880,12 @@ printf '[{"id":94261,"body":"The worker finished without a change: nothing to do
 dispatch; runner work; dispatch
 check "426 a third no-change in a row blocks the ticket with a note, and asks nobody" 'has_label 2931 agent:blocked && [[ -z $(djob 2931) && $(comments 2931) == *"the third time"*"stops looping"* ]]' "$(labels 2931) $(comments 2931)"
 done_with 2931
+# #426: progress (a review) in between starts the count again: two old no-changes before a review do not block the next one
+issue 2932 '[[nochange]]' agent:ready owner
+printf '[{"id":94263,"body":"The worker finished without a change: nothing to do.","user":{"login":"claude-worker"}},{"id":94264,"body":"The worker finished without a change: nothing to do.","user":{"login":"claude-worker"}},{"id":94265,"body":"<!-- agent-review -->\\nApproved.","user":{"login":"claude-reviewer"}}]' > "$T/forge/comments-2932.json"
+dispatch; runner work; dispatch
+check "426 no-changes before progress do not count: the manager is asked, nothing is blocked" '! has_label 2932 agent:blocked && [[ $(djob 2932) == lena && $(comments 2932) != *"stops looping"* ]]' "$(labels 2932) $(comments 2932)"
+done_with 2932
 
 # #398: a worker that says the work is already done (an ALREADY DONE: line, no change) goes to QA, not to the project manager and not blocked; QA's approval closes it
 issue 3980 '[[alreadydone]]' agent:ready owner
@@ -6077,7 +6087,7 @@ runner work codex
 check "258 a claude job is not taken by a codex runner" '[[ -n $(qfile 2581) ]]' "$(qfile 2581)"
 done_with 2581
 # a runner without RUNNER_ENGINE does not start: no default, no serving of every engine
-o258=$(RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$T/work-r HOME=$T/home PATH=$T/bin "$HIBR" "$here/runner" --once 2>&1) && rc258=0 || rc258=$?
+o258=$(RUNNER_KEY_FILE=$T/tokens/runner.r1 RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$T/work-r HOME=$T/home PATH=$T/bin RUNNER_EVERY_TOOLS=${RUNNER_EVERY_TOOLS-off} "$HIBR" "$here/runner" --once 2>&1) && rc258=0 || rc258=$?
 check "258 a runner without RUNNER_ENGINE fails at the start and says why" '[[ $rc258 != 0 && $o258 == *"RUNNER_ENGINE"* ]]' "$rc258 $o258"
 copy "$T/table.keep245" "$T/table.json"
 fi # sect 245
@@ -6570,6 +6580,64 @@ check "294 every suite of the map has a command that exists and a path, and ever
 out299=$("$HIBR" "$here/suites" chat/say) all299=$("$HIBR" "$here/suites" nowhere/x)
 check "294 agents/suites prints the suites for the given paths and all four for an unmapped one" '[[ $out299 == "chat (hibr chat/tests/run): touched chat/say" && $all299 == *"web (hibr web/tests/run): all suites run, because of: nowhere/x (not in the map)" ]]' "$out299 | $all299"
 fi # sect 299
+
+# ---- 436-441: the member's own tools on Worca's server (org_view, memory, grants) and the separate servers (drive, vault) ----
+if sect 436; then
+# k436 MEMBER: a member key for MEMBER on sandbox; c436 MEMBER PORT TOOL ARGS: call TOOL as that member on the server at PORT, the answer in t, MCPC_ISERR in e
+k436() { printf 'k436-%s\n' "$1" > "$T/k436.$1"; fmode -s 600 "$T/k436.$1"; printf 'k436-%s\n' "$1" > "$T/tokens/member.$1~1700000000.sandbox.436"; fmode -s 600 "$T/tokens/member.$1~1700000000.sandbox.436"; }
+c436() { t="" e=""; w := mcpc_open "http://127.0.0.1:$2/mcp" -t "$T/k436.$1" -n test && { t := mcpc_text "$w" "$3" "$4"; e=$MCPC_ISERR; mcpc_close "$w"; }; }
+for m in ada eve otto; do k436 "$m"; done
+G436=$T/jobs/org/grants.json
+mkdir -p "$T/jobs/org"
+printf '{"ada":{"add":["memory_read","memory_write","org_view","tool_grant","tool_revoke","tool_grants","file_write","file_read","file_list","secret_list","secret_get","secret_put"],"remove":[]}}\n' > "$G436"
+c436 ada $((port + 1)) memory_read '{}'
+check "436 memory: an empty memory says so" '[[ $t == *"your memory is empty"* ]]' "$e $t"
+c436 ada $((port + 1)) memory_write '{"text":"the box pool is hibr"}'
+c436 ada $((port + 1)) memory_read '{}'
+check "436 memory: what a member keeps it reads back in a later call, dated" '[[ $t == *"- 20"*": the box pool is hibr"* ]]' "$e $t"
+c436 eve $((port + 1)) memory_read '{}'
+check "436 memory: a member without the tool is refused" '[[ $t == *"may not use memory_read"* ]]' "$e $t"
+c436 ada $((port + 1)) org_view '{}'
+check "436 org_view: me, my managers, reports, repos and my tools (grants included)" '[[ $t == *"\"me\":{\"handle\":\"ada\""* && $t == *"\"repos\":[\"o/r\"]"* && $t == *"\"memory_write\""* && $t == *"\"ticket_read\""* ]]' "$e $t"
+c436 ada $((port + 1)) tool_grant '{"handle":"eve","tool":"memory_read"}'
+c436 eve $((port + 1)) memory_read '{}'
+check "436 tool_grant: a granted tool works at the member's next call" '[[ $t == *"your memory is empty"* ]]' "$e $t"
+c436 ada $((port + 1)) tool_revoke '{"handle":"eve","tool":"ticket_read"}'
+c436 ada $((port + 1)) tool_grants '{"handle":"eve"}'
+check "436 tool_revoke: a tool of the role is taken away, and tool_grants shows it" '[[ $t == *"\"removed\":[\"ticket_read\"]"* && $t != *"\"tools\":["*"\"ticket_read\""*"],\"added\""* && $t == *"\"memory_read\""* ]]' "$e $t"
+c436 ada $((port + 1)) tool_grant '{"handle":"ada","tool":"ticket_ready"}'
+check "436 tool_grant: no one changes their own tools" '[[ $t == *"no one changes their own tools"* ]]' "$e $t"
+c436 ada $((port + 1)) tool_grant '{"handle":"eve","tool":"platform_call"}'
+check "436 tool_grant: the platform's tools are never granted by a tool" '[[ $t == *"never granted"* ]]' "$e $t"
+c436 ada $((port + 1)) tool_grant '{"handle":"eve","tool":"no_such_tool"}'
+check "436 tool_grant: a tool that does not exist is refused" '[[ $t == *"there is no tool no_such_tool"* ]]' "$e $t"
+c436 eve $((port + 1)) tool_grant '{"handle":"otto","tool":"memory_read"}'
+check "436 tool_grant: a member without the grant tool is refused" '[[ $t == *"may not use tool_grant"* ]]' "$e $t"
+# the separate servers, beside site-tools with the same tokens
+for s436 in drive:40 vault:41; do
+	SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_VAULT=$T/vault \
+		PATH=$T/bin "$MCPBIN" serve http --tools "$here/tools/${s436%%:*}.hibr" --listen 127.0.0.1:$((port + ${s436#*:})) --tokens "$T/tokens" --call-timeout 30 --state "${XDG_RUNTIME_DIR:-/tmp}/${s436%%:*}$$" > "$T/${s436%%:*}.log" 2>&1 &
+	PIDS+=($!)
+done
+for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 41))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && break; sleepms 200; done
+c436 ada $((port + 40)) file_write '{"path":"notes/plan.md","text":"step one"}'
+c436 ada $((port + 40)) file_read '{"path":"notes/plan.md"}'
+check "440 drive: a member writes a file in its own folder and reads it back" '[[ $t == "step one" && -f $T/jobs/drive/ada/notes/plan.md ]]' "$e $t"
+c436 ada $((port + 40)) file_read '{"path":"../eve/x"}'
+check "440 drive: a path that climbs out is refused" '[[ $t == *"not a plain relative path"* ]]' "$e $t"
+c436 otto $((port + 40)) file_list '{}'
+check "440 drive: a member without the tool is refused" '[[ $t == *"may not use file_list"* ]]' "$e $t"
+mkdir -p "$T/vault/team-sandbox" "$T/vault/team-other"; printf 'tok-s' > "$T/vault/team-sandbox/api"; printf 'tok-o' > "$T/vault/team-other/api"
+c436 ada $((port + 41)) secret_list '{}'
+check "439 vault: secret_list names the team vault of the member's product, and not another's" '[[ $t == *"team-sandbox/api"* && $t != *"team-other"* ]]' "$e $t"
+c436 ada $((port + 41)) secret_get '{"name":"team-sandbox/api"}'
+check "439 vault: secret_get gives a secret of the member's team vault" '[[ $t == "tok-s" ]]' "$e $t"
+c436 ada $((port + 41)) secret_get '{"name":"team-other/api"}'
+check "439 vault: another product's secret is refused" '[[ $t == *"not a secret you may use"* ]]' "$e $t"
+c436 ada $((port + 41)) secret_put '{"name":"mine","value":"v1"}'
+check "439 vault: secret_put keeps a secret in the member's own place, readable by the owner only" '[[ $(< "$T/vault/ada/mine") == v1 ]]' "$e $t"
+rm -f "$G436" "$T"/tokens/member.*~1700000000.sandbox.436
+fi # sect 436
 
 # ---- whole run, second part: the metrics the whole run pushed, and the filter itself (#100) ----
 if [[ -z $filter ]]; then

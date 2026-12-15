@@ -246,12 +246,26 @@ jb_owner_lands() { [[ ${JB_CFG["projects"][$1]["owner_lands"]-true} != false ]];
 # what the dispatcher says on a ticket that QA approved on a project where only the owner lands (site-tools review:approve writes it; the dispatcher
 # reads it back to know the ticket waits only for that, and lands it once the project no longer needs the owner)
 JB_WAITS_LAND="QA approved this change. Landing on this repository publishes or deploys it, so it waits for the owner: set agent:approved to land it."
-# whether HANDLE's role may call TOOL
+# whether HANDLE may call TOOL: its role's tools (the table), with IT's grants on top ($SITE_JOBS/org/grants.json, written by tool_grant and tool_revoke:
+# {"HANDLE":{"add":[TOOL..],"remove":[TOOL..]}}). A removed tool is refused even when the role has it; an added one is allowed even when it does not.
+# The file is read at every call, so a grant or a revoke takes effect at the member's next call, with no restart.
+declare -gA JB_GR
+jb_grants_file() { printf '%s' "${SITE_JOBS:-/var/lib/site-tools/jobs}/org/grants.json"; }
+jb_granted() {
+	local h=$1 tool=$2 key=$3 i f
+	f=$(jb_grants_file)
+	[[ -s $f ]] || return 1
+	JB_GR=(); json parse JB_GR < "$f" 2> /dev/null || return 1
+	[[ $(json type JB_GR ".$h.$key" 2> /dev/null) == array ]] || return 1
+	for ((i = 0; i < $(json len JB_GR ".$h.$key"); i++)); do [[ ${JB_GR[$h][$key][$i]} == "$tool" ]] && return 0; done
+	return 1
+}
 jb_may() {
 	local h=$1 tool=$2 i
 	[[ $(json type JB_TB ".members.$h" 2> /dev/null) == object ]] || return 1
+	jb_granted "$h" "$tool" remove && return 1
 	for ((i = 0; i < $(json len JB_TB ".members.$h.may"); i++)); do [[ ${JB_TB[members][$h][may][$i]} == "$tool" ]] && return 0; done
-	return 1
+	jb_granted "$h" "$tool" add
 }
 # ---- the project manager (projects.json: "pm": {PROJECT: {"backlog": N}}, a site's opt-in per project, off unless named there) ----
 # With it, a member whose role may call ticket_ready, on that project's repo, may mark one ticket ready at a time (agent:ready counts from it, as

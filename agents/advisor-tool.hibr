@@ -1,0 +1,24 @@
+# agents/advisor-tool.hibr: the advisor (docs/direction.md, section 3): a member asks a stronger model for a second opinion before it commits to an approach, and
+# when it is stuck. Served by the runner beside the engine (stdio, one per job), because the runner is where the models are reached; it holds no key of its own.
+# The advisor sees only what the member sends: the member says the task, what it found and what it plans. At most ADVISOR_MAX asks a job (default 3).
+# Settings (the runner's): ADVISOR_BIN (the Claude program), ADVISOR_MODEL (default claude-opus-5-5), ADVISOR_DIR (the job's folder for the count), ADVISOR_MAX.
+mcp_server advisor 1.0.0 --instructions "A second opinion from a stronger model. Send the task, what you found and what you plan; it sees nothing else."
+mcp_tool ask ad_ask --description "Ask a stronger model for advice: send the task, what you found (files, errors, facts) and what you plan. Ask before you commit to an approach, when you are stuck, and before you say you are done. It sees only what you send. At most a few asks per job." --read-only
+mcp_arg ask question string --required --description "The task, what you found and what you plan (at most 60000 characters)"
+ad_ask() {
+	local q=${MCP_ARGS["question"]-} d=${ADVISOR_DIR:-} n=0 max=${ADVISOR_MAX:-3} out rc
+	[[ -n ${q//[[:space:]]/} ]] || { mcp_error "send the question"; return 0; }
+	(( ${#q} <= 60000 )) || { mcp_error "at most 60000 characters"; return 0; }
+	[[ -n $d && -d $d ]] || { mcp_error "the advisor has no job folder here"; return 0; }
+	[[ -r $d/advisor.count ]] && read -r n < "$d/advisor.count"
+	[[ $n =~ ^[0-9]+$ ]] || n=0
+	(( n < max )) || { mcp_error "this job has used its $max asks: decide with what you have"; return 0; }
+	printf '%s\n' "$((n + 1))" > "$d/advisor.count"
+	printf '%s' "You are a senior reviewer advising a colleague. Be direct and brief: say what is wrong or risky in the plan, what to check first, and what you would do. Their message:
+
+$q" > "$d/advisor.in"
+	"${ADVISOR_BIN:-claude}" -p --model "${ADVISOR_MODEL:-claude-opus-5-5}" --max-turns 1 --tools "" --output-format text < "$d/advisor.in" > "$d/advisor.out" 2> "$d/advisor.err"; rc=$?
+	(( rc == 0 )) && [[ -s $d/advisor.out ]] || { mcp_error "the advisor did not answer (exit $rc)"; return 0; }
+	out=$(< "$d/advisor.out")
+	mcp_text "$out"
+}

@@ -82,6 +82,14 @@ done < "${WORCA_TOOLS:-$here/agents/site-tools.hibr}"
 # the two lists hold each other both ways: every mcp_tool has an st_talks line and every st_talks line names an mcp_tool
 for t in "${!TOOL[@]}"; do [[ -n ${TALKED[$t]-} ]] || bad "mcp_tool $t: no st_talks line says who it talks to"; done
 for t in "${!TALKED[@]}"; do [[ -n ${TOOL[$t]-} ]] || bad "st_talks $t: no mcp_tool line has that name"; done
+# the separate tool servers (agents/tools/*.hibr: chat, drive, git, vault): their tools may be named in a may too. They talk only as their own file says
+# (chat's room_say leaves a message for the dispatcher to post), so they have no st_talks line here
+if [[ -z ${WORCA_TOOLS-} ]]; then
+	for f in "$here"/agents/tools/*.hibr; do
+		[[ -r $f ]] || continue
+		while read -r line; do [[ $line == "mcp_tool "* ]] && { read -r _ t _ <<< "$line"; [[ -n ${TOOL[$t]-} ]] || TOOL[$t]=1; }; done < "$f"
+	done
+fi
 
 # the pools the site declares: the keys of test_pools in the site's projects.json (SITE_PROJECTS). Without that file no pool is declared.
 if [[ -r ${SITE_PROJECTS-} ]] && json parse SP < "$SITE_PROJECTS" 2> /dev/null; then

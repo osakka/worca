@@ -17,10 +17,11 @@
 declare -gA WC WC_O WC_T WC_R WC_L WC_P WC_Q
 # the board states and the rule that puts a ticket in one: the dispatcher's own (agents/dashboard.lib, from agents/metrics.json), so the home page,
 # the queue and Grafana count the same tickets the same way. JB_CFG is the dispatcher's config; here it is empty (agent:ready is the ready label).
-declare -gA JB_CFG=()
-. "$here/../agents/dashboard.lib"
-WORCA_METRICS=${WORCA_METRICS:-$here/../agents/metrics.json} db_load || { echo "web: cannot read agents/metrics.json" >&2; exit 1; }
-db_rules
+# The dispatcher's config is kept when a caller has it (site-tools loads this file too). The path is this file's own, so any caller finds it.
+declare -p JB_CFG > /dev/null 2>&1 || declare -gA JB_CFG=()
+declare -g WC_AGENTS=${BASH_SOURCE[0]%/*}/../agents
+declare -F board_state > /dev/null || . "$WC_AGENTS/dashboard.lib"
+[[ ${#RL_STATE[@]} -gt 0 ]] || { WORCA_METRICS=${WORCA_METRICS:-$WC_AGENTS/metrics.json} db_load && db_rules; } || { echo "web: cannot read $WC_AGENTS/metrics.json" >&2; exit 1; }
 declare -g WC_ERR="" WC_NT="" WC_NH="" WC_NW=""
 # the Worca states the pages show, in flow order (the one list: the projects page counts them, the board makes them its columns): the
 # agent:STATE labels of org/labels.json except "approved" (a moment between the owner's word and the landing, not a place a ticket

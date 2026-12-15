@@ -39,6 +39,22 @@ call (role, key name, tool, time, result). The whole design is in docs/agents/ag
 | `ticket_open(title, body, reason, milestone, repo)` | member (a product or project manager: the role's `may` holds it) | opens a ticket in the key's own repo, as the member; no agent label (work starts only at ticket_ready); the opener, the role and the reason are written at the end of the body; milestone is optional and must be open. With `repo` set to another project's repository it opens a request there (see below) |
 | `platform_call(tool, arguments)` | member (a maintainer's work job only; the role's `may` holds it) | one read-only tool of the platform gateway, answered with the gateway's text. `arguments` is a JSON object (default `{}`). Refused: any key that is not a maintainer's work key on a maintainer-worked product (an engineer's, a plan, decide, review or chat key), a tool not on projects.json `platform_tools`, a name that is not a read (`get…`/`list…`), arguments that are not an object. The login (`SITE_PLATFORM_TOKEN_FILE`, 0600) stays in site-tools and is scrubbed from every answer, log and error; each passed call is logged and counted as `agent_platform_calls{project,tool}`. docs/design.md, "Where members run" |
 | `platform_change(tool, path, arguments)` | member (a maintainer's apply job only; the role's `may` holds it) | one change tool of the platform gateway, answered with the gateway's text. The tool must be on `projects.json "platform_change_tools"` (a name that deletes, detaches, removes or creates by hand stops site-tools and the dispatcher at start). The content of the change is the file at `path` in the landed commit, read from the forge at that commit and put in the arguments as `content`; a `content` that differs from it, or one with no `path`, is refused. Every change is first compared with the running definition (read through `getDeployment`), applied one at a time, checked ready within `projects.json "platform_ready_seconds"` and put back when not ready (#313; the put-back is a second counted change); a call with no deployment `name` or no content is refused. One that changes image, volumes, networks, addresses, devices, capabilities or secrets, or a deployment marked `managed-by: owner`, is not applied and is one question to the owner on the ticket that names the kinds, never their values. Refused: any key that is not the apply job's own key (a work, plan, decide, review or chat key, another member's key, a role whose `may` lacks it). Each call is logged (job, tool, arguments, the login never) and counted as `agent_platform_changes{project,tool}`. docs/design.md, "The apply job" |
+| `org_view(part)` | member (every job; the role's `may` or IT's grant) | the member's place in the organisation as JSON: `me` (name, role, personality, job description, skills, products, repos, managers up to the owner, reports, tools now, rooms), `team`, or `org` (the hierarchy) |
+| `memory_read()`, `memory_write(text, mode)` | member (as `org_view`) | the member's own memory, `$SITE_JOBS/memory/HANDLE.md`, kept across jobs; `append` (dated) or `replace`; at most 65536 characters |
+| `wiki_read(repo, page)`, `wiki_write(repo, page, text)` | member (as `org_view`) | the forge's wiki of a repository of the member's products: the page list, a page, or a page written as the member (beside the code: main does not move) |
+| `ticket_label(repo, number, label, action)` | member (the role's `may`: managers and IT) | adds or removes `serial`, `needs:owner` or `release:now` (never a flow label); a missing label is made from org/labels.json |
+| `tool_grant(handle, tool)`, `tool_revoke(handle, tool)`, `tool_grants(handle)` | member (IT: the maintainer's `may`) | IT's grants on top of the role's tools, `$SITE_JOBS/org/grants.json`, read by `jb_may` at every call of every server. Never: the job machinery, the platform tools, the grant tools, or one's own tools |
+
+## The separate servers (agents/tools/, one MCP server each)
+Beside site-tools in its container, each on its own port with the same tokens folder, so the job's member key works on all of them; who may call what is `jb_may` (the role's tools and IT's grants). The runner gives every job all of them (agents/runner, `EVERY_JOB_TOOLS`); the server refuses what the member may not use.
+
+| Server (port) | Tools | What |
+|---|---|---|
+| `chat` (4431) | `room_read(room, limit)`, `room_say(room, text)` | read the room of one of the member's products as the member, and speak there from any job (the dispatcher posts it) |
+| `drive` (4432) | `file_list`, `file_read`, `file_write`, `file_remove` (area `mine` or `shared`) | the member's own folder and a shared folder, `$SITE_JOBS/drive/` |
+| `git` (4433) | `git_log`, `git_show`, `git_branches`, `git_file` | read-only git on the member's repositories through the forge; changes go in through a ticket's job |
+| `vault` (4434) | `secret_list`, `secret_get`, `secret_put` | the member's own secrets and its products' team vaults (`SITE_VAULT/HANDLE`, `SITE_VAULT/team-PRODUCT`); IT fills them from Vaultwarden |
+| `advisor` (the runner, stdio) | `ask(question)` | a second opinion from a stronger model (agents/advisor-tool.hibr), a few asks a job |
 
 In a chat job `ticket_open` needs `repo` (a project of the site), takes no milestone, and opens an ordinary ticket there, written as the member (so it ends with "Opened by HANDLE (role). Reason: ..."), with no link back; the answer to the tool gives the ticket's link. Whether the member may write there is the forge's rule, as for a request.
 
@@ -65,5 +81,4 @@ approval moves the ticket to agent:owner with a note, and the dispatcher lands o
 ## Not tools (on purpose)
 Pushing, landing, labelling work in or out, and anything outside the job: the dispatcher and the owner do those.
 
-## Later
-Chat (Matrix): post in the project's room and read it, on the same server, when the chat server is settled.
+

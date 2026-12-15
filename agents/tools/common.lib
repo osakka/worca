@@ -1,0 +1,26 @@
+# agents/tools/common.lib: what every separate tool server shares (chat.hibr, drive.hibr, git.hibr, vault.hibr). Each is its own MCP server, beside site-tools in its
+# container, served on its own port with the same --tokens folder: the per-job member key site-tools mints (HANDLE~JOBID) is the key here too, and it is revoked with the job.
+# Who may call what is the one rule of jobs.lib (jb_may: the role's tools from the table, with IT's grants of tool_grant on top), read at every call.
+# Settings: as site-tools (SITE_FORGE, SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_JOBS, SITE_TABLE, SITE_MEMBERS).
+need bytes
+SITE_FORGE=${SITE_FORGE:-}
+SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
+. "${SITE_JOBS_LIB:-${BASH_SOURCE[0]%/*}/../jobs.lib}"
+[[ -n $SITE_FORGE ]] || SITE_FORGE=${JB_CFG["forge"]}
+JB_TOKEN=$(< "${SITE_FORGE_TOKEN_FILE:?SITE_FORGE_TOKEN_FILE is not set}")
+declare -g TL_WHO="" TL_PROJ="" TL_ERR=""
+# tl_own TOOL: the caller's member from its key; it must be in the organisation and may call TOOL. TL_ERR says why not
+tl_own() {
+	local name=${MCP_TOKEN_NAME-} id p
+	TL_WHO=${name%%~*} id=${name#*~}
+	[[ $name == *~* && $id =~ ^[0-9]+[.][a-z0-9-]+[.][0-9]+$ ]] || { TL_ERR="your key names no member job"; return 1; }
+	p=${id#*.}; TL_PROJ=${p%.*}
+	[[ $(json type JB_TB ".members.$TL_WHO" 2> /dev/null) == object ]] || { TL_ERR="$TL_WHO is not in the organisation"; return 1; }
+	jb_may "$TL_WHO" "$1" || { TL_ERR="$TL_WHO may not use $1: IT grants tools (tool_grant)"; return 1; }
+}
+# tl_js TEXT: TEXT as a JSON string
+tl_js() { local s=$1; s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}; printf '"%s"' "$s"; }
+# tl_repo REPO: REPO is OWNER/NAME of a product the member works on
+tl_repo() { [[ $1 =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] && jb_works_on "$TL_WHO" "$1"; }
+# tl_path PATH: a safe relative path (no .., no leading /, plain characters)
+tl_path() { [[ $1 =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ && /$1/ != *"/../"* && /$1/ != *"/./"* && $1 != */ ]]; }

@@ -1,0 +1,50 @@
+# agents/tools/vault.hibr: the vault (docs/direction.md, section 3): secrets a member may use, held by site-tools under SITE_VAULT (default /var/lib/site-tools/vault),
+# never in a ticket, a room or a log. Two kinds of place: the member's own (SITE_VAULT/HANDLE/NAME) and a product's team vault (SITE_VAULT/team-PRODUCT/NAME), which every
+# member of that product reads. IT fills them from the site's Vaultwarden; a member may keep its own secrets in its own place. The mcp log names the tool, never the value.
+mcp_server vault 1.0.0 --instructions "Secrets for your work. Never write a secret into a ticket, a room, a file of a repository, a wiki page or your memory."
+. "${BASH_SOURCE[0]%/*}/common.lib"
+SITE_VAULT=${SITE_VAULT:-/var/lib/site-tools/vault}
+declare -ga VT_PLACES=()
+# vt_places: the places the member reads: its own, and the team vault of each product it works on (VT_PLACES, names under SITE_VAULT)
+vt_places() {
+	local i p
+	VT_PLACES=("$TL_WHO")
+	for ((i = 0; i < $(json len JB_TB ".members.$TL_WHO.products" 2> /dev/null || echo 0); i++)); do
+		p=${JB_TB[members][$TL_WHO][products][$i]}
+		[[ $p =~ ^[a-z0-9-]+$ ]] && VT_PLACES+=("team-$p")
+	done
+}
+# vt_name NAME: a plain secret name
+vt_name() { [[ $1 =~ ^[A-Za-z0-9._-]{1,80}$ && $1 != .* ]]; }
+mcp_tool secret_list vt_list --description "The names of the secrets you may use: your own and your products' team vaults. Names only, never values." --read-only --role member
+vt_list() {
+	local p f out=""
+	tl_own secret_list || { mcp_error "$TL_ERR"; return 0; }
+	vt_places
+	for p in "${VT_PLACES[@]}"; do for f in "$SITE_VAULT/$p"/*; do [[ -f $f ]] && out+="$p/${f##*/}"$'\n'; done; done
+	mcp_text "${out:-no secrets for you yet: IT puts them in (ask in #it)}"
+}
+mcp_tool secret_get vt_get --description "The value of one secret you may use, as PLACE/NAME from secret_list. Use it, never repeat it: not in a ticket, a room, a file, a wiki page or your memory." --read-only --role member
+mcp_arg secret_get name string --required --description "PLACE/NAME, as secret_list gives it"
+vt_get() {
+	local n=${MCP_ARGS["name"]} p
+	tl_own secret_get || { mcp_error "$TL_ERR"; return 0; }
+	vt_places
+	p=${n%%/*}
+	[[ $n == */* ]] && vt_name "${n#*/}" && [[ " ${VT_PLACES[*]} " == *" $p "* ]] || { mcp_error "$n is not a secret you may use"; return 0; }
+	[[ -f $SITE_VAULT/$n ]] || { mcp_error "no secret $n"; return 0; }
+	jb_metric worca_secret_read "member=$TL_WHO" "place=$p"
+	mcp_text "$(< "$SITE_VAULT/$n")"
+}
+mcp_tool secret_put vt_put --description "Keep a secret in your own place of the vault (a key you were given or made), under a plain name. Replaces one of the same name." --role member
+mcp_arg secret_put name string --required --description "A plain name (letters, digits, . _ -)"
+mcp_arg secret_put value string --required --description "The secret"
+vt_put() {
+	local n=${MCP_ARGS["name"]} d
+	tl_own secret_put || { mcp_error "$TL_ERR"; return 0; }
+	vt_name "$n" || { mcp_error "not a plain name"; return 0; }
+	(( ${#MCP_ARGS["value"]} <= 65536 )) || { mcp_error "a secret is at most 65536 characters"; return 0; }
+	d=$SITE_VAULT/$TL_WHO
+	( umask 077; mkdir -p "$d" && printf '%s' "${MCP_ARGS["value"]}" > "$d/$n.tmp" ) && mv "$d/$n.tmp" "$d/$n" || { mcp_error "could not keep it"; return 0; }
+	mcp_text "kept $TL_WHO/$n"
+}

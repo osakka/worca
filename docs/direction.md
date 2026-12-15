@@ -27,10 +27,11 @@ Every member is an identity of its own: a name, a role, a **personality**, a **j
 it is reachable through MCP, and all of it is configurable in the organisation file (2026-12-05, restated 2026-12-15).
 
 - Personality and job description: **live** (the organisation file).
-- Memory per identity: in part. Each member has a notes file, approved by the owner, that every job of theirs reads: **live**. The
-  member reading and writing its own memory through MCP, visible to the owner: **ticket** #436. PRODUCT.md's "no private memory" line was
-  written against this direction and is replaced by it: a member's memory is its own, kept by Worca, reachable through MCP, and
-  never hidden from the owner.
+- Memory per identity: each member reads and writes its own memory through MCP (`memory_read`, `memory_write`), kept by Worca
+  across jobs and never hidden from the owner: **built** 2026-12-15, live with the release after it. The approved notes file every job
+  reads stays. PRODUCT.md's "no private memory" line is replaced by this.
+- Every member sees its own place through MCP (`org_view`): role, personality, job description, managers up to the owner, its
+  reports, its team, its products and rooms, and the tools it holds: **built** 2026-12-15.
 - Members own their profile, role notes and memory, and change them themselves, effective at once. Guard rails come when a real
   need shows up, not in advance ("be generous", 2026-12-09).
 
@@ -38,13 +39,19 @@ it is reachable through MCP, and all of it is configurable in the organisation f
 
 - Every capability a member has is an MCP tool. Which tools an identity holds is configuration: the organisation-wide default
   (`may`), plus its role's, plus its own. Giving or taking a tool is a one-line change, never code (2026-12-15).
-- The tools the owner named, and their state:
-  - chat (speak in rooms, read the room): **live** for chat jobs only. For every job: **ticket** #437.
-  - Worca: tickets, milestones, search, documents: **live**.
-  - the wiki: read and search **live**. Write: **ticket** #438.
-  - the vault (a team vault per team; the owner sees all of them; no member holds a long-lived key): **ticket** #439.
-  - file management: **ticket** #440.
-  - git: read (`repo_view`) **live**. More than read: **ticket** #441.
+- Worca's own server holds Worca's things: tickets, milestones, the organisation (`org_view`), memory, the wiki, labels, and IT's
+  grants. Chat, files, git and the vault are separate MCP servers, each granted per identity the same way (2026-12-15, the owner:
+  "stop mixing Worca MCP access with the other tools"). The advisor (`ask`, a second opinion from a stronger model) runs beside
+  every job. All **built** 2026-12-15 (agents/mcp-tools.md lists them), live with the release after it:
+  - chat: read the room and speak in it, from every job (`room_read`, `room_say`).
+  - the wiki: read and write (`wiki_read`, `wiki_write`), the forge's wiki beside the code.
+  - the vault: own secrets and a team vault per product (`secret_list`, `secret_get`, `secret_put`), filled by IT from Vaultwarden.
+  - file management: an own folder and a shared one (`file_list`, `file_read`, `file_write`, `file_remove`).
+  - git: read only, history, diffs, branches, files (`git_log`, `git_show`, `git_branches`, `git_file`); changes go in through a
+    ticket and land after QA.
+  - labels: `serial`, `needs:owner`, `release:now` (`ticket_label`), for managers and IT.
+- IT grants and revokes any tool per identity through MCP (`tool_grant`, `tool_revoke`, `tool_grants`), effective at the member's
+  next call. Never by a tool: the job machinery, the platform's tools, the grant tools, or one's own tools (2026-12-15).
 - Guardrails, not leashes. Members decide inside their role. Limits only for what is irreversible or outward: publishing,
   deploying, secrets, money, the owner's held settings, and anything outside the member's products (2026-12-13).
 
