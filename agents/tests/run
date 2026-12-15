@@ -2507,6 +2507,7 @@ dispatch
 check "45 the job had the ticket tools and a key, and its prompt says: quote the owner, no label, say the result with the link, or say it failed" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__room_say mcp__site-tools__org_get mcp__site-tools__tell_member mcp__site-tools__search mcp__site-tools__document_read mcp__site-tools__release_list | "*"\"Authorization\":\"Bearer "* && $(< "$T/system.log") == *"WHEN THE OWNER ASKS YOU TO DO SOMETHING ON THE TICKETS"*"Quote the owner"*"Never set a label"*"with the link the tool gave"*"say plainly that it failed"* && $(< "$T/prompts.log") == *"propose as a comment in #7"* ]]' "$(< "$T/calls.log")"
 ks=""; for f in "$T"/tokens/member.leif~*; do [[ -e $f ]] && ks=$f; done
 sy=$(< "$T/system.log") lk=${sy#*"LOOK IT UP FIRST"}
+check "191 a role refused a ticket tool is told to name the member who can open the ticket and offer tell_member, so the owner is not left with a bare refusal" '[[ $sy == *"name the member of your products whose role can open the ticket"*"offer to pass the request to that member with tell_member"* ]]' "$sy"
 check "45 a question that needs no lookup forces none: the prompt says answer at once and call nothing, the look-up rule is one paragraph, and the job is only given tools" '[[ $sy == *"LOOK IT UP FIRST"* && $sy == *"When the answer needs nothing looked up, answer at once and call nothing"* && $lk != *"LOOK IT UP FIRST"* && $(< "$T/calls.log") != *"tool_choice"* && $(< "$T/calls.log") != *"required"* ]]' "$sy"
 check "45 it ran once: one answer from leif in the room, no job left, no key left" '[[ $(posts_by "@leif:chat.test" "Message: propose as a comment in #7") == 1 && $(cjobs) == 0 && -z $ks ]]' "$ks"
 n0=$(ncomments 380)
@@ -2546,6 +2547,33 @@ mkey "ada~1700000000.sandbox.331"
 call19 ticket_comment '{"text":"on another ticket","repo":"o/r","number":380}'
 check "45 a work job cannot comment on another ticket: repo and number are for chat jobs" '[[ $MCPC_ISERR == true && $t == *"are for chat jobs"* && $(ncomments 380) == $((n0 + 1)) ]]' "$t"
 rm -f "$T/tokens/member.ada~1700000000.sandbox.331"
+# ---- 191. each role that may open tickets gets ticket_open in its chat job: the roles and what they may come from org/example.json (the default may and the role's own), one chat job for a member of each role ----
+copy "$T/table.json" "$T/table.keep191"
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
+EX191=(); json parse EX191 < "$here/../org/example.json"
+dm191=""; for ((i = 0; i < $(json len EX191 .may); i++)); do dm191+="\"${EX191[may][$i]}\","; done
+tm191="" seen191=" " n191=0 ok191=0 bad191=""
+for ((i = 0; i < $(json len EX191 .roles); i++)); do
+	ro191=${EX191[roles][$i][name]} ml191=$dm191
+	for ((j = 0; j < $(json len EX191 ".roles[$i].may"); j++)); do ml191+="\"${EX191[roles][$i][may][$j]}\","; done
+	[[ $ml191 == *'"ticket_open"'* ]] || continue
+	tm191+=",\"g191-$ro191\":{\"role\":\"$ro191\",\"products\":[\"sandbox\"],\"repos\":[\"o/r\"],\"may\":[${ml191%,}]}"
+	seen191+="$ro191 "
+done
+v=$(< "$T/table.json"); printf '%s\n' "${v%\}\}}$tm191}}" > "$T/table.json"
+read -r -a rl191 <<< "$seen191"
+for r191 in "${rl191[@]}"; do
+	n191=$((n191 + 1))
+	: > "$T/calls.log"
+	printf '{"room":"%s","event":"$g191%s","member":"g191-%s","message":"open a ticket for X"}' "$R7" "$n191" "$r191" > "$T/jobs/chat-in/1700000000191$n191.g191-$r191.json"
+	dispatch
+	runner work
+	dispatch
+	if [[ $(< "$T/calls.log") == *"mcp__site-tools__ticket_open"* ]]; then ok191=$((ok191 + 1)); else bad191+=" $r191"; fi
+done
+check "191 the chat job gives ticket_open to every role that may open tickets (${#rl191[@]} roles of the example organisation)" '(( n191 > 0 && ok191 == n191 )) && [[ -z $bad191 ]]' "$n191 roles, $ok191 given the tool; without it:$bad191 $(< "$T/dispatch.log")"
+copy "$T/table.keep191" "$T/table.json"
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
 # ---- 46. the owner's approval in chat is recorded as the owner's word (#46, part 4 of #20): the owner's own message, quoted and linked, on the ticket it is about; a platform ticket is refused ----
 copy "$T/table.json" "$T/table.keep46"; copy "$T/projects.json" "$T/projects.keep46"
 v=$(< "$T/table.json") f='"leif":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment","ticket_open"]}' r='"leif":{"role":"project-manager","reports_to":"owner","products":["*"],"repos":[],"may":["ticket_read","ticket_comment","ticket_open","owner_word"]}'
@@ -3157,6 +3185,8 @@ room_posts() { local r s e b n=0; while IFS=$'\t' read -r r s e b; do [[ $r == "
 : > "$T/prompts.log"
 runner work
 dispatch
+sy191=$(< "$T/system.log")
+check "191 a passed-on job is told to name the member who can open the ticket, and is not offered tell_member (it gets none)" '[[ $sy191 == *"name the member of your products whose role can open the ticket"* && $sy191 != *"offer to pass the request to that member"* ]]' "$sy191"
 check "96 odin answers the owner in the direct chat with odin, once, and the job is done" '[[ $(posts_by "@odin:chat.test" "Message: PASSED ON BY mira") == 1 && $(room_posts "@odin:chat.test" "$R96B") == 1 && $(cjobs) == 0 ]]' "$(< "$T/dispatch.log")"
 # one hop: odin, handed it, does not hand it on, and what it holds is no approval
 printf '{"kind":"chat","member":"odin","room":"%s","event":"","message":"x","history":"","passed_by":"mira"}\n' "$R96B" > "$T/jobs/taken/1700000000.chat.96@1700000001.json"
