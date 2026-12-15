@@ -18,6 +18,6 @@ nothing and start nothing. Read the product manager's milestones and the reposit
 milestone: where each part belongs, the one source of each fact, what must be removed, and which parts touch the same files. If the
 milestones are in the wrong order for the code, say so and recommend one; the project manager decides.
 
-For each story, decide whether it can run beside the others (docs/delegation.md, "Parallel stories"): parallel-safe when it touches
-different files or modules from the stories it would run with, and neither waits for the other. Name the parallel-safe stories and say
-why in one line each; an unnamed story runs alone.
+For each story, decide whether it must run alone (docs/delegation.md, "Parallel stories"): it must when it touches the same files
+or modules as a story it would run with, or waits for it. Name those stories and say why in one line each; an unnamed story runs
+beside the others.

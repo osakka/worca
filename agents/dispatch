@@ -354,24 +354,25 @@ pm_comments() {
 	done
 	PMS["$proj.t"]=$t
 }
-# parallel_tag PROJ REPO NUM LBLS: sets PARALLEL to 1 when the ticket carries parallel:ok set by the owner or by the project manager of the repo (role project-manager; docs/delegation.md, Parallel stories).
-# A tag set by anyone else is taken off, and the ticket says so once: the label may stay when it cannot be removed, so the note is looked for before it is posted.
-JB_PARALLEL_NOTE="The label parallel:ok was set by"
+# parallel_tag PROJ REPO NUM LBLS: sets PARALLEL to 1 (the story may run beside others, the default since #434), or to 0 when the ticket carries
+# serial set by the owner or by the project manager of the repo (role project-manager; docs/delegation.md, Parallel stories).
+# A serial set by anyone else is taken off, and the ticket says so once: the label may stay when it cannot be removed, so the note is looked for before it is posted.
+JB_PARALLEL_NOTE="The label serial was set by"
 parallel_tag() {
 	local who n i
-	PARALLEL=0
-	[[ $4 == *" parallel:ok "* ]] || return 0
-	who=$(setter "$2" "$3" parallel:ok)
-	if [[ $who == "$owner" ]] || jb_works_on "$who" "$2" project-manager; then PARALLEL=1; return 0; fi
-	jb_setlabel "$2" "$3" parallel:ok ""
+	PARALLEL=1
+	[[ $4 == *" serial "* ]] || return 0
+	who=$(setter "$2" "$3" serial)
+	if [[ $who == "$owner" ]] || jb_works_on "$who" "$2" project-manager; then PARALLEL=0; return 0; fi
+	jb_setlabel "$2" "$3" serial ""
 	jb_api GET "/repos/$2/issues/$3/comments?limit=100"
 	json parse LS "$JB_RB"
 	n := json len LS .
 	for ((i = 0; i < n; i++)); do
-		[[ ${LS[$i]["user"]["login"]-} == "$worker" && ${LS[$i]["body"]-} == "$JB_PARALLEL_NOTE"* ]] && { echo "  $1 #$3: parallel:ok set by '${who:-unknown}': ignored"; return 0; }
+		[[ ${LS[$i]["user"]["login"]-} == "$worker" && ${LS[$i]["body"]-} == "$JB_PARALLEL_NOTE"* ]] && { echo "  $1 #$3: serial set by '${who:-unknown}': ignored"; return 0; }
 	done
-	jb_comment "$2" "$3" "$JB_PARALLEL_NOTE '${who:-unknown}', who is not the owner or the project manager: ignored and taken off. This story runs alone."
-	echo "  $1 #$3: parallel:ok set by '${who:-unknown}': ignored"
+	jb_comment "$2" "$3" "$JB_PARALLEL_NOTE '${who:-unknown}', who is not the owner or the project manager: ignored and taken off. This story runs beside others."
+	echo "  $1 #$3: serial set by '${who:-unknown}': ignored"
 }
 # who applied LABEL last on ticket NUM (from its own history)
 setter() {

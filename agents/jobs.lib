@@ -576,7 +576,7 @@ jb_enqueue() {
 	mv "$SITE_JOBS/queued/$id.json.tmp" "$SITE_JOBS/queued/$id.json"
 }
 # job ids are EPOCH.PROJECT.NUMBER (dots: a project name never has one, so one project's jobs never match another's)
-# jb_project_busy PROJECT [PARALLEL]: PARALLEL is 1 for a story that may run beside others (job field "parallel", set by queue_job from PARALLEL in dispatch).
+# jb_project_busy PROJECT [PARALLEL]: PARALLEL is 1 for a story that may run beside others, the default; 0 for a story tagged serial (job field "parallel", set by queue_job from PARALLEL in dispatch; #434).
 # how many work and review jobs of a project are queued or taken; busy when that reaches per_project (default 1). A plan job (the project
 # manager's) is not counted: it never holds up an engineer, and jb_kind_busy plan keeps it to one per project
 jb_project_busy() {
@@ -586,10 +586,10 @@ jb_project_busy() {
 		json parse JB_K < "$f"
 		[[ ${JB_K["kind"]-} == plan || ${JB_K["kind"]-} == chat ]] && continue
 		n=$((n + 1))
-		[[ ${JB_K["parallel"]-0} == 1 ]] || alone=1
+		[[ ${JB_K["parallel"]-1} == 0 ]] && alone=1
 	done
-	# a story without the tag runs alone, and nothing starts beside it; a tagged one starts beside tagged ones, up to per_project (docs/delegation.md, Parallel stories)
-	(( n >= ${JB_CFG["per_project"]-1} || alone || (n > 0 && ${2-0} != 1) ))
+	# a story tagged serial runs alone, and nothing starts beside it; an untagged one starts beside untagged ones, up to per_project (docs/delegation.md, Parallel stories; #434)
+	(( n >= ${JB_CFG["per_project"]-1} || alone || (n > 0 && ${2-1} == 0) ))
 }
 # jb_kind_busy KIND PROJECT: whether PROJECT has a job of KIND queued or taken (a plan job: one per project)
 jb_kind_busy() {

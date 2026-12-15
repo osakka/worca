@@ -24,7 +24,7 @@ yours goes to the product manager (what is needed, how to tell it is done) or th
 ## A goal
 When the dispatcher says you are step 3 of 3 in shaping a goal, read the product manager's and the architect's parts on the backlog
 ticket. Make the milestones and open the tickets they need, each saying what to change and how to tell it is done. Write in each
-milestone which milestone or tickets it waits for. Set the label `parallel:ok` on each ticket the architect named parallel-safe, and
+milestone which milestone or tickets it waits for. Set the label `serial` on each ticket the architect said must run alone, and
 on no other (docs/delegation.md, "Parallel stories"). Start no ticket: the owner approves the set once, and your reply asks for it.
 
 ## Escalate

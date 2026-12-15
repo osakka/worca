@@ -5033,33 +5033,33 @@ copy "$T/table.keep78" "$T/table.json"
 
 fi # sect 78
 if sect 383; then
-# ---- 383. a story says whether it can run beside others (docs/delegation.md, Parallel stories): parallel:ok stories start together up to per_project; an untagged one runs alone; the tag counts only from the owner, the architect or the project manager ----
+# ---- 383 (#434). a story runs beside others unless it is tagged serial (docs/delegation.md, Parallel stories): untagged stories start together up to per_project; a serial one runs alone; the tag counts only from the owner or the project manager ----
 copy "$T/projects.json" "$T/projects.keep383"
 v=$(< "$T/projects.keep383") f='"per_project":1' r='"per_project":2'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 # clear the way: no queued job of the project, no ready ticket of earlier cases
 for f in "$T"/jobs/queued/*.sandbox.*.json; do [[ -e $f ]] && rm -f "$f"; done
-# story N, ready (set by the owner), with parallel:ok set by SETTER
+# story N, ready (set by the owner), with serial set by SETTER
 story() {
-	printf '{"number":%s,"title":"case %s","body":"[[change]]","state":"open","labels":[{"name":"agent:ready"},{"name":"parallel:ok"}]}' "$1" "$1" > "$T/forge/issue-$1.json"
-	printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"owner"}},{"type":"label","label":{"name":"parallel:ok"},"user":{"login":"%s"}}]' "$2" > "$T/forge/timeline-$1.json"
+	printf '{"number":%s,"title":"case %s","body":"[[change]]","state":"open","labels":[{"name":"agent:ready"},{"name":"serial"}]}' "$1" "$1" > "$T/forge/issue-$1.json"
+	printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"owner"}},{"type":"label","label":{"name":"serial"},"user":{"login":"%s"}}]' "$2" > "$T/forge/timeline-$1.json"
 	printf '[]' > "$T/forge/comments-$1.json"
 }
-story 3831 owner; story 3832 owner
+issue 3831 '[[change]]' agent:ready owner; issue 3832 '[[change]]' agent:ready owner
 dispatch
-check "383 two parallel:ok stories of one product start together" '[[ -n $(qfile 3831) && -n $(qfile 3832) ]] && has_label 3831 agent:working && has_label 3832 agent:working'
+check "383 two untagged stories of one product start together" '[[ -n $(qfile 3831) && -n $(qfile 3832) ]] && has_label 3831 agent:working && has_label 3832 agent:working'
 issue 3833 '[[change]]' agent:ready owner
 dispatch
-check "383 an untagged story waits while stories are being worked" '[[ -z $(qfile 3833) ]] && has_label 3833 agent:ready'
-done_with 3831; done_with 3832
-issue 3834 '[[change]]' agent:ready owner; issue 3835 '[[change]]' agent:ready owner
+check "383 a third untagged story waits while per_project (2) are being worked" '[[ -z $(qfile 3833) ]] && has_label 3833 agent:ready'
+done_with 3831; done_with 3832; done_with 3833
+story 3834 owner; story 3835 owner
 dispatch
-check "383 two untagged stories are never started together, though per_project is 2" '[[ -n $(qfile 3833) && -z $(qfile 3834) && -z $(qfile 3835) ]]'
-done_with 3833; done_with 3834; done_with 3835
+check "383 two serial stories are never started together, though per_project is 2" '{ [[ -n $(qfile 3834) ]] && [[ -z $(qfile 3835) ]]; } || { [[ -z $(qfile 3834) ]] && [[ -n $(qfile 3835) ]]; }'
+done_with 3834; done_with 3835
 story 3836 ada; story 3837 ada
 dispatch
-check "383 a parallel:ok set by an engineer is ignored: only one of the two starts" '{ [[ -n $(qfile 3836) ]] && [[ -z $(qfile 3837) ]]; } || { [[ -z $(qfile 3836) ]] && [[ -n $(qfile 3837) ]]; }'
-check "383 the ticket says the tag is ignored and the label is taken off" '[[ $(comments 3836)$(comments 3837) == *"parallel:ok was set by"*"ignored"* ]] && ! has_label 3836 parallel:ok && ! has_label 3837 parallel:ok'
+check "383 a serial set by an engineer is ignored: both stories start" '[[ -n $(qfile 3836) && -n $(qfile 3837) ]]'
+check "383 the ticket says the tag is ignored and the label is taken off" '[[ $(comments 3836)$(comments 3837) == *"serial was set by"*"ignored"* ]] && ! has_label 3836 serial && ! has_label 3837 serial'
 done_with 3836; done_with 3837
 # only the project manager counts (role project-manager), not an architect or an engineer that may call ticket_ready
 copy "$T/table.json" "$T/table.keep383"
@@ -5067,29 +5067,27 @@ v=$(< "$T/table.keep383") f='{"members":{' r='{"members":{"leif":{"role":"projec
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 story 3838 leif; story 3839 leif
 dispatch
-check "383 a parallel:ok set by the project manager counts: both stories start together" '[[ -n $(qfile 3838) && -n $(qfile 3839) ]] && has_label 3838 parallel:ok'
+check "383 a serial set by the project manager counts: one story starts" '{ [[ -n $(qfile 3838) ]] && [[ -z $(qfile 3839) ]]; } || { [[ -z $(qfile 3838) ]] && [[ -n $(qfile 3839) ]]; }'
 done_with 3838; done_with 3839
 story 3840 arne; story 3841 ines
 dispatch
-check "383 a parallel:ok set by an architect or by an engineer that may call ticket_ready is ignored: one story starts" '{ [[ -n $(qfile 3840) ]] && [[ -z $(qfile 3841) ]]; } || { [[ -z $(qfile 3840) ]] && [[ -n $(qfile 3841) ]]; }'
+check "383 a serial set by an architect or by an engineer that may call ticket_ready is ignored: both stories start" '[[ -n $(qfile 3840) && -n $(qfile 3841) ]]'
 done_with 3840; done_with 3841
-# the other direction: a parallel:ok story waits while an untagged story is being worked
-issue 3842 '[[change]]' agent:ready owner
+# the other direction: an untagged story waits while a serial story is being worked
+story 3842 leif
 dispatch
-story 3843 leif
+issue 3843 '[[change]]' agent:ready owner
 dispatch
-check "383 a parallel:ok story waits while an untagged story is being worked" '[[ -n $(qfile 3842) && -z $(qfile 3843) ]] && has_label 3843 agent:ready'
+check "383 an untagged story waits while a serial story is being worked" '[[ -n $(qfile 3842) && -z $(qfile 3843) ]] && has_label 3843 agent:ready'
 done_with 3842; done_with 3843
 # a tag that cannot be taken off (the forge has no such label) is noted once, not on every pass
 printf '[{"id":1,"name":"agent:ready"},{"id":2,"name":"agent:working"}]' > "$T/forge/labels"
-issue 3844 '[[change]]' agent:ready owner
-dispatch
 story 3845 ada
 dispatch; dispatch; dispatch
-c=$(comments 3845) m="parallel:ok was set by"
-check "383 a parallel:ok that cannot be taken off is noted once on the ticket over three passes" '[[ $c == *"$m"* && ${c#*"$m"} != *"$m"* ]] && has_label 3845 parallel:ok && [[ -z $(qfile 3845) ]]' "$c"
+c=$(comments 3845) m="serial was set by"
+check "383 a serial that cannot be taken off is noted once on the ticket over three passes" '[[ $c == *"$m"* && ${c#*"$m"} != *"$m"* ]] && has_label 3845 serial' "$c"
 rm -f "$T/forge/labels"
-done_with 3844; done_with 3845
+done_with 3845
 copy "$T/table.keep383" "$T/table.json"
 copy "$T/projects.keep383" "$T/projects.json"
 fi # sect 383
