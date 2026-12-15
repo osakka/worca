@@ -70,7 +70,7 @@ declare -g eq=""
 if [[ -n $applied ]]; then
 	[[ $(json type A .engines 2> /dev/null) != object ]] || { read -r -a ks <<< "$(json keys A .engines)"; for t in "${ks[@]}"; do eq+="${eq:+,}\"$(jesc "$t")\":{\"quota\":$(quota_json A ".engines.$t.quota")}"; done; }
 else
-	for ((i = 0; i < n; i++)); do eq+="${eq:+,}\"${O[engines][$i][name]}\":{\"quota\":$(quota_json O ".engines[$i].quota")}"; done
+	for ((i = 0; i < n; i++)); do eq+="${eq:+,}\"$(jesc "${O[engines][$i][name]}")\":{\"quota\":$(quota_json O ".engines[$i].quota")}"; done
 fi
 for ((m = 0; m < $(json len O .members); m++)); do
 	r=${O[members][$m][role]}

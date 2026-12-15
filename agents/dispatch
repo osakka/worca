@@ -2079,7 +2079,7 @@ registry_gauges() {
 	printf 'agent_projects %s\nagent_teams %s\n' "${#pa[@]}" "${#T[@]}"
 }
 # engine_quota_gauges: the quota of each engine in the live table (org/table "engines"): worca_engine_quota{engine,window} in tokens for each window of a limited
-# engine, worca_engine_unlimited{engine} 1 for an unlimited one
+# engine, worca_engine_unlimited{engine} 1 for an engine whose quota is the string "unlimited" (any other value is malformed and gives no gauge)
 engine_quota_gauges() {
 	local e i n
 	local -a names
@@ -2091,7 +2091,7 @@ engine_quota_gauges() {
 			for ((i = 0; i < n; i++)); do
 				printf 'worca_engine_quota{engine="%s",window="%s"} %s\n' "$e" "$(json get JB_TB ".engines.$e.quota[$i].window")" "$(json get JB_TB ".engines.$e.quota[$i].tokens")"
 			done
-		else
+		elif [[ $(json get JB_TB ".engines.$e.quota" 2> /dev/null) == unlimited ]]; then
 			printf 'worca_engine_unlimited{engine="%s"} 1\n' "$e"
 		fi
 	done
