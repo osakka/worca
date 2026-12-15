@@ -783,6 +783,7 @@ check "128 a review job is taken with a member key: the key is in the job and it
 t := mcpc_text "$h" job_release "{\"id\":\"$w\",\"secret\":\"${JOB["secret"]}\",\"reason\":\"stopped\"}"
 mcpc_close "$h"
 check "128 the review key is gone when the job is handed back" '[[ ! -e "$T/tokens/member.$f~$w" ]]'
+check "276 a hand-back is counted with its reason" 'contains "$T/jobs/metrics.log" "worca_job_handback{project=" && contains "$T/jobs/metrics.log" ",kind=\"review\",reason=\"stopped\"}"'
 : > "$T/calls.log"
 runner review
 dispatch
@@ -4182,7 +4183,7 @@ srv78
 for ((i = 0; i < 150; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
 alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
 check "273 site-tools back: the job is handed in, the patch is on the ticket, the ticket is not blocked" '[[ $alive78 == 0 && -z $(tfile 791) && -n $(author_of 791 "<!-- agent-patch -->") ]] && ! has_label 791 agent:blocked' "$(< "$T/runner.log")"
-check "273 the job was counted as taken and not handed back for tooling" 'contains "$T/jobs/metrics.log" "worca_job_taken{project=\"sandbox\",kind=\"work\"}" && ! contains "$T/jobs/metrics.log" "worca_tooling_handback"'
+check "273 the job was counted as taken and not handed back for tooling" 'contains "$T/jobs/metrics.log" "worca_job_taken{project=\"sandbox\",kind=\"work\"}" && ! contains "$T/jobs/metrics.log" "worca_job_handback{project=\"sandbox\",kind=\"work\",reason=\"tooling\"}"'
 kill "$S78"; wait "$S78" 2> /dev/null
 P78=1
 done_with 791
@@ -4202,7 +4203,7 @@ rm -f "$T/forge/bundle-hold"
 for ((i = 0; i < 150; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
 alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
 check "273 site-tools restarts during job_snapshot: no try is counted, the job is worked and its patch is on the ticket" '[[ $alive78 == 0 && -z $(tfile 792) && -n $(author_of 792 "<!-- agent-patch -->") ]] && contains "$T/runner.log" "job_snapshot: " && ! contains "$T/runner.log" "try 1 of" && ! has_label 792 agent:blocked' "$(< "$T/runner.log")"
-check "273 that job was not handed back for tooling" '! contains "$T/jobs/metrics.log" "worca_tooling_handback"'
+check "273 that job was not handed back for tooling" '! contains "$T/jobs/metrics.log" "worca_job_handback{project=\"sandbox\",kind=\"work\",reason=\"tooling\"}"'
 kill "$S78"; wait "$S78" 2> /dev/null
 P78=1
 done_with 792
@@ -5259,7 +5260,7 @@ check "252 a bundle the forge does not give: the job is queued again after the b
 check "252 the ticket keeps its label and is not blocked, and says the platform failed, naming the repository" '! has_label 2520 agent:blocked && ! has_label 2520 agent:failed && has_label 2520 agent:working && [[ $(comments 2520) == *"The platform failed this job (the forge answered 404 for the bundle of o/r, branch main)"* && $(comments 2520) != *"Marking this blocked"* ]]' "$(comments 2520)"
 check "252 one failure is counted, and no ticket is opened for it" '[[ $(< "$T/jobs/tooling") == "1 0 0" && ! -e $T/forge/ticket-posted.json ]]' "$(< "$T/jobs/tooling")"
 # (#273) the same hand-back for tooling is a metric, with the project and the kind
-check "273 a job handed back for tooling is counted, with the project and the kind" 'contains "$T/jobs/metrics.log" "worca_tooling_handback{project=\"sandbox\",kind=\"work\"}"'
+check "273 a job handed back for tooling is counted, with the project, the kind and the reason" 'contains "$T/jobs/metrics.log" "worca_job_handback{project=\"sandbox\",kind=\"work\",reason=\"tooling\"}"'
 # the second in a row reaches tooling_limit (2): the one ticket for IT is opened, with no label (never agent:owner), and one alert for #it is left
 v=$(< "$lf252"); printf '%s\n' "${v/$nb252/1}" > "$lf252"
 runner work
@@ -5392,7 +5393,7 @@ json set QJ .branch "" -s
 json emit QJ > "$q298"
 runner work
 check "298 a job with no branch is refused with a clear message, and the runner hands it back as failed" '[[ $(comments 2983) == *"no repository snapshot: job "*" has no branch"* ]] && contains "$T/runner.log" "has no branch"' "$(comments 2983)"
-check "298 a job with no branch is no tooling failure: no count, no release, nothing for the breaker" '[[ ! -e $T/jobs/tooling ]] && ! contains "$T/jobs/metrics.log" "worca_tooling_handback"' "$(comments 2983)"
+check "298 a job with no branch is no tooling failure: no count, no release, nothing for the breaker" '[[ ! -e $T/jobs/tooling ]] && ! contains "$T/jobs/metrics.log" "reason=\"tooling\"}"' "$(comments 2983)"
 done_with 2983
 # the default branch renamed after the job was made: the snapshot of the old name is a 404 that names the repository and the branch, and the job goes back as a tooling failure
 rename298 main master

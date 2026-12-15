@@ -872,7 +872,7 @@ st_job_take() {
 		# the test box (agents/testbox.hibr): the runner offers the job a run tool only when the project has it on and its pool has a box
 		if [[ ${ST_JOB["kind"]} == work || ${ST_JOB["kind"]} == review ]] && jb_testbox "${ST_JOB["project"]}" && [[ -n $(jb_pool_boxes "$(jb_pool "${ST_JOB["project"]}")") ]]; then json set ST_JOB .test_box true -s; fi
 		json emit ST_JOB > "$SITE_JOBS/taken/$id@$t.json"
-		# every job taken is counted, the base of "hand-backs for tooling under 5% of jobs taken" (worca_tooling_handback, st_job_release)
+		# every job taken is counted, the base of "hand-backs for tooling under 5% of jobs taken" (worca_job_handback reason=tooling, st_release_file)
 		jb_jl "$SITE_JOBS/taken/$id@$t.json"
 		jb_metric worca_job_taken "project=$JB_JP" "kind=${ST_JOB["kind"]}"
 		# a chat message that waited more than 30 seconds for a runner is counted (worca_chat_waited, on the board)
@@ -1233,7 +1233,8 @@ mcp_arg job_release until integer --default 0 --min 0 --description "With reason
 mcp_arg job_release window string --default any --pattern '^[a-z0-9]{1,16}$' --description "With reason limit: the limit's window as the engine named it (5h, 7d, or any)"
 mcp_arg job_release files_kept integer --default 0 --min 0 --max 1 --description "With an id: 1 when a work job's changed files could not be handed in before the runner was killed, and the runner keeps them: it hands them in at its next start with job_done kept 1; a note says so on the ticket"
 mcp_arg job_release files_lost integer --default 0 --min 0 --max 1 --description "With an id: 1 when a work job's changed files could not be handed in before the runner was killed (they are lost); a note says so on the ticket"
-# st_release_file FILE ID: the taken job in ST_JOB goes back to queued/ with its secret, taker and worker key cleared, and its member key revoked
+# st_release_file FILE ID REASON: the taken job in ST_JOB goes back to queued/ with its secret, taker and worker key cleared, and its member key revoked;
+# the hand-back is counted with its reason (worca_job_handback)
 st_release_file() {
 	rm -f "$SITE_TOKENS/member.${ST_JOB["member"]-}~$2"
 	json set ST_JOB .secret "" -s
@@ -1243,6 +1244,8 @@ st_release_file() {
 	rm -f "$1"
 	jb_jl "$SITE_JOBS/queued/$2.json"
 	jb_metric agent_job_outcome "project=$JB_JP" "kind=${ST_JOB["kind"]}" outcome=released "${JB_JL[@]}"
+	# the reason of every hand-back, in one series (#276): stopped, limit, tooling, or restart (a runner's start handing back what its key held)
+	jb_metric worca_job_handback "project=$JB_JP" "kind=${ST_JOB["kind"]}" "reason=$3"
 }
 # st_engine_limit: the taken job in ST_JOB stopped at its engine's limit (job_release reason limit). The job is queued again not before the reset (job_next skips it
 # until then: it is not a try, not failed, not blocked), the ticket says so, the hit is counted, and the dispatcher's gauge worca_engine_limit holds the reset (a file
@@ -1335,9 +1338,7 @@ fn st_job_release() {
 		elif [[ ${MCP_ARGS["reason"]-stopped} == tooling ]]; then
 			st_tooling_failed
 		fi
-		st_release_file "$f" "$id"
-		# JB_JP is the project, set by st_release_file
-		[[ ${MCP_ARGS["reason"]-stopped} != tooling ]] || jb_metric worca_tooling_handback "project=$JB_JP" "kind=${ST_JOB["kind"]}"
+		st_release_file "$f" "$id" "${MCP_ARGS["reason"]-stopped}"
 		# never silent: the runner could not hand in the changed files in the time it had, so the ticket says the work was lost
 		[[ ${MCP_ARGS["files_lost"]-0} == 1 ]] && jb_comment "${ST_JOB["repo"]}" "${ST_JOB["number"]}" "The runner was restarted and could not hand in the unfinished files of this job in the time it had (site-tools was not answering). That work is lost: the next job starts from the last patch on this ticket, or from main if there is none."
 		mcp_text "job $id released"
@@ -1348,7 +1349,7 @@ fn st_job_release() {
 		json parse ST_JOB < "$f"
 		[[ ${ST_JOB["taker"]-} == "$MCP_ROLE.$MCP_TOKEN_NAME" ]] || continue
 		id=${f##*/}; id=${id%@*}
-		st_release_file "$f" "$id"
+		st_release_file "$f" "$id" restart
 		n=$((n + 1))
 	done
 	mcp_text "released $n jobs"
