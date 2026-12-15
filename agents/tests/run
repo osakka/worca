@@ -5248,7 +5248,7 @@ printf '[%s,%s,%s,%s,%s]' "$(printf "$rel" 9811)" "$(printf "$blk" 9812)" "$(pri
 call19 ticket_ready '{"number":2990,"engineer":"ada","note":"the test box is fixed"}'
 check "299 after the cause-fixed note of IT the ticket is released once" '[[ $MCPC_ISERR == false ]] && has_label 2990 agent:ready && ! has_label 2990 agent:blocked' "$t"
 done_with 2990
-printf '[%s,%s,%s,%s,%s]' "$(printf "$fix" 9825 'The test box has make, tcc and python3 now.' odin)" "$(printf "$rel" 9826)" "$(printf "$blk" 9827)" "$(printf "$rel" 9828)" "$(printf "$blk" 9829)" > "$T/forge/comments-2991.json"
+printf '[%s,%s,%s]' "$(printf "$fix" 9825 'The test box has make, tcc and python3 now.' odin)" "$(printf "$rel" 9826)" "$(printf "$blk" 9827)" > "$T/forge/comments-2991.json"
 call19 ticket_ready '{"number":2991,"engineer":"ada","note":"again"}'
 check "299 after that release and a block it is refused again until the next note" '[[ $MCPC_ISERR == true && $t == *"split it or ask the owner"* ]] && has_label 2991 agent:blocked' "$t"
 printf '[%s,%s,%s,%s]' "$(printf "$rel" 9831)" "$(printf "$blk" 9832)" "$(printf "$fix" 9833 'Fixed it.' tess)" "$(printf "$blk" 9834)" > "$T/forge/comments-2992.json"
