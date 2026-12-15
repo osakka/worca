@@ -5027,7 +5027,7 @@ ready85 claude runner.r1
 check "85 2 claude is not ready before the runner has started and reached site-tools" '[[ $rc85 != 0 && $out85 == "not ready: runner runner.r1 has not started"* ]]' "$rc85 $out85"
 ready85 claude
 check "85 2 claude is not ready when no runner is named" '[[ $rc85 != 0 ]]' "$rc85 $out85"
-# a release copies the agents folder as a tree (recipes/package), so a library ships with the scripts when each script sources it from its own folder and it is in that folder
+# a release copies the agents folder as a tree, so a library ships with the scripts when each script sources it from its own folder and it is in that folder. Read 2026-12-15 in recipes/package/worca@0.2.144-1.cbs, install: `copy tree "${src}/worca/worca" to "${dest}/usr/share/worca"` (the whole repository, no file list for agents/); this check does not test the package itself
 t85r=$(< "$here/runner") t85y=$(< "$here/ready")
 check "85 2 agents/ready and agents/runner each source procstart.lib from their own folder, and it is there" '[[ $t85r == *". \"\$here/procstart.lib\""* && $t85y == *". \"\${0%/*}/procstart.lib\""* && -r $here/procstart.lib ]]'
 runner work
