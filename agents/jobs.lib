@@ -157,7 +157,7 @@ jb_org_refresh() {
 						printf 'The organisation file at commit %s fails org/check, so it is not used; the last good one (%s) stays. Reason: %s\n' "${sha:0:12}" "${cur:0:12}" "${why:0:500}" > "$d/alerts/$sha"
 						jb_metric worca_org_rejected "commit=${sha:0:12}"
 					fi
-					# the key is recorded: the next refresh skips this commit until a watched file changes
+					# the key is recorded twice: watched stops the refetch while a good record exists, rejected (above, with the commit) while none does
 					printf '%s\n' "$JB_KEY" > "$w/watched"; mv "$w/watched" "$d/watched"
 				fi
 			fi

@@ -5399,7 +5399,7 @@ check "190 1 a refused commit is not fetched or checked again: only the last com
 rm -f "$T/jobs/org/guides.json"
 printf '' > "$T/forge/requests.log"
 live90 > /dev/null
-check "215 2 a refused commit with no good record is not fetched again: only the last commits are asked" '[[ $(site_reqs files) == 0 && $(site_reqs all) -gt 0 ]]' "$(< "$T/forge/requests.log")"
+check "215 1 a refused commit with no good record is not fetched again: only the last commits are asked" '[[ $(site_reqs files) == 0 && $(site_reqs all) -gt 0 ]]' "$(< "$T/forge/requests.log")"
 printf '%s\n' "$qa90" > "$T/forge/site-tree/roles/qa.md"
 printf '%s\n' "$c2" > "$T/forge/site-commit"
 # #129: without organization.guides the handbooks and the WOW are the package's own (as before #80), and the notes come from organization.notes
@@ -5463,9 +5463,31 @@ for bad215 in "../../x" "a/../b" "/abs"; do
 	printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 	printf '%s\n' "$c9" > "$T/forge/site-commit"; rm -f "$T/forge/site-last"; printf '' > "$T/forge/requests.log"
 	live90 > /dev/null
-	check "215 1 a notes folder $bad215 is not asked for: the forge is not called and the commit stays" '[[ $(site_reqs all) == 0 && $(< "$T/jobs/org/version") == "$c2" ]]' "$(< "$T/forge/requests.log")"
+	check "215 2 a notes folder $bad215 is not asked for: the forge is not called and the commit stays" '[[ $(site_reqs all) == 0 && $(< "$T/jobs/org/version") == "$c2" ]]' "$(< "$T/forge/requests.log")"
 	copy "$T/projects.g190" "$T/projects.json"
 done
+# #218: the watched paths are one list (JB_WATCHED, made by jb_org_paths): jb_org_key and jb_org_refresh loop over it and never build a list of their own
+gate218() {
+	local l fn="" bad="" loops=0 own='JB_WATCHED=(' add='JB_WATCHED+=(' list='"${JB_WATCHED[@]}"'
+	while IFS= read -r l; do
+		[[ $l =~ ^([a-z_0-9]+)\(\)\ \{$ ]] && fn=${BASH_REMATCH[1]}
+		[[ $l == "}" ]] && fn=""
+		if [[ $fn == jb_org_key || $fn == jb_org_refresh ]]; then
+			[[ $l == *"$own"* || $l == *"$add"* ]] && bad+="$fn builds its own list: $l "
+			if [[ $l == *"for p in "* ]]; then
+				loops=$((loops + 1))
+				[[ $l == *"$list"* ]] || bad+="$fn loops over another list: $l "
+			fi
+		fi
+	done < "$1"
+	(( loops == 2 )) || bad+="expected 2 loops over the watched paths, found $loops "
+	echo "${bad:-ok}"
+}
+res218=$(gate218 "$here/jobs.lib")
+check "218 1 jb_org_key and jb_org_refresh loop over JB_WATCHED and build no list of their own" '[[ $res218 == ok ]]' "$res218"
+printf '%s\n' 'jb_org_key() {' '	for p in "a" "b"; do' '	done' '}' 'jb_org_refresh() {' '	JB_WATCHED=(x)' '	for p in "${JB_WATCHED[@]}"; do' '	done' '}' > "$T/gate218.lib"
+res218=$(gate218 "$T/gate218.lib")
+check "218 2 the gate fails on an inline list in jb_org_key and on one in jb_org_refresh" '[[ $res218 == *"jb_org_key loops over another list"* && $res218 == *"jb_org_refresh builds its own list"* ]]' "$res218"
 printf '%s\n' "$c2" > "$T/forge/site-commit"
 live90 > /dev/null
 # every part says its commit by its own name, and a difference that lasts more than 2 minutes is one alert for #it
