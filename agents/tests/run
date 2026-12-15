@@ -2600,7 +2600,9 @@ mkey "ada~1700000000.sandbox.331"
 call19 ticket_comment '{"text":"on another ticket","repo":"o/r","number":380}'
 check "45 a work job cannot comment on another ticket: repo and number are for chat jobs" '[[ $MCPC_ISERR == true && $t == *"are for chat jobs"* && $(ncomments 380) == $((n0 + 1)) ]]' "$t"
 rm -f "$T/tokens/member.ada~1700000000.sandbox.331"
-# ---- 191. each role that may open tickets gets ticket_open in its chat job: the roles and what they may come from org/example.json (the default may and the role's own), one chat job for a member of each role ----
+# ---- 191. each role that may open tickets gets ticket_open in its chat job ----
+# The roles and what they may come from org/example.json (the default may and the role's own).
+# One chat job runs for a member of each such role.
 copy "$T/table.json" "$T/table.keep191"
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
 EX191=(); json parse EX191 < "$here/../org/example.json"
