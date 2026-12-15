@@ -7,7 +7,16 @@ mcp_tool listDeployments gw_list --description "List the deployments." --read-on
 gw_list() { gw_note listDeployments; mcp_text "deployments: web, chat"; }
 mcp_tool getDeployment gw_get --description "One deployment." --read-only --role site-tools
 mcp_arg getDeployment name string --required --description "The deployment"
-gw_get() { gw_note getDeployment "${MCP_ARGS["name"]}"; mcp_text "deployment ${MCP_ARGS["name"]}: running"; }
+# A deployment that was given a definition (updateDeployment, or a file $GW_STATE/def.NAME the test wrote) answers "deployment NAME: STATE" and then the definition, one line each;
+# STATE is ready, except for a definition holding the line "broken: yes", which stays starting. One that has none answers "deployment NAME: running" only.
+gw_get() {
+	local n=${MCP_ARGS["name"]} d=${GW_STATE:?}/def.${MCP_ARGS["name"]}
+	gw_note getDeployment "$n"
+	if [[ -e $d ]]; then
+		local c; c=$(< "$d")
+		if [[ $'\n'$c$'\n' == *$'\nbroken: yes\n'* ]]; then mcp_text "deployment $n: starting"$'\n'"$c"; else mcp_text "deployment $n: ready"$'\n'"$c"; fi
+	else mcp_text "deployment $n: running"; fi
+}
 mcp_tool getSystemLogs gw_logs --description "The system logs." --read-only --role site-tools
 mcp_arg getSystemLogs leak string --default "" --description "Test only: say leak to get the login in the answer"
 gw_logs() {
@@ -19,7 +28,7 @@ gw_container() { gw_note getContainer; mcp_text "container: env SECRET=hunter2";
 mcp_tool updateDeployment gw_update --description "Change a deployment: its content (a change tool)." --role site-tools
 mcp_arg updateDeployment name string --required --description "The deployment"
 mcp_arg updateDeployment content string --default "" --description "The deployment's new content"
-gw_update() { gw_note updateDeployment "${MCP_ARGS["name"]} ${MCP_ARGS["content"]}"; mcp_text "updated ${MCP_ARGS["name"]}"; }
+gw_update() { gw_note updateDeployment "${MCP_ARGS["name"]} ${MCP_ARGS["content"]}"; printf '%s\n' "${MCP_ARGS["content"]}" > "${GW_STATE:?}/def.${MCP_ARGS["name"]}"; mcp_text "updated ${MCP_ARGS["name"]}"; }
 mcp_tool deleteDeployment gw_delete --description "Delete a deployment." --role site-tools
 mcp_arg deleteDeployment name string --required --description "The deployment"
 gw_delete() { gw_note deleteDeployment "${MCP_ARGS["name"]}"; mcp_text "deleted ${MCP_ARGS["name"]}"; }

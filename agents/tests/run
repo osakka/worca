@@ -3670,11 +3670,18 @@ if sect 312; then
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
 v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"max":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","platform_call","platform_change"]},"mia":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","platform_call"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
-v=$(< "$T/projects.keep") f='{"forge":' r='{"platform_gateway":"http://127.0.0.1:'$((port + 16))'/mcp","platform_tools":["listDeployments"],"platform_change_tools":["updateDeployment"],"forge":'
+v=$(< "$T/projects.keep") f='{"forge":' r='{"platform_gateway":"http://127.0.0.1:'$((port + 16))'/mcp","platform_tools":["listDeployments"],"platform_change_tools":["updateDeployment"],"platform_ready_seconds":2,"forge":'
 v=${v/"$f"/"$r"} f='"owner_lands":false}' r='"owner_lands":false,"worker":"maintainer"}'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 mkdir -p "$T/forge/raw/abc1234"
 printf 'image: web:2' > "$T/forge/raw/abc1234/web.yml"
+# the stand-in platform: the running definition of web (image web:2), the number of change calls it got, and (313) the same seven kinds with one of them changed
+printf 'image: web:2\nmem: 1\n' > "$T/gw/def.web"
+printf '[]' > "$T/forge/comments-3120.json"
+gwu() { local n=0 l; [[ -e $T/gw/calls ]] || { echo 0; return; }; while IFS= read -r l; do if [[ $l == updateDeployment* ]]; then n=$((n + 1)); fi; done < "$T/gw/calls"; echo "$n"; }
+base313() { local k out=""; for k in image volumes networks addresses devices capabilities secrets; do if [[ $k == "$1" ]]; then out+="$k: changed"$'\n'; else out+="$k: same"$'\n'; fi; done; printf '%smem: 2' "$out"; }
+cnt313() { local k; json parse I < "$T/forge/comments-$1.json"; k := json len I .; echo "$k"; }
+(umask 077; printf 'member-token-max\n' > "$T/members/max.forge.token")
 # the job files as job_next writes them: the apply job of max (it names the landed commit), a work, a plan, a decide, a review and a chat job of max, an apply job of mia
 printf '{"kind":"apply","project":"sandbox","repo":"o/r","number":3120,"member":"max","commit":"abc1234"}\n' > "$T/jobs/taken/1700000000.sandbox.3120@1.json"
 printf '{"kind":"work","project":"sandbox","repo":"o/r","number":3121,"member":"max"}\n' > "$T/jobs/taken/1700000000.sandbox.3121@1.json"
@@ -3684,35 +3691,77 @@ printf '{"kind":"decide","project":"sandbox","repo":"o/r","number":3124,"member"
 printf '{"kind":"review","project":"sandbox","repo":"o/r","number":3125,"member":"max"}\n' > "$T/jobs/taken/1700000000.sandbox.3125@1.json"
 printf '{"kind":"chat","project":"chat","repo":"","number":3126,"member":"max"}\n' > "$T/jobs/taken/1700000000.chat.3126@1.json"
 pcc312() { t=""; mk56 "$1"; w := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/k56" -n test && { t := mcpc_text "$w" platform_change "$2"; mcpc_close "$w"; }; rm -f "$T/tokens/member.$1"; }
-g0=$(gw56)
+g0=$(gwu)
 pcc312 "max~1700000000.sandbox.3120" '{"tool":"updateDeployment","path":"web.yml","arguments":"{\"name\":\"web\"}"}'
-check "312 the apply job changes with the content of the landed commit, and the gateway is called once" '[[ $MCPC_ISERR == false && $t == "updated web" && $(gw56) == $((g0 + 1)) ]] && contains "$T/gw/calls" "updateDeployment web image: web:2"' "$t"
+check "312 the apply job changes with the content of the landed commit, and the gateway is called once" '[[ $MCPC_ISERR == false && $t == "updated web. web is ready." &&$(gwu) == $((g0 + 1)) ]] && contains "$T/gw/calls" "updateDeployment web image: web:2"' "$t"
 pcc312 "max~1700000000.sandbox.3120" '{"tool":"updateDeployment","path":"web.yml","arguments":"{\"name\":\"web\",\"content\":\"image: web:3\"}"}'
-check "312 content given by the job that differs from the landed commit is refused, and the gateway is not called" '[[ $MCPC_ISERR == true && $t == *"differs from web.yml"* && $(gw56) == $((g0 + 1)) ]]' "$t"
+check "312 content given by the job that differs from the landed commit is refused, and the gateway is not called" '[[ $MCPC_ISERR == true && $t == *"differs from web.yml"* && $(gwu) == $((g0 + 1)) ]]' "$t"
 pcc312 "max~1700000000.sandbox.3120" '{"tool":"updateDeployment","path":"web.yml","arguments":"{\"name\":\"web\",\"content\":\"image: web:2\"}"}'
-check "312 content given by the job that is the commit own is accepted" '[[ $MCPC_ISERR == false && $(gw56) == $((g0 + 2)) ]]' "$t"
+check "312 content given by the job that is the commit own is accepted" '[[ $MCPC_ISERR == false && $(gwu) == $((g0 + 2)) ]]' "$t"
 pcc312 "max~1700000000.sandbox.3120" '{"tool":"updateDeployment","arguments":"{\"name\":\"web\",\"content\":\"image: web:9\"}"}'
-check "312 content with no path in the landed commit is refused" '[[ $MCPC_ISERR == true && $t == *"name its path"* && $(gw56) == $((g0 + 2)) ]]' "$t"
+check "312 content with no path in the landed commit is refused" '[[ $MCPC_ISERR == true && $t == *"name its path"* && $(gwu) == $((g0 + 2)) ]]' "$t"
 pcc312 "max~1700000000.sandbox.3120" '{"tool":"updateDeployment","path":"missing.yml","arguments":"{\"name\":\"web\"}"}'
-check "312 a path the landed commit does not hold is refused" '[[ $MCPC_ISERR == true && $t == *"has no missing.yml"* && $(gw56) == $((g0 + 2)) ]]' "$t"
+check "312 a path the landed commit does not hold is refused" '[[ $MCPC_ISERR == true && $t == *"has no missing.yml"* && $(gwu) == $((g0 + 2)) ]]' "$t"
 pcc312 "max~1700000000.sandbox.3120" '{"tool":"deleteDeployment","arguments":"{\"name\":\"web\"}"}'
-check "312 a delete tool is refused in the apply job too" '[[ $MCPC_ISERR == true && $t == *"never a change tool"* && $(gw56) == $((g0 + 2)) ]]' "$t"
+check "312 a delete tool is refused in the apply job too" '[[ $MCPC_ISERR == true && $t == *"never a change tool"* && $(gwu) == $((g0 + 2)) ]]' "$t"
 pcc312 "max~1700000000.sandbox.3120" '{"tool":"getContainer"}'
-check "312 a tool not on the change list is refused" '[[ $MCPC_ISERR == true && $t == *"not on the site"* && $(gw56) == $((g0 + 2)) ]]' "$t"
+check "312 a tool not on the change list is refused" '[[ $MCPC_ISERR == true && $t == *"not on the site"* && $(gwu) == $((g0 + 2)) ]]' "$t"
 for k312 in sandbox.3121 sandbox.3123 sandbox.3124 sandbox.3125 chat.3126; do
 	pcc312 "max~1700000000.$k312" '{"tool":"updateDeployment","arguments":"{\"name\":\"web\"}"}'
-	check "312 the job $k312 (not an apply job) of the same maintainer is refused the change tool" '[[ $MCPC_ISERR == true && $t == *"apply job only"* && $(gw56) == $((g0 + 2)) ]]' "$t"
+	check "312 the job $k312 (not an apply job) of the same maintainer is refused the change tool" '[[ $MCPC_ISERR == true && $t == *"apply job only"* && $(gwu) == $((g0 + 2)) ]]' "$t"
 done
 pcc312 "mia~1700000000.sandbox.3122" '{"tool":"updateDeployment","arguments":"{\"name\":\"web\"}"}'
-check "312 another maintainer whose role does not list the tool is refused, even in an apply job" '[[ $MCPC_ISERR == true && $t == *"may not use platform_change"* && $(gw56) == $((g0 + 2)) ]]' "$t"
+check "312 another maintainer whose role does not list the tool is refused, even in an apply job" '[[ $MCPC_ISERR == true && $t == *"may not use platform_change"* && $(gwu) == $((g0 + 2)) ]]' "$t"
 pcc312 "ada~1700000000.sandbox.3120" '{"tool":"updateDeployment","arguments":"{\"name\":\"web\"}"}'
-check "312 an engineer is refused the change tool" '[[ $MCPC_ISERR == true && $t == *"may not use platform_change"* && $(gw56) == $((g0 + 2)) ]]' "$t"
+check "312 an engineer is refused the change tool" '[[ $MCPC_ISERR == true && $t == *"may not use platform_change"* && $(gwu) == $((g0 + 2)) ]]' "$t"
 pc56 "max~1700000000.sandbox.3120" '{"tool":"updateDeployment"}'
-check "312 the read tool does not call a change tool, in any job" '[[ $MCPC_ISERR == true && $(gw56) == $((g0 + 2)) ]]' "$t"
+check "312 the read tool does not call a change tool, in any job" '[[ $MCPC_ISERR == true && $(gwu) == $((g0 + 2)) ]]' "$t"
 rl=""
 for f in "$T/mcp.log" "$T/jobs/metrics.log" "$T/dispatch.log" "$T/runner.log" "$T/gateway.log"; do [[ -e $f ]] && contains "$f" "platform-login-s3cret" && rl="$rl $f"; done
 check "312 the login is in no log or metric file" '[[ -z $rl ]]' "$rl"
 check "312 each change is logged with its job, tool and arguments, and counted by project and tool; a refused one is not counted" 'contains "$T/mcp.log" "platform_change 1700000000.sandbox.3120 updateDeployment " && contains "$T/jobs/metrics.log" "agent_platform_changes{project=\"sandbox\",tool=\"updateDeployment\"} 1"&& ! contains "$T/jobs/metrics.log" "tool=\"getContainer\"" && ! contains "$T/jobs/metrics.log" "tool=\"deleteDeployment\""'
+# 313 (#39 part B): compare before apply, one at a time, ready in time or put back. The running definition of web is seeded again before each case.
+i313=0
+for k313 in image volumes networks addresses devices capabilities secrets; do
+	i313=$((i313 + 1)); j313=313$i313
+	printf '{"kind":"apply","project":"sandbox","repo":"o/r","number":%s,"member":"max","commit":"abc1234"}\n' "$j313" > "$T/jobs/taken/1700000000.sandbox.$j313@1.json"
+	printf '[]' > "$T/forge/comments-$j313.json"
+	base313 none > "$T/gw/def.web"; printf '\n' >> "$T/gw/def.web"
+	base313 "$k313" > "$T/forge/raw/abc1234/k$i313.yml"
+	g313=$(gwu)
+	pcc312 "max~1700000000.sandbox.$j313" '{"tool":"updateDeployment","path":"k'$i313'.yml","arguments":"{\"name\":\"web\"}"}'
+	n313=$(cnt313 "$j313")
+	check "313 a change of $k313 is not applied and gives exactly one owner question, with the difference in words" '[[ $MCPC_ISERR == true && $t == *"NOT APPLIED"* && $t == *"$k313: now \"same\", the change makes it \"changed\""* && $(gwu) == $g313 && $n313 == 1 ]]' "$t / comments $n313"
+done
+pcc312 "max~1700000000.sandbox.3131" '{"tool":"updateDeployment","path":"k1.yml","arguments":"{\"name\":\"web\"}"}'
+n313=$(cnt313 3131)
+check "313 the same job asking again gives no second question" '[[ $MCPC_ISERR == true && $t == *"asked already"* && $n313 == 1 ]]' "$t / comments $n313"
+# a definition that changes only what is not guarded is applied
+printf '{"kind":"apply","project":"sandbox","repo":"o/r","number":3140,"member":"max","commit":"abc1234"}\n' > "$T/jobs/taken/1700000000.sandbox.3140@1.json"
+printf 'image: web:2\nmem: 9\n' > "$T/gw/def.web"; printf 'image: web:2\nmem: 2' > "$T/forge/raw/abc1234/mem.yml"; g313=$(gwu)
+pcc312 "max~1700000000.sandbox.3140" '{"tool":"updateDeployment","path":"mem.yml","arguments":"{\"name\":\"web\"}"}'
+check "313 a change of what is not guarded is applied and checked ready, and the lock is free again" '[[ $MCPC_ISERR == false && $t == *"web is ready"* && $(gwu) == $((g313 + 1)) && ! -e $T/jobs/apply-lock ]]' "$t"
+# not ready in time: the version before is applied again and checked, and the ticket says so
+printf '{"kind":"apply","project":"sandbox","repo":"o/r","number":3141,"member":"max","commit":"abc1234"}\n' > "$T/jobs/taken/1700000000.sandbox.3141@1.json"
+printf '[]' > "$T/forge/comments-3141.json"
+printf 'image: web:2\nmem: 1\n' > "$T/gw/def.web"; printf 'image: web:2\nbroken: yes' > "$T/forge/raw/abc1234/bad.yml"; g313=$(gwu)
+pcc312 "max~1700000000.sandbox.3141" '{"tool":"updateDeployment","path":"bad.yml","arguments":"{\"name\":\"web\"}"}'
+n313=$(cnt313 3141); d313=$(< "$T/gw/def.web") w313=$'image: web:2\nmem: 1'
+check "313 a service not ready in time is put back to the version before, checked, and the ticket says so" '[[ $MCPC_ISERR == true && $t == *"ROLLED BACK"* && $d313 == "$w313" ]] && [[ $(gwu) == $((g313 + 2)) && $n313 == 1 ]] && contains "$T/forge/comments-3141.json" "version before was applied again and is ready"' "$t / $d313"
+# the owner own deployment is reported and the owner is asked
+printf '{"kind":"apply","project":"sandbox","repo":"o/r","number":3142,"member":"max","commit":"abc1234"}\n' > "$T/jobs/taken/1700000000.sandbox.3142@1.json"
+printf '[]' > "$T/forge/comments-3142.json"
+printf 'image: web:2\nmanaged-by: owner\n' > "$T/gw/def.web"; g313=$(gwu)
+pcc312 "max~1700000000.sandbox.3142" '{"tool":"updateDeployment","path":"mem.yml","arguments":"{\"name\":\"web\"}"}'
+n313=$(cnt313 3142)
+check "313 a deployment the owner marked as theirs is not applied, and the owner is asked to apply it" '[[ $MCPC_ISERR == true && $t == *"owner"* && $(gwu) == $g313 && $n313 == 1 ]] && contains "$T/forge/comments-3142.json" "please apply it"' "$t / comments $n313"
+# two at once: a lock held by another apply stops this one, which changes nothing
+mkdir -p "$T/jobs/apply-lock"; printf '%s\n' "${EPOCHREALTIME%.*}" > "$T/jobs/apply-lock/at"
+printf 'image: web:2\nmem: 1\n' > "$T/gw/def.web"; g313=$(gwu)
+pcc312 "max~1700000000.sandbox.3140" '{"tool":"updateDeployment","path":"mem.yml","arguments":"{\"name\":\"web\"}"}'
+check "313 a second deployment is never applied while one is" '[[ $MCPC_ISERR == true && $t == *"only one at a time"* && $(gwu) == $g313 ]]' "$t"
+rm -rf "$T/jobs/apply-lock" "$T/jobs/apply-asked"
+rm -f "$T"/jobs/taken/1700000000.sandbox.31[34]*@1.json "$T/gw/def.web"
 rm -f "$T"/jobs/taken/1700000000.sandbox.312[0-6]@1.json "$T/jobs/taken/1700000000.chat.3126@1.json" "$T/k56"
 # a delete, detach, remove or create-by-hand name in the allow-list stops the dispatcher's start, naming it
 copy "$T/projects.json" "$T/projects.good"

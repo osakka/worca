@@ -752,20 +752,27 @@ fn st_platform_call() {
 # st_gateway LABEL METRIC ID TOOL: the one place that calls the platform gateway, for platform_call and platform_change: the arguments are ST_PA. The login is read here, used as the
 # key of the connection, and never logged, counted or answered. The call is logged (LABEL, job, tool, arguments) and counted under METRIC{project,tool}; answers the tool call itself.
 st_gateway() {
-	local h t rc=1 url=${JB_CFG["platform_gateway"]-}
-	[[ -n $url && -r ${SITE_PLATFORM_TOKEN_FILE-} ]] || { mcp_error "this site has no platform gateway set up (projects.json platform_gateway, SITE_PLATFORM_TOKEN_FILE)"; return 0; }
-	declare -F mcpc_open > /dev/null || { mcp_error "this server has no MCP client library (hibr-mcpc)"; return 0; }
-	ST_LOGIN=$(< "$SITE_PLATFORM_TOKEN_FILE")
-	echo "site-tools: $1 $3 $4 $(st_scrub "$(json emit ST_PA)")" >&2
 	jb_metric "$2" "project=$ST_PROJ" "tool=$4"
-	h := mcpc_open "$url" -t "$SITE_PLATFORM_TOKEN_FILE" -n site-tools -w 60 || { t=$(st_scrub "$MCPC_ERR"); ST_LOGIN=""; mcp_error "the platform gateway cannot be reached: $t"; return 0; }
-	t := mcpc_text "$h" "$4" "$(json emit ST_PA)"
+	st_gw_call "$1" "$3" "$4" || { mcp_error "$ST_GWT"; return 0; }
+	mcp_text "$ST_GWT"
+}
+# st_gw_call LABEL ID TOOL: one call of the gateway with the arguments ST_PA. Returns 0 with the answer in ST_GWT; returns 1 with the reason in ST_GWT (already scrubbed).
+declare -g ST_GWT=""
+st_gw_call() {
+	local h t rc=1 url=${JB_CFG["platform_gateway"]-}
+	[[ -n $url && -r ${SITE_PLATFORM_TOKEN_FILE-} ]] || { ST_GWT="this site has no platform gateway set up (projects.json platform_gateway, SITE_PLATFORM_TOKEN_FILE)"; return 1; }
+	declare -F mcpc_open > /dev/null || { ST_GWT="this server has no MCP client library (hibr-mcpc)"; return 1; }
+	ST_LOGIN=$(< "$SITE_PLATFORM_TOKEN_FILE")
+	echo "site-tools: $1 $2 $3 $(st_scrub "$(json emit ST_PA)")" >&2
+	h := mcpc_open "$url" -t "$SITE_PLATFORM_TOKEN_FILE" -n site-tools -w 60 || { t=$(st_scrub "$MCPC_ERR"); ST_LOGIN=""; ST_GWT="the platform gateway cannot be reached: $t"; return 1; }
+	t := mcpc_text "$h" "$3" "$(json emit ST_PA)"
 	rc=$?
 	mcpc_close "$h"
 	t=$(st_scrub "$t"); ST_LOGIN=""
-	(( rc == 0 )) || { mcp_error "the platform gateway did not answer: $t"; return 0; }
-	[[ $MCPC_ISERR == false ]] || { mcp_error "$t"; return 0; }
-	mcp_text "$t"
+	ST_GWT=$t
+	(( rc == 0 )) || { ST_GWT="the platform gateway did not answer: $t"; return 1; }
+	[[ $MCPC_ISERR == false ]] || return 1
+	return 0
 }
 # ---- the platform's change tools, for the apply job only (#39, docs/design.md, "The apply job"): the one job the dispatcher queues after a maintainer's change landed ----
 mcp_tool platform_change st_platform_change --description "Call one change tool of the platform's gateway, as the maintainer (the apply job only, queued once when a change landed). Only the tools the site allows for changes (projects.json platform_change_tools) are called. The content of a change is the file at path in the landed commit: name the path and leave content out (a content that differs from the file is refused)." --role member
@@ -795,7 +802,138 @@ fn st_platform_change() {
 		fi
 		json set ST_PA .content "$want" -s
 	elif [[ -n $have ]]; then mcp_error "content comes from the landed commit: name its path and leave content out"; return 0; fi
-	st_gateway platform_change agent_platform_changes "$id" "$tool"
+	# a change of a deployment's content (a name and a content) is compared, applied one at a time and checked; any other change tool is passed on as it is
+	if [[ -n $(json type ST_PA .name 2> /dev/null) && -n $(json type ST_PA .content 2> /dev/null) ]]; then st_safe_apply "$id" "$tool"
+	else st_gateway platform_change agent_platform_changes "$id" "$tool"; fi
+}
+# ---- #313 (#39 part B): compare before apply, one deployment at a time, ready in time or put back (docs/design.md, "The apply job") ----
+# The kinds of a definition that are never applied by the maintainer: a change of one is a question to the owner. A definition is lines "key: value" with the list under a key more indented
+# (or "- " at its indent), as the platform stores it; the stand-in platform (agents/tests/stand-in-gateway) is the one measured: the real platform's text was not compared.
+declare -ga ST_GUARDED=(image volumes networks addresses devices capabilities secrets)
+# a running deployment the owner keeps for themselves says so in its definition, on a line of its own
+declare -gr ST_OWNER_MARK="managed-by: owner"
+declare -g ST_BLK="" ST_RUNSTATE="" ST_RUNDEF="" ST_DIFF=""
+# st_defblock KEY TEXT: the value of KEY in the definition TEXT (its line and the lines under it, trimmed, joined by "; ") in ST_BLK; none is ""
+st_defblock() {
+	local key=$1 line t ind base=-1
+	ST_BLK=""
+	while IFS= read -r line; do
+		t=${line#"${line%%[![:space:]]*}"}
+		[[ -n $t ]] || continue
+		t=${t%"${t##*[![:space:]]}"}
+		ind=$(( ${#line} - ${#line#"${line%%[![:space:]]*}"} ))
+		if (( base >= 0 )); then
+			if (( ind > base )) || { (( ind == base )) && [[ $t == "- "* ]]; }; then ST_BLK+="${ST_BLK:+; }$t"; continue; fi
+			base=-1
+		fi
+		if [[ $t == "$key:"* ]]; then
+			base=$ind t=${t#"$key:"} t=${t# }
+			[[ -z $t ]] || ST_BLK+="${ST_BLK:+; }$t"
+		fi
+	done <<< "$2"
+}
+# st_run_read NAME: the running deployment through getDeployment (a read, whatever the site's allow-list): its first line is "deployment NAME: STATE", the rest is its definition.
+# ST_RUNSTATE and ST_RUNDEF; returns 1 with the reason in ST_GWT when the gateway did not answer
+st_run_read() {
+	local arg=$ST_ARGS
+	json parse ST_PA '{}'
+	json set ST_PA .name "$1" -s
+	st_gw_call platform_read "$2" getDeployment || { json parse ST_PA "$arg"; return 1; }
+	json parse ST_PA "$arg"
+	ST_RUNDEF=${ST_GWT#*$'\n'}
+	[[ $ST_GWT == *$'\n'* ]] || ST_RUNDEF=""
+	ST_RUNSTATE=${ST_GWT%%$'\n'*}; ST_RUNSTATE=${ST_RUNSTATE##*: }
+}
+# st_ready NAME ID: whether the deployment is ready within platform_ready_seconds (projects.json, default 120), asked twice a second; the last state seen is in ST_RUNSTATE
+st_ready() {
+	local end=$(( ${EPOCHREALTIME%.*} + ${JB_CFG["platform_ready_seconds"]-120} ))
+	while :; do
+		st_run_read "$1" "$2" && [[ $ST_RUNSTATE == ready ]] && return 0
+		(( ${EPOCHREALTIME%.*} < end )) || return 1
+		sleepms 500
+	done
+}
+# st_ask_owner NAME ID TEXT: the one question of this job to the owner, on the landed ticket as the maintainer; nothing is applied. Returns 1 when this job asked already.
+st_ask_owner() {
+	local mark=$SITE_JOBS/apply-asked/$2
+	[[ ! -e $mark ]] || return 1
+	st_say "$ST_REPO" "$ST_NUM" "<!-- agent-apply-question -->
+**Question for the owner: the deployment $1 was not applied.**
+
+$3
+
+Nothing was changed on the site. To go on, apply it yourself, or answer here what to do."
+	[[ $JB_RS == 201 ]] || return 2
+	mkdir -p "$SITE_JOBS/apply-asked"
+	printf '%s\n' "$1" > "$mark"
+}
+# st_ask_failed RC: the answer when st_ask_owner returned RC (1: this job asked already, 2: the question could not be posted)
+st_ask_failed() {
+	if (( $1 == 1 )); then mcp_error "the owner is asked already for this job: nothing was changed. Stop here."
+	else mcp_error "the question to the owner could not be posted on the ticket (the forge answered $JB_RS): nothing was changed"; fi
+}
+# the lock of the one deployment being applied: a directory made atomically, with the time it was taken; one older than twice the readiness time and two minutes is a dead job's and is taken over
+st_lock() {
+	local d=$SITE_JOBS/apply-lock now=${EPOCHREALTIME%.*} t
+	mkdir -p "$SITE_JOBS"
+	if [[ -e $d/at ]]; then
+		t=$(< "$d/at")
+		(( now - t > 2 * ${JB_CFG["platform_ready_seconds"]-120} + 120 )) || return 1
+		rm -rf "$d"
+	fi
+	mkdir "$d" 2> /dev/null || return 1
+	printf '%s\n' "$now" > "$d/at"
+}
+declare -g ST_ARGS=""
+# st_safe_apply ID TOOL: the change of a deployment from the landed commit (ST_PA holds its name and content). Order: the owner's own deployment, the guarded kinds, then the apply, the readiness
+# and, when it is not ready in time, the version before put back and checked. Answers the tool call itself.
+st_safe_apply() {
+	local id=$1 tool=$2 name content
+	ST_ARGS=$(json emit ST_PA)
+	name=${ST_PA["name"]} content=${ST_PA["content"]}
+	if ! st_lock; then mcp_error "another deployment is being applied: only one at a time. Nothing was changed; the apply job asks again later"; return 0; fi
+	st_safe_apply_locked "$id" "$tool" "$name" "$content"
+	rm -rf "$SITE_JOBS/apply-lock"
+}
+st_safe_apply_locked() {
+	local id=$1 tool=$2 name=$3 content=$4 old kind a b diffs="" t
+	st_run_read "$name" "$id" || { mcp_error "the running deployment $name cannot be read, so nothing was compared or changed: $ST_GWT"; return 0; }
+	old=$ST_RUNDEF
+	if [[ $old == *"$ST_OWNER_MARK"* ]]; then
+		st_ask_owner "$name" "$id" "$name is marked as the owner's own ($ST_OWNER_MARK in its running definition): the maintainer does not apply it. The landed change is the file in commit ${ST_JOB["commit"]:0:7}; please apply it." || { st_ask_failed $?; return 0; }
+		mcp_error "NOT APPLIED: $name is the owner's own deployment. The owner is asked on the ticket. Stop here."; return 0
+	fi
+	for kind in "${ST_GUARDED[@]}"; do
+		st_defblock "$kind" "$old"; a=$ST_BLK
+		st_defblock "$kind" "$content"; b=$ST_BLK
+		[[ $a == "$b" ]] || diffs+="- $kind: now \"${a:-nothing}\", the change makes it \"${b:-nothing}\""$'\n'
+	done
+	if [[ -n $diffs ]]; then
+		st_ask_owner "$name" "$id" "The landed change (commit ${ST_JOB["commit"]:0:7}) changes what only the owner decides:
+$diffs" || { st_ask_failed $?; return 0; }
+		mcp_error "NOT APPLIED: the change alters ${diffs//$'\n'/ } The owner is asked on the ticket. Stop here."; return 0
+	fi
+	jb_metric agent_platform_changes "project=$ST_PROJ" "tool=$tool"
+	json parse ST_PA "$ST_ARGS"
+	st_gw_call platform_change "$id" "$tool" || { mcp_error "$ST_GWT"; return 0; }
+	t=$ST_GWT
+	if st_ready "$name" "$id"; then mcp_text "$t. $name is ready."; return 0; fi
+	# not ready in time: the version before is applied again and checked, and the ticket says so
+	if [[ -z $old ]]; then
+		st_say "$ST_REPO" "$ST_NUM" "The deployment $name was applied and was not ready within ${JB_CFG["platform_ready_seconds"]-120} seconds (last state: ${ST_RUNSTATE:-unknown}). The platform gave no earlier definition, so it could not be put back: it needs a session."
+		mcp_error "$name was not ready in time and there is no earlier version to put back: the ticket says so. Stop here."; return 0
+	fi
+	jb_metric agent_platform_changes "project=$ST_PROJ" "tool=$tool"
+	json parse ST_PA "$ST_ARGS"
+	json set ST_PA .content "$old" -s
+	st_gw_call platform_change "$id" "$tool" || { st_say "$ST_REPO" "$ST_NUM" "The deployment $name was not ready in time and putting the earlier version back failed: $ST_GWT. It needs a session."; mcp_error "$name was not ready in time and the earlier version could not be put back: $ST_GWT"; return 0; }
+	if st_ready "$name" "$id"; then
+		st_say "$ST_REPO" "$ST_NUM" "The deployment $name was not ready within ${JB_CFG["platform_ready_seconds"]-120} seconds after the change. The version before was applied again and is ready. The change is not live."
+		mcp_error "ROLLED BACK: $name was not ready in time; the version before is applied again and checked ready. The ticket says so."
+	else
+		st_say "$ST_REPO" "$ST_NUM" "The deployment $name was not ready within ${JB_CFG["platform_ready_seconds"]-120} seconds after the change. The version before was applied again and is still not ready (state: ${ST_RUNSTATE:-unknown}). It needs a session."
+		mcp_error "$name was not ready in time; the version before was applied again and is not ready either (state: ${ST_RUNSTATE:-unknown}). The ticket says so."
+	fi
 }
 # ---- runner and reviewer: the job queue ----
 # the kept record of job ID (a runner restarted with files it could not hand in: job_release files_kept), or a path that does not exist

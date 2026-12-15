@@ -950,8 +950,14 @@ delete, detach, remove or create anywhere in the name, any case, so `updateRemov
 The content of a change is never the job's: site-tools reads the file at `path` from the forge at the landed commit and puts it in the arguments as `content`; a `content` that differs is refused.
 The same gateway helper (`st_gateway`) serves both platform tools, so the login stays in one place: never printed, logged, counted or put in a prompt. When no maintainer works the product at landing
 time, or the member is gone when the job is taken, the job is dropped with a line on the log (its ticket is closed: nothing is written there).
-Each change is logged (job, tool, arguments) and counted as `agent_platform_changes{project,tool}`; each apply job queued as `agent_apply_jobs{project}`. Comparison, readiness and rollback are part B (#313); the limits the
-maintainer cannot reach and `roles/maintainer.md` are part C (#314).
+Each change is logged (job, tool, arguments) and counted as `agent_platform_changes{project,tool}`; each apply job queued as `agent_apply_jobs{project}`. The limits the maintainer cannot reach and `roles/maintainer.md` are part C (#314).
+
+**Compare, one at a time, ready, put back (#39 part B, #313).** A `platform_change` that names a deployment (`name`) and has a content goes through `st_safe_apply` in `agents/site-tools.hibr`; every other change tool is passed on as before.
+- *One at a time:* a lock directory `$SITE_JOBS/apply-lock` is made atomically for the whole apply; a second apply while it is held changes nothing and is told so. A lock older than twice `platform_ready_seconds` plus two minutes is a dead job's and is taken over.
+- *Compare:* site-tools reads the running definition itself (`getDeployment`: first line `deployment NAME: STATE`, then the definition) and compares it with the landed commit's file, never with anything the job gave. A change of `image`, `volumes`, `networks`, `addresses`, `devices`, `capabilities` or `secrets` (`ST_GUARDED`) is not applied: one comment on the landed ticket, as the maintainer (marker `agent-apply-question`), says in plain words what each kind is now and what the change makes it. A deployment whose running definition holds the line `managed-by: owner` is the owner's own: it is not applied either, and the same single question asks the owner to apply it. A job asks once (`$SITE_JOBS/apply-asked/JOB`); the tool answers `NOT APPLIED` and the job stops.
+- *Ready:* after the apply the state is read twice a second until it is `ready` or `platform_ready_seconds` (projects.json, default 120) have passed.
+- *Put back:* when not ready, the definition read before is applied again and checked the same way; the ticket gets a comment saying which (put back and ready, put back and still not ready, or nothing earlier to put back), and the tool answers `ROLLED BACK`.
+The format of a definition and the `managed-by: owner` line are what the stand-in platform (`agents/tests/stand-in-gateway`) measures; the real platform's text was not compared.
 
 ## Control
 - Inside its role, a member acts without asking. Outside, it asks the owner in chat; the owner approves by replying.
