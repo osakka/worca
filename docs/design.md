@@ -445,11 +445,18 @@ site-tools restarts at every roll (a release, an hourly roll, a deployment chang
   it started and the job goes back with `job_release` reason `tooling` (asked again every 2 seconds until site-tools answers, so once): queued again after the tooling wait, no try, the ticket's labels kept, `worca_job_handback` counted.
   `job_done` waits without limit: the work is done, and only site-tools' answer ends it.
 - **The engine is told.** The engine's own calls to site-tools (ticket notes, `search`) go straight from the engine to site-tools: the runner cannot retry them. Every engine prompt ends with
-  `ENG_RESTART_NOTE` (`agents/runner`): a failed call with those texts is a restart, to be called again after a wait, and not a reason to give up the job. No retry proxy sits between the engine and site-tools (#340). This is a design choice under "no parallels", not a measured result: a proxy would be a second
-  retry path beside `call_through`, with its own session handling, for calls the runner does not own. How often the engine follows the note, and how often an engine call fails in a restart, is not measured; if it is measured and found to fail jobs, a proxy is a new ticket.
+  `ENG_RESTART_NOTE` (`agents/runner`): a failed call with those texts is a restart, to be called again after a wait, and not a reason to give up the job.
+  No retry proxy sits between the engine and site-tools (#340).
+  This is a design choice under "no parallels", not a measured result:
+  a proxy would be a second retry path beside `call_through`, with its own session handling, for calls the runner does not own.
+  How often the engine follows the note, and how often an engine call fails in a restart, is not measured:
+  on 2026-12-15 (#369) the engine logs of a roll were not reachable from a worker's checkout (it holds no log file, and its test box has no network), so no count exists.
+  If it is measured from the runners' engine logs and found to fail jobs, a proxy is a new ticket.
 - **The lost-job clock leaves the outage out.** The call that gets through (`test_run` or `job_done`) carries `outage`, the seconds the runner waited; site-tools adds them to the taken job
   (`st_outage_note`, at most `site_tools_outage_seconds` in total per take, over all its calls), and `requeue_stale` adds them to the job's limit (`job_minutes` + 10 minutes). A job that goes back to the queue (a hand-back, a lost job) starts its next take with `outage` 0. The engine's own limit moves by the seconds of a waited
-  `test_run` too. A restart while the engine works, with no call of the runner's in flight, is not measured: the runner has no call to carry it, and the next call that gets through is quick.
+  `test_run` too.
+  A restart while the engine works, with no call of the runner's in flight, is not measured:
+  the runner has no call to carry it, and the next call that gets through is quick.
   `job_snapshot` at the start carries no `outage` (it is read-only); the 10 minutes of slack in the clock cover it.
 
 ## Tooling failures
