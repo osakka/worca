@@ -57,7 +57,7 @@ ok() { passes=$((passes + 1)); echo "  ok   $1"; }
 # tail_of FILE: the last 8 lines of FILE, indented (the box has no tail)
 tail_of() { local l k=0 n=0; local -a L=(); [[ -e $1 ]] || return 0; while IFS= read -r l; do L+=("$l"); n=$((n + 1)); done < "$1"; (( n > 8 )) && k=$((n - 8)); for ((; k < n; k++)); do echo "        ${L[$k]}"; done; }
 # fn_text FILE NAME...: sets FN_TEXT to the text of the functions NAME of FILE, each from its "NAME() {" line to the next line that is a bare "}"
-fn_text() { local f=$1 l n in=0; shift; FN_TEXT=""; while IFS= read -r l; do for n in "$@"; do [[ $l == "$n() {" ]] && in=1; done; (( in )) && FN_TEXT+=$l$'\n'; [[ $l == "}" ]] && in=0; done < "$f"; }
+fn_text() { local f=$1 l n in=0; shift; declare -g FN_TEXT=""; while IFS= read -r l; do for n in "$@"; do [[ $l == "$n() {" ]] && in=1; done; (( in )) && FN_TEXT+=$l$'\n'; [[ $l == "}" ]] && in=0; done < "$f"; }
 # bad DESCRIPTION [EXPRESSION [COMPARED]]: a failed check shows what it tested, the value it compared, and the end of the logs that belong to it
 bad() {
 	local f
@@ -2241,7 +2241,7 @@ done_with 376
 # per pass), so apply_queue runs on its own, from the text of agents/dispatch, on the table that has no maintainer, with a stand-in for note.
 fn_text "$here/dispatch" queue_job apply_queue; fn319=$FN_TEXT
 : > "$T/note319"
-w319=$( ( SITE_TABLE=$T/table.keep SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/j319; . "$here/jobs.lib"; jb_table; proj=sandbox; note() { echo "$1: $2" >> "$T/note319"; }; eval "$fn319"; echo "worker=$(jb_worker o/r)"; apply_queue o/r 378 "case 378" abc1234 > /dev/null; echo "queued=$QUEUED" ) 2>&1 )
+w319=$( ( SITE_TABLE=$T/table.keep SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/j319; . "$here/jobs.lib"; jb_table; proj=sandbox; note() { echo "$1: $2" >> "$T/note319"; }; declare -g ASSIGNEE="" STAGE="" QUEUED=0 QCOMMIT=""; eval "$fn319"; echo "worker=$(jb_worker o/r)"; apply_queue o/r 378 "case 378" abc1234 > /dev/null; echo "queued=$QUEUED" ) 2>&1 )
 n319=0
 for f in "$T"/j319/queued/*; do [[ -e $f ]] && n319=$((n319 + 1)); done
 check "319 an apply job with no maintainer to pick leaves a note in the project room, no mark file and no queued job" '[[ $w319 == *worker=maintainer* && $w319 == *queued=0 && $n319 == 0 && ! -e $T/j319/apply/sandbox.378 ]] && contains "$T/note319" "sandbox: sandbox #378: no maintainer works on o/r: the apply job for the landed change was dropped"' "$w319"
