@@ -424,7 +424,10 @@ headlines_match() {
 			for k in headline summaries; do
 				n=$(json len CJ ".rows[$r].metrics[$m].$k" 2> /dev/null) || n=0
 				for ((i = 0; i < n; i++)); do
-					[[ -n ${CJ[rows][$r][metrics][$m][$k][$i][of]-} && -z ${have[${CJ[rows][$r][metrics][$m][$k][$i][of]-}]-} ]] && { echo "a headline names a metric that is not in the catalogue: ${CJ[rows][$r][metrics][$m][$k][$i][of]}"; ok=1; }
+					if [[ ${CJ[rows][$r][metrics][$m][$k][$i][show]-} == "ratio 48h" ]] && [[ -z ${CJ[rows][$r][metrics][$m][$k][$i][per]-} || ! ${CJ[rows][$r][metrics][$m][$k][$i][limit]-} =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+							echo "a ratio has no per or no numeric limit: ${CJ[rows][$r][metrics][$m][$k][$i][title]}"; ok=1
+						fi
+						[[ -n ${CJ[rows][$r][metrics][$m][$k][$i][of]-} && -z ${have[${CJ[rows][$r][metrics][$m][$k][$i][of]-}]-} ]] && { echo "a headline names a metric that is not in the catalogue: ${CJ[rows][$r][metrics][$m][$k][$i][of]}"; ok=1; }
 				done
 			done
 		done
@@ -5417,7 +5420,16 @@ check "54 no panel makes up a value: none uses vector, each says no data when em
 
 # ---- 60. the headline row and the summaries are made from the catalogue ----
 tiles60=$(first_row_tiles)
-check "60 the first row has the seven tiles, each a stat panel made from the catalogue" '[[ $tiles60 == 7 ]]'
+check "60 the first row has the eight tiles, each a stat panel made from the catalogue" '[[ $tiles60 == 8 ]]'
+nolim60=${cat54/'"limit": 1'/'"limit": "x"'}
+nolim60=${nolim60/'"per": "kind=work,outcome=committed", '/}
+printf '%s\n' "$nolim60" > "$T/metrics-nolimit.json"
+check "60 the test sees a ratio with no per and no numeric limit" '! headlines_match "$T/metrics-nolimit.json" > /dev/null'
+check "60 the generator refuses a ratio with no limit" '! dashc "$T/metrics-nolimit.json" json > /dev/null 2>&1'
+r1='sum (increase(agent_job_outcome_total{project=~\"$project\",kind=\"plan\"}[48h])) / sum (increase(agent_job_outcome_total{project=~\"$project\",kind=\"work\",outcome=\"committed\"}[48h]))'
+r2='(limit 1)'
+r3='{"color":"red","value":1}'
+check "60 the ratio tile divides the plan jobs by the committed work jobs over 48 h, and shows the limit 1" '[[ $dash54 == *"$r1"* && $dash54 == *"$r2"* && $dash54 == *"$r3"* ]]'
 check "60 every headline and summary of the catalogue is on a metric of the catalogue" 'headlines_match "$here/metrics.json"'
 check "60 the test sees a headline that names a metric the catalogue lacks" '! headlines_match "$T/metrics-renamed.json" > /dev/null'
 w1='agent_job_outcome_total{project=~\"$project\",kind=\"land\",outcome=\"landed\"}[24h]'

@@ -59,6 +59,7 @@
        "meaning": "how each job ended",
        "headline": [
          {"title": "Landed, last 24 h", "show": "increase 24h", "where": "kind=land,outcome=landed"},
+         {"title": "Plan jobs per work job handed in, last 48 h", "show": "ratio 48h", "where": "kind=plan", "per": "kind=work,outcome=committed", "limit": 1},
          {"title": "Reviews sent back, last 24 h", "show": "increase 24h", "where": "kind=review,outcome=changes"}],
        "summaries": [
          {"title": "Landings per hour, by project", "show": "per hour", "by": "project", "where": "kind=land,outcome=landed"},
