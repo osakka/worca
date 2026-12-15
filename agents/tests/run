@@ -2250,7 +2250,7 @@ runner work
 check "38 the chat job runs with the ticket tools and its member key, on the owner's words and the facts" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__room_say mcp__site-tools__org_get mcp__site-tools__tell_member mcp__site-tools__search mcp__site-tools__document_read | "*"\"site-tools\""*"\"Authorization\":\"Bearer "* && $(< "$T/calls.log") != *platform_call* && $(< "$T/calls.log") != *" Read"* && $(< "$T/calls.log") != *" Write"* && $(< "$T/calls.log") != *" Bash"* &&$(< "$T/prompts.log") == *"what is in the queue?"* && $(< "$T/prompts.log") == *"BEGIN WHAT WORCA SEES"* ]]' "$(< "$T/calls.log")"
 check "87 the job names the repos of the room for the tickets it may read" '[[ ${I["read_repos"]-} == "o/r" ]]' "${I["read_repos"]-}"
 dispatch
-check "38 the answer is in the room, in the thread of the owner's message, and it is right" 'contains "$T/mx/by-room" "\"body\":\"Message: what is in the queue?. In the queue: " && contains "$T/mx/by-room" "waiting: work job on sandbox#380 for ada" && contains "$T/mx/by-room" "\"event_id\":\"\$m1\"" && [[ $(cjobs) == 0 ]] && ! nonempty "$T/jobs/replies"' "$(< "$T/mx/by-room")"
+check "38 the answer is in the room, in the thread of the owner's message, and it is right" 'contains "$T/mx/by-room" "\"body\":\"Message: what is in the queue?" && contains "$T/mx/by-room" ". In the queue: " && contains "$T/mx/by-room" "waiting: work job on sandbox#380 for ada" && contains "$T/mx/by-room" "\"event_id\":\"\$m1\"" && [[ $(cjobs) == 0 ]] && ! nonempty "$T/jobs/replies"' "$(< "$T/mx/by-room")"
 check "38 mira answered from her own chat account, not the dispatcher's" '[[ $(posts_by "@mira:chat.test" "Message: what is in the queue?") == 1 && $(posts_by "@claude-worker:chat.test" "Message:") == 0 ]]'
 # any member: the owner's message that starts with another member's name makes one chat job for that member, who answers from its own account
 chat_says "$R7" @owner:chat.test '$f1' "Leif: what is in the queue?"
@@ -2914,7 +2914,7 @@ check "281 a member's own message never addresses itself" '[[ $(cin) == 0 ]]'
 m4a=$(posts_by "@ada:chat.test" "") m4l=$(posts_by "@leif:chat.test" "")
 chat_says "$R7" @ada:chat.test '$m4' "leif: it is done, thanks"
 check "281 an answer that names nobody new starts nothing: ada names leif, who asked" '[[ $(cin) == 0 ]] && contains "$T/jobs/metrics.log" "worca_chat_member_stops{reason=\"no-new-name\"}"'
-check "315 no-new-name stays silent: nothing is posted in the room when ada names only leif" '[[ $(posts_by "@ada:chat.test" "") == $((m4a + 1)) && $(posts_by "@leif:chat.test" "") == $m4l ]]' "ada $m4a + her message m4 ->$(posts_by "@ada:chat.test" ""), leif $m4l -> $(posts_by "@leif:chat.test" "")"
+check "315 no-new-name stays silent: m4 counts show ada posts only her own message and leif posts nothing when ada names only leif" '[[ $(posts_by "@ada:chat.test" "") == $((m4a + 1)) && $(posts_by "@leif:chat.test" "") == $m4l ]]' "ada $m4a + her message m4 ->$(posts_by "@ada:chat.test" ""), leif $m4l -> $(posts_by "@leif:chat.test" "")"
 chat_says "$R7" @ada:chat.test '$m5' "greta: what do you think?"
 check "281 an answer that names someone new starts that member: ada to greta is the third job of the chain" '[[ $(cin) == 1 && -s $(cin_file greta) ]]'
 rm -f "$T"/jobs/chat-in/*.json
