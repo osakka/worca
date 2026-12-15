@@ -1128,7 +1128,12 @@ st_job_take() {
 			jb_outage_seconds
 			json set ST_JOB .site_tools_outage_seconds "$REPLY" -n
 		# the test box (agents/testbox.hibr): the runner offers the job a run tool only when the project has it on and its pool has a box
-		if [[ ${ST_JOB["kind"]} == work || ${ST_JOB["kind"]} == review ]] && jb_testbox "${ST_JOB["project"]}" && [[ -n $(jb_pool_boxes "$(jb_pool "${ST_JOB["project"]}")") ]]; then json set ST_JOB .test_box true -s; fi
+		if [[ ${ST_JOB["kind"]} == work || ${ST_JOB["kind"]} == review ]] && jb_testbox "${ST_JOB["project"]}" && [[ -n $(jb_pool_boxes "$(jb_pool "${ST_JOB["project"]}")") ]]; then
+				json set ST_JOB .test_box true -s
+				# the run tool's limit and the runner's wait follow this one number (jb_test_max)
+				jb_test_max
+				json set ST_JOB .test_max "$JB_TEST_MAX" -n
+			fi
 		json emit ST_JOB > "$SITE_JOBS/taken/$id@$t.json"
 		# every job taken is counted, the base of "hand-backs for tooling under 5% of jobs taken" (worca_job_handback reason=tooling, st_release_file)
 		jb_jl "$SITE_JOBS/taken/$id@$t.json"
@@ -1168,7 +1173,7 @@ mcp_arg test_run secret string --required --pattern '^[0-9a-f]{32}$' --descripti
 mcp_arg test_run bundle string --required --description "The job's base: the snapshot bundle, base64"
 mcp_arg test_run patch string --default "" --description "The job's change on the base: git diff --binary"
 mcp_arg test_run command string --required --description "The command (hibr -c), run in the repository's top folder"
-mcp_arg test_run timeout integer --default 600 --min 1 --max 1000 --description "Seconds before it is killed"
+mcp_arg test_run timeout integer --default 600 --min 1 --max "$JB_TEST_CEIL" --description "Seconds before it is killed; at most the site's test_max_seconds (projects.json, default 1000)"
 mcp_arg test_run outage integer --default 0 --min 0 --description "The runner only: the seconds it waited for site-tools to come back (a restart) before this call got through; the job's lost-job clock does not count them"
 # st_outage_note FILE: the seconds the runner says it waited for this server (the call's outage) are added to the taken job in FILE, where the dispatcher's lost-job clock (requeue_stale)
 # leaves them out. One call counts at most site_tools_outage_seconds: a runner cannot stretch its own clock by more.
@@ -1179,6 +1184,29 @@ st_outage_note() {
 	(( o <= REPLY )) || o=$REPLY
 	json set ST_JOB .outage "$(( ${ST_JOB["outage"]-0} + o ))" -n
 	json emit ST_JOB > "$1.tmp" && mv "$1.tmp" "$1"
+}
+# st_workspace_drop ID: the job's workspace on the box it ran on is removed (the job ended); the record of that box goes. A box that cannot be reached keeps it
+# until its next run sweeps it (the box removes the workspaces of jobs that are not running) or it restarts. Touches no state of the call it is in.
+st_workspace_drop() {
+	local r=$SITE_JOBS/testbox-job/$1 pool b
+	[[ -r $r ]] || return 0
+	read -r pool b < "$r"
+	rm -f "$r"
+	st_box_drop "$b" "$1"
+}
+# st_box_drop BOX ID: asks BOX to remove the workspace of job ID; the answer of the call it is made in (MCPC_ISERR, MCPC_ERR) is left as it was
+st_box_drop() {
+	local h keep_err=${MCPC_ISERR-} keep_msg=${MCPC_ERR-}
+	if [[ -n ${SITE_TESTBOX_KEY_FILE-} ]] && declare -F mcpc_open > /dev/null; then
+		h := mcpc_open "http://$1/mcp" -t "$SITE_TESTBOX_KEY_FILE" -n site-tools -w 30 && {
+			json parse DJ '{}'
+			json set DJ .job "$2" -s
+			mcpc_text "$h" drop "$(json emit DJ)" > /dev/null
+			mcpc_close "$h"
+		}
+	fi
+	MCPC_ISERR=$keep_err MCPC_ERR=$keep_msg
+	return 0
 }
 # st_test_fail POOL CAUSE MESSAGE: a test run that ended in the tool, not in the tests: counted by pool and cause (agent_test_errors), then answered as an error
 st_test_fail() {
@@ -1194,6 +1222,9 @@ fn st_test_run() {
 	[[ ${ST_JOB["test_box"]-} == true ]] || { mcp_error "the test box is not on for this job"; return 0; }
 	st_outage_note "$f"
 	declare -F mcpc_open > /dev/null || { mcp_error "this server has no MCP client library (hibr-mcpc)"; return 0; }
+	# the longest a command may run here: the site's test_max_seconds, read now
+	jb_test_max
+	(( ${MCP_ARGS["timeout"]} <= JB_TEST_MAX )) || { mcp_error "timeout ${MCP_ARGS["timeout"]} is more than this site allows: at most $JB_TEST_MAX seconds (projects.json test_max_seconds)"; return 0; }
 	# the project's pool and nothing else: a box of another pool has another image
 	pool=$(jb_pool "${ST_JOB["project"]}")
 	read -r -a BOXES <<< "$(jb_pool_boxes "$pool")"
@@ -1209,6 +1240,16 @@ fn st_test_run() {
 	json set TBA .patch "${MCP_ARGS["patch"]-}" -s
 	json set TBA .command "${MCP_ARGS["command"]}" -s
 	json set TBA .timeout "${MCP_ARGS["timeout"]}" -n
+	# the job's workspace on the box (#309): its name is the job id; "again" when it has run on a box before; "live": the jobs running now, so the box can remove the others' workspaces
+	local rec=$SITE_JOBS/testbox-job/$id rp="" rb="" lf live=""
+	json set TBA .job "$id" -s
+	if [[ -r $rec ]]; then read -r rp rb < "$rec"; json set TBA .again 1 -n; fi
+	for lf in "$SITE_JOBS"/taken/*.json; do
+		[[ -e $lf ]] || continue
+		lf=${lf##*/}
+		live+="${lf%@*} "
+	done
+	json set TBA .live "$live" -s
 	# the repos the product's tests need (organisation file, product test_with: environment name -> repo): each one's default-branch bundle goes with the job's, once for all boxes
 	local -a WN
 	local w r
@@ -1222,6 +1263,12 @@ fn st_test_run() {
 			json set WJ ".$w" "$ST_BUNDLE" -s
 		done
 		json set TBA .with "$(json emit WJ)" -s
+	fi
+	# a job keeps the box it started on, where that is free: its box (the record, if it is still in the pool) goes first
+	if [[ $rp == "$pool" && " ${BOXES[*]} " == *" $rb "* ]]; then
+		local -a ORD=("$rb")
+		for b in "${BOXES[@]}"; do [[ $b == "$rb" ]] || ORD+=("$b"); done
+		BOXES=("${ORD[@]}")
 	fi
 	# the first free box in the pool's order; a box that says "busy" has a run going: the next one. All busy: wait a second and go round again.
 	while :; do
@@ -1259,7 +1306,14 @@ fn st_test_run() {
 	(( rc == 0 )) || { st_test_fail "$pool" box_no_answer "the test box did not answer: $MCPC_ERR"; return 0; }
 	[[ $MCPC_ISERR == false ]] || { st_test_fail "$pool" box_refused "$t"; return 0; }
 	# the box could not set the run up (exit 125 or 126, and a line "testbox: ..." after git's own message, if any): the tool failed, not the tests; the answer is still given as it is
-	if [[ $t == "exit: 12"[56]$'\n'* && $t == *$'\n'"testbox: "* ]]; then jb_metric agent_test_errors "pool=$pool" cause=box_setup; fi
+	# (a first line "workspace: new, ..." from the box comes before the exit line)
+	local tx=$t
+	[[ $tx != "workspace: "* ]] || tx=${tx#*$'\n'}
+	if [[ $tx == "exit: 12"[56]$'\n'* && $tx == *$'\n'"testbox: "* ]]; then jb_metric agent_test_errors "pool=$pool" cause=box_setup; fi
+	# the job's workspace is on the box that ran it now (the drop at the job's end goes there); one it left on the box before is removed
+	if [[ -n $rb && $rb != "$b" ]]; then st_box_drop "$rb" "$id"; fi
+	mkdir -p "$SITE_JOBS/testbox-job"
+	printf '%s %s\n' "$pool" "$b" > "$rec"
 	mcp_text "$t"
 }
 mcp_tool job_snapshot st_job_snapshot --description "The repository of a job you took, as a git bundle (base64) of its default branch (the bundle names it 'bundle')." --read-only --role runner --role reviewer
@@ -1335,6 +1389,8 @@ fn st_job_done() {
 	fi
 	(( kept )) || st_outage_note "$f"
 	repo=${ST_JOB["repo"]} num=${ST_JOB["number"]} kind=${ST_JOB["kind"]} proj=${ST_JOB["project"]}
+	# the job ends here, whatever its outcome: its workspace on the test box goes
+	st_workspace_drop "$id"
 	if (( kept )); then
 		[[ $kind:$out == work:unfinished ]] || { mcp_error "kept files are an unfinished patch of a work job"; return 0; }
 		# the ticket closed or landed meanwhile: the files are removed, one line says so
@@ -1511,6 +1567,7 @@ mcp_arg job_release files_lost integer --default 0 --min 0 --max 1 --description
 # st_release_file FILE ID REASON: the taken job in ST_JOB goes back to queued/ with its secret, taker and worker key cleared, and its member key revoked;
 # the hand-back is counted with its reason (worca_job_handback)
 st_release_file() {
+	st_workspace_drop "$2"
 	rm -f "$SITE_TOKENS/member.${ST_JOB["member"]-}~$2"
 	json set ST_JOB .secret "" -s
 	json set ST_JOB .taker "" -s

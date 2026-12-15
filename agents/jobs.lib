@@ -329,6 +329,18 @@ jb_heard() { [[ $1 == "$JB_HEARD_MARK"* ]]; }
 # jb_testbox PROJECT: whether PROJECT's work and review jobs may run commands in the sealed test box (projects.json "test_box": true for all,
 # or a list of projects, to switch it on one team at a time; off unless set)
 jb_testbox() { [[ ${JB_CFG["test_box"]-} == true || " ${JB_CFG["test_box"][*]-} " == *" $1 "* ]]; }
+# jb_test_max: the longest a command may run in the test box, in seconds, in JB_TEST_MAX: projects.json "test_max_seconds" (a whole number of 1 to 3600),
+# default 1000. The one source of this number: the run tool, the runner and test_run all read it from here (through the job's "test_max").
+# A value that is not a whole number in that range counts as the default. (Read when site-tools reads JB_CFG, at every request.)
+declare -g JB_TEST_MAX=1000
+# the ceiling of the setting: the longest the test box's own `timeout` argument takes (agents/testbox.hibr)
+declare -gr JB_TEST_CEIL=3600
+jb_test_max() {
+	local v=${JB_CFG["test_max_seconds"]-}
+	JB_TEST_MAX=1000
+	[[ $v =~ ^[1-9][0-9]{0,3}$ ]] && (( v <= JB_TEST_CEIL )) && JB_TEST_MAX=$v
+	return 0
+}
 # ---- the test pools (docs/design.md, "Running tests"): one pool per test image, its boxes declared by the site (projects.json "test_pools":
 # {POOL: {"boxes": ["HOST:PORT", ...]}}); Worca never assumes a count, and never makes a box ----
 # jb_pool PROJECT: the pool PROJECT's runs go to: its product's "test_pool" (the table), default hibr

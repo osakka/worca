@@ -58,6 +58,8 @@ if [[ -n $sysp ]]; then
 fi
 # and the MCP servers and tools it was given (TEST_DIR/calls.log, one line each: TOOLS | MCP-CONFIG)
 [[ -z ${TEST_DIR-} ]] || { g=""; [[ -n $mcpcfg && -r $mcpcfg ]] && g=$(< "$mcpcfg"); printf '%s | %s\n' "$tl" "$g" >> "$TEST_DIR/calls.log"; }
+# and the wait for one tool call it was given (MCP_TOOL_TIMEOUT, milliseconds; TEST_DIR/tool-timeout.log)
+[[ -z ${TEST_DIR-} ]] || printf '%s\n' "${MCP_TOOL_TIMEOUT-none}" >> "$TEST_DIR/tool-timeout.log"
 # a worker gets its per-job MCP config with its key; a reviewer gets none
 if [[ $prompt == "You are a worker agent"* ]]; then
 	[[ -n $mcpcfg && -r $mcpcfg && $(< "$mcpcfg") == *'"Authorization":"Bearer '* ]] || { echo "stand-in: a worker started without its MCP config" >&2; exit 1; }

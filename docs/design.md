@@ -776,8 +776,21 @@ ticket says. Commands run in the test box instead (#27): a container on the `tes
 address, runs as nobody and is wiped by a restart. Where projects.json `test_box` includes the project, a work or review job gets one
 more tool, `run(command)` (agents/run-tool.hibr). It holds nothing: it leaves the request for the runner, which builds the job's change
 from its folder (git data made outside the folder and removed after) and sends the base bundle and the change to site-tools `test_run`.
-site-tools, the only thing on `testing` besides the box, forwards it to `agents/testbox.hibr`, which applies the change to a fresh copy,
-runs the command with a time limit and returns the exit code and output. One run at a time per box; nothing persists between runs.
+site-tools, the only thing on `testing` besides the box, forwards it to `agents/testbox.hibr`, which applies the change to the job's workspace,
+runs the command with a time limit and returns the exit code and output. One run at a time per box.
+
+**A job's workspace lasts across its runs (#309).** Hugo's measured stall (hibr#691, #713): every run started from the bundle, so each call paid for a full build.
+Now the box keeps the job's checkout and build in `TB_WS/JOBID` (`/tmp/tbws/JOBID`; the folder name is the job id and nothing else, and an id with path characters is refused).
+The next `test_run` of the same job on the same box puts the bundle's base back (tracked files reset, a file the earlier change added goes with it) and applies the change
+again over what the build left untracked. `test_run` tries the box the job last ran on first (`$SITE_JOBS/testbox-job/JOBID`: pool and box); a job that lands on another box, or on a box
+that restarted (`/tmp` is memory, so a restart removes every workspace), starts fresh, and the run's first line says `workspace: new, ...`. The first run of a job says nothing.
+The workspace is removed when the job ends: `job_done` and `job_release` call the box's `drop`. A box that could not be reached keeps it until its next run, which removes the
+workspaces of every job not named in `live` (the ids of the jobs taken now, sent by site-tools with each run, from its own `taken/` folder). So one site-tools serves a box: two that shared a box would each sweep the other's jobs. Limit: every command runs as `nobody`, so the workspaces are apart by
+name, not by owner; a command could read another job's folder on the same box. The box is sealed from the network and holds no credential, so what it could read is the other job's checkout and build.
+
+**The longest run (#309).** projects.json `test_max_seconds` (a whole number from 1 to 3600, default 1000; one number, `jb_test_max` in `agents/jobs.lib`). `test_run` refuses a larger `timeout`;
+the job carries it as `test_max`, from which the runner sets the run tool's limit and its own wait (the 180 seconds the runner waits beyond it are for finding a box: `test_wait_seconds`, under "Pools"). The box has no limit of its own below the 3600 ceiling (the old `TESTBOX_MAX_SECONDS` is gone).
+In the job's own session the runner derives the engine's wait for one tool call (`MCP_TOOL_TIMEOUT`) and the run tool's `--call-timeout` from the job's `test_max_seconds` plus 300 s (`box_call_seconds` in `agents/runner`); a job with no test box keeps the 1000 s default of the setting. A run of up to `test_max_seconds` needs the box's `--call-timeout` (tools/gen-testbox) and site-tools' to be at least `test_max_seconds` + 120; that is IT's setting on the site.
 
 **A full box (#187).** In the box, files under /tmp are memory, so what a run leaves there counts against the container's memory limit; at the
 limit every call failed at once and the reviewers saw an empty answer. Cause: likely, not measured (the boxes were restarted before anyone

@@ -7,9 +7,11 @@ mcp_server run-tool "$RT_VERSION" --instructions "Run commands (build, tests) on
 need bytes
 RUN_DIR=${RUN_DIR:?RUN_DIR is not set}
 
-mcp_tool run rt_run --description "Run a command on a sealed copy of the repository as your files are now (your edits included), and get its exit code and output. Use it to build and run the tests. Runs with hibr -c in the repository's top folder; no network, no credentials, a fresh copy every time, nothing persists between runs."
+mcp_tool run rt_run --description "Run a command on a sealed copy of the repository as your files are now (your edits included), and get its exit code and output. Use it to build and run the tests. Runs with hibr -c in the repository's top folder; no network, no credentials. Your checkout and build stay between your runs on the same box (the files of your change are put on the base again each time), so build once and run again; a run that lands on another box says in its first line that the workspace is new."
 mcp_arg run command string --required --description "The command, for example: hibr tests/run"
-mcp_arg run timeout integer --default 600 --min 1 --max 1000 --description "Seconds before it is killed"
+# the site's longest run (projects.json test_max_seconds), from the runner: one number for this tool, the runner's wait and site-tools
+RUN_MAX=${RUN_MAX:?RUN_MAX is not set}
+mcp_arg run timeout integer --default $(( RUN_MAX < 600 ? RUN_MAX : 600 )) --min 1 --max "$RUN_MAX" --description "Seconds before it is killed"
 mcp_arg run base integer --default 0 --min 0 --max 1 --description "1: run on the base, without the change in your files (an empty patch), to see whether a failure was already on main"
 fn rt_run() {
 	local n t0 w

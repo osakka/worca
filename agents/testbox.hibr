@@ -2,24 +2,29 @@
 # It runs in the `test-runner` container on the `testing` network, where nothing else lives but site-tools: no route out, no credential, an
 # empty environment (proved 2026-12-07). site-tools is its only caller (role site-tools); jobs reach it only through site-tools' test_run.
 # run(bundle, patch, with, command, timeout): the repository at the job's base (a git bundle, base64) and the job's change (a binary git diff) are
-# put in a fresh folder under /tmp (with: more bundles, each in its own folder beside it, its path in the environment under the name given, #262); the command runs there with hibr -c, as nobody (uid 65534), in its own process group, killed at the
-# time limit; the exit code and the output's last OUT_MAX bytes come back. Whatever way a call ends (done, failed, timed out, refused), tb_clean removes
-# its folders and its lock, and the next run sweeps what a cut-off one left (#187). A box within 5% of its memory limit (tb_full) answers "the box is out
+# put in the job's workspace (TB_WS/JOBID under /tmp, #309; with: more bundles, each in its own folder beside it, its path in the environment under the name given, #262); the command runs there with hibr -c, as nobody (uid 65534), in its own process group, killed at the
+# time limit; the exit code and the output's last OUT_MAX bytes come back. The workspace lasts across the job's runs: the next run puts the bundle's base back and applies
+# the change over the files the earlier build left. The tool `drop` removes it when the job ends; a run removes the workspaces of jobs not in `live` (the jobs running now, said by site-tools);
+# a restart removes all (/tmp is memory). The first line of a run whose earlier workspace is gone says so. Nobody is one user for all jobs: the workspaces are apart by name, not by owner.
+# Whatever way a call ends (done, failed, timed out, refused), tb_clean removes its run folder and its lock, and the next run sweeps what a cut-off one left (#187). A box within 5% of its memory limit (tb_full) answers "the box is out
 # of memory: N MiB of M MiB" instead of starting; the tool `memory` reports "USED LIMIT" in MiB for site-tools' metric. One run at a time: a second caller is
 # answered "busy: ..." (how test_run uses that: docs/design.md, "Running tests"). Keep the lock check first in tb_run.
-# Settings: TESTBOX_DIR (default /tmp/testbox), TESTBOX_MAX_SECONDS (default 900), TESTBOX_TMP (default /tmp: the folder swept and used for work folders).
+# The longest a run may take is site-tools' to say (projects.json test_max_seconds, at most 3600, the ceiling of the `timeout` argument below); the box holds no second number.
+# Settings: TESTBOX_DIR (default /tmp/testbox), TESTBOX_TMP (default /tmp: the folder swept and used for work folders).
 # TESTBOX_TEST=1 skips the drop to nobody and the kill of nobody's processes, for the suite only.
 declare -gr TB_VERSION=1.0.0
 mcp_server testbox "$TB_VERSION" --instructions "Runs one command in a sealed copy of a repository and returns its output."
 need bytes sys
-declare -gr TB_DIR=${TESTBOX_DIR:-/tmp/testbox} TB_MAX=${TESTBOX_MAX_SECONDS:-900} OUT_MAX=60000
+declare -gr TB_DIR=${TESTBOX_DIR:-/tmp/testbox} OUT_MAX=60000
 
 # tb_sweep: nothing of one run is left for the next: every process of nobody's is killed (one that left its group too), and everything
 # in TB_TMP (/tmp) but the box's own folders (TESTBOX_KEEP) is removed. The suite (TESTBOX_TEST=1) runs as its user, so it kills no process, but
 # it sweeps the folder of its own (TESTBOX_TMP) the same way: that part is covered (case 39).
 declare -gr TB_TMP=${TESTBOX_TMP:-/tmp}
+# the job workspaces: TB_WS/JOBID (kept by tb_sweep)
+declare -gr TB_WS=$TB_TMP/tbws
 tb_sweep() {
-	local p l k f keep=" ${TESTBOX_KEEP:-$TB_DIR $TB_TMP/testbox-state} "
+	local p l k f keep=" ${TESTBOX_KEEP:-$TB_DIR $TB_TMP/testbox-state} $TB_WS "
 	if [[ ${TESTBOX_TEST-} != 1 ]]; then
 		for p in /proc/[0-9]*; do
 			while read -r k l _; do [[ $k == Uid: ]] && { [[ $l == 65534 ]] && kill -KILL "${p#/proc/}" 2> /dev/null; break; }; done < "$p/status" 2> /dev/null
@@ -48,12 +53,11 @@ tb_full() {
 	tb_mem && (( TB_USED * 100 >= TB_LIMIT * 95 ))
 }
 # tb_clean: what one run made is gone however it ended: its folders, and the lock if this run holds it. Runs after every call of tb_run.
-declare -g TB_D="" TB_W="" TB_HELD=0
+declare -g TB_D="" TB_HELD=0
 tb_clean() {
 	[[ -z $TB_D ]] || rm -rf "$TB_D"
-	[[ -z $TB_W ]] || rm -rf "$TB_W"
 	(( TB_HELD )) && rm -rf "$TB_DIR/lock"
-	TB_D="" TB_W="" TB_HELD=0
+	TB_D="" TB_HELD=0
 	return 0
 }
 mcp_tool memory tb_memory --description "The box's memory in use and its limit, in MiB: 'USED LIMIT'. Errors when the box has no limit to read." --read-only --role site-tools
@@ -61,14 +65,38 @@ fn tb_memory() {
 	tb_mem || { mcp_error "the box has no memory limit to read"; return 0; }
 	mcp_text "$TB_USED $TB_LIMIT"
 }
-mcp_tool run tb_run --description "Run COMMAND (hibr -c) in a fresh copy of the repository: the bundle checked out, the patch applied. Returns the exit code and the output." --role site-tools
+mcp_tool drop tb_drop --description "Remove the workspace of a job that has ended." --role site-tools
+mcp_arg drop job string --required --pattern '^[0-9]+[.][a-z0-9-]+[.][0-9]+$' --description "The job id"
+fn tb_drop() {
+	rm -rf "$TB_WS/${MCP_ARGS["job"]}"
+	mcp_text "dropped"
+}
+# tb_ws_sweep JOB LIVE: the workspaces of jobs that are not running (not JOB, not in LIVE: job ids separated by spaces) are removed
+tb_ws_sweep() {
+	local f keep=" $1 $2 "
+	for f in "$TB_WS"/*; do [[ -e $f && $keep != *" ${f##*/} "* ]] && rm -rf "$f"; done
+	return 0
+}
+# tb_tree DIR BUNDLEFILE WHAT: DIR holds the bundle's branch "bundle" as the local branch main (a name inside this sealed copy only, see tb_run_in). A tree of an earlier run is put back
+# to the base: its tracked files are reset (a file the earlier change added is in the index, so it goes too); what the build left untracked stays. After saying why, returns 126
+# (WHAT is empty, or " of NAME" for a second repository).
+tb_tree() {
+	[[ -d $1/.git ]] || git -c init.defaultBranch=main init -q "$1" || { echo "testbox: cannot make the copy$3"; return 126; }
+	git -C "$1" fetch -q "$2" "+refs/heads/*:refs/remotes/b/*" || { echo "testbox: the bundle$3 cannot be read"; return 126; }
+	git -C "$1" reset -q --hard 2> /dev/null
+	git -C "$1" checkout -q -f -B main b/bundle || { echo "testbox: the bundle$3 has no branch bundle"; return 126; }
+}
+mcp_tool run tb_run --description "Run COMMAND (hibr -c) in the job's workspace: a copy of the repository on its first run, the same files on the later ones, with the bundle's base put back and the patch applied again. Returns the exit code and the output." --role site-tools
 mcp_arg run bundle string --required --description "The repository: a git bundle, base64, whose branch 'bundle' is the base"
 mcp_arg run patch string --default "" --description "The change on top of the base: git diff --binary output (empty: the base as it is)"
 mcp_arg run with string --default "" --description "More repositories the tests need: a JSON object of environment name (capital letters, digits, _) to git bundle, base64, whose branch 'bundle' is checked out beside the repository; the command runs with each name set to its folder"
+mcp_arg run job string --required --pattern '^[0-9]+[.][a-z0-9-]+[.][0-9]+$' --description "The job id: its workspace is kept under it between runs"
+mcp_arg run again integer --default 0 --min 0 --max 1 --description "1: the job has run before, so a workspace that is not here is said in the first line"
+mcp_arg run live string --default "" --description "The ids of the jobs running now, separated by spaces: the workspaces of any other job are removed"
 mcp_arg run command string --required --description "The command, run with hibr -c in the repository's top folder"
 mcp_arg run timeout integer --default 600 --min 1 --max 3600 --description "Seconds before the command and everything it started are killed"
 fn tb_run() {
-	TB_D="" TB_W="" TB_HELD=0
+	TB_D="" TB_HELD=0
 	tb_run_in
 	# every way out of tb_run_in, an error too, leaves nothing of this run (#187)
 	tb_clean
@@ -78,8 +106,9 @@ tb_out_of_memory() {
 	if tb_mem; then mcp_error "the box is out of memory: $TB_USED MiB of $TB_LIMIT MiB"; else mcp_error "the box cannot write its work folder $TB_DIR"; fi
 }
 tb_run_in() {
-	local b=${MCP_ARGS["bundle"]} p=${MCP_ARGS["patch"]-} c=${MCP_ARGS["command"]} t=${MCP_ARGS["timeout"]} d pid deadline rc out killed=0
-	(( t <= TB_MAX )) || t=$TB_MAX
+	local b=${MCP_ARGS["bundle"]} p=${MCP_ARGS["patch"]-} c=${MCP_ARGS["command"]} t=${MCP_ARGS["timeout"]} j=${MCP_ARGS["job"]} d pid deadline rc out killed=0 note=""
+	# the folder's name is the job id and nothing else: never a path (the argument's pattern says the same; the box does not rely on its caller)
+	[[ $j =~ ^[0-9]+[.][a-z0-9-]+[.][0-9]+$ ]] || { mcp_error "job: $j is not a job id"; return 0; }
 	mkdir -p "$TB_DIR" 2> /dev/null || { tb_out_of_memory; return 0; }
 	# one run at a time: mkdir is atomic; a lock whose run is gone (a call cut off at the server's time limit) is taken over
 	if ! mkdir "$TB_DIR/lock" 2> /dev/null; then
@@ -91,13 +120,14 @@ tb_run_in() {
 	# what a run that was cut off left (its folders here, and everything else under /tmp) goes before this one starts, so a full box recovers by itself
 	rm -rf "$TB_DIR"/run.*
 	tb_sweep
+	tb_ws_sweep "$j" "${MCP_ARGS["live"]-}"
 	if tb_full; then tb_out_of_memory; return 0; fi
 	# mcp_mypid returns its value (:=); mcp serves with umask 077, so every folder and file nobody must read is opened up by hand
 	local me
 	me := mcp_mypid
 	printf '%s\n' "$me" > "$TB_DIR/lock/pid" || { tb_out_of_memory; return 0; }
 	d=$TB_DIR/run.$me
-	TB_D=$d TB_W=$TB_TMP/tbw.$me
+	TB_D=$d
 	rm -rf "$d"; mkdir -p "$d" || { tb_out_of_memory; return 0; }
 	bytes unb64 "$b" > "$d/repo.bundle" || { mcp_error "the bundle is not base64"; return 0; }
 	[[ -z $p ]] || printf '%s\n' "${p%$'\n'}" > "$d/change.patch"
@@ -116,28 +146,33 @@ tb_run_in() {
 	# the run: in a child that gives up root for good, in its own process group, with an environment of its own. Root keeps $d (the
 	# bundle and patch, readable by all) and opens the output file before the drop; nobody works in a folder of its own under /tmp (the only
 	# place nobody may write, proved 2026-12-07), which root removes after
-	local w=$TB_W
-	fmode -s 755 "$TB_DIR" "$d"; fmode -s 644 "$d/repo.bundle"; [[ ! -e $d/change.patch ]] || fmode -s 644 "$d/change.patch"
-	rm -rf "$w"
+	local w=$TB_WS/$j
+	# a workspace with no tree is new: when the job has run before, the first line says its earlier one is gone. Root makes the folder, nobody works in it
+	if [[ ! -d $w/src/.git ]]; then
+		(( ${MCP_ARGS["again"]-0} )) && note="workspace: new, the earlier workspace of this job is not on this box (another box, or a restart)"$'\n'
+		rm -rf "$w"
+	fi
+	mkdir -p "$w" || { tb_out_of_memory; return 0; }
+	fmode -s 755 "$TB_WS" "$TB_DIR" "$d"; fmode -s 777 "$w"; fmode -s 644 "$d/repo.bundle"; [[ ! -e $d/change.patch ]] || fmode -s 644 "$d/change.patch"
 	(
 		setpgrp
 		[[ ${TESTBOX_TEST-} == 1 ]] || drop nobody || drop 65534:65534 || { echo "testbox: cannot drop to nobody"; exit 125; }
 		export HOME=$w/home PATH=/usr/bin:/bin TMPDIR=$w/tmp LANG=C.UTF-8
+		rm -rf "$TMPDIR"
 		mkdir -p "$HOME" "$TMPDIR" || { echo "testbox: cannot make the work folder $w"; exit 126; }
 		{
 			# the other repositories, each in $w/with/NAME, its path in the environment under NAME; the product's own test step builds them
 			for n in "${WN[@]}"; do
-				git -c init.defaultBranch=main init -q "$w/with/$n" && git -C "$w/with/$n" fetch -q "$d/with.$n.bundle" "+refs/heads/*:refs/remotes/b/*" || { echo "testbox: the bundle of $n cannot be read"; exit 126; }
-				git -C "$w/with/$n" checkout -q -B main b/bundle || { echo "testbox: the bundle of $n has no branch bundle"; exit 126; }
+				tb_tree "$w/with/$n" "$d/with.$n.bundle" " of $n" || exit 126
 				export "$n=$w/with/$n"
 			done
 			# the base: the bundle's branch "bundle" (the forge names it so whatever the repository's default branch is)
 			# The local branch "main" made here (and in each with/NAME above) is only a name inside this sealed copy: the repository's real default branch is never read
 			# or written here. Checked by agents/tests/run case "298 the box names its local branch main": a run on a repository whose default branch is master sees main.
-			git -c init.defaultBranch=main init -q "$w/src" && cd "$w/src" || { echo "testbox: cannot make the copy"; exit 126; }
-			git fetch -q "$d/repo.bundle" "+refs/heads/*:refs/remotes/b/*" || { echo "testbox: the bundle cannot be read"; exit 126; }
-			git checkout -q -B main b/bundle || { echo "testbox: the bundle has no branch bundle"; exit 126; }
-			if [[ -s $d/change.patch ]]; then git apply --whitespace=nowarn "$d/change.patch" || { echo "testbox: the patch does not apply to the base"; exit 126; }; fi
+			tb_tree "$w/src" "$d/repo.bundle" "" || exit 126
+			cd "$w/src" || exit 126
+			# --index: a file the change adds is in the index, so the next run's reset removes it
+			if [[ -s $d/change.patch ]]; then git apply --index --whitespace=nowarn "$d/change.patch" || { echo "testbox: the patch does not apply to the base"; exit 126; }; fi
 			exec /usr/bin/hibr -c "$c"
 		} < /dev/null
 	) > "$d/out" 2>&1 &
@@ -154,6 +189,6 @@ tb_run_in() {
 	tb_sweep
 	out=$(< "$d/out")
 	(( ${#out} <= OUT_MAX )) || out="[the first $(( ${#out} - OUT_MAX )) characters are cut]"$'\n'"${out: -OUT_MAX}"
-	(( killed )) && { mcp_text "exit: killed at the time limit of $t seconds"$'\n'"$out"; return 0; }
-	mcp_text "exit: $rc"$'\n'"$out"
+	(( killed )) && { mcp_text "${note}exit: killed at the time limit of $t seconds"$'\n'"$out"; return 0; }
+	mcp_text "${note}exit: $rc"$'\n'"$out"
 }

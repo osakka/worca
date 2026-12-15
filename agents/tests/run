@@ -3446,6 +3446,16 @@ issue 992 '[[turns]] [[boxwarn]]' agent:ready owner
 dispatch; runner work
 check "99 the engineer is told that time is nearly up in the box answer, and the unfinished patch carries what the tests last said" '[[ $(comments 992) == *"What the tests last said: echo hi"*"TIME IS NEARLY UP"* ]]' "$(comments 992)"
 done_with 992
+# (#309) the session's limits follow test_max_seconds: at 3600 the engine waits 3900 s for one tool call, and so does the box server of the job
+v=$(< "$T/projects.json") f='{"test_box":["sandbox"],' r='{"test_max_seconds":3600,"test_box":["sandbox"],'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+rm -f "$T/tool-timeout.log" "$T/calls.log"
+issue 3091 '[[turns]] [[boxwarn]]' agent:ready owner
+dispatch; runner work
+tt=""; [[ -r $T/tool-timeout.log ]] && tt=$(< "$T/tool-timeout.log")
+cl=""; [[ -r $T/calls.log ]] && cl=$(< "$T/calls.log")
+check "309 the engine's wait for a tool call and the box server's --call-timeout follow test_max_seconds (3600 + 300 s)" '[[ $tt == *3900000* && $cl == *\"--call-timeout\",\"3900\"* ]]' "$tt | $cl"
+done_with 3091
 copy "$T/projects.keep" "$T/projects.json"
 
 # ---- 40. test pools (#30): a run goes to a free box of its project's own pool, never another pool's; all busy: it waits, up to a limit ----
@@ -3539,24 +3549,90 @@ nl=$'\n'
 runin 0 "$T/w4" 'echo should-not-run' 60 'this is not a patch'
 a=$(< "$T/w4")
 check "275 a box that cannot apply the change answers exit 126 and testbox, site-tools passes the answer on and counts cause box_setup" '[[ $(< "$T/w4.err") == false && $a == "exit: 126${nl}"* && $a == *"${nl}testbox: the patch does not apply"* &&$a != *should-not-run* ]] && contains "$T/jobs/metrics.log" "agent_test_errors{pool=\"hibr\",cause=\"box_setup\"} 1"' "$a"
-# (#187) a run leaves nothing: the command writes in its work folder and its TMPDIR; afterwards the folder, the run folder and the lock are gone,
-# whether the command succeeded, failed, or was killed at its time limit
+# (#309) a job's workspace lasts across its runs on a box: the second run sees the first's build, tracked files are back at the base, another job sees none of it.
+# The box is called directly here (its own tool, the key site-tools holds): site-tools' part (the box a job keeps, test_max_seconds) follows below.
+declare -gA BR
+declare -g iserr=""
+boxrun() {
+	local a
+	json parse BR '{}'
+	json set BR .job "$1" -s
+	json set BR .bundle "$snap" -s
+	json set BR .command "$2" -s
+	json set BR .timeout 60 -n
+	json set BR .live "${3-}" -s
+	json set BR .again "${4:-0}" -n
+	a := mcpc_open "http://127.0.0.1:$((port + 9))/mcp" -t "$T/tbtok/site-tools.st" -n test -w 120
+	t := mcpc_text "$a" run "$(json emit BR)"
+	iserr=$MCPC_ISERR
+	mcpc_close "$a"
+}
+wj1=9301.ada.1 wj2=9302.ada.1
+boxrun "$wj1" 'mkdir -p out; echo built > out/artifact; echo junk >> test.txt'
+first309=$t
+boxrun "$wj1" 'cat out/artifact; cat test.txt'
+check "309 two runs of one job: the second sees the first's build, and a tracked file is back at the base" '[[ $first309 == "exit: 0"* && $t == *"exit: 0"* && $t == *built* && $t != *junk* ]]' "$first309 / $t"
+boxrun "$wj2" 'ls -A; echo END'
+check "309 another job never sees it" '[[ $t == *"exit: 0"* && $t == *test.txt* && $t != *out* ]]' "$t"
+boxrun 9303.ada.1 'echo hi' "" 1
+note309=$t
+boxrun 9304.ada.1 'echo hi' "" 0
+check "309 a job that has run before and finds no workspace here says so in the first line; a first run does not" '[[ $note309 == "workspace: new, "*"${nl}exit: 0"* && $t == "exit: 0"* ]]' "$note309 / $t"
+boxrun "../escape" 'echo hi'
+check "309 a job id with path characters is refused, and nothing is made outside the workspaces" '[[ $iserr == true && ! -e $T/escape && ! -e $T/boxtmp/escape ]]' "$t"
+boxrun "$wj1" 'echo again' "$wj1"
+check "309 a run removes the workspaces of jobs that are not running, and keeps those it is told are" '[[ ! -e $T/boxtmp/tbws/$wj2 && -e $T/boxtmp/tbws/$wj1 ]]'
+h2 := mcpc_open "http://127.0.0.1:$((port + 9))/mcp" -t "$T/tbtok/site-tools.st" -n test -w 120
+t := mcpc_text "$h2" drop "{\"job\":\"$wj1\"}"
+mcpc_close "$h2"
+check "309 drop removes the workspace of a job that has ended" '[[ $t == dropped && ! -e $T/boxtmp/tbws/$wj1 ]]' "$t"
+# through site-tools: the setting test_max_seconds (default 1000, at most 3600) is the limit of the timeout
+kp309=$(< "$T/projects.json")
+runin 0 "$T/tm1" 'echo ok' 2000
+a=$(< "$T/tm1")
+check "309 a timeout of 2000 s is refused when test_max_seconds is not set (1000)" '[[ $(< "$T/tm1.err") == true && $a == *"at most 1000 seconds"* && $a != *"exit:"* ]]' "$a"
+v=$kp309 f='"test_wait_seconds":1,' r='"test_wait_seconds":1,"test_max_seconds":3600,'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+runin 0 "$T/tm2" 'echo ok' 2000
+a=$(< "$T/tm2")
+check "309 a timeout of 2000 s is allowed when test_max_seconds is 3600" '[[ $(< "$T/tm2.err") == false && $a == *"exit: 0"* ]]' "$a"
+v=$kp309 r='"test_wait_seconds":1,"test_max_seconds":1000,'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+runin 0 "$T/tm3" 'echo ok' 2000
+a=$(< "$T/tm3")
+check "309 a timeout of 2000 s is refused when test_max_seconds is 1000" '[[ $(< "$T/tm3.err") == true && $a == *"at most 1000 seconds"* ]]' "$a"
+printf '%s\n' "$kp309" > "$T/projects.json"
+# through site-tools: two runs of one job keep their workspace; the box is recorded for the job
+runin 0 "$T/ws1" 'echo built > site-artifact'
+runin 0 "$T/ws2" 'cat site-artifact'
+a=$(< "$T/ws2")
+check "309 through test_run: the second run of the job sees the first's build, and site-tools recorded the box" '[[ $a == *"exit: 0"* && $a == *built* && -s $T/jobs/testbox-job/${JOB["id"]} ]]' "$a"
+# the same change sent twice over one workspace: a file it adds is there once, and the second run applies it again without a clash
+p309="diff --git a/new309.txt b/new309.txt${nl}new file mode 100644${nl}--- /dev/null${nl}+++ b/new309.txt${nl}@@ -0,0 +1 @@${nl}+hello309${nl}"
+runin 0 "$T/ws3" 'cat new309.txt' 60 "$p309"
+runin 0 "$T/ws4" 'cat new309.txt; git status --short' 60 "$p309"
+a=$(< "$T/ws3") b=$(< "$T/ws4")
+check "309 the same change sent again over the kept workspace applies cleanly (a file it adds does not clash)" '[[ $a == *"exit: 0"*hello309* && $b == *"exit: 0"*hello309* && $b != *"testbox:"* ]]' "$a / $b"
+# the cases below (187, 193) look at the first box: the job forgets the box it ran on (the workspace left on the other box is swept by that box's next run)
+rm -f "$T/jobs/testbox-job/${JOB["id"]}"
+# (#187) a run leaves nothing: the command writes in its work folder and its TMPDIR; afterwards the run folder and the lock are gone,
+# whether the command succeeded, failed, or was killed at its time limit; the job's workspace stays (#309)
 leave='echo "W=$TMPDIR"; echo x > "$TMPDIR/left"; echo y > left-in-src'
 runin 0 "$T/q1" "$leave"
 a=$(< "$T/q1"); w=${a#*W=}; w=${w%%$'\n'*}
-check "187 a run that leaves files behind leaves nothing after it ends: not its work folder, nor the box's run folder and lock" '[[ $a == *"exit: 0"* && -n $w && $w == $T/boxtmp/tbw.*/tmp && ! -e $w && ! -e ${w%/tmp} && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$a"
+check "187 a run leaves nothing of its own in the box's run folder and lock after it ends; the job's workspace stays (#309)" '[[ $a == *"exit: 0"* && -n $w && $w == $T/boxtmp/tbws/*/tmp && -e ${w%/tmp} && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$a"
 runin 0 "$T/q2" "$leave; exit 3"
 a=$(< "$T/q2"); w=${a#*W=}; w=${w%%$'\n'*}
-check "187 a failed run cleans up too" '[[ $a == *"exit: 3"* && -n $w && $w == $T/boxtmp/tbw.*/tmp && ! -e $w && ! -e ${w%/tmp} && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$a"
+check "187 a failed run cleans up too" '[[ $a == *"exit: 3"* && -n $w && $w == $T/boxtmp/tbws/*/tmp && -e ${w%/tmp} && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$a"
 runin 0 "$T/q3" "$leave; sleepms 30000" 1
 a=$(< "$T/q3"); w=${a#*W=}; w=${w%%$'\n'*}
-check "187 a run killed at its time limit cleans up too" '[[ $a == *"killed at the time limit"* && -n $w && $w == $T/boxtmp/tbw.*/tmp && ! -e $w && ! -e ${w%/tmp} && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$a"
+check "187 a run killed at its time limit cleans up too" '[[ $a == *"killed at the time limit"* && -n $w && $w == $T/boxtmp/tbws/*/tmp && -e ${w%/tmp} && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$a"
 # (#193) the sweep of the box's /tmp at the start of a run is real here: junk of a cut-off run (a folder, a file, a dot file) is gone before the command
 # starts, the box's own state folder stays; the command lists the folder, so it sees only its own work folder
 mkdir -p "$T/boxtmp/junk-dir/deep" "$T/boxtmp/testbox-state"; echo x > "$T/boxtmp/junk-dir/deep/f"; echo x > "$T/boxtmp/junk-file"; echo x > "$T/boxtmp/.junk-dot"
 runin 0 "$T/q8" "echo LIST; ls -A $T/boxtmp"
 a=$(< "$T/q8"); l=${a#*LIST}; l=${l//$'\n'/ }
-check "193 the sweep at the start of a run removes junk in the box's /tmp (folder, file, dot file) and keeps the box's state folder" '[[ $a == *"exit: 0"* && $l != *junk* && $l == *testbox-state* && $l == *tbw.* && -e $T/boxtmp/testbox-state && ! -e $T/boxtmp/junk-file && ! -e $T/boxtmp/.junk-dot && ! -e $T/boxtmp/junk-dir ]]' "$a"
+check "193 the sweep at the start of a run removes junk in the box's /tmp (folder, file, dot file) and keeps the box's state folder" '[[ $a == *"exit: 0"* && $l != *junk* && $l == *testbox-state* && $l == *tbws* && -e $T/boxtmp/testbox-state && ! -e $T/boxtmp/junk-file && ! -e $T/boxtmp/.junk-dot && ! -e $T/boxtmp/junk-dir ]]' "$a"
 rm -rf "$T/boxtmp/testbox-state"
 # a full box (within 5% of its limit) says why and starts nothing; it was asked after the run, so the gauge has the numbers
 printf '%s\n' $((2000 * 1048576)) > "$T/cg/memory.current"
@@ -3579,7 +3655,7 @@ a=$(< "$T/q7")
 check "187 a stale lock and its run folder are gone after the next run" '[[ $a == *"exit: 0"* && $a == *after-stale-lock* && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$a"
 # an error before the command starts (a bundle that is not base64) leaves no run folder and no lock
 h2 := mcpc_open "http://127.0.0.1:$((port + 9))/mcp" -t "$T/tbtok/site-tools.st" -n test -w 120
-t := mcpc_text "$h2" run '{"bundle":"!!not base64!!","command":"true"}'
+t := mcpc_text "$h2" run '{"job":"9305.ada.1","bundle":"!!not base64!!","command":"true"}'
 iserr=$MCPC_ISERR
 mcpc_close "$h2"
 check "187 a run that fails before the command starts leaves no run folder and no lock" '[[ $iserr == true && $t == *"not base64"* && -z $(ls -A "$T/box" 2> /dev/null) ]]' "$t"
@@ -3587,6 +3663,39 @@ runin 0 "$T/q5" "echo again"
 a=$(< "$T/q5")
 read -r -a g < "$T/jobs/testbox-memory/hibr@127.0.0.1:$((port + 9))"
 check "187 the box that had room again runs, and its numbers are kept again" '[[ $a == *"exit: 0"* && ${g[*]:0:4} == "hibr 127.0.0.1:$((port + 9)) 100 2048" ]]' "$a"
+# (#309) through test_run with a pool of two boxes: a job goes first to the box its record names; a job that finds no workspace there says so in the first line
+# (the note is cut off before the box_setup check); at hand-in (job_done) and hand-back (job_release) the record and the box's folder are gone
+copy "$T/projects.json" "$T/projects.pool1"
+v=$(< "$T/projects.json") f='"127.0.0.1:'$((port + 9))'"]' r='"127.0.0.1:'$((port + 9))'","127.0.0.1:'$((port + 10))'"]'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+id309=${JOB["id"]} sec309=${JOB["secret"]}
+rm -rf "$T/boxtmp2/tbws/$id309"
+printf '%s\n' "hibr 127.0.0.1:$((port + 10))" > "$T/jobs/testbox-job/$id309"
+runin 0 "$T/m1"
+runin 0 "$T/m2"
+a=$(< "$T/m1") b=$(< "$T/m2")
+check "309 a job whose record names the second box goes there first, and says its workspace is new on a box that has none" '[[ $a == "workspace: new, "* && $a == *on-box2* && $a != *on-box1* && -e $T/boxtmp2/tbws/$id309 ]]' "$a"
+check "309 the next run of that job is in the same box, in the workspace it made, with no note" '[[ $b == "exit: 0"* && $b == *on-box2* && $b != *"workspace:"* ]]' "$b"
+rm -rf "$T/boxtmp/tbws/$id309"
+printf '%s\n' "hibr 127.0.0.1:$((port + 9))" > "$T/jobs/testbox-job/$id309"
+runin 0 "$T/m3" 'echo should-not-run' 60 'this is not a patch'
+a=$(< "$T/m3")
+bs=0; while IFS= read -r l; do [[ $l == "agent_test_errors{pool=\"hibr\",cause=\"box_setup\"} 1" ]] && bs=$((bs + 1)); done < "$T/jobs/metrics.log"
+check "309 the first line about a new workspace comes before the exit line" '[[ $a == "workspace: new, "*"${nl}exit: 126${nl}"* && $a != *should-not-run* ]]' "$a"
+check "309 a setup failure behind that first line is still counted as cause box_setup" '[[ $bs == 2 ]]' "box_setup=$bs"
+# hand-back: job_release of the job; its record and its box's folder are gone
+before=""; [[ -e $T/jobs/testbox-job/$id309 && -d $T/boxtmp/tbws/$id309 ]] && before=yes
+t := mcpc_text "$h" job_release "{\"id\":\"$id309\",\"secret\":\"$sec309\",\"reason\":\"stopped\"}"
+check "309 job_release removes the job's record and its folder on the box" '[[ $before == yes && $MCPC_ISERR == false && ! -e $T/jobs/testbox-job/$id309 && ! -e $T/boxtmp/tbws/$id309 ]]' "before=$before $t"
+# hand-in: the released job is taken again, runs, and job_done removes its record and its folder
+mcpc_close "$h"
+take
+runin 0 "$T/m4" 'echo kept > out309'
+id309=${JOB["id"]}
+before=""; [[ -e $T/jobs/testbox-job/$id309 && -d $T/boxtmp/tbws/$id309 ]] && before=yes
+t := mcpc_text "$h" job_done "{\"id\":\"$id309\",\"secret\":\"${JOB["secret"]}\",\"outcome\":\"no-change\",\"text\":\"case 309\"}"
+check "309 job_done removes the job's record and its folder on the box" '[[ $before == yes && $MCPC_ISERR == false && ! -e $T/jobs/testbox-job/$id309 && ! -e $T/boxtmp/tbws/$id309 ]]' "before=$before $t"
+copy "$T/projects.pool1" "$T/projects.json"
 # (#193) the file of a box nobody has run on for over an hour (idle, down, or removed from projects.json): the dispatcher pushes no gauge for it (checked in the whole run)
 printf '%s\n' "hibr 192.0.2.1:8080 1000 2048 $(( ${EPOCHREALTIME%.*} - 7200 ))" > "$T/jobs/testbox-memory/hibr@192.0.2.1:8080"
 mcpc_close "$h"

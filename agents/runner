@@ -177,6 +177,9 @@ on_term() {
 	exit 0
 }
 trap on_term TERM
+# box_call_seconds: how long one tool call may last (the engine's wait, the box server's --call-timeout): the job's test_max_seconds (JOB["test_max"], the one
+# source, see jb_test_max) plus 300 s; a job with no test box keeps the engine's 1000 s default of that setting.
+box_call_seconds() { echo $(( ${JOB["test_max"]:-1000} + 300 )); }
 # run the job's engine once in $dir: run_engine PROMPT MAXTURNS TOOLS... (the tools named, and always search and document_read of site-tools (#128): every
 # member has them, in every kind of job, and every job has a member key). The same limits for every engine, held here and
 # not in an adapter: the engine's own command line comes from its adapter (engines/NAME.lib, see there), and it is stopped with everything it started at the job's limit.
@@ -195,7 +198,8 @@ run_engine() {
 	[[ -z $ENG_SYSTEM ]] || { ENG_SYSTEM_FILE=$work/$id.sys; printf '%s' "$ENG_SYSTEM" > "$ENG_SYSTEM_FILE"; }
 	engine_argv
 	ENG_SYSTEM="" ENG_RESUME=""
-	( setpgrp; export MCP_TOOL_TIMEOUT=1300000; cd "$dir" && exec "${ENG_ARGV[@]}" < "$work/$id.in" >"$work/$id.out" 2> "$work/$id.err" ) &
+	# the engine waits for a tool call as long as the box may run (test_max_seconds) plus the same margin as the box server's --call-timeout (box_call_seconds)
+	( setpgrp; export MCP_TOOL_TIMEOUT=$(( $(box_call_seconds) * 1000 )); cd "$dir" && exec "${ENG_ARGV[@]}" < "$work/$id.in" >"$work/$id.out" 2> "$work/$id.err" ) &
 	pid=$!
 	cpid=$pid
 	deadline=$(( ${EPOCHREALTIME%.*} + mins * 60 ))
@@ -752,9 +756,10 @@ while true; do
 		mkdir -p "$work/$id.run"
 		json set MC .mcpServers.box.type stdio -s
 		json set MC .mcpServers.box.command "$(command -v hibr || echo /usr/bin/hibr)" -s
-		ba=("${RUNNER_MCP_BIN:-/usr/bin/mcp}" serve stdio --tools "$here/run-tool.hibr" --call-timeout 1300)
+		ba=("${RUNNER_MCP_BIN:-/usr/bin/mcp}" serve stdio --tools "$here/run-tool.hibr" --call-timeout "$(box_call_seconds)")
 		for k in "${!ba[@]}"; do json set MC ".mcpServers.box.args[$k]" "${ba[$k]}" -s; done
 		json set MC .mcpServers.box.env.RUN_DIR "$work/$id.run" -s
+		json set MC .mcpServers.box.env.RUN_MAX "${JOB["test_max"]}" -s
 	fi
 	if [[ -n $(json keys MC .mcpServers) ]]; then
 		json emit MC > "$work/$id.mcp.json"
