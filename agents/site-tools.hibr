@@ -940,24 +940,22 @@ st_ask_failed() {
 	if (( $1 == 1 )); then mcp_error "the owner is asked already for this job: nothing was changed. Stop here."
 	else mcp_error "the question to the owner could not be posted on the ticket (the forge answered $JB_RS): nothing was changed"; fi
 }
-# the lock of the one deployment being applied: a directory made atomically, with the time it was taken; one older than twice the readiness time and two minutes is a dead job's and is taken over
+# the lock of the one deployment being applied: the directory apply-lock holding one file at.TIME.UNIQUE, TIME being when it was taken (a directory without such a file is free).
+# A job builds its own directory first and publishes it with one rename that fails while apply-lock holds anything, so a lock is never seen without its time and a live lock is never moved.
+# A lock older than twice the readiness time and two minutes is a dead job's: its file is renamed away by its exact name, which only one job can do and which never hits a newer lock; no guard is left behind by a job that dies.
 st_lock() {
-	local d=$SITE_JOBS/apply-lock now=${EPOCHREALTIME%.*} t
+	local d=$SITE_JOBS/apply-lock now=${EPOCHREALTIME%.*} t f="" g n
 	mkdir -p "$SITE_JOBS"
-	if [[ -e $d/at ]]; then
-		t=$(< "$d/at")
-		(( now - t > 2 * $(st_ready_seconds) + 120 )) || return 1
-		# two jobs may both see the stale lock: only the one that makes the guard directory takes it over, and it looks again under the guard
-		mkdir "$d.takeover" 2> /dev/null || return 1
-		t=$(< "$d/at") 2> /dev/null || t=$now
-		if (( now - t > 2 * $(st_ready_seconds) + 120 )); then rm -rf "$d"; fi
-		mkdir "$d" 2> /dev/null; t=$?
-		if (( t == 0 )); then printf '%s\n' "$now" > "$d/at"; fi
-		rm -rf "$d.takeover"
-		return $t
+	n=$SITE_JOBS/apply-lock.new.$$.$RANDOM
+	mkdir "$n" || return 1
+	: > "$n/at.$now.$$.$RANDOM"
+	for g in "$d"/at.*; do [[ -e $g ]] && f=$g; done
+	if [[ -n $f ]]; then
+		t=${f##*/at.}; t=${t%%.*}
+		if (( now - t <= 2 * $(st_ready_seconds) + 120 )) || ! mv "$f" "$n.dead" 2> /dev/null; then rm -rf "$n"; return 1; fi
+		rm -f "$n.dead"
 	fi
-	mkdir "$d" 2> /dev/null || return 1
-	printf '%s\n' "$now" > "$d/at"
+	mv -T "$n" "$d" 2> /dev/null || { rm -rf "$n"; return 1; }
 }
 declare -g ST_ARGS=""
 # st_safe_apply ID TOOL: the change of a deployment from the landed commit (ST_PA holds its name and content). Order: the owner's own deployment, the guarded kinds, then the apply, the readiness
