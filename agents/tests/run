@@ -2150,9 +2150,11 @@ n324 374
 check "324 the retry that lands queues exactly one apply job, with its mark file" '[[ $(state 374) == closed && $N324 == 1 && -e $T/jobs/apply/sandbox.374 ]]' "$(comments 374)"
 # while the pickup of work and review jobs is stopped (tooling failures in a row), the apply job is still taken: it needs no repository
 printf '3 %s 1\n' $(( ${EPOCHREALTIME%.*} + 3600 )) > "$T/jobs/tooling"
-: > "$T/calls.log"
+: > "$T/calls.log"; : > "$T/prompts.log"
 opsrunner
 check "324 a stopped tooling pickup does not hold the apply job: the maintainer runner takes it" '[[ -z $(qfile 374) ]]' "$(qfile 374)"
+c319=$(< "$T/jobs/apply/sandbox.374"); l319=$(< "$T/platform.login")
+check "319 the apply job prompt names the landed commit and holds no login, and the job gets platform_change, not platform_call" '[[ -n $c319 && -n $l319 && $(< "$T/prompts.log") == *"landed on main as commit $c319"* && $(< "$T/prompts.log") != *"$l319"* && $(< "$T/calls.log") == *mcp__site-tools__platform_change* && $(< "$T/calls.log") != *platform_call* ]]' "$(< "$T/prompts.log")"
 rm -f "$T/jobs/tooling"
 rm -f "$T"/jobs/queued/*.sandbox.374.json
 issue 375 '[[change]]' agent:approved owner
@@ -2168,6 +2170,19 @@ check "324 a change the reviewer sends back for rework queues no apply job and w
 for v in "$T"/jobs/queued/*.sandbox.376.json; do [[ -e $v ]] && { json parse I < "$v"; k376=${I["kind"]-}; }; done
 check "324 the job queued for it is the engineer's rework, not an apply job" '[[ ${k376-work} != apply ]]' "${k376-}"
 done_with 376
+# 319: an apply job with no maintainer to pick is dropped with a note in the project room, its mark file removed and no job queued. land() cannot reach this (the table is read once
+# per pass), so apply_queue runs on its own, from the text of agents/dispatch, on the table that has no maintainer, with a stand-in for note.
+fn319="" in319=0
+while IFS= read -r l319; do
+	[[ $l319 == "queue_job() {" || $l319 == "apply_queue() {" ]] && in319=1
+	(( in319 )) && fn319+=$l319$'\n'
+	[[ $l319 == "}" ]] && in319=0
+done < "$here/dispatch"
+: > "$T/note319"
+w319=$( ( SITE_TABLE=$T/table.keep SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/j319; . "$here/jobs.lib"; jb_table; proj=sandbox; note() { echo "$1: $2" >> "$T/note319"; }; eval "$fn319"; echo "worker=$(jb_worker o/r)"; apply_queue o/r 378 "case 378" abc1234 > /dev/null; echo "queued=$QUEUED" ) 2>&1 )
+n319=0
+for f in "$T"/j319/queued/*; do [[ -e $f ]] && n319=$((n319 + 1)); done
+check "319 an apply job with no maintainer to pick leaves a note in the project room, no mark file and no queued job" '[[ $w319 == *worker=maintainer* && $w319 == *queued=0 && $n319 == 0 && ! -e $T/j319/apply/sandbox.378 ]] && contains "$T/note319" "sandbox: sandbox #378: no maintainer works on o/r: the apply job for the landed change was dropped"' "$w319"
 check "37 the extra MCP config is not left behind" '! nonempty "$T/work-o" || [[ -z $(for f in "$T"/work-o/*.mcp.json; do [[ -e $f ]] && echo "$f"; done) ]]'
 # an engineer's job never goes to the maintainer runner
 v=$(< "$T/projects.ops") f='{"forge":' r='{"maintainer_runners":["ops"],"forge":'

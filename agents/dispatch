@@ -567,8 +567,8 @@ queue_job() {
 	elif [[ $kind == decide ]]; then
 		member=$DECIDER
 	elif ! member=$(jb_pick "$role" "$repo" "$ASSIGNEE"); then
-		# an apply job is for a ticket already landed and closed: nothing is written on it, the landing is told in the chat note
-		[[ $kind != apply ]] || { echo "  $proj #$num: no $role for $repo: no apply job"; return 0; }
+		# an apply job is for a ticket already landed and closed: nothing is written on it, the project's room gets a note
+		[[ $kind != apply ]] || { echo "  $proj #$num: no $role for $repo: no apply job"; note "$proj" "$proj #$num: no $role works on $repo: the apply job for the landed change was dropped"; return 0; }
 		jb_comment "$repo" "$num" "No $role works on $repo in the organisation (the table). Marking this blocked for the owner."
 		jb_setlabel "$repo" "$num" "$lbl" agent:blocked
 		echo "  $proj #$num: no $role for $repo: blocked"
@@ -715,7 +715,7 @@ changelog_add() {
 declare -g LD LBR QCOMMIT=""
 # apply_queue REPO NUM TITLE COMMIT: a landing on a product a maintainer works queues ONE apply job for a maintainer (docs/design.md, "The apply job"). Only land() calls it, after
 # its push went through, so a retry (a push refused, a patch that no longer applies), a rework and a held-back landing queue none; the landing's mark file is written before the
-# job is queued and kept, so a restart (land() run again on a ticket whose close was lost) queues none either.
+# job is queued and kept, so a restart (land() run again on a ticket whose close was lost) queues none either. With no maintainer to pick, queue_job drops the job with a note in the project's room, and the mark file is removed here.
 apply_queue() {
 	local repo=$1 num=$2 title=$3 commit=$4 mark=$SITE_JOBS/apply/$proj.$num
 	[[ $(jb_worker "$repo") == maintainer && ! -e $mark ]] || return 0

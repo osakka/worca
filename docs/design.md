@@ -1027,7 +1027,8 @@ and every other member, and the read tool `platform_call` is not given to the ap
 delete, detach, remove or create anywhere in the name, any case, so `updateRemovalPolicy` is refused too) stops the start of the dispatcher and of site-tools, with a message naming it, and is refused again at the call.
 The content of a change is never the job's: site-tools reads the file at `path` from the forge at the landed commit and puts it in the arguments as `content`; a `content` that differs is refused.
 The same gateway helper (`st_gateway`) serves both platform tools, so the login stays in one place: never printed, logged, counted or put in a prompt. When no maintainer works the product at landing
-time, or the member is gone when the job is taken, the job is dropped with a line on the log (its ticket is closed: nothing is written there).
+time, the job is dropped: the dispatcher writes a note in the project's room, `apply_queue` removes the mark file, and no job is queued (case 319 of `agents/tests/run`).
+Nothing is written on the closed ticket. When the member is gone when the job is taken, the job is dropped with a line on the log only.
 Each change is logged (job, tool, arguments) and counted as `agent_platform_changes{project,tool}`; each apply job queued as `agent_apply_jobs{project}`.
 
 **The limits the maintainer cannot reach (#39, part C).** What the apply job and the maintainer may do is held by the owner, never by a file the maintainer can land:
