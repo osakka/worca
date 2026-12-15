@@ -267,6 +267,8 @@ owner_word46() {
 	call19 owner_word "$3"
 	rm -f "$T/jobs/taken/1700000000.chat.46@1700000001.json" "$T/tokens/member.$1~1700000000.chat.46"
 }
+# how many lines the dispatcher said in the IT room (#it) with the text $1 in them
+itposts() { local r s e b n=0 id=""; [[ -e $T/mx/room-it ]] && id=$(< "$T/mx/room-it"); [[ -e $T/mx/events.tsv && -n $id ]] || { echo 0; return; }; while IFS=$'\t' read -r r s e b; do [[ $r == "$id" && $s == "@claude-worker:chat.test" && $b == *"$1"* ]] && n=$((n + 1)); done < "$T/mx/events.tsv"; echo "$n"; }
 cin() { local f n=0; for f in "$T"/jobs/chat-in/*.json; do [[ -e $f ]] && n=$((n + 1)); done; echo "$n"; }
 cin_due() { local f; for f in "$T"/jobs/chat-in/*.json; do [[ -e $f ]] || continue; json parse I < "$f"; json set I .after 0 -n; json emit I > "$f.tmp"; mv "$f.tmp" "$f"; done; }
 # the file left for member $1 (the first), or /dev/null
@@ -3167,7 +3169,6 @@ check "200 roles/maintainer.md names tell_member, the words IT is told and will 
 keep71=$(< "$T/projects.json")
 v=$keep71 f='"quiet":0' r='"quiet":0,"it_room":"#it:chat.test","retries":2'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
-itp71() { local r s e b n=0 id=""; [[ -e $T/mx/room-it ]] && id=$(< "$T/mx/room-it"); [[ -e $T/mx/events.tsv && -n $id ]] || { echo 0; return; }; while IFS=$'\t' read -r r s e b; do [[ $r == "$id" && $s == "@claude-worker:chat.test" && $b == *"$1"* ]] && n=$((n + 1)); done < "$T/mx/events.tsv"; echo "$n"; }
 # one failed try of the chat job of mira: taken, lost, and the dispatcher says what it says
 fail71() { take; mcpc_close "$h"; backdate; dispatch; }
 rm -f "$T"/jobs/chat-wait/*.json "$T"/jobs/chat-fail/* "$T"/jobs/org/alerts/*
@@ -3188,9 +3189,9 @@ cin_due
 dispatch
 fail71
 dispatch   # the alert file the last pass left is posted at the start of the next
-check "71 2 when the tries are used up the member says it once, IT gets one line, and the message is not tried again" '[[ $(posts_by "@mira:chat.test" "I could not answer this; IT has been told") == 1 && $(posts_by "@mira:chat.test" "I took too long") == $((sorry71 + 1)) && $(itp71 "could not answer the owner") == 1 && $(cin) == 0 && $(cjobs) == 0 ]]' "$(< "$T/dispatch.log")"
+check "71 2 when the tries are used up the member says it once, IT gets one line, and the message is not tried again" '[[ $(posts_by "@mira:chat.test" "I could not answer this; IT has been told") == 1 && $(posts_by "@mira:chat.test" "I took too long") == $((sorry71 + 1)) && $(itposts "could not answer the owner") == 1 && $(cin) == 0 && $(cjobs) == 0 ]]' "$(< "$T/dispatch.log")"
 dispatch
-check "71 3 nothing more is said or tried at the next pass" '[[ $(posts_by "@mira:chat.test" "I could not answer this; IT has been told") == 1 && $(itp71 "could not answer the owner") == 1 && $(cin) == 0 && $(cjobs) == 0 ]]'
+check "71 3 nothing more is said or tried at the next pass" '[[ $(posts_by "@mira:chat.test" "I could not answer this; IT has been told") == 1 && $(itposts "could not answer the owner") == 1 && $(cin) == 0 && $(cjobs) == 0 ]]'
 check "71 5 a message the room heard an apology for is no alert" '! nonempty "$T/jobs/chat-wait"'
 # item 5: a message with neither answer nor apology after 5 minutes is one alert in #it, whatever the cause (here: queued, never taken); the apology clears it
 chat_says "$R7" @owner:chat.test '$f72' "mira: nobody takes this"
@@ -3201,15 +3202,15 @@ for f in "$T"/jobs/chat-wait/*.json; do
 	[[ ${I["event"]} == '$f72' ]] && { n71=${f##*/}; mv "$f" "$T/jobs/chat-wait/$(( ${EPOCHREALTIME/./} - 301000000 )).${n71#*.}"; }
 done
 dispatch
-check "71 5 an owner message without answer or apology after 5 minutes is one alert in #it" '[[ $(itp71 "has had no answer and no apology") == 1 ]]' "$(< "$T/dispatch.log")"
+check "71 5 an owner message without answer or apology after 5 minutes is one alert in #it" '[[ $(itposts "has had no answer and no apology") == 1 ]]' "$(< "$T/dispatch.log")"
 dispatch
-check "71 5 the alert is said once" '[[ $(itp71 "has had no answer and no apology") == 1 && $(itp71 "alert cleared") == 0 ]]'
+check "71 5 the alert is said once" '[[ $(itposts "has had no answer and no apology") == 1 && $(itposts "alert cleared") == 0 ]]'
 take
 mcpc_close "$h"
 backdate
 dispatch
 dispatch
-check "71 5 the alert clears when the room hears from the member" '[[ $(itp71 "alert cleared") == 1 ]] && ! nonempty "$T/jobs/chat-wait"' "$(< "$T/dispatch.log")"
+check "71 5 the alert clears when the room hears from the member" '[[ $(itposts "alert cleared") == 1 ]] && ! nonempty "$T/jobs/chat-wait"' "$(< "$T/dispatch.log")"
 # (#173) the whole back-off, and the cap when chat.retries is not set or not a number: 6 tries in all (the first and 5 retries), waiting 1, 2, 5, 10, then 30 minutes
 # tries71 EVENT: fails one message until it is not tried again; TRIES71 is the number of tries, W71 the seconds waited after each failure that was followed by a retry
 declare -g TRIES71=0
@@ -3250,7 +3251,7 @@ check "173 a chat.retries that is not a number falls back to 5 retries, 6 tries 
 clean71
 v=$keep71 f='"quiet":0' r='"quiet":0,"it_room":"#it:chat.test","retries":1'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
-gs71=$(posts_by "@mira:chat.test" "I could not answer this; IT has been told") gi71=$(itp71 "could not answer the owner")
+gs71=$(posts_by "@mira:chat.test" "I could not answer this; IT has been told") gi71=$(itposts "could not answer the owner")
 chat_says "$R7" @owner:chat.test '$g3' "mira: the give-up is refused"
 dispatch
 fail71
@@ -3260,7 +3261,7 @@ printf '400\nI could not answer this\n' > "$T/mx/send-status"
 fail71
 rm -f "$T/mx/send-status"
 dispatch
-check "173 when the give-up sentence cannot be posted, IT still gets one line and the message is not tried again" '[[ $(posts_by "@mira:chat.test" "I could not answer this; IT has been told") == $gs71 && $(itp71 "could not answer the owner") == $((gi71 + 1)) && $(cin) == 0 && $(cjobs) == 0 ]]' "sentence $(posts_by "@mira:chat.test" "I could not answer this; IT has been told") it $(itp71 "could not answer the owner") cin $(cin) cjobs $(cjobs)"
+check "173 when the give-up sentence cannot be posted, IT still gets one line and the message is not tried again" '[[ $(posts_by "@mira:chat.test" "I could not answer this; IT has been told") == $gs71 && $(itposts "could not answer the owner") == $((gi71 + 1)) && $(cin) == 0 && $(cjobs) == 0 ]]' "sentence $(posts_by "@mira:chat.test" "I could not answer this; IT has been told") it $(itposts "could not answer the owner") cin $(cin) cjobs $(cjobs)"
 clean71
 printf '%s\n' "$keep71" > "$T/projects.json"
 # a batch of three long messages (together over the 2000 character cut) is lost and retried: it comes back whole
@@ -5007,7 +5008,6 @@ fi # sect 89
 # ---- 85. readiness means working (agents/ready): site-tools is ready only after a full dispatcher pass and with the MCP server answering; claude only when every runner started and reached site-tools. A post of the dispatcher the receiver does not see in 60 s is one alert in #it ----
 if sect 85; then
 ready85() { local rc=0; out85=$(SITE_JOBS=$T/jobs SITE_MCP_URL=${URL85:-http://127.0.0.1:$((port + 1))/mcp} SITE_READY_KEY_FILE=$T/tokens/observer.gen RUNNER_READY_DIR=$T/home/ready HOME=$T/home PATH=$T/bin "$HIBR" "$here/ready" "$@" 2>&1) || rc=$?; rc85=$rc; }
-itp85() { local r s e b n=0 id=""; [[ -e $T/mx/room-it ]] && id=$(< "$T/mx/room-it"); [[ -e $T/mx/events.tsv && -n $id ]] || { echo 0; return; }; while IFS=$'\t' read -r r s e b; do [[ $r == "$id" && $s == "@claude-worker:chat.test" && $b == *"$1"* ]] && n=$((n + 1)); done < "$T/mx/events.tsv"; echo "$n"; }
 # site-tools: no pass yet, then a full pass, then an old pass, then the MCP server not answering
 rm -f "$T/jobs/ready"
 ready85 site-tools
@@ -5093,14 +5093,14 @@ printf '%s %s\n' "$((EPOCHSECONDS - 90))" '!r85:chat.test' > "$T/jobs/chat-poste
 printf '%s %s\n' "$((EPOCHSECONDS - 90))" '!r85:chat.test' > "$T/jobs/chat-posted/ev85seen"
 : > "$T/jobs/chat-heard/$EPOCHSECONDS.ev85seen"
 dispatch
-check "85 3 a post not seen by the receiver within 60 s is one alert in #it" '[[ $(itp85 "has not seen the dispatcher") == 1 ]]' "$(< "$T/dispatch.log")"
-check "85 3 a post seen, and one younger than 60 s, raise nothing and a seen one leaves nothing" '[[ ! -e $T/jobs/chat-posted/ev85seen && -e $T/jobs/chat-posted/ev85young && $(itp85 "has not seen the dispatcher") == 1 ]]'
+check "85 3 a post not seen by the receiver within 60 s is one alert in #it" '[[ $(itposts "has not seen the dispatcher") == 1 ]]' "$(< "$T/dispatch.log")"
+check "85 3 a post seen, and one younger than 60 s, raise nothing and a seen one leaves nothing" '[[ ! -e $T/jobs/chat-posted/ev85seen && -e $T/jobs/chat-posted/ev85young && $(itposts "has not seen the dispatcher") == 1 ]]'
 dispatch
-check "85 3 the alert is said once" '[[ $(itp85 "has not seen the dispatcher") == 1 && $(itp85 "alert cleared") == 0 ]]'
+check "85 3 the alert is said once" '[[ $(itposts "has not seen the dispatcher") == 1 && $(itposts "alert cleared") == 0 ]]'
 push t85 '{"type":"m.room.topic","room_id":"!r85:chat.test","sender":"@claude-worker:chat.test","event_id":"ev85late","content":{"topic":"x"}}'
 dispatch
 dispatch
-check "85 3 the alert is cleared with one line when the receiver sees the post after all" '[[ $(itp85 "alert cleared") == 1 && ! -e $T/jobs/chat-posted/ev85late && $(itp85 "has not seen the dispatcher") == 1 ]]' "$(< "$T/dispatch.log")"
+check "85 3 the alert is cleared with one line when the receiver sees the post after all" '[[ $(itposts "alert cleared") == 1 && ! -e $T/jobs/chat-posted/ev85late && $(itposts "has not seen the dispatcher") == 1 ]]' "$(< "$T/dispatch.log")"
 rm -f "$T"/jobs/chat-posted/* "$T"/jobs/chat-heard/* "$T"/jobs/org/alerts/*
 printf '%s\n' "$keep85" > "$T/projects.json"
 fi # sect 85
@@ -5534,7 +5534,6 @@ check "90 7 once the parts agree the difference is forgotten" '[[ ! -e "$T/jobs/
 # the alert reaches #it: the dispatcher posts each alert file in the room chat.it_room names, once, and the file is gone; a post chat does not take leaves the file
 v=$(< "$T/projects.json") f='"quiet":0' r='"quiet":0,"it_room":"#it:chat.test"'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
-itposts() { local r s e b n=0 id=""; [[ -e $T/mx/room-it ]] && id=$(< "$T/mx/room-it"); [[ -e $T/mx/events.tsv && -n $id ]] || { echo 0; return; }; while IFS=$'\t' read -r r s e b; do [[ $r == "$id" && $s == "@claude-worker:chat.test" && $b == *"$1"* ]] && n=$((n + 1)); done < "$T/mx/events.tsv"; echo "$n"; }
 rm -f "$T"/jobs/org/alerts/*
 printf '%s\n' "IT-ALERT-90 the organisation file at commit 3333 fails org/check" > "$T/jobs/org/alerts/$c3"
 : > "$T/mx/down"
