@@ -1351,10 +1351,10 @@ fn st_job_snapshot() {
 	rm -f "$SITE_JOBS/tooling"
 	mcp_text "$ST_BUNDLE"
 }
-mcp_tool job_done st_job_done --description "Hand back the result of a job you took. work: outcome committed (patch = git format-patch, one commit), unfinished (the job was stopped at its limit: patch = what the files held then, text = why and what the tests last said; kept on the ticket, never reviewed or landed), question (text = one question for the owner), no-change or failed (text = why). review: outcome approve or changes (text = the review)." --role runner --role reviewer
+mcp_tool job_done st_job_done --description "Hand back the result of a job you took. work: outcome committed (patch = git format-patch, one commit), unfinished (the job was stopped at its limit: patch = what the files held then, text = why and what the tests last said; kept on the ticket, never reviewed or landed), question (text = one question for the owner), already-done (text = why the work is already on main: QA confirms it), no-change or failed (text = why). review: outcome approve or changes (text = the review)." --role runner --role reviewer
 mcp_arg job_done id string --required --pattern '^[0-9]+[.][a-z0-9-]+[.][0-9]+$' --description "The job id"
 mcp_arg job_done secret string --required --pattern '^[0-9a-f]{32}$' --description "The job's secret, from job_next"
-mcp_arg job_done outcome string --required --enum committed,unfinished,question,no-change,failed,approve,changes,planned,decided,answered,applied --description "What came out (plan: planned or failed; decide: decided or failed; chat: answered or failed; apply: applied or failed)"
+mcp_arg job_done outcome string --required --enum committed,unfinished,question,no-change,already-done,failed,approve,changes,planned,decided,answered,applied --description "What came out (plan: planned or failed; decide: decided or failed; chat: answered or failed; apply: applied or failed)"
 mcp_arg job_done about string --default other --enum what,other,site --description "work/question: what (the need or how to tell it is done: the product manager decides), site (a test box, a tool, access within the site, a snapshot, the forge: IT answers) or other (the project manager)"
 mcp_arg job_done text string --default "" --description "The question, the review, or why it failed"
 mcp_arg job_done patch string --default "" --description "work/committed or work/unfinished: the patch"
@@ -1475,6 +1475,13 @@ The change posted above does not read back exactly as the worker made it (damage
 			# nothing to change, or a decision is needed: the project manager is asked (a decide job, as for a question); a project without delegation blocks
 			if jb_delegates "$proj"; then st_ask other "The worker finished without a change${text:+: $text}. Release it, rescope it, or pass it up with a reason." || out=not-posted
 			else st_nochange_block; fi ;;
+		work:already-done)
+			# the worker says the work is already on main (its reply has an ALREADY DONE: line): QA confirms it, nobody is asked and nothing is blocked.
+			# The marker is what the dispatcher reads (scan_comments); there is no patch, so the review judges the files as they are
+			st_say "$repo" "$num" "<!-- agent-already-done -->
+The worker says the work is already done on main${text:+: $text}. Waiting for the reviewer to confirm it. Tokens: $tokens, ${MCP_ARGS["turns"]} turns."
+			if [[ $JB_RS == 201 ]]; then jb_setlabel "$repo" "$num" agent:working agent:review
+			else st_unsaid agent:working; out=not-posted; fi ;;
 		work:failed)
 			st_nochange_block ;;
 		review:approve)

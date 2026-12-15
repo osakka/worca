@@ -124,6 +124,7 @@ else
 		*"[[question-akey]]"*) res=$'I need to know one thing.\nQUESTION: Can I get a key for the box?' ;;
 		*"[[question]]"*) res=$'I need to know one thing.\nQUESTION: Should the file be called test.txt?' ;;
 		*"[[nochange]]"*) res="nothing to do" ;;
+		*"[[alreadydone]]"*) res=$'Looked at main.\nALREADY DONE: test.txt already holds the stand-in line.' ;;
 		*"[[box]]"*) bn=${prompt#*TICKET #}; bn=${bn%%:*}; printf 'boxed-%s\n' "$bn" > test.txt; printf 'box: %s\n' "$(box_run 'echo "$(< test.txt)"')" >> test.txt ;;
 		*"[[hook]]"*)
 			# every way git could be made to run something: hooks in the folder, git data beside it, the user's git config (a signing program, fsmonitor).

@@ -1812,6 +1812,15 @@ dispatch; runner work; dispatch
 check "293 a no-change asks the project manager: a question, a decide job for lena, no block" '! has_label 2930 agent:blocked && [[ $(djob 2930) == lena && $(comments 2930) == *"agent-question"*"The worker finished without a change"*"pass it up with a reason"* ]]' "$(labels 2930) $(comments 2930)"
 done_with 2930
 
+# #398: a worker that says the work is already done (an ALREADY DONE: line, no change) goes to QA, not to the project manager and not blocked; QA's approval closes it
+issue 3980 '[[alreadydone]]' agent:ready owner
+dispatch; runner work; dispatch
+check "398 already done: the ticket waits for QA, nobody is asked, nothing is blocked" 'has_label 3980 agent:review && ! has_label 3980 agent:blocked && [[ $(djob 3980) != lena && $(comments 3980) == *"agent-already-done"*"ALREADY DONE: test.txt already holds the stand-in line."* && $(comments 3980) != *"agent-question"* ]]' "$(labels 3980) $(comments 3980)"
+json parse I < "$(qfile 3980)"
+check "398 the review job has no patch and carries the worker's reason" '[[ ${I["kind"]} == review && -z ${I["patch"]} && ${I["already_done"]} == *"ALREADY DONE: test.txt"* ]]' "$(< "$(qfile 3980)")"
+runner review; dispatch
+check "398 QA approves: nothing lands, the ticket closes with a note" '[[ $(state 3980) == closed && $(comments 3980) == *"QA confirmed that the work is already on main"* && $(git -C "$T/forge/o/r.git" log --oneline main) != *"#3980"* ]]' "$(comments 3980)"
+
 # a question about what goes to the product manager; she passes it up to lena; lena passes it up to the owner: each once
 issue 361 '[[question-what]]' agent:ready owner
 dispatch; runner work; dispatch
