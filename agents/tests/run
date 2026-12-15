@@ -4263,6 +4263,13 @@ issue 691 '[[change]]' agent:ready owner
 rounds 1
 umask 077; printf 'platform-login-s3cret\n' > "$T/platform.login"; umask 022
 check "362 a login file with trailing spaces and a tab is trimmed whole: the platform accepts it and the release goes on" '[[ $(state 691) == closed && $(comments 691) == *"Released as worca"* && $(comments 691) != *"nothing is published"* && $(comments 691) != *"401"* && $(released) == $((n0 + 1)) ]]' "$(comments 691)"
+# #382: a login file of only whitespace is an empty login, not the whole file sent as the password: the stand-in answers 401, so the release is refused and nothing is published
+r0=$(rcount); n0=$(released)
+umask 077; printf '  \t \r\n\n' > "$T/platform.login"; umask 022
+issue 692 '[[change]]' agent:ready owner
+rounds 1
+umask 077; printf 'platform-login-s3cret\n' > "$T/platform.login"; umask 022
+check "382 a login file of only whitespace is an empty login: the platform answers 401, the release is refused and nothing is published" '[[ $(state 692) == closed && $(comments 692) == *"401"* && $(comments 692) != *"Released as worca"* && $(rcount) == "$r0" && $(released) == "$n0" ]]' "$(comments 692)"
 # #278: with no platform_api (the login is set) the warning names platform_api and not the login
 r0=$(rcount); n0=$(released)
 v=$(< "$T/projects.json") f="\"platform_api\":\"$forge\"" r='"platform_api":""'
