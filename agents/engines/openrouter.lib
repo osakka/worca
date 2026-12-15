@@ -90,7 +90,7 @@ openrouter_config() {
 	done
 	perm="\"bash\":\"deny\",\"webfetch\":\"deny\",\"edit\":\"$edit\""
 	if [[ -n $ENG_SYSTEM_FILE ]]; then json_s "$ENG_SYSTEM_FILE"; ins=",\"instructions\":[$JSON_S]"; fi
-	OC_JSON="{\"tools\":{$tools},\"permission\":{$perm},\"mcp\":{$mcp}$ins}"
+	OC_JSON="{\"autoupdate\":false,\"share\":\"disabled\",\"tools\":{$tools},\"permission\":{$perm},\"mcp\":{$mcp}$ins}"
 }
 
 engine_argv() {
