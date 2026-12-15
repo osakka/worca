@@ -860,6 +860,10 @@ Each open ticket is in exactly one state: the first that fits in `board_state`. 
 The order is the catalogue's `label_rules` (see "Metrics" below); the dispatcher's flow reads the label to act on from the same place.
 The web UI still has its own copy of the label order (`wc_state`, `WC_BOARD_COLUMNS` in `web/core.lib`); #53 removes it.
 
+**The time helpers keep their `wc_` names (#416, #421).** `web/time.lib` is sourced by `web/core.lib` and by `agents/dispatch`. Its functions
+(`wc_epoch`, `wc_age`) and its one global (`WC_EP`) keep the `wc_` and `WC_` prefix they had in `web/core.lib`: no rename, and no alias under another
+name. The landed history is not rewritten. The CHANGELOG entries of #416 to #419 are cut off in the file, so this paragraph is where the decision is written.
+
 **Metrics.** Worca owns its dashboard (#54). One catalogue, `agents/metrics.json`, gives the board states (and which are in the flow) and every
 metric with its labels, type and meaning, and the `label_rules` that put a ticket in a state (in order, the first that fits; `board_state` in
 `agents/dispatch` only walks them). The dashboard is generated from it (`agents/dashboard.lib`): a row per catalogue row, a panel per metric; the
