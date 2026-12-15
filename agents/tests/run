@@ -4217,6 +4217,13 @@ issue 631 '[[change]]' agent:ready owner
 rounds 1
 umask 077; printf 'platform-login-s3cret\n' > "$T/platform.login"; umask 022
 check "278 a login file with CRLF and a blank line at its end is trimmed whole: the platform accepts it and the release goes on" '[[ $(state 631) == closed && $(comments 631) == *"Released as worca"* && $(comments 631) != *"nothing is published"* && $(comments 631) != *"401"* && $(released) == $((n0 + 1)) ]]' "$(comments 631)"
+# #362: a login file with trailing spaces and tabs is trimmed whole too
+r0=$(rcount); n0=$(released)
+umask 077; printf 'platform-login-s3cret  \t \n' > "$T/platform.login"; umask 022
+issue 691 '[[change]]' agent:ready owner
+rounds 1
+umask 077; printf 'platform-login-s3cret\n' > "$T/platform.login"; umask 022
+check "362 a login file with trailing spaces and a tab is trimmed whole: the platform accepts it and the release goes on" '[[ $(state 691) == closed && $(comments 691) == *"Released as worca"* && $(comments 691) != *"nothing is published"* && $(comments 691) != *"401"* && $(released) == $((n0 + 1)) ]]' "$(comments 691)"
 # #278: with no platform_api (the login is set) the warning names platform_api and not the login
 r0=$(rcount); n0=$(released)
 v=$(< "$T/projects.json") f="\"platform_api\":\"$forge\"" r='"platform_api":""'
@@ -4248,6 +4255,23 @@ issue 629 '[[change]]' agent:ready owner
 rounds 1
 rm -f "$T/forge/nopkg-hibr-gone"
 check "238 an older recipe naming a runtime package the platform answers 404 for is refused, naming the recipe and the package" '[[ $(state 629) == closed && $(comments 629) == *"nothing is published"* && $(comments 629) == *"worca@0.2.1-1.cbs"* && $(comments 629) == *"hibr-gone"* && $(rcount) == "$r0" && $(released) == "$n0" ]]' "$(comments 629)"
+# #362: a landed gate that exits 1 with only a warning line and no refusal line: the ticket says the gate failed without a reason, never an empty one, and keeps the warning
+git -C "$T/seed" fetch -q origin main
+git -C "$T/seed" reset -q --hard FETCH_HEAD
+printf '#!/usr/bin/hibr\nstrict\necho "warning: crashing gate says mind the cache"\nexit 1\n' > "$T/seed/agents/release-check"
+git -C "$T/seed" add .
+git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "a gate that crashes"
+git -C "$T/seed" push -q origin HEAD:main
+r0=$(rcount); n0=$(released)
+issue 690 '[[change]]' agent:ready owner
+rounds 1
+check "362 a gate that fails with only a warning line is reported as failed without a reason, with its warning, and nothing is published" '[[ $(state 690) == closed && $(comments 690) == *"refused this release: the gate failed without giving a reason (the gate also said: crashing gate says mind the cache)"* && $(rcount) == "$r0" && $(released) == "$n0" ]]' "$(comments 690)"
+git -C "$T/seed" fetch -q origin main
+git -C "$T/seed" reset -q --hard FETCH_HEAD
+copy "$here/release-check" "$T/seed/agents/release-check"
+git -C "$T/seed" add .
+git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "the real gate again"
+git -C "$T/seed" push -q origin HEAD:main
 # #302: releases go out in batches. Until here release_every_minutes was 0 (every landing releases); now it is 240 and the last release is just now
 v=$(< "$T/projects.json") f='"release_every_minutes":0,' r='"release_every_minutes":240,'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"

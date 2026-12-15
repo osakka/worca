@@ -87,7 +87,7 @@ else
 	# the platform's REST API takes HTTP Basic only (#269): the login file holds user:app-password, the gate sends its base64 and never prints it.
 	# All trailing whitespace (a newline, a CRLF) is cut: it is not part of the password
 	login=$(< "$SITE_PLATFORM_TOKEN_FILE")
-	while [[ $login == *[[:space:]] ]]; do login=${login%?}; done
+	login=${login%"${login##*[![:space:]]}"}
 	login=$(bytes b64 "$login")
 	for name in "${!seen[@]}"; do
 		R=(); R := fetch get "$api/v1/pkg/$name" -t 20 -H "Authorization: Basic $login"
