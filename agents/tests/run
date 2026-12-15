@@ -347,6 +347,7 @@ read89() {
 	while IFS= read -r l; do if [[ $l == "===END===" ]]; then PL+=("$cur"); cur=""; else cur+="$l"$'\n'; fi; done < "$T/prompts.log"
 }
 # dashc CATALOGUE MODE...: agents/dashboard on another catalogue
+. "$here/dashboard.lib"
 dashc() { local c=$1; shift; WORCA_METRICS=$c "$HIBR" "$here/dashboard" "$@"; }
 # series_match CATALOGUE: 0 when the series the catalogue names are exactly the series the dispatcher pushed (the last body in the stand-in metrics store); says what differs
 series_match() {
@@ -424,10 +425,10 @@ headlines_match() {
 			for k in headline summaries; do
 				n=$(json len CJ ".rows[$r].metrics[$m].$k" 2> /dev/null) || n=0
 				for ((i = 0; i < n; i++)); do
-					if [[ ${CJ[rows][$r][metrics][$m][$k][$i][show]-} == "ratio 48h" ]] && [[ -z ${CJ[rows][$r][metrics][$m][$k][$i][per]-} || ! ${CJ[rows][$r][metrics][$m][$k][$i][limit]-} =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-							echo "a ratio has no per or no numeric limit: ${CJ[rows][$r][metrics][$m][$k][$i][title]}"; ok=1
-						fi
-						[[ -n ${CJ[rows][$r][metrics][$m][$k][$i][of]-} && -z ${have[${CJ[rows][$r][metrics][$m][$k][$i][of]-}]-} ]] && { echo "a headline names a metric that is not in the catalogue: ${CJ[rows][$r][metrics][$m][$k][$i][of]}"; ok=1; }
+					if [[ ${CJ[rows][$r][metrics][$m][$k][$i][show]-} == "ratio 48h" ]] && [[ -z ${CJ[rows][$r][metrics][$m][$k][$i][per]-} || ! ${CJ[rows][$r][metrics][$m][$k][$i][limit]-} =~ $DB_NUMBER_RE ]]; then
+						echo "a ratio has no per or no numeric limit: ${CJ[rows][$r][metrics][$m][$k][$i][title]}"; ok=1
+					fi
+					[[ -n ${CJ[rows][$r][metrics][$m][$k][$i][of]-} && -z ${have[${CJ[rows][$r][metrics][$m][$k][$i][of]-}]-} ]] && { echo "a headline names a metric that is not in the catalogue: ${CJ[rows][$r][metrics][$m][$k][$i][of]}"; ok=1; }
 				done
 			done
 		done

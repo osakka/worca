@@ -907,12 +907,16 @@ The test box:
 The platform:
 
 - `agent_platform_calls{project,tool}` (counter; series `agent_platform_calls_total`): each read-only platform tool a maintainer's work job called through site-tools (the call was allowed and was passed to the gateway), by tool
+- `agent_platform_changes{project,tool}` (counter; series `agent_platform_changes_total`): each change tool the apply job called through site-tools (the call was allowed and was passed to the gateway), by tool
+- `agent_apply_jobs{project}` (counter; series `agent_apply_jobs_total`): each apply job the dispatcher queued: one for each landed change of a product a maintainer works
 
 The organisation file:
 
 - `worca_org_version{part,commit}` (counter; series `worca_org_version_total`): the commit of the organisation file a part runs on, counted each time site-tools or the dispatcher checks (every 30 seconds): two commits live for more than 2 minutes is an alert (docs/design.md, "One live organisation file")
 - `worca_org_rejected{commit}` (counter; series `worca_org_rejected_total`): each landed organisation file that failed org/check and was not used (the last good one stays; the reason is in #it)
 - `worca_org_unreachable{status}` (counter; series `worca_org_unreachable_total`): each time the forge could not be asked for the organisation file's commit (the last good file is used), by the HTTP status (0: no answer), or "guides" when the handbooks, WOW or notes of that commit could not be read
+- `worca_tool_refused{member,tool}` (counter; series `worca_tool_refused_total`): each tool call site-tools refused because the member's role may not use the tool; the first one for a member and tool in an hour is also an alert in #it (a handbook or the organisation file is wrong)
+- `worca_chat_cannot_speak{member}` (counter; series `worca_chat_cannot_speak_total`): each member chat would not let the dispatcher speak as, when the dispatcher starts (the member is not in the application service's names, or chat refused): one alert in #it naming the member
 - `worca_org_differs{parts}` (counter; series `worca_org_differs_total`): each time the parts of Worca (site-tools, dispatcher, receiver, runners) have run on different organisation files for more than 2 minutes: one alert in #it, by the number of different commits
 
 Chat:

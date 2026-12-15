@@ -8,6 +8,8 @@
 declare -gA DB_M
 declare -g DB_SEL="" DB_nst=0 DB_nr=0 DB_PID=0 DB_px=0 DB_sx=0 DB_py=0 DB_EXPR DB_GP DB_PANELS="" DB_name DB_type DB_unit DB_meaning DB_LBL DB_HASP DB_EXPOSED
 declare -ga DB_SER
+# the shape of a numeric "limit" in the catalogue (also what the catalogue test checks)
+declare -g DB_NUMBER_RE='^[0-9]+(\.[0-9]+)?$'
 
 db_load() {
 	local cat=${WORCA_METRICS:-${0%/*}/metrics.json}
@@ -64,10 +66,10 @@ db_add() { DB_PANELS+="${DB_PANELS:+,
 # db_panel TITLE DESCRIPTION UNIT EXPR LEGEND [TYPE [EXPR2 LEGEND2 [LIMIT]]]: TYPE is timeseries (default), stat or bargauge; the last two ask for the value now, not a series
 # LIMIT (a number): shown in the description and as the threshold where the value turns red
 db_panel() {
-	local t=${6:-timeseries} inst="" tg th="" d=$2
-	if [[ -n ${9-} ]]; then
-		d+=" (limit $9)"
-		th=",\"thresholds\":{\"mode\":\"absolute\",\"steps\":[{\"color\":\"green\",\"value\":null},{\"color\":\"red\",\"value\":$9}]},\"color\":{\"mode\":\"thresholds\"}"
+	local t=${6:-timeseries} inst="" tg th="" d=$2 limit=${9-}
+	if [[ -n $limit ]]; then
+		d+=" (limit $limit)"
+		th=",\"thresholds\":{\"mode\":\"absolute\",\"steps\":[{\"color\":\"green\",\"value\":null},{\"color\":\"red\",\"value\":$limit}]},\"color\":{\"mode\":\"thresholds\"}"
 	fi
 	if [[ $t == stat ]]; then db_place_stat; else db_place_panel; fi
 	[[ $t == timeseries ]] || inst=',"instant":true'
@@ -133,7 +135,7 @@ db_views() {
 				t=${DB_M[rows][$r][metrics][$m][$1][$i][title]}
 				db_view_expr "$DB_name" "${DB_M[rows][$r][metrics][$m][$1][$i][show]}" "${DB_M[rows][$r][metrics][$m][$1][$i][by]-}" "${DB_M[rows][$r][metrics][$m][$1][$i][where]-}" "${DB_M[rows][$r][metrics][$m][$1][$i][in_flow]-}" "${DB_M[rows][$r][metrics][$m][state_label]-}" "${DB_M[rows][$r][metrics][$m][$1][$i][per]-}" || return 1
 				limit=${DB_M[rows][$r][metrics][$m][$1][$i][limit]-}
-				if [[ ${DB_M[rows][$r][metrics][$m][$1][$i][show]} == "ratio 48h" && ! $limit =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+				if [[ ${DB_M[rows][$r][metrics][$m][$1][$i][show]} == "ratio 48h" && ! $limit =~ $DB_NUMBER_RE ]]; then
 					echo "agents/dashboard: \"$t\" shows a ratio and needs a numeric \"limit\" (shown beside it)" >&2; return 1
 				fi
 				(( opened )) || { db_row "$2"; opened=1; }
