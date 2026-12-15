@@ -1082,7 +1082,7 @@ rm -f "$T"/jobs/done/1700000*.sandbox.*.json "$T/jobs/done/1700000003.chat.0.jso
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
 t := mcpc_text "$h" org_get '{"part":"runner"}'
 OG=(); json parse OG "$t" 2> /dev/null
-check "129 org_get part=runner with the live record: its guides, with the notes (the #80 way)" '[[ ${OG["guides"]-} == *WOW-MARK* &&${OG["guides"]-} == *ADA-LESSON* ]]' "${t:0:300}"
+check "129 org_get part=runner with the live record: its guides, with the notes (the #80 way)" '[[ ${OG["guides"]-} == *WOW-MARK* && ${OG["guides"]-} == *ADA-LESSON* ]]' "${t:0:300}"
 mcpc_close "$h"
 # #129: no projects.json organization and no live record: org_get serves the site's organization_file and the applied table, and the runner's guides are made from that file
 rm -f "$T/jobs/org/version"
