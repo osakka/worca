@@ -4318,6 +4318,7 @@ check "78 a job taken by a runner that is then killed stays taken" '[[ -z $(qfil
 runner work
 dispatch
 check "78 the next start handed it back first, then worked it: the patch is on the ticket, the ticket is not blocked" '[[ -z $(tfile 783) && -n $(author_of 783 "<!-- agent-patch -->") ]] && ! has_label 783 agent:blocked && contains "$T/runner.log" "handed back the jobs held from before: released 1 jobs"' "$(< "$T/runner.log")"
+check "276 the hand-back of a start (job_release with no id) is counted with the reason restart" 'contains "$T/jobs/metrics.log" "worca_job_handback{project=\"sandbox\",kind=\"work\",reason=\"restart\"}"'
 done_with 783
 # 4. site-tools is away (it restarts in the same release): the runner at start-up takes no job before its hand-back has worked; a runner stopped meanwhile keeps trying and hands the job back when site-tools answers
 P78=15   # the port offset of the second site-tools (srv78); until here runner_bg uses the first
@@ -5310,6 +5311,7 @@ if [[ -e $lf244 ]]; then json parse LJ < "$lf244"; nb244=${LJ["not_before"]-}; a
 check "244 a limit notice of the engine: the job is queued again, not before the reset, and it is not a try" '[[ $nb244 == 4102444800 && $at244 == 0 ]]' "$nb244 $at244"
 check "244 the ticket says the engine is at its limit until the reset time" '[[ $(comments 2440) == *"Engine claude is at its limit until 00:00 (UTC)"* ]]' "$(comments 2440)"
 check "244 a job stopped by a limit is not failed and not blocked" '! has_label 2440 agent:blocked && ! has_label 2440 agent:failed && has_label 2440 agent:working'
+check "276 a hand-back for the engine limit is counted with the reason limit" 'contains "$T/jobs/metrics.log" "worca_job_handback{project=\"sandbox\",kind=\"work\",reason=\"limit\"}"'
 check "244 the limit is counted for the engine, and the 5h window is kept with its reset" 'contains "$T/jobs/metrics.log" "worca_engine_limit_hit{engine=\"claude\"} 1" && contains "$T/jobs/engine-limits/claude@5h" "claude 5h 4102444800"'
 # while the reset is ahead, the runner does not take it again
 runner work
