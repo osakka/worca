@@ -572,7 +572,10 @@ t := mcpc_text "$w" ticket_comment '{"text":"<!-- agent-patch -->\n````diff\nx\n
 check "8 a worker note with an agent marker is posted neutralised: no comment of it reads as a marker" '[[ $MCPC_ISERR == false && $(comments 8) == *"lt;!-- agent-patch"* && -z $(author_of 8 "<!-- agent-patch -->") ]]'
 mcpc_close "$w"
 backdate
+busy8=0; while IFS= read -r v; do [[ $v == agent_busy_seconds* ]] && busy8=$((busy8 + 1)); done < "$T/jobs/metrics.log"
 dispatch
+n=0; while IFS= read -r v; do [[ $v == agent_busy_seconds* ]] && n=$((n + 1)); done < "$T/jobs/metrics.log"
+check "8 a lost job does not count busy seconds (#368): the loss is counted, no agent_busy_seconds line was added" '[[ $n == $busy8 ]] && contains "$T/jobs/metrics.log" "worca_job_lost{"' "$n $busy8"
 check "8 lost job requeued, member key revoked" '[[ $(nonempty "$T/jobs/queued" && echo y) == y && ! -e "$T/tokens/member.ada~${JOB["id"]}" ]]'
 lq8=$(qfile 8); t8=${EPOCHREALTIME%.*}
 json parse LJ < "$lq8"; nb8=${LJ["not_before"]-0}; w8a=$(( nb8 - t8 ))
@@ -3434,6 +3437,7 @@ check "39 the work and review jobs had the run tool and the box server; the runn
 check "70 a work job got the delete and replace tools and their server, with its own folder (case 70 below tests the tools themselves)" 'contains "$T/calls.log" "mcp__files__file_delete" && contains "$T/calls.log" "mcp__files__file_replace" && contains "$T/calls.log" "file-tool.hibr" && contains "$T/calls.log" "FILES_DIR"'
 check "39 the review quotes what the box returned" '[[ $(comments 391) == *"Ran in the box: exit: 0"* ]]'
 check "39 the box holds nothing after a run, and site-tools counted the runs" '[[ -z $(ls -A "$T/box" 2> /dev/null) ]] && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"}"'
+check "39 a finished job counted its busy seconds for its member and runner, and the review wait carries member, role and team (#341)" 'contains "$T/jobs/metrics.log" "agent_busy_seconds{member=\"ada\",runner=\"runner." && contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\",member=\"greta\",role=\"qa\",team=\"\"}"'
 # a suite that fails on the base too (#50): the review ran it with the change and on the base (an empty patch), said "already failing on main" and gave no CHANGES
 issue 392 '[[box-base]] [[change]]' agent:ready owner
 rounds 2
@@ -5846,7 +5850,6 @@ check "112 the tokens of a chat job carry the same labels" 'contains "$T/jobs/me
 check "112 a chat job of a room with no product counts for no project, not for one called chat" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"\",kind=\"chat\",outcome=\"failed\",member=\"mira\""'
 check "112 the time and test numbers carry them too" 'contains "$T/jobs/metrics.log" "agent_job_seconds_count{project=\"sandbox\",kind=\"plan\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\",engine=\"\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"review\",member=\"greta\""'
 check "112 a work job and a review job on a project with a project manager carry the team and the member effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"lena\",model=\"\",effort=\"high\",engine=\"\"}" && contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"review\",outcome=\"approve\",member=\"greta\",role=\"qa\",team=\"lena\",model=\"\",effort=\"medium\",engine=\"\"}"'
-check "341 a finished job counted its busy seconds for its member, and a review wait carries member, role and team" 'contains "$T/jobs/metrics.log" "agent_busy_seconds{member=\"lena\",runner=\"runner." && contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\",member=\"greta\",role=\"qa\",team=\"lena\"}"'
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
 fi
 

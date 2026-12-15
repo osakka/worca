@@ -1279,7 +1279,8 @@ fn st_test_run() {
 		for b in "${BOXES[@]}"; do [[ $b == "$rb" ]] || ORD+=("$b"); done
 		BOXES=("${ORD[@]}")
 	fi
-	# who the run is for (member, role, team, from the job file): the labels of the wait and of the run
+	# who the run is for (member, role, team, from the job file): JB_JL is the labels of agent_test_runs; its first three (member, role, team) are those of
+	# agent_test_wait_seconds, and agent_test_runs is counted in the same call, below
 	jb_jl "$f"
 	# the first free box in the pool's order; a box that says "busy" has a run going: the next one. All busy: wait a second and go round again.
 	while :; do

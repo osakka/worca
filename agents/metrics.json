@@ -80,7 +80,7 @@
          {"title": "Tokens out per hour, by project", "show": "per hour", "by": "project"},
          {"title": "Tokens out in all, by project", "show": "total", "by": "project"}]},
       {"name": "agent_busy_seconds", "type": "counter", "labels": ["member", "runner"], "unit": "s",
-       "meaning": "the seconds a job was held, from taken to handed in or handed back, counted when the take ends, for the member the job is for and the runner (the token's role and name) that held it; its rate over agent_capacity is the utilization (busy / capacity, 1 when every slot is held all the time)"},
+       "meaning": "the seconds a job was held, from taken to handed in or handed back, counted when the take ends, so a job lost and queued again by the dispatcher is not counted (nobody ended its take, and the time it sat taken includes the wait for the time limit plus 10 minutes: utilization is understated by the lost jobs, which worca_job_lost counts), for the member the job is for and the runner (the token's role and name) that held it; its rate over agent_capacity is the utilization (busy / capacity, 1 when every slot is held all the time)"},
       {"name": "agent_rounds_capped", "type": "counter", "labels": ["project"],
        "meaning": "a ticket stopped because it used up its review rounds (docs/delegation.md)"},
       {"name": "agent_releases", "type": "counter", "labels": ["project"],
