@@ -4248,6 +4248,14 @@ frep "cap/*" "cap" "done"
 check "70 file_replace refuses more files than the cap, and changes none" '[[ $fe == true && $ft == *"nothing was changed"* && $(< "$T/co/cap/f0.txt") == cap && $(< "$T/co/cap/f200.txt") == cap ]]' "$ft"
 frep "cap/f1*.txt" "cap" "done"
 check "70 file_replace changes a narrower glob within the cap" '[[ $fe == false && $(< "$T/co/cap/f1.txt") == done && $(< "$T/co/cap/f2.txt") == cap ]]' "$ft"
+mkdir -p "$T/co/edge"
+for ((i = 0; i < 200; i++)); do printf 'edge\n' > "$T/co/edge/f$i.txt"; done
+frep "edge/*" "edge" "done"
+check "70 file_replace changes exactly 200 files, the cap" '[[ $fe == false && $ft == *"changed 200 files"* && $(< "$T/co/edge/f0.txt") == done && $(< "$T/co/edge/f199.txt") == done ]]' "$ft"
+for ((i = 0; i < 200; i++)); do printf 'edge\n' > "$T/co/edge/f$i.txt"; done
+printf 'edge\n' > "$T/co/edge/f200.txt"
+frep "edge/*" "edge" "done"
+check "70 file_replace refuses 201 files, one over the cap, and changes none" '[[ $fe == true && $ft == *"201 files would change"* && $(< "$T/co/edge/f0.txt") == edge && $(< "$T/co/edge/f200.txt") == edge ]]' "$ft"
 mcpc_close "$fh"
 
 fi # sect 70

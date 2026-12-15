@@ -757,18 +757,18 @@ the owner has read it. A member drafts the change from the
 talk, or the owner writes it; either way it changes nothing until the owner approves it, and then every later job starts from it.
 Chat text never changes a member by itself: in a shared room others write too, and an approved, written change can be read and undone.
 
-## Deleting a file
+## Deleting a file and replacing text in many files
 A work job has no shell, so it cannot remove a file or change many files at once. The tools for that are `file_delete(path)` (#70) and
 `file_replace(pattern, search, replace)` (#290), both in agents/file-tool.hibr, served by the runner over stdio with the job's own folder. `file_delete` deletes one plain file inside that folder
 and refuses everything else: a path outside the folder, a `.` or `..` or `.git` in the path, a folder, a link (also on the way to
 the file), a file that is not there. The runner's one commit (`git add -A`) then carries the deletion in the patch, and it lands
 on main like any change. It holds no key and runs no program.
 
-One literal change in many files does not fit in a job's turns, so the same server has `file_replace(pattern, search, replace)` (#290).
+One literal change in many files does not fit in a job's turns, so the same server has `file_replace`.
 `pattern` is a shell glob on the path from the job's folder (`recipes/package/*.cbs`; `*` also matches a `/`), `search` and `replace` are
 plain text: no regex, and `replace` may be empty. It reads plain files only: links, `.git` and files holding a NUL byte are skipped, and a
-pattern with `.` or `..` in it, a leading `/` or a `.git` part is refused. When more than 200 files (`FT_MAX_FILES`) would change it changes
-none and says so, and the job narrows the glob. It returns each file changed with its number of replacements. Case 70 of `agents/tests/run`
+pattern with `.` or `..` in it, a leading `/` or a `.git` part is refused. When more than 200 files (`FT_MAX_FILES`) would change (files that hold `search`, not files the glob matches) it changes
+none and says so, and the job narrows the glob. It scans the whole checkout and reads every file the glob matches, so a very wide glob is slow. It returns each file changed with its number of replacements. Case 70 of `agents/tests/run`
 holds these bounds.
 
 ## Running tests: the test box
