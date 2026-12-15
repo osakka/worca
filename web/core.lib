@@ -220,9 +220,20 @@ declare -g WC_STUCK_HOURS=24 WC_CLOSED_DAYS=14
 # maintainer; none when there is no such product), and WC_CERR to the "REPO: why" of each repository that could not be read (it counts nothing).
 # The forge is asked for the closed tickets updated since the first day, a page of 50 at a time (a ticket closed in the window was updated in it).
 # Needs wc_load first.
-declare -g WC_CJ="" WC_CERR=()
+declare -g WC_CJ="" WC_CERR=() WC_CROW=""
+# wc_closed_row KEY: sets WC_CROW to "total":..,"cells":[{n}..] for the count key KEY (a repository, or "/" for Worca) over DAYS; a day or a
+# total with no ticket closed says "nothing yet". Reads CD and DAYS of wc_closed.
+wc_closed_row() {
+	local d n tot=0 cells=""
+	for d in "${DAYS[@]}"; do
+		n=${CD["$1|$d"]-0}
+		tot=$((tot + n))
+		cells+="${cells:+,}{\"n\":$( ((n)) && echo "$n" || echo '"nothing yet"')}"
+	done
+	WC_CROW="\"total\":$( ((tot)) && echo "$tot" || echo '"nothing yet"'),\"cells\":[$cells]"
+}
 wc_closed() {
-	local now=${EPOCHREALTIME%.*} t0 first i j m n p r pg d t cells tot rows="" site="" head="" q row key
+	local now=${EPOCHREALTIME%.*} t0 first i j m n p r pg d t rows="" site="" head="" q row key
 	local -A CD
 	local -a DAYS
 	WC_CERR=()
@@ -252,17 +263,15 @@ wc_closed() {
 	for ((i = 0; i < $(json len WC_O .products); i++)); do
 		p=${WC_O[products][$i][name]}
 		[[ ${WC_O[products][$i][worked_by]-engineer} != maintainer ]] || continue
-		cells="" tot=0
-		for d in "${DAYS[@]}"; do n=${CD["$p|$d"]-0}; tot=$((tot + n)); cells+="${cells:+,}{\"n\":$n}"; done
-		rows+="${rows:+,}{\"name\":$(wc_js "$p"),\"total\":$tot,\"cells\":[$cells]}"
+		wc_closed_row "$p"
+		rows+="${rows:+,}{\"name\":$(wc_js "$p"),$WC_CROW}"
 	done
 	for ((i = 0; i < $(json len WC_O .products); i++)); do
 		[[ ${WC_O[products][$i][worked_by]-engineer} == maintainer ]] && { row=1; break; } || row=""
 	done
 	if [[ -n $row ]]; then
-		cells="" tot=0
-		for d in "${DAYS[@]}"; do n=${CD["/|$d"]-0}; tot=$((tot + n)); cells+="${cells:+,}{\"n\":$n}"; done
-		site="{\"name\":\"Worca\",\"total\":$tot,\"cells\":[$cells]}"
+		wc_closed_row "/"
+		site="{\"name\":\"Worca\",$WC_CROW}"
 	fi
 	WC_CJ="\"cd_days\":$WC_CLOSED_DAYS,\"cd_head\":[$head],\"cd_rows\":[$rows],\"cd_site\":[$site]"
 }

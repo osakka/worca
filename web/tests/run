@@ -472,10 +472,10 @@ printf '%s\n' "${v/"$pat"/"$new"}" > "$T/org.json"
 # tickets yesterday and one forty days ago. Day 14 is today, so three days ago is the 11th cell and yesterday the 13th.
 printf '[{"number":21,"title":"a","state":"closed","closed_at":"%s","labels":[]},{"number":22,"title":"b","state":"closed","closed_at":"%s","labels":[]},{"number":20,"title":"c","state":"closed","closed_at":"%s","labels":[]}]' "$(ago 1)" "$(ago 1)" "$(ago 40)" > "$T/forge/acme_site.closed.json"
 get /
-z="<td>0</td>"; want_shell="<tr><th>shell</th>${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}<td>1</td>${z}${z}${z}<td>1</td></tr>"
-want_recipes="<tr><th>recipes</th>${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}<td>0</td></tr>"
+z="<td>nothing yet</td>"; want_shell="<tr><th>shell</th>${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}<td>1</td>${z}${z}${z}<td>1</td></tr>"
+want_recipes="<tr><th>recipes</th>${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}<td>nothing yet</td></tr>"
 want_site="<tr><th>Worca</th>${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}<td>2</td>${z}<td>2</td></tr>"
-check "303 the home page counts the tickets each product closed per day over 14 days, from the forge, and leaves out older ones" '[[ $b == *"Closed per day, last 14 days"* && $b == *"$want_shell"* && $b == *"$want_recipes"* ]]' "$b"
+check "303 the home page counts the tickets each product closed per day over 14 days, from the forge, and leaves out older ones" '[[ $b == *"Tickets closed per day, last 14 days"* && $b == *"$want_shell"* && $b == *"$want_recipes"* ]]' "$b"
 check "303 Worca (the site product) is its own line, after the products, and is not among them" '[[ $b == *"$want_shell"*"</tbody>"*"<tbody>"*"$want_site"* && $b != *"<th>site</th>"* ]]' "$b"
 # 305 a repository the forge cannot read (acme/shell-apps, product shell) is named once although the queue and the closed read both fail on it, and it counts nothing
 v=${b/"Cannot read: acme/shell-apps: the forge answered 500"/}
@@ -493,7 +493,7 @@ rm -f "$T/forge/acme_site.closed.page2.json"
 # 305 the table shows when the queue cannot be read (an open labelled ticket with no number: the queue's answer is not JSON) and the forge can
 cp_pj=$(< "$T/forge/acme_shell.open.json"); printf '[{"title":"no number","state":"open","labels":[{"name":"agent:working"}],"assignee":null}]' > "$T/forge/acme_shell.open.json"
 get /
-check "305 with the queue down the page says so and still shows the closed-per-day table, without the counts" '[[ $b == *"Cannot read: the queue cannot be read"* && $b == *"Closed per day, last 14 days"* && $b == *"$want_shell"* && $b != *"Waiting for you"* ]]' "${b#*"<main"}"
+check "305 with the queue down the page says so and still shows the closed-per-day table, without the counts" '[[ $b == *"Cannot read: the queue cannot be read"* && $b == *"Tickets closed per day, last 14 days"* && $b == *"$want_shell"* && $b != *"Waiting for you"* ]]' "${b#*"<main"}"
 printf '%s\n' "$cp_pj" > "$T/forge/acme_shell.open.json"
 printf '[]' > "$T/forge/acme_site.closed.json"
 F=$T/forge

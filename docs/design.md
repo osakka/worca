@@ -116,7 +116,7 @@ The organisation file's `engines` list is the only place that says which engines
 - **Closed per day on the home page (#303):** a table of the tickets each product closed on each of the last 14 UTC days (today included), counted on every
   page load from the forge's closed tickets of the product's repositories (`wc_closed` in `web/core.lib`; no copy is kept). The products that the maintainer
   works (`worked_by: maintainer`) are not listed among the others: their count is one line, Worca, after them. A repository the forge cannot read is named
-  on the page and counts nothing.
+  on the page and counts nothing. The title says the unit (tickets). A day with no ticket closed says "nothing yet" in its cell, and so does the total of a row with none in the 14 days (#334).
 - **Pages that update themselves (#132):** the home page, the queue and a team's board ask again while they are open, by one shared file, `web/static/refresh.js`
   (no page has its own). A page opts in with `<main data-refresh="N">` and marks what may change with `data-live="NAME"`; the script asks the same page
   again (the same reader, no second path), redraws only a region whose markup differs (so the reader's scroll and place stay), shows "Last updated TIME", and,
