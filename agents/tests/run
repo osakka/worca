@@ -4846,6 +4846,13 @@ t := mcpc_text "$h" test_run "{\"id\":\"$w\",\"secret\":\"$old\",\"bundle\":\"\"
 mcpc_close "$h"
 json parse I < "$(tfile 795)"
 check "296 the outage a runner reports is capped at site_tools_outage_seconds" '[[ ${I["outage"]-} == 600 ]]' "outage=${I["outage"]-}"
+# (#339) the total over one take is capped too: more calls, each within the cap, add nothing past it
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" test_run "{\"id\":\"$w\",\"secret\":\"$old\",\"bundle\":\"\",\"command\":\"true\",\"outage\":100}"
+t := mcpc_text "$h" test_run "{\"id\":\"$w\",\"secret\":\"$old\",\"bundle\":\"\",\"command\":\"true\",\"outage\":600}"
+mcpc_close "$h"
+json parse I < "$(tfile 795)"
+check "339 many calls cannot take the outage of one take past site_tools_outage_seconds" '[[ ${I["outage"]-} == 600 ]]' "outage=${I["outage"]-}"
 h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
 t := mcpc_text "$h" job_release "{\"id\":\"$w\",\"secret\":\"$old\"}"
 mcpc_close "$h"
