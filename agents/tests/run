@@ -5697,6 +5697,7 @@ for bad215 in "../../x" "a/../b" "/abs"; do
 	copy "$T/projects.g190" "$T/projects.json"
 done
 # #218: the watched paths are one list (JB_WATCHED, made by jb_org_paths): jb_org_key and jb_org_refresh loop over it and never build a list of their own
+# Only a loop written "for NAME in" is counted. A while, mapfile or "for ((" loop is not, so the count of 2 fails and the gate says so: it fails safe (#401).
 gate218() {
 	local l fn="" bad="" loops=0 own='JB_WATCHED=(' add='JB_WATCHED+=(' list='"${JB_WATCHED[@]}"'
 	while IFS= read -r l; do
