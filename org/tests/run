@@ -42,6 +42,8 @@ refuses "a repo in two products" "$(with '"acme/recipes"' '"acme/shell"')" "repo
 refuses "who lands: only owner or qa" "$(with '"room": "#shell", "deploys": false' '"room": "#shell", "deploys": false, "lands": "anyone"')" "lands must be owner or qa"
 refuses "a repo name with capitals (it names the project and goes in job ids)" "$(with '"acme/shell-apps"' '"acme/Shell-apps"')" "the name after the org must be lower case"
 refuses "two repos with the same name in different orgs" "$(with '"acme/shell-apps"' '"other/recipes"')" "has the same name as"
+refuses "a product repo of ./.." "$(with '"acme/recipes"' '"./.."')" "repo './..' is not org/name"
+refuses "a product repo of a/.." "$(with '"acme/recipes"' '"a/.."')" "repo 'a/..' is not org/name"
 refuses "a product without repos" "$(with '"repos": ["acme/recipes"]' '"repos": []')" "product recipes: repos must be a non-empty list"
 refuses "a room without #" "$(with '"room": "#shell", "deploys": false' '"room": "shell", "deploys": false')" "room must be a room alias"
 refuses "deploys missing" "$(with ', "deploys": true' '')" "product recipes: deploys must be true or false"
@@ -443,7 +445,7 @@ printf '{"wiki":{"guidance_repo":"recipes"}}\n' > "$T/projects.json"; refuses "a
 printf '{"wiki":{"guidance_repo":"a/b/c"}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo with two slashes" "$ex" "wiki.guidance_repo must be OWNER/NAME, not 'a/b/c'"
 printf '{"wiki":{"guidance_repo":7}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo that is not a string" "$ex" "wiki.guidance_repo must be OWNER/NAME"
 # #374: null, empty, and . or .. as a part are refused
-printf '{"wiki":{"guidance_repo":null}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo that is null" "$ex" "wiki.guidance_repo must be OWNER/NAME"
+printf '{"wiki":{"guidance_repo":null}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo that is null" "$ex" "wiki.guidance_repo must be OWNER/NAME, not ''"
 printf '{"wiki":{"guidance_repo":""}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo that is empty" "$ex" "wiki.guidance_repo must be OWNER/NAME, not ''"
 printf '{"wiki":{"guidance_repo":"./.."}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo of ./.." "$ex" "wiki.guidance_repo must be OWNER/NAME, not './..'"
 printf '{"wiki":{"guidance_repo":"a/.."}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo of a/.." "$ex" "wiki.guidance_repo must be OWNER/NAME, not 'a/..'"
