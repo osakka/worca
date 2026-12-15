@@ -272,7 +272,7 @@ It reads no file the config names, so the gate never needs the portal's secrets 
 `web_config` may name a copy of the portal's config, and no secret is copied.
 Whether those files can be read is the portal's own start-up check (`--check`), which the platform rolls back on (ADR-0323).
 A bad shape stops the release the same way.
-A `projects.json` that names no `web_config` does not stop it (step one of the rule above, as #120): the release goes on, with a warning on the ticket.
+A `projects.json` that names no `web_config` does not stop it (as #120): the release goes on, with a warning on the ticket.
 When `organization` is set, the `org/guides` gate is skipped (the live file's guides are read from the forge, which a gate cannot check): only `org/check` runs on the file, so the runner can still wait on guides in that case.
 
 ## Landing and the changelog
@@ -312,8 +312,8 @@ when it lands, with everything that landed before it; the same label from anyone
 
 A release (at once, or when the batch is due, `release()` in `agents/dispatch`) runs these steps for the pending landing:
 0. runs the release gate of the **landed commit**, `agents/release-check` from that commit (never the dispatcher's own copy), with the site's settings:
-   `organization_file`, `web_config`, and whether `organization` is set (see "Two steps"). The gate decides what is refused, which settings are needed and what only warns
-   (a line `warning: TEXT` on its output is said on the ticket, the portal's `--check-shape` ones too). The gate also refuses a release whose `web/serve` (or `web/core.lib`) loads a
+   `organization_file`, `web_config`, and whether `organization` is set (see "Two steps"). The gate decides what is refused and which settings are needed. Two things only warn
+   (a line `warning: TEXT` on its output is said on the ticket): a `projects.json` with no `web_config` (the portal's config shape is not checked), and a missing `platform_api` or platform login (the packages are not checked against the platform), besides any `warning:` line of `org/check` or the portal's `--check-shape`. The gate also refuses a release whose `web/serve` (or `web/core.lib`) loads a
    hibr library `lib/NAME` (found by the library name in the load of `$d/NAME.hibr`, not by the text of one line) that the newest recipe does not declare as the runtime package `hibr-NAME`,
    and a release whose newest recipe names a runtime package the platform does not know: the gate asks the platform's package catalogue, `GET /v1/pkg/NAME` on `projects.json "platform_api"`
    with the read-only platform login (`SITE_PLATFORM_TOKEN_FILE`, in the dispatcher's environment: `user:app-password`, sent as HTTP Basic, the platform's REST API takes no Bearer; never printed), and refuses on a 404 (#238). There is no list of packages in the gate; the platform is the one

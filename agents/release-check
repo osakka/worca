@@ -32,7 +32,7 @@ if [[ $guides == 1 ]]; then
 	fi
 fi
 if [[ -z $webc ]]; then
-	# step one of "Two steps": a site without web_config is not refused (#165)
+	# a site without web_config is not refused (#165): this and the platform check below (no platform_api or login) are the warnings that are left
 	echo "warning: projects.json names no web_config, so the portal's config shape was not checked for this release. The release goes on. Name a copy of the portal's config (without its secret files) as web_config to have it checked."
 elif ! chk=$("$here/web/serve" "$webc" --check-shape 2>&1); then
 	fail "the new web/serve --check-shape refuses the site's portal config ($webc), so this release would crash the portal: $chk"
