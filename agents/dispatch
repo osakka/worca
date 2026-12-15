@@ -1066,11 +1066,11 @@ A runner took this ${T["kind"]} job $att times and never handed it back within $
 # The limits (chat_max_turns, chat_minutes and their defaults) are set in queue_chat; the sizes below are in characters,
 # so one message or answer cannot fill a prompt or a room:
 declare -gr CHAT_POST_SEEN_ALERT=60   # seconds a post of the dispatcher may take to come back to the receiver before IT is told
-declare -gr CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=4000 CHAT_RETRIES=5 CHAT_WAIT_ALERT=300 CHAT_REPLY_PAUSE=5 CHAT_REPLY_PAUSE_MAX=120 CHAT_REPLY_GIVE_UP=600   # the facts given to the job, a reply posted, the tries of a failed message (projects.json chat.retries), the seconds an owner's message may wait for an answer or an apology before IT is told; a reply chat did not take: the first pause, the longest pause, and when it is given up (seconds)
+declare -gr CHAT_FACTS_MAX=12000 CHAT_REPLY_MAX=16000 CHAT_RETRIES=5 CHAT_WAIT_ALERT=300 CHAT_REPLY_PAUSE=5 CHAT_REPLY_PAUSE_MAX=120 CHAT_REPLY_GIVE_UP=600   # the facts given to the job, a reply posted, the tries of a failed message (projects.json chat.retries), the seconds an owner's message may wait for an answer or an apology before IT is told; a reply chat did not take: the first pause, the longest pause, and when it is given up (seconds)
 declare -gra CHAT_BACKOFF=(60 120 300 600 1800)   # the seconds a failed message waits before its 1st, 2nd, ... retry (the last holds for any later one)
 declare -gr CHAT_BATCH_MAX=50   # the owner's messages one job takes together (talk); the rest wait for the next
 declare -gr CHAT_QUIET=5   # seconds a member's newest message must be old before talk takes any of them: messages sent one after the other are one request (projects.json chat.quiet overrides)
-declare -gr CHAT_HISTORY_MAX=30 CHAT_RECENT_LEN=300 CHAT_CONTEXT_CHARS=24000 CHAT_CUT_MIN=200 CHAT_BODY_MAX=65536   # (CHAT_BODY_MAX: the most a chat event can hold, so chat_cut never cuts before the total does) the room's last messages given to the job (the runner uses them once, for a new session): how many; the characters of an older message looked up; the characters the room's history holds in all, and of a new one in "since" (whole messages: only what passes the total is cut, #197); the least space worth giving a message that is cut
+declare -gr CHAT_HISTORY_MAX=30 CHAT_CONTEXT_CHARS=24000 CHAT_CUT_MIN=200 CHAT_BODY_MAX=65536   # (CHAT_BODY_MAX: the most a chat event can hold, so chat_cut never cuts before the total does) the room's last messages given to the job (the runner uses them once, for a new session): how many; the characters the room's history, an older message looked up and a new one in "since" hold in all (whole messages: only what passes the total is cut, #197, #283); the least space worth giving a message that is cut
 declare -gr CHAT_NAME_MAX=100 CHAT_TOPIC_MAX=300 CHAT_PEOPLE_MAX=20   # the room's name and topic (characters) and people listed, so the room cannot push the tickets out
 declare -gr CHAT_FETCH_MAX=100 CHAT_REPLY_LEN=80 CHAT_KEY_LEN=40 CHAT_LOOKUP_MAX=10   # events read from the room (reactions and joins share them with the messages); characters of the message a reply or a reaction names, and of the key a reaction shows; older messages looked up one by one
 declare -gr CHAT_DEEP_PAGES=5 CHAT_OLDER_MAX=10 CHAT_WORD_MIN=5 CHAT_WORDS_MAX=8   # looking further back: pages of CHAT_FETCH_MAX events read, messages given, the shortest word of the question that counts, and how many words
@@ -1325,10 +1325,10 @@ chat_room() {
 	fi
 }
 # chat_older ROOMID MEMBER MESSAGE SHOWN: CR_OLDER holds the older messages of this room (the member's room: read as the member, no other room) that hold a word of MESSAGE (the owner's:
-# lowercase, letters and digits, at least CHAT_WORD_MIN characters, CHAT_WORDS_MAX words), newest CHAT_OLDER_MAX at most, oldest first, each cut to CHAT_RECENT_LEN, read page by page
+# lowercase, letters and digits, at least CHAT_WORD_MIN characters, CHAT_WORDS_MAX words), newest CHAT_OLDER_MAX at most, oldest first, each whole while the total fits CHAT_CONTEXT_CHARS (chat_budget), read page by page
 # (CHAT_FETCH_MAX events, CHAT_DEEP_PAGES pages). SHOWN is the ids (spaces around each) of the messages the member has already. A read that fails ends it: the member just has what it has.
 chat_older() {
-	local w i n page b lw id s rel tok="" seen=" " out=""
+	local w i n page b lw id s rel tok="" seen=" "
 	local -a words=() W=() found=()
 	CR_OLDER=""
 	read -r -a W <<< "${3,,}"
@@ -1357,7 +1357,7 @@ chat_older() {
 			for w in "${words[@]}"; do
 				[[ $lw == *"$w"* ]] || continue
 				s=${CE["chunk"][$i]["sender"]-}; s=${s#@}; s=${s%%:*}
-				found+=("  $s$(chat_at "${CE["chunk"][$i]["origin_server_ts"]-}"): $(chat_cut "$b" "$CHAT_RECENT_LEN")")
+				found+=("  $s$(chat_at "${CE["chunk"][$i]["origin_server_ts"]-}"): $(chat_cut "$b" "$CHAT_BODY_MAX")")
 				break
 			done
 			(( ${#found[@]} >= CHAT_OLDER_MAX )) && break 2
@@ -1365,8 +1365,10 @@ chat_older() {
 		tok=${CE["end"]-}
 		[[ -n $tok ]] || break
 	done
-	for ((i = ${#found[@]} - 1; i >= 0; i--)); do out+="${found[$i]}"$'\n'; done
-	CR_OLDER=$out
+	CB_LINES=()
+	for ((i = ${#found[@]} - 1; i >= 0; i--)); do CB_LINES+=("${found[$i]}"); done
+	chat_budget "$CHAT_CONTEXT_CHARS"
+	CR_OLDER=$CB_OUT
 }
 # chat_facts MEMBER MESSAGE: what Worca can see, as text for the member (docs/design.md, "What it knows"), in this order: the job queue, the tickets
 # in the flow (any agent: label) of every product, one line per product, and then the ticket titles as far as CHAT_FACTS_MAX has space left: the products

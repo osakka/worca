@@ -423,7 +423,7 @@ THE BACKLOG TICKET: #$num
 WHY YOU WERE STARTED: ${JOB["feedback"]-}
 ${JOB["body"]-}"
 	J=()
-	run_engine "$prompt" "${JOB["plan_max_turns"]-20}" mcp__site-tools__ticket_read mcp__site-tools__ticket_comment mcp__site-tools__backlog_list mcp__site-tools__ticket_view mcp__site-tools__ticket_ready mcp__site-tools__ticket_close mcp__site-tools__milestone_list mcp__site-tools__milestone_create mcp__site-tools__ticket_milestone mcp__site-tools__ticket_open mcp__site-tools__question_answer; er=$?
+	run_engine "$prompt" "${JOB["plan_max_turns"]-20}" mcp__site-tools__ticket_read mcp__site-tools__ticket_comment mcp__site-tools__backlog_list mcp__site-tools__ticket_view mcp__site-tools__ticket_ready mcp__site-tools__ticket_close mcp__site-tools__milestone_list mcp__site-tools__milestone_create mcp__site-tools__ticket_milestone mcp__site-tools__ticket_open mcp__site-tools__question_answer mcp__site-tools__repo_view; er=$?
 	(( er == 3 )) && return
 	(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
 	(( er == 2 )) && { unreadable; return; }
@@ -442,7 +442,7 @@ ${JOB["body"]-}
 
 ${JOB["feedback"]-}"
 	J=()
-	run_engine "$prompt" "${JOB["plan_max_turns"]-20}" Read Grep Glob mcp__site-tools__ticket_read mcp__site-tools__ticket_view mcp__site-tools__ticket_comment mcp__site-tools__question_answer mcp__site-tools__question_escalate mcp__site-tools__ticket_open; er=$?
+	run_engine "$prompt" "${JOB["plan_max_turns"]-20}" Read Grep Glob mcp__site-tools__ticket_read mcp__site-tools__ticket_view mcp__site-tools__ticket_comment mcp__site-tools__question_answer mcp__site-tools__question_escalate mcp__site-tools__ticket_open mcp__site-tools__repo_view; er=$?
 	(( er == 3 )) && return
 	(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
 	(( er == 2 )) && { unreadable; return; }
@@ -539,7 +539,7 @@ THE OWNER'S MESSAGE:
 ${JOB["message"]-}"
 		J=()
 		# reading: the tickets of its products and room (ticket_view), and run_engine's search and document_read; a maintainer also the platform's read tools. Writing: the two ticket tools and owner_word. No file, no command.
-		ct=(mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__room_say)
+		ct=(mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__room_say mcp__site-tools__org_get)
 		# a message that was passed on to this member (JOB passed_by, #96) is not passed on again: it gets no tell_member (the tool refuses it too)
 		[[ -n ${JOB["passed_by"]-} ]] || ct+=(mcp__site-tools__tell_member)
 		[[ $role == maintainer ]] && ct+=(mcp__site-tools__platform_call)
