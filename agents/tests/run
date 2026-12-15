@@ -524,6 +524,8 @@ issue 4 '[[nochange]]' agent:ready owner
 rounds 1
 check "4 no change blocked" 'has_label 4 agent:blocked'
 check "4 a no-change in a project without delegation blocks with a note, and asks nobody" '[[ $(comments 4) == *"The worker finished without a change (no-change"*"Marking this blocked; reply here to continue."* && $(comments 4) != *"agent-question"* && $(djob 4) != lena ]]' "$(comments 4)"
+# #23: the worker's own reply (the stand-in says "nothing to do") is on the ticket as the reason, not a fixed sentence
+check "23 a no-change posts the worker's reply on the ticket as the reason" '[[ $(comments 4) == *"The worker finished without a change (no-change: nothing to do)"* && $(comments 4) != *"or it needs a decision"* ]]' "$(comments 4)"
 
 # the member's question cannot be posted (ada has no forge token): the platform failed, so the note carries the tooling mark and does not send the owner the work (#300)
 issue 3000 '[[question]]' agent:ready owner

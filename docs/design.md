@@ -475,7 +475,7 @@ ticket `agent:blocked` (before #252 it did, and a project manager's release fail
 
   The ticket is released by the dispatcher: a note carrying `<!-- agent-tooling-released -->`, then `agent:ready` set by the dispatcher, which the next
   pass takes up as it does a release by the project manager. A ticket that carries the release note already is not released again, and neither is one where someone else (the owner, the project manager) commented after that note. A worker's `failed`
-  carries no tooling mark and blocks as before. A worker's `no-change` is asked as a question (`st_ask`): a decide job for the project's project manager, who releases the
+  carries no tooling mark and blocks as before. A worker's `no-change` carries the worker's own last reply (one line, cut at 500 characters, posted as data like every worker text) as its reason, so the ticket says why nothing changed. It is asked as a question (`st_ask`): a decide job for the project's project manager, who releases the
   ticket, rescopes it or passes it up with a reason; a project without delegation blocks it as before.
 - **The circuit breaker.** `$SITE_JOBS/tooling` holds the failures in a row. At `tooling_limit` (default 3) `job_next` gives no work or review job for
   `tooling_cooldown` seconds (default 600); plan, decide, chat and apply jobs need no repository and go on. The failure that reaches the limit opens one ticket for IT (`feedback_from`) in the job's repository, with no
