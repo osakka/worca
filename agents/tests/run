@@ -5518,7 +5518,7 @@ check "90 15 something said more than 200 messages ago is found and given to the
 check "283 90 a long message said long ago (2500 characters) is given whole in older, its last words kept, no cut mark" '[[ ${I["older"]} == *"the zebraplan: $long283"* && ${I["older"]} != *"[cut]"* && $l90 == *"the zebraplan: $long283"* ]]' "${#long283} ${I["older"]:0:200}"
 # the other edit paths, after the member's last answer: an edit by someone who did not write the message, an edit of a message the member already had, an edit of a message
 # older than what was read, and two edits of one new message
-dispatch   # posts the answer to $m93 in the room now: an edit below comes after the member's last answer, so it is new
+dispatch   # posts the answer to $m93 in the room now: an edit below comes after the member's last answer, so it is new. Cases 13a-13e below depend on this dispatch.
 edit90() { ev90 "$1" "$2" "{\"msgtype\":\"m.text\",\"body\":\"* $4\",\"m.new_content\":{\"msgtype\":\"m.text\",\"body\":\"$4\"},\"m.relates_to\":{\"rel_type\":\"m.replace\",\"event_id\":\"$3\"}}" m.room.message ""; }
 edit90 @gus:chat.test '$ex1' '$a0' "HIJACKED by gus"
 edit90 @mira:chat.test '$ex2' '$ed0' "the plan uses a queue and a cache"
