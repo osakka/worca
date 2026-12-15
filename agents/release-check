@@ -10,7 +10,8 @@
 #                   The released dispatcher passes only the first three arguments (#279), so a gate change never needs a caller that is not live
 #     PLATFORM-API  the platform's REST API (projects.json platform_api); the read-only login is the file SITE_PLATFORM_TOKEN_FILE (user:app-password, sent as Basic), never printed.
 #                   With either missing, the package check is skipped with a warning
-# Exit 0: the release may go on; a line "warning: TEXT" on stdout is said on the ticket. Exit 1: the release is refused; the output says why.
+# Exit 0: the release may go on; a line "warning: TEXT" on stdout is said on the ticket. Exit 1: the release is refused; the output says why. On either exit every
+# warning is a line of its own that starts with "warning: ", so a caller splits the output by that prefix.
 app worca-release-check 1.1.0
 strict
 need fetch
@@ -79,12 +80,15 @@ for name in "${!libs[@]}"; do
 done
 if (( ${#seen[@]} == 0 )); then :
 elif [[ -z $api || ! -r ${SITE_PLATFORM_TOKEN_FILE-} ]]; then
-	# the platform check is new: a site that has not set it up yet is not locked out of its first release with it (#257, #269)
-	echo "warning: projects.json names no platform_api, or the platform login (SITE_PLATFORM_TOKEN_FILE) is not set, so the packages of the recipes were not checked against the platform for this release. The release goes on. Set both to have them checked."
+	# the platform check is new: a site that has not set it up yet is not locked out of its first release with it (#257, #269). One line for each missing setting, so IT sees which to add
+	[[ -n $api ]] || echo "warning: projects.json names no platform_api, so the packages of the recipes were not checked against the platform for this release. The release goes on. Set platform_api to have them checked."
+	[[ -r ${SITE_PLATFORM_TOKEN_FILE-} ]] || echo "warning: the platform login (SITE_PLATFORM_TOKEN_FILE) is not set or cannot be read, so the packages of the recipes were not checked against the platform for this release. The release goes on. Set it to have them checked."
 else
-	# the platform's REST API takes HTTP Basic only (#269): the login file holds user:app-password, the gate sends its base64 and never prints it
+	# the platform's REST API takes HTTP Basic only (#269): the login file holds user:app-password, the gate sends its base64 and never prints it.
+	# All trailing whitespace (a newline, a CRLF) is cut: it is not part of the password
 	login=$(< "$SITE_PLATFORM_TOKEN_FILE")
-	login=$(bytes b64 "${login%$'\n'}")
+	while [[ $login == *[[:space:]] ]]; do login=${login%?}; done
+	login=$(bytes b64 "$login")
 	for name in "${!seen[@]}"; do
 		R=(); R := fetch get "$api/v1/pkg/$name" -t 20 -H "Authorization: Basic $login"
 		case ${R["status"]-0} in

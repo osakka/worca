@@ -4168,12 +4168,27 @@ mv "$T/platform.login" "$T/platform.login.away"
 issue 627 '[[change]]' agent:ready owner
 rounds 1
 mv "$T/platform.login.away" "$T/platform.login"
-check "269 with no platform login the package check is skipped with a warning on the ticket, and the release goes on" '[[ $(state 627) == closed && $(comments 627) == *"Warning: projects.json names no platform_api, or the platform login"* && $(comments 627) == *"Released as worca"* && $(comments 627) != *"nothing is published"* && $(released) == $((n0 + 1)) ]]' "$(comments 627)"
+check "269 with no platform login the package check is skipped with a warning on the ticket, and the release goes on" '[[ $(state 627) == closed && $(comments 627) == *"Warning: the platform login (SITE_PLATFORM_TOKEN_FILE) is not set"* && $(comments 627) != *"names no platform_api"* && $(comments 627) == *"Released as worca"* && $(comments 627) != *"nothing is published"* && $(released) == $((n0 + 1)) ]]' "$(comments 627)"
 r0=$(rcount); n0=$(released)
 issue 628 '[[change]]' agent:ready owner
 rounds 1
 check "238 once the recipe lists the package and the platform knows it, the release goes on, and the portal warning lines are relayed on the ticket" '[[ $(state 628) == closed && $(comments 628) == *"Warning: stand-in portal says mind the keep folder"* && $(comments 628) == *"Released as worca"* && $(comments 628) != *"nothing is published"* && $(comments 628) != *"platform login"* && $(released) == $((n0 + 1)) ]]' "$(comments 628)"
 check "269 the login is sent as Basic and never said: the stand-in answers 401 to anything else, and neither the login nor its base64 is on the ticket or in the log" '[[ $(comments 628) != *"platform-login-s3cret"* && $(comments 628) != *"$b64login"* && $(comments 626) != *"401"* ]] && ! contains "$T/dispatch.log" "platform-login-s3cret" && ! contains "$T/dispatch.log" "$b64login"' "$(comments 626)"
+# #278: a login file that ends in CRLF and a blank line is still the login: the stand-in answers 401 to a wrong base64, so a release that goes on proves it was trimmed
+r0=$(rcount); n0=$(released)
+umask 077; printf 'platform-login-s3cret\r\n\n' > "$T/platform.login"; umask 022
+issue 631 '[[change]]' agent:ready owner
+rounds 1
+umask 077; printf 'platform-login-s3cret\n' > "$T/platform.login"; umask 022
+check "278 a login file with CRLF and a blank line at its end is trimmed whole: the platform accepts it and the release goes on" '[[ $(state 631) == closed && $(comments 631) == *"Released as worca"* && $(comments 631) != *"nothing is published"* && $(comments 631) != *"401"* && $(released) == $((n0 + 1)) ]]' "$(comments 631)"
+# #278: with no platform_api (the login is set) the warning names platform_api and not the login
+r0=$(rcount); n0=$(released)
+v=$(< "$T/projects.json") f="\"platform_api\":\"$forge\"" r='"platform_api":""'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+issue 632 '[[change]]' agent:ready owner
+rounds 1
+printf '%s\n' "$v" > "$T/projects.json"
+check "278 with no platform_api the warning names platform_api only, and the release goes on" '[[ $(state 632) == closed && $(comments 632) == *"Warning: projects.json names no platform_api,"* && $(comments 632) != *"SITE_PLATFORM_TOKEN_FILE"* && $(comments 632) == *"Released as worca"* && $(released) == $((n0 + 1)) ]]' "$(comments 632)"
 # #269: the refusal line is the first thing said: a gate that warns first and refuses after is read from its refusal
 r0=$(rcount); n0=$(released)
 : > "$T/forge/nopkg-hibr-mcpc"

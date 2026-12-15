@@ -853,8 +853,12 @@ release() {
 	if [[ ! -f $LD.chk/agents/release-check ]]; then rel_fail "$repo" "$num" "the landed commit has no agents/release-check (its release gate), so nothing is published"; rm -rf "$LD.chk"; return 0; fi
 	if ! chk=$("$HIBR" "$LD.chk/agents/release-check" "$orgf" "$webc" "$guides" "$rdir" "$pkg" "${JB_CFG[platform_api]-}" 2>&1); then
 		# the refusal line comes first, so no reader of the ticket or the log meets only the warning lines before it (#269)
-		pre=${chk%%"refused, nothing is published"*}
-		if [[ $pre != "$chk" ]]; then chk="${chk:${#pre}}${pre:+ (the gate also said: ${pre%$'\n'})}"; fi
+		# the gate prints each warning as a line that starts with "warning: ": the other lines are the refusal
+		pre=""; out=""
+		while IFS= read -r line; do
+			if [[ $line == "warning: "* ]]; then pre+="${pre:+; }${line#warning: }"; else out+="${out:+$'\n'}$line"; fi
+		done <<< "$chk"
+		chk="$out${pre:+ (the gate also said: $pre)}"
 		rel_fail "$repo" "$num" "the release gate of the landed commit (agents/release-check) refused this release: $chk"
 		rm -rf "$LD.chk"; return 0
 	fi
