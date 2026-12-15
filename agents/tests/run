@@ -4316,10 +4316,17 @@ done_with 783
 P78=15   # the port offset of the second site-tools (srv78); until here runner_bg uses the first
 issue 784 '[[sleep]]' agent:ready owner
 dispatch
+rl0=$(< "$T/runner.log")
 runner_bg
-sleepms 5000
+asked78=0
+for ((i = 0; i < 100; i++)); do
+	rl78=$(< "$T/runner.log"); rl78=${rl78#"$rl0"}
+	x78=${rl78#*"runner: job_release: no session"}
+	[[ $x78 == *"runner: job_release: no session"* ]] && { asked78=1; break; }
+	sleepms 200
+done
 alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
-check "78 site-tools away at start: the runner waits and takes no job" '[[ $alive78 == 1 && -n $(qfile 784) && -z $(tfile 784) ]]'
+check "78 site-tools away at start: the runner waits, asks again and takes no job" '[[ $asked78 == 1 && $alive78 == 1 && -n $(qfile 784) && -z $(tfile 784) ]]' "$rl78"
 srv78
 took78=0
 for ((i = 0; i < 100; i++)); do [[ -n $(tfile 784) ]] && { took78=1; break; }; sleepms 200; done

@@ -184,7 +184,7 @@ One place changes the organisation: the owner's file in the site's repository on
   - No deployment ships an `organization.json` (#186): on 2026-12-13 the runner's and the portal's own copies of the site's file failed the stricter `org/check` (#79) while the gate had only checked site-tools' copy
     (0.2.87 and 0.2.88 were rolled back). The one file is site-tools' (`organization_file`, or the live record); the runner's guides and the portal's table are asked from it with `org_get` at start, so the gate's `org/check`
     on that file is the check of everything the release starts on. A one-shot that fails still names the file and the rule (`org/table`: "FILE does not pass org/check").
-  - A start while site-tools is down does not crash-loop: the runner's start waits and asks again (it returns "org_get: ..." and keeps its last guides); the portal starts (its start checks read `keep`, not site-tools),
+  - A start while site-tools is down, or answers with no guides yet, does not crash-loop: the runner's start waits and asks again (it returns "org_get: ..." and keeps its last guides; while site-tools is away it retries its hand-back, test 78; with no guides yet it asks again, test 316); the portal starts (its start checks read `keep`, not site-tools),
     uses the last good pair in `keep` and answers 503 until it has one.
   - The worca package recipe declares the runtime package `hibr-mcpc` (the client, `lib/mcpc`) that `web/serve` loads when `site_tools` is set (#231); the release gate checks it (#238, "Releasing Worca").
   - To turn them on: add `organization` to `projects.json` (once the owner has decided where the live file is read from and has given the dispatcher the read it needs), and `site_tools` and `keep`
@@ -272,7 +272,7 @@ It reads no file the config names, so the gate never needs the portal's secrets 
 `web_config` may name a copy of the portal's config, and no secret is copied.
 Whether those files can be read is the portal's own start-up check (`--check`), which the platform rolls back on (ADR-0323).
 A bad shape stops the release the same way.
-A `projects.json` that names no `web_config` does not stop it (as #120): the release goes on, with a warning on the ticket.
+A `projects.json` that names no `web_config` does not stop it (as #120): the release goes on, with a warning on the ticket. The gate's own warnings are that and a missing `platform_api` or platform login; the other warnings are those of `org/check` and the portal's `--check-shape`.
 When `organization` is set, the `org/guides` gate is skipped (the live file's guides are read from the forge, which a gate cannot check): only `org/check` runs on the file, so the runner can still wait on guides in that case.
 
 ## Landing and the changelog
