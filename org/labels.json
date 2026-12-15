@@ -8,6 +8,6 @@
   "agent:question": { "color": "#c5def5", "description": "The engineer asked a question and waits for an answer on the ticket." },
   "agent:blocked":  { "color": "#b60205", "description": "Needs the owner's input, or something failed." },
   "needs:owner":    { "color": "#e99695", "description": "The project manager says the owner must say yes before this lands: after QA approves it waits as agent:owner." },
-  "parallel:ok":    { "color": "#006b75", "description": "The story may be worked beside other stories of its product. Only the owner, the architect or the project manager may set it; without it the story runs alone." },
-  "release:now":   { "color": "#b60205", "description": "Release this landing at once, not at the next batch. Only the owner or IT may set it, for an outage fix." }
+  "parallel:ok":    { "color": "#006b75", "description": "The story may be worked beside other stories of its product. Only the owner or the project manager may set it; without it the story runs alone." },
+  "release:now":    { "color": "#b60205", "description": "Release this landing at once, not at the next batch. Only the owner or IT may set it, for an outage fix." }
 }

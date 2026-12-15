@@ -35,7 +35,7 @@ A story says whether it can run beside others: the label `parallel:ok` (`org/lab
 - Without it a story runs alone: the dispatcher never starts it while another story of its product is being worked (a work or review job queued or taken), and starts no other story beside it.
 - With it the dispatcher starts the story while other `parallel:ok` stories of the product are being worked, up to `per_project`, and never while an untagged story is being worked. The rule is `jb_project_busy` (`agents/jobs.lib`); the job carries the tag as `parallel`.
 - Two stories are parallel-safe when they touch different files or modules and neither waits for the other. When a goal is shaped (step 2), the architect names the stories that are, and says why in one line each; the project manager sets the label on those tickets. The owner may set it on any ticket.
-- The tag counts only from the owner, the architect or the project manager (the one who set it last, read from the ticket's history). Any other setter's tag is taken off and the ticket says so.
+- The tag counts only from the owner or the project manager of the repository, the member whose role is `project-manager` (the one who set it last, read from the ticket's history). Any other setter's tag, the architect's included, is taken off and the ticket says so once.
 
 Not built here: a goal passed on by the project manager, and a goal on a ticket other than the backlog ticket.
 

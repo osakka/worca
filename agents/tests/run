@@ -4935,6 +4935,36 @@ dispatch
 check "383 a parallel:ok set by an engineer is ignored: only one of the two starts" '{ [[ -n $(qfile 3836) ]] && [[ -z $(qfile 3837) ]]; } || { [[ -z $(qfile 3836) ]] && [[ -n $(qfile 3837) ]]; }'
 check "383 the ticket says the tag is ignored and the label is taken off" '[[ $(comments 3836)$(comments 3837) == *"parallel:ok was set by"*"ignored"* ]] && ! has_label 3836 parallel:ok && ! has_label 3837 parallel:ok'
 done_with 3836; done_with 3837
+# only the project manager counts (role project-manager), not an architect or an engineer that may call ticket_ready
+copy "$T/table.json" "$T/table.keep383"
+v=$(< "$T/table.keep383") f='{"members":{' r='{"members":{"leif":{"role":"project-manager","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","ticket_ready"]},"arne":{"role":"architect","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","ticket_ready"]},"ines":{"role":"engineer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","ticket_ready"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+story 3838 leif; story 3839 leif
+dispatch
+check "383 a parallel:ok set by the project manager counts: both stories start together" '[[ -n $(qfile 3838) && -n $(qfile 3839) ]] && has_label 3838 parallel:ok'
+done_with 3838; done_with 3839
+story 3840 arne; story 3841 ines
+dispatch
+check "383 a parallel:ok set by an architect or by an engineer that may call ticket_ready is ignored: one story starts" '{ [[ -n $(qfile 3840) ]] && [[ -z $(qfile 3841) ]]; } || { [[ -z $(qfile 3840) ]] && [[ -n $(qfile 3841) ]]; }'
+done_with 3840; done_with 3841
+# the other direction: a parallel:ok story waits while an untagged story is being worked
+issue 3842 '[[change]]' agent:ready owner
+dispatch
+story 3843 leif
+dispatch
+check "383 a parallel:ok story waits while an untagged story is being worked" '[[ -n $(qfile 3842) && -z $(qfile 3843) ]] && has_label 3843 agent:ready'
+done_with 3842; done_with 3843
+# a tag that cannot be taken off (the forge has no such label) is noted once, not on every pass
+printf '[{"id":1,"name":"agent:ready"},{"id":2,"name":"agent:working"}]' > "$T/forge/labels"
+issue 3844 '[[change]]' agent:ready owner
+dispatch
+story 3845 ada
+dispatch; dispatch; dispatch
+c=$(comments 3845) m="parallel:ok was set by"
+check "383 a parallel:ok that cannot be taken off is noted once on the ticket over three passes" '[[ $c == *"$m"* && ${c#*"$m"} != *"$m"* ]] && has_label 3845 parallel:ok && [[ -z $(qfile 3845) ]]' "$c"
+rm -f "$T/forge/labels"
+done_with 3844; done_with 3845
+copy "$T/table.keep383" "$T/table.json"
 copy "$T/projects.keep383" "$T/projects.json"
 fi # sect 383
 if sect 82; then
