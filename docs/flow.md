@@ -33,6 +33,13 @@ flowchart TD
 | Approve | QA, where the site says `lands: qa` (Worca does); otherwise the owner | `agent:owner` → `agent:approved` |
 | Land | the dispatcher | closed |
 
+## After landing: the release
+
+A landing does not release by itself. For a product with a `release` entry in the organisation file the landing is recorded as pending, and the dispatcher
+writes one release for everything that landed, at most once every `release_every_minutes` (`projects.json`; empty or missing means 240). A ticket labelled
+`release:now` by the owner or IT releases at once. A landing that waits says so on its ticket. A failed release is said on its ticket and not retried; the next
+landing's release covers that batch. How it works: `docs/design.md`, "Releasing Worca".
+
 ## A ticket the owner must approve
 
 The project manager marks such a ticket with `owner_yes` in `ticket_ready` (a setting of the call, not words in the note). The ticket gets the

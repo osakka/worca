@@ -945,8 +945,9 @@ release_due() {
 	every=$(release_every)
 	(( EPOCHSECONDS - last >= every * 60 ))
 }
-# release_run REPO NUM COMMIT: writes the release (LD is the clone with COMMIT on LBR); a written one starts the interval, and the pending landing is done either way
-# (a failure is said on the ticket: the next landing writes the next version)
+# release_run REPO NUM COMMIT: writes the release (LD is the clone with COMMIT on LBR); a written one starts the interval, and the pending landing is done either way.
+# A failure is said on the ticket and is not retried: it comes from the landed commit (its gate, its recipe), so the same commit would fail on every pass and say it on the
+# ticket each time. The landings of that batch are in the next landing's release, which covers everything before it.
 release_run() {
 	REL_OK=0
 	release "$1" "$2" "$3"
