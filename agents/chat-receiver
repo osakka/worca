@@ -146,7 +146,8 @@ chain_put() {
 		for k in "${ks[@]}" last; do printf '%s %s %s %s\n' "$d" "$EPOCHSECONDS" "$id" "$parts" > "$CHAIN/$(mx_pe "$room").$m.$(mx_pe "$k")"; done
 	done
 }
-# chain_said CHAIN REASON: success when the stop REASON of chain CHAIN was already said in the room; if not, it is marked as said and the failure says to say it now
+# chain_said CHAIN REASON: success when the stop REASON of chain CHAIN was already said in the room; if not, it is marked as said and the failure says to say it now.
+# The said.* files are pruned by heard_prune after an hour, like the rest of chat-chain, so a chain that hits the same stop again after an hour is said again.
 chain_said() {
 	local f=$CHAIN/said.$(mx_pe "$1").$2
 	[[ -e $f ]] && return 0

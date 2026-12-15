@@ -2879,6 +2879,7 @@ chat_says "$R7" @leif:chat.test '$m3' "leif: and one for myself"
 check "281 a member's own message never addresses itself" '[[ $(cin) == 0 ]]'
 chat_says "$R7" @ada:chat.test '$m4' "leif: it is done, thanks"
 check "281 an answer that names nobody new starts nothing: ada names leif, who asked" '[[ $(cin) == 0 ]] && contains "$T/jobs/metrics.log" "worca_chat_member_stops{reason=\"no-new-name\"}"'
+check "315 no-new-name stays silent: nothing is posted in the room when ada names only leif" '[[ $(posts_by "@ada:chat.test" "I stopped here") == 0 && $(posts_by "@leif:chat.test" "I stopped here") == 0 ]]' "$(posts_by "@ada:chat.test" "I stopped here")"
 chat_says "$R7" @ada:chat.test '$m5' "greta: what do you think?"
 check "281 an answer that names someone new starts that member: ada to greta is the third job of the chain" '[[ $(cin) == 1 && -s $(cin_file greta) ]]'
 rm -f "$T"/jobs/chat-in/*.json

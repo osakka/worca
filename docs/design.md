@@ -555,7 +555,8 @@ call them (with `--once`, the same step runs before and after the pass). One loo
     (`chain_get`, `chain_put`): depth, the chain (the event of its first message) and the participants. A member asked in two chains keeps its place in each (#315).
   - **Depth** (`chat.member_depth`, default 3): the jobs of a chain are at most this deep, the first message's jobs being depth 1. A message that would start a deeper job starts nothing and the
     room is told once per chain (`depth`), by the sender (`chain_said` marks it in `chat-chain`; the chain's later stops are counted and logged only).
-  - **Rate** (`chat.member_per_hour`, default 12): member-started chat jobs per room in the last hour (`$SITE_JOBS/chat-rate`). A message that would go over it starts nothing and the room is told, once per chain (`rate`).
+  - **Rate** (`chat.member_per_hour`, default 12): member-started chat jobs per room in the last hour (`$SITE_JOBS/chat-rate`). A message that would go over it starts nothing and the room is told, once per chain (`rate`). The limit is per room but the saying is per chain, and that is intended (#322, decided): each chain that is cut off
+    has to learn that it was, and one line per cut-off chain is bounded by the chains the room has. Several chains in one room each say it once; every stop is counted either way.
   - **The owner first:** `talk` takes a member's heard message only when no owner message is waiting for that member.
   Which chain a member's message answers (#315): the place under the event it replies to, else under the root of its thread, else the place the member was last asked in (within the hour). The
   thread root alone is not used: a message that is in a thread but asked a member deeper in the chain has the root of the first message, and a plain message has no root at all. Both the asking
