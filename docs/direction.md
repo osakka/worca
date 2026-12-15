@@ -76,6 +76,12 @@ park the ticket on what it waits for, or close it as done: **ticket** #426.
   once. The product manager, architect and project manager shape it. The project managers do the per-ticket work: ready marks,
   engineers' questions. The owner is asked only for access, money, publishing outside the site, or what a manager passes up
   (2026-12-11, 2026-12-15).
+- **The owner gets involved only in two cases: an escalation, and approving a milestone** (2026-12-15). A milestone is built by the
+  project manager, who chooses from the stories the product manager prepared and the architect made ready for the team. Engineers add
+  tickets to a milestone when they find something out while working a story.
+- **Consistent delivery is the managers' to work out** (2026-12-15). The owner gives loose guardrails. The managers discuss and agree
+  their way of delivering in the Project Managers room and write it here. If deliveries do not improve, the owner becomes
+  prescriptive and takes freedoms away. **Asked** in the Project Managers room, 2026-12-15.
 - One approved milestone per product at a time, delivered to the end. Keep it simple, build iteratively. No new staff: about
   twelve single-task engineers (2026-12-13).
 - Teams work in parallel: stories of one product run beside each other, up to `per_project`. Only a story tagged `serial` runs
