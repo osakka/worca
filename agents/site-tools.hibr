@@ -943,6 +943,7 @@ st_ask_failed() {
 # the lock of the one deployment being applied: the directory apply-lock holding one file at.TIME.UNIQUE, TIME being when it was taken (a directory without such a file is free).
 # A job builds its own directory first and publishes it with one rename that fails while apply-lock holds anything, so a lock is never seen without its time and a live lock is never moved.
 # A lock older than twice the readiness time and two minutes is a dead job's: its file is renamed away by its exact name, which only one job can do and which never hits a newer lock; no guard is left behind by a job that dies.
+# A job killed inside st_lock can leave apply-lock.new.PID.RANDOM (its own directory) or apply-lock.new.PID.RANDOM.dead (the renamed file of a stale lock). Reading the code below, neither blocks a taker (only apply-lock itself is read as the lock, and each taker builds its own name); they are a few bytes each and are not swept.
 st_lock() {
 	local d=$SITE_JOBS/apply-lock now=${EPOCHREALTIME%.*} t f="" g n
 	mkdir -p "$SITE_JOBS"

@@ -299,7 +299,7 @@ runin() {
 	printf '%s' "$MCPC_ISERR" > "$2.err"
 	mcpc_close "$a"
 }
-mk56() { printf 'k-%s\n' "$1" > "$T/k56.$1"; fmode -s 600 "$T/k56.$1";printf 'k-%s\n' "$1" > "$T/tokens/member.$1"; fmode -s 600 "$T/tokens/member.$1"; }
+mk56() { printf 'k-%s\n' "$1" > "$T/k56.$1"; fmode -s 600 "$T/k56.$1"; printf 'k-%s\n' "$1" > "$T/tokens/member.$1"; fmode -s 600 "$T/tokens/member.$1"; }
 # pc56 KEY-NAME ARGUMENTS-JSON: the platform_call tool as that member key; the answer in t (and MCPC_ISERR)
 pc56() { t=""; mk56 "$1"; w := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/k56.$1" -n test && { t := mcpc_text "$w" platform_call "$2"; mcpc_close "$w"; }; rm -f "$T/tokens/member.$1"; }
 gw56() { wc_lines "$T/gw/calls"; }
@@ -3952,10 +3952,10 @@ app336 3152 mem.yml
 check "336 a stale lock is taken over, the change is applied, and the lock and what was moved are gone" '[[ $MCPC_ISERR == false && $t == *"web is ready"* && $g1 == $((g313 + 1)) && ! -e $T/jobs/apply-lock && -z $(moved346) ]]' "$t"
 # apply-lock.takeover stands for the guard directory the old takeover made: a job that died holding it used to block every later apply. It is nothing to the lock now
 printf 'image: web:2\nmem: 1\n' > "$T/gw/def.web"; g313=$(gwu)
-lock346 1000; mkdir -p "$T/jobs/apply-lock.takeover"
+lock346 1000; mkdir -p "$T/jobs/apply-lock.takeover" "$T/jobs/apply-lock.new.1.2"; : > "$T/jobs/apply-lock.new.3.4.dead"
 app336 3152 mem.yml
-check "346 a dead job left a directory beside the lock: a stale lock is still taken over" '[[ $MCPC_ISERR == false && $t == *"web is ready"* && $g1 == $((g313 + 1)) && ! -e $T/jobs/apply-lock ]]' "$t"
-rm -rf "$T/jobs/apply-lock" "$T/jobs/apply-lock.takeover"
+check "346 a dead job left directories and files beside the lock: a stale lock is still taken over" '[[ $MCPC_ISERR == false && $t == *"web is ready"* && $g1 == $((g313 + 1)) && ! -e $T/jobs/apply-lock ]]' "$t"
+rm -rf "$T"/jobs/apply-lock "$T"/jobs/apply-lock.*
 # a fresh lock is never touched by a taker: it stays, with its own file, and no taker's directory is left
 printf 'image: web:2\nmem: 1\n' > "$T/gw/def.web"; g313=$(gwu)
 lock346 "${EPOCHREALTIME%.*}"
@@ -3974,7 +3974,19 @@ wait "$p346a" "$p346b"
 ra=$(< "$T/r346a"); rb=$(< "$T/r346b"); n346=0
 [[ $ra == *"only one at a time"* ]] && n346=$((n346 + 1)); [[ $rb == *"only one at a time"* ]] && n346=$((n346 + 1))
 check "346 two jobs taking a stale lock at once: exactly one is turned away with only one at a time, the other applies" '[[ $n346 == 1 && ( $ra == *"ROLLED BACK"* || $rb == *"ROLLED BACK"* ) && ! -e $T/jobs/apply-lock && -z $(moved346) ]]' "$ra / $rb"
-rm -rf "$T/jobs/apply-lock" "$T/jobs/apply-lock.takeover"
+rm -rf "$T"/jobs/apply-lock "$T"/jobs/apply-lock.*
+# two jobs at once on a free lock (no lock at all), the change not ready so the one that wins holds the lock for seconds: exactly one is let in, the other is told "only one at a time"
+job336 3159; job336 3160; printf 'image: web:2\nmem: 1\n' > "$T/gw/def.web"; printf 'image: web:2\nbroken: yes\nmem: 2' > "$T/forge/raw/abc1234/race.yml"
+rm -f "$T/r346a" "$T/r346b"
+( pcc312 "max~1700000000.sandbox.3159" '{"tool":"updateDeployment","path":"race.yml","arguments":"{\"name\":\"web\"}"}'; printf '%s' "$t" > "$T/r346a" ) &
+p346a=$!
+( pcc312 "max~1700000000.sandbox.3160" '{"tool":"updateDeployment","path":"race.yml","arguments":"{\"name\":\"web\"}"}'; printf '%s' "$t" > "$T/r346b" ) &
+p346b=$!
+wait "$p346a" "$p346b"
+ra=$(< "$T/r346a"); rb=$(< "$T/r346b"); n346=0
+[[ $ra == *"only one at a time"* ]] && n346=$((n346 + 1)); [[ $rb == *"only one at a time"* ]] && n346=$((n346 + 1))
+check "346 two jobs taking a free lock at once: exactly one is turned away with only one at a time, the other applies" '[[ $n346 == 1 && ( $ra == *"ROLLED BACK"* || $rb == *"ROLLED BACK"* ) && ! -e $T/jobs/apply-lock && -z $(moved346) ]]' "$ra / $rb"
+rm -rf "$T"/jobs/apply-lock "$T"/jobs/apply-lock.*
 # no earlier definition: the ticket says so
 job336 3153; rm -f "$T/gw/def.web"; printf 'broken: yes' > "$T/forge/raw/abc1234/nb.yml"; g313=$(gwu)
 app336 3153 nb.yml
