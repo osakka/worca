@@ -5183,7 +5183,7 @@ nb252="" at252=""
 if [[ -e $lf252 ]]; then json parse LJ < "$lf252"; nb252=${LJ["not_before"]-0}; at252=${LJ["attempts"]-}; fi
 check "252 the runner tried the snapshot 4 times before it gave up" 'contains "$T/runner.log" "try 4 of 4 failed: the forge answered 404 for the bundle of o/r"'
 check "252 a bundle the forge does not give: the job is queued again after the backoff, and it is not a try" '[[ -n $nb252 && $nb252 -gt $(( ${EPOCHREALTIME%.*} + 500 )) && $at252 == 0 ]]' "$nb252 $at252"
-check "252 the ticket keeps its label and is not blocked, and says the platform failed, naming the repository" '! has_label 2520 agent:blocked && ! has_label 2520 agent:failed && has_label 2520 agent:working && [[ $(comments 2520) == *"The platform failed this job (the forge answered 404 for the bundle of o/r)"* && $(comments 2520) != *"Marking this blocked"* ]]' "$(comments 2520)"
+check "252 the ticket keeps its label and is not blocked, and says the platform failed, naming the repository" '! has_label 2520 agent:blocked && ! has_label 2520 agent:failed && has_label 2520 agent:working && [[ $(comments 2520) == *"The platform failed this job (the forge answered 404 for the bundle of o/r, branch main)"* && $(comments 2520) != *"Marking this blocked"* ]]' "$(comments 2520)"
 check "252 one failure is counted, and no ticket is opened for it" '[[ $(< "$T/jobs/tooling") == "1 0 0" && ! -e $T/forge/ticket-posted.json ]]' "$(< "$T/jobs/tooling")"
 # (#273) the same hand-back for tooling is a metric, with the project and the kind
 check "273 a job handed back for tooling is counted, with the project and the kind" 'contains "$T/jobs/metrics.log" "worca_tooling_handback{project=\"sandbox\",kind=\"work\"}"'
@@ -5264,20 +5264,82 @@ fi # sect 252
 if sect 298; then
 # ---- 298. a repository whose default branch is master (cix, cix-website) or mainline (jdbx): the snapshot, the patch base and the landing use it, nothing asks for main ----
 rb298=$T/forge/o/r.git
-git -C "$rb298" branch -m main master
-git -C "$rb298" symbolic-ref HEAD refs/heads/master
-printf 'master' > "$T/forge/default-branch"
+# rename298 FROM TO: the repository's default branch is renamed, in git and in what the forge says
+rename298() {
+	git -C "$rb298" branch -m "$1" "$2"
+	git -C "$rb298" symbolic-ref HEAD "refs/heads/$2"
+	if [[ $2 == main ]]; then rm -f "$T/forge/default-branch"; else printf '%s' "$2" > "$T/forge/default-branch"; fi
+}
+n298=2980
+for br298 in master mainline; do
+	rename298 main "$br298"
+	: > "$T/forge/requests.log"
+	issue $n298 '[[change]]' agent:ready owner
+	dispatch; runner work; dispatch; runner review; dispatch
+	rl298=$(< "$T/forge/requests.log")
+	check "298 the snapshot is the bundle of $br298, and main is never asked for" '[[ $rl298 == *"GET /api/v1/repos/o/r/archive/$br298.bundle"* && $rl298 != *"archive/main.bundle"* ]]' "$rl298"
+	check "298 the patch landed on $br298, and there is no main" '[[ $(state $n298) == closed && $(git -C "$rb298" show $br298:test.txt) == *"made by the stand-in"* ]] && ! git -C "$rb298" rev-parse -q --verify refs/heads/main > /dev/null' "$(comments $n298)"
+	check "298 the landing says $br298" '[[ $(comments $n298) == *"Landed on $br298 as"* ]]' "$(comments $n298)"
+	done_with $n298
+	rename298 "$br298" main
+	n298=$((n298 + 1))
+done
+# a test_with repository whose default branch is not main (here o/r again, as in case 262): the run asks the forge for that branch, and the box sees the files.
+# The box's local branch is main whatever the default branch is: it is a name inside the sealed copy only (the note in agents/testbox.hibr names this check).
+rename298 main master
+keep298=$(< "$T/projects.json")
+f='{"forge":' r='{"test_box":["sandbox"],"test_pools":{"hibr":{"boxes":["127.0.0.1:'$((port + 9))'"]}},"forge":'
+v=${keep298/"$f"/"$r"}
+f='"owner_lands":false' r='"owner_lands":false,"test_with":{"OTHER_TREE":"o/r"}'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+issue 2982 '[[change]]' agent:ready owner
+dispatch
+take
+mcpc_close "$h"
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" job_snapshot "{\"id\":\"${JOB["id"]}\",\"secret\":\"${JOB["secret"]}\"}"
+snap=$t
 : > "$T/forge/requests.log"
-issue 2980 '[[change]]' agent:ready owner
-dispatch; runner work; dispatch; runner review; dispatch
-rl298=$(< "$T/forge/requests.log")
-check "298 the snapshot is the bundle of master, and main is never asked for" '[[ $rl298 == *"GET /api/v1/repos/o/r/archive/master.bundle"* && $rl298 != *"archive/main.bundle"* ]]' "$rl298"
-check "298 the patch landed on master, and there is no main" '[[ $(state 2980) == closed && $(git -C "$rb298" show master:test.txt) == *"made by the stand-in"* ]] && ! git -C "$rb298" rev-parse -q --verify refs/heads/main > /dev/null' "$(comments 2980)"
-check "298 the landing says master" '[[ $(comments 2980) == *"Landed on master as"* ]]' "$(comments 2980)"
-done_with 2980
-git -C "$rb298" branch -m master main
-git -C "$rb298" symbolic-ref HEAD refs/heads/main
-rm -f "$T/forge/default-branch"
+runin 0 "$T/w298" 'echo "OTHER=$(git -C "$OTHER_TREE" rev-parse --abbrev-ref HEAD)"; echo "OWN=$(git rev-parse --abbrev-ref HEAD)"; ls "$OTHER_TREE"'
+a=$(< "$T/w298"); rl298=$(< "$T/forge/requests.log")
+check "298 a test_with repository whose default branch is master: the run asks for its master bundle, never main, and the box sees its files" '[[ $a == *"exit: 0"* && $a == *test.txt* && $rl298 == *"archive/master.bundle"* && $rl298 != *"archive/main.bundle"* ]]' "$a $rl298"
+check "298 the box names its local branch main whatever the default branch is: local only, nothing read or written back" '[[ $a == *"OTHER=main"* && $a == *"OWN=main"* ]] && git -C "$rb298" rev-parse -q --verify refs/heads/master > /dev/null && ! git -C "$rb298" rev-parse -q --verify refs/heads/main > /dev/null' "$a"
+t := mcpc_text "$h" job_done "{\"id\":\"${JOB["id"]}\",\"secret\":\"${JOB["secret"]}\",\"outcome\":\"no-change\",\"text\":\"case 298\"}"
+mcpc_close "$h"
+done_with 2982
+printf '%s\n' "$keep298" > "$T/projects.json"
+rename298 master main
+# a job queued before the branch was stored has none: job_snapshot refuses it, the runner hands it back as failed, and it is not counted as a tooling failure
+rm -f "$T/jobs/tooling"
+issue 2983 '[[change]]' agent:ready owner
+dispatch
+q298=$(qfile 2983)
+json parse QJ < "$q298"
+json set QJ .branch "" -s
+json emit QJ > "$q298"
+runner work
+check "298 a job with no branch is refused with a clear message, and the runner hands it back as failed" '[[ $(comments 2983) == *"no repository snapshot: job "*" has no branch"* ]] && contains "$T/runner.log" "has no branch"' "$(comments 2983)"
+check "298 a job with no branch is no tooling failure: no count, no release, nothing for the breaker" '[[ ! -e $T/jobs/tooling ]] && ! contains "$T/jobs/metrics.log" "worca_tooling_handback"' "$(comments 2983)"
+done_with 2983
+# the default branch renamed after the job was made: the snapshot of the old name is a 404 that names the repository and the branch, and the job goes back as a tooling failure
+rename298 main master
+issue 2984 '[[change]]' agent:ready owner
+dispatch
+rename298 master mainline
+runner work
+check "298 a branch renamed after the job was made: the failure names the repository and the old branch" 'contains "$T/runner.log" "try 4 of 4 failed: the forge answered 404 for the bundle of o/r, branch master"' "$(< "$T/runner.log")"
+check "298 the ticket is not blocked for it" '! has_label 2984 agent:blocked' "$(labels 2984)"
+done_with 2984
+rm -f "$T/jobs/tooling"
+# the default branch renamed between the review and the landing: the landing reads the new name and lands there
+rename298 mainline master
+issue 2985 '[[change]]' agent:ready owner
+dispatch; runner work; dispatch; runner review
+rename298 master mainline
+dispatch
+check "298 a branch renamed between the review and the landing: the patch lands on the new name, and the landing says so" '[[ $(state 2985) == closed && $(comments 2985) == *"Landed on mainline as"* && $(git -C "$rb298" show mainline:test.txt) == *"made by the stand-in"* ]]' "$(comments 2985)"
+done_with 2985
+rename298 mainline main
 fi # sect 298
 if sect 272; then
 # ---- 272. a block caused only by tooling is released by the dispatcher, once; a worker's no-change still blocks ----

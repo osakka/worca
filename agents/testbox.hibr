@@ -132,6 +132,8 @@ tb_run_in() {
 				export "$n=$w/with/$n"
 			done
 			# the base: the bundle's branch "bundle" (the forge names it so whatever the repository's default branch is)
+			# The local branch "main" made here (and in each with/NAME above) is only a name inside this sealed copy: the repository's real default branch is never read
+			# or written here. Checked by agents/tests/run case "298 the box names its local branch main": a run on a repository whose default branch is master sees main.
 			git -c init.defaultBranch=main init -q "$w/src" && cd "$w/src" || { echo "testbox: cannot make the copy"; exit 126; }
 			git fetch -q "$d/repo.bundle" "+refs/heads/*:refs/remotes/b/*" || { echo "testbox: the bundle cannot be read"; exit 126; }
 			git checkout -q -B main b/bundle || { echo "testbox: the bundle has no branch bundle"; exit 126; }

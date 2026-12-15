@@ -1000,7 +1000,7 @@ declare -g ST_BUNDLE="" ST_BERR=""
 st_bundle() {
 	local b=$SITE_JOBS/tmp-$1.bundle
 	JB_R := fetch get "$SITE_FORGE/api/v1/repos/$2/archive/$3.bundle" -t 120 -o "$b" -H "Authorization: token $JB_TOKEN"
-	[[ ${JB_R["status"]-0} == 200 ]] || { ST_BERR="the forge answered ${JB_R["status"]-0} for the bundle of $2"; rm -f "$b"; return 1; }
+	[[ ${JB_R["status"]-0} == 200 ]] || { ST_BERR="the forge answered ${JB_R["status"]-0} for the bundle of $2, branch $3"; rm -f "$b"; return 1; }
 	ST_BUNDLE=$(bytes b64 -f "$b")
 	rm -f "$b"
 }

@@ -279,6 +279,15 @@ product names its branch, and none is assumed to use `main`). `queue_job` reads 
 `land()` in `agents/dispatch` applies the approved patch to a fresh clone of that branch with `git apply --cached --3way`: the branch moving in a file the patch touches
 is no reason to redo the work. Only a real conflict sends the ticket back (`agent:ready` once, then `agent:blocked`).
 
+The two reads of `default_branch` (job made, landing) are deliberate. A branch renamed between them fails clearly at the first step that needs it: a snapshot of the old
+name is a 404 from the forge, and the runner hands the job back as a tooling failure naming the repository and the branch; a landing after the rename reads the new
+name and lands there (`Landed on NEW as ...`).
+
+A job queued before `branch` existed has none, and `job_snapshot` refuses it (`job ID has no branch`): no fallback reads the branch there. The runner hands it back as
+`failed` (`no repository snapshot`), which is not a tooling failure and does not count toward the breaker. When this change is deployed, requeue such jobs once: wait
+until no work or review job is queued or taken, or afterwards set `agent:ready` (work) or `agent:review` (review) again on each ticket that was blocked this way. The dispatcher then
+makes a new job with its branch.
+
 `CHANGELOG.md` is written by the dispatcher alone (`changelog_add()`), in the same commit as the landing: one line `- #NUM: TITLE. SUMMARY`, first under
 today's (UTC) heading, which is added by the day's first landing. The summary is the engineer's last reply collapsed to one line (at most 500
 characters): the runner puts it in the body of the patch's commit message (`make_patch`), and the dispatcher reads it back from the patch. A patch
@@ -425,7 +434,7 @@ A job that cannot get its repository (`job_snapshot`, or the clone of what it re
 ticket `agent:blocked` (before #252 it did, and a project manager's release failed the same way: six hibr tickets were stuck so).
 - **The runner tries again** (`repo_get` in `agents/runner`): `RUNNER_TOOLING_TRIES` times (default 4), `RUNNER_TOOLING_PAUSE` seconds apart (default 5, tripled each
   time), when the answer says the platform failed: no session (a 429 or a refused connection at `initialize`), a call that did not complete (a 404 or 500 on the
-  call), an answer of the forge (`the forge answered N for the bundle of OWNER/NAME`, the repository named), or a bundle that does not clone. Any other refusal (the job
+  call), an answer of the forge (`the forge answered N for the bundle of OWNER/NAME, branch BRANCH`, the repository and branch named), or a bundle that does not clone. Any other refusal (the job
   is not the runner's) still fails the job.
 - **Then it hands the job back** with `job_release` reason `tooling` and `why`. Site-tools queues it again after `tooling_backoff` seconds (`not_before`, as for an
   engine limit; default 60), counts no try, leaves the ticket's labels as they are and says on the ticket that the platform failed (`st_tooling_failed`).
