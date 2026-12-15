@@ -4,6 +4,7 @@ Newest first. One entry per meaningful change, with the ticket.
 
 ## 2026-12-15
 
+- #305: Follow-up to #303: closed-per-day notes. The closed-per-day table on the home page now shows when the queue can't be read but the forge can, and the three missing tests exist. `hibr web/tests/run` passes, 219 of 219. I did not run the agents, chat or org suites, which CLAUDE.md asks for before handing in.  - **Code:** `wc_home` in `web/core.lib` now runs `wc_closed` on the failed path too. The queue-down page keeps its "the queue cannot be read" error and adds any repository errors from the closed read. In `web/templates/home.html` onl [cut]
 - #298: Jobs use the repository's own default branch: cix, cix-website and jdbx cannot work at all (main is hard-coded). I changed jobs, landings and snapshots to use each repository's own default branch, but I could not run any test. The test box answered "all 6 boxes of hibr are busy" on three tries, so nothing here has been run.  - **Branch reader:** a new `jb_branch` in `agents/jobs.lib` reads `default_branch` from the forge. It is the one reader. It fails if the forge gives no plain branch name. - **Dispatcher:** `queue_job` stores the branch in each work and review job. If the forge gives none, no job is mad [cut]
 
 ## 2026-12-14

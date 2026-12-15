@@ -213,7 +213,7 @@ wc_overview() {
 }
 
 # wc_home: the home page for the owner (#131, docs/portal-brief.md): {"wait":[..],"move":[..],"stuck":[..],"n_wait","n_move","n_stuck",
-# "failed" ("yes" when the queue cannot be read at all: the page then shows no counts, never zero), "errors":[..] (the sources that are down, named),
+# "failed" ("yes" when the queue cannot be read at all: the page then shows no counts, never zero, but still the closed-per-day table, which does not depend on the queue), "errors":[..] (the sources that are down, named),
 # and the closed-per-day table of wc_closed (cd_head, cd_rows, cd_site)}.
 # Each line: {number, title, project, url, kind (wait, work, stuck, fail), tag (the word), who (the assignee's name, or their login), when ("3h ago",
 # or "no change for 31h")}. One read, the queue's (wc_queue), so the page and the queue agree. Every open agent ticket falls in one list, first
@@ -275,7 +275,13 @@ wc_closed() {
 wc_home() {
 	local i j n now ag a st k tag w who lw="" lm="" ls="" nw=0 nm=0 ns=0 er="" ln e
 	WC_Q=()
-	json parse WC_Q "$(wc_queue)" 2> /dev/null || { printf '{"wait":[],"move":[],"stuck":[],"n_wait":0,"n_move":0,"n_stuck":0,"failed":"yes","errors":["the queue cannot be read"]}'; return 0; }
+	json parse WC_Q "$(wc_queue)" 2> /dev/null || {
+		wc_closed
+		er='"the queue cannot be read"'
+		for e in "${WC_CERR[@]}"; do er+=",$(wc_js "$e")"; done
+		printf '{"wait":[],"move":[],"stuck":[],"n_wait":0,"n_move":0,"n_stuck":0,"failed":"yes","errors":[%s],%s}' "$er" "$WC_CJ"
+		return 0
+	}
 	now=${EPOCHREALTIME%.*}
 	n=$(json len WC_Q .tickets)
 	for ((i = 0; i < n; i++)); do

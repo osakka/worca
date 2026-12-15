@@ -22,7 +22,7 @@
 {{^stuck}}<p class="empty">Nothing is stuck. Checked {{checked_hm}}.</p>{{/stuck}}
 <ul class="lines">
 {{#stuck}}<li class="line"><a href="{{url}}">#{{number}}</a><span>{{title}}</span><span class="proj">{{project}}</span><span class="tag {{kind}}">{{tag}}</span><span class="person">{{who}}</span><span class="when">{{when}}</span></li>
-{{/stuck}}</ul>
+{{/stuck}}</ul>{{/failed}}
 <h2 id="closed">Closed per day, last {{cd_days}} days</h2>
 <table>
 <thead><tr><th>Product</th>{{#cd_head}}<th>{{d}}</th>{{/cd_head}}<th>Total</th></tr></thead>
@@ -32,6 +32,6 @@
 <tbody>
 {{#cd_site}}<tr><th>{{name}}</th>{{#cells}}<td>{{n}}</td>{{/cells}}<td>{{total}}</td></tr>
 {{/cd_site}}</tbody>
-</table>{{/failed}}
+</table>
 </div>
 </main>
