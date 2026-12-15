@@ -32,6 +32,7 @@
 #   reports_to  see "Reporting lines" in docs/design.md
 #   probe       chat.probe in the site's projects.json (SITE_PROJECTS), when set: its sender and member are members in the file, and its room is a
 #               room alias that no product uses (the probe room is never a working room; docs/design.md, "The probe")
+#   wiki        wiki.guidance_repo in the site's projects.json (SITE_PROJECTS), when set: OWNER/NAME (the owner sets it; docs/design.md, "The wiki")
 #   tool file   every mcp_tool line in it has one st_talks line (none, ticket, room or room,ticket) and every st_talks line names an mcp_tool (agents/site-tools.hibr)
 # usage: org/check FILE   env: WORCA_TOOLS (the MCP server's tool file, default agents/site-tools.hibr next to this)
 app worca-org-check 1.0.0
@@ -455,6 +456,12 @@ if [[ $(json type SP .chat.probe 2> /dev/null) == object ]]; then
 	t=$(json get SP .chat.probe.room 2> /dev/null) || t=""
 	[[ $t == "#"?* ]] || bad "probe: room must be a room alias starting with #"
 	[[ -z ${PROOM[$t]-} ]] || bad "probe: room $t is also a product's room (the probe room is never a working room)"
+fi
+
+# the wiki's guidance repository (wiki.guidance_repo in the site's projects.json, optional): OWNER/NAME, as a product's repo is
+if [[ -n $(json type SP .wiki.guidance_repo 2> /dev/null) ]]; then
+	t=$(json get SP .wiki.guidance_repo 2> /dev/null) || t=""
+	[[ $(json type SP .wiki.guidance_repo) == string && $t =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || bad "wiki.guidance_repo must be OWNER/NAME, not '$t'"
 fi
 
 # coverage: work cannot flow in a product that lacks one of these

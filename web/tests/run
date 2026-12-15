@@ -536,7 +536,17 @@ check "270 a guidance document is not listed again in the tree of its product" '
 printf '{"tree":[{"path":"WOW.md","type":"blob"}],"truncated":false}' > "$F/acme_recipes.tree.json"
 get /wiki
 check "270 a guidance level with no file is not shown, the others are" '[[ $s == 200 && $b == *"<h2>Company</h2>"* && $b != *"<h2>Role</h2>"* ]]' "$s $b"
+# 358 a guidance repository whose tree has no Markdown at all gives an empty guidance level, not an error
+printf '{"tree":[{"path":"logo.png","type":"blob"},{"path":"roles","type":"tree"}],"truncated":false}' > "$F/acme_recipes.tree.json"
+get /wiki
+check "358 a guidance repository with no Markdown at all shows no guidance and the page still opens" '[[ $s == 200 && $b != *"<h2>Company</h2>"* && $b != *"<h2>Role</h2>"* && $b == *"shell"* ]]' "$s $b"
+get /api/wiki
+check "358 the api gives an empty guidance list for it, and its own repository has no unreadable note" '[[ $s == 200 && $b == *"{\"guidance\":[],"* && $b == *"\"repo\":\"acme/recipes\",\"branch\":\"main\",\"note\":\"\""* ]]' "$s $b"
 printf '{"tree":[{"path":"WOW.md","type":"blob"},{"path":"roles/engineer.md","type":"blob"},{"path":"roles/deep/x.md","type":"blob"}],"truncated":false}' > "$F/acme_recipes.tree.json"
+# 358 /api/wiki still lists the guidance paths in "repos" (the "106" tests read paths from it), while the rows leave them out
+get "/api/wiki?open=recipes,recipes/roles"
+rows=${b#*\"rows\":}
+check "358 repos still carries the guidance paths of the product, and the rows and the count leave them out" '[[ $s == 200 && $b == *"\"path\":\"WOW.md\""* && $b == *"\"path\":\"roles/engineer.md\""* && $rows != *"WOW.md"* && $rows != *"engineer.md"* ]]' "$s $b"
 # 270 a guidance repository the forge cannot read shows no guidance, and the page still opens with the products
 forge_fails "$F/acme_recipes.repo.json"
 get /wiki

@@ -427,6 +427,12 @@ probe "#probe" nobody greta; refuses "a probe sender that is not in the organisa
 probe "#probe" ada nobody; refuses "a probe member that is not in the organisation file" "$ex" "probe: the member 'nobody' is not a member"
 probe "#shell" ada greta; refuses "a probe room that is also a product's room" "$ex" "probe: room #shell is also a product's room"
 probe "probe" ada greta; refuses "a probe room without #" "$ex" "probe: room must be a room alias"
+# #358: wiki.guidance_repo in the site's projects.json is OWNER/NAME
+printf '{"wiki":{"guidance_repo":"acme/recipes"}}\n' > "$T/projects.json"; run "$ex"
+if [[ $rc == 0 ]]; then ok "a wiki.guidance_repo of the form OWNER/NAME passes"; else bad "a wiki.guidance_repo of the form OWNER/NAME passes" "rc=$rc $out"; fi
+printf '{"wiki":{"guidance_repo":"recipes"}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo with no owner" "$ex" "wiki.guidance_repo must be OWNER/NAME, not 'recipes'"
+printf '{"wiki":{"guidance_repo":"a/b/c"}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo with two slashes" "$ex" "wiki.guidance_repo must be OWNER/NAME, not 'a/b/c'"
+printf '{"wiki":{"guidance_repo":7}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo that is not a string" "$ex" "wiki.guidance_repo must be OWNER/NAME"
 
 # #226: the tool file's mcp_tool lines and st_talks lines (who a tool talks to: none, ticket, room or room,ticket) hold each other both ways.
 # The tool file is this repository's own, cut down to those two kinds of line; each case changes it in one place.
