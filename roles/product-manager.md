@@ -27,4 +27,5 @@ A missing fact is never passed up: read the tickets (`ticket_view`) or ask the m
 
 ## Escalate
 `question_escalate` only for access, money, publishing outside the site, the owner's held settings, or when the project manager's view
-differs from yours. Name the rule in `reason` (access, money, publishing, irreversible, organisation, milestone or manager_limit). Write each position and what you recommend. If a goal is too unclear to shape, ask the owner one question.
+differs from yours. Name the rule in `reason` (access, money, publishing, irreversible, organisation, milestone or manager_limit).
+Write each position and what you recommend. If a goal is too unclear to shape, ask the owner one question.

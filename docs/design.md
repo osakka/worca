@@ -918,7 +918,7 @@ The board:
 - `agent_ticket_moves{project,from,to}` (counter; series `agent_ticket_moves_total`): +1 when a ticket's state differs from its last pass; from=new when the ticket was not there before, to=closed when it is no longer open (not counted when a read was cut at the page limit). The last state of each ticket is kept in $SITE_JOBS/board-seen; the first run with no such file only records, and moves are kept only with --live
 - `agent_owner_waiting{project}` (gauge; series `agent_owner_waiting`): the tickets in state owner
 - `agent_owner_waiting_oldest_seconds{project}` (gauge; series `agent_owner_waiting_oldest_seconds`): the age of the oldest ticket in state owner, counted from the pass where the dispatcher first saw it there (0 when none)
-- `worca_owner_touch{project,reason}` (counter; series `worca_owner_touch_total`): each time the owner is needed, and why: the reason is one of owner_reasons in agents/routing.json (docs/delegation.md, "Always the owner's"), or blocked
+- `worca_owner_touch{project,reason}` (counter; series `worca_owner_touch_total`): each time the owner is needed, and why: the reason is one of owner_reasons in agents/routing.json (docs/delegation.md, "Always the owner's"); a block is not counted, because IT releases a tooling block
 - `worca_tickets_cut{project}` (counter; series `worca_tickets_cut_total`): each time a read of open tickets was cut at the page limit (40 pages of 50), so the oldest were not read
 
 Jobs:

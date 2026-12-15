@@ -2047,6 +2047,8 @@ for ((i = 1; i <= mdf; i++)); do
 		check "280 decide job $i ended with no decision: lena is asked again, not the owner" '[[ $(djob 394) == lena ]] && ! has_label 394 agent:owner && ! has_label 394 agent:blocked' "$(comments 394)"
 	fi
 done
+# Case 291 needs the block path (route_question, max_decide_failures) to have run earlier in this run: keep it after the 280 decide-failure flow above.
+check "291 a tooling block is not an owner ask: nothing is counted for it, while an owner ask is (case 36)" '! contains "$T/jobs/metrics.log" "worca_owner_touch{project=\"sandbox\",reason=\"blocked\"}" && contains "$T/jobs/metrics.log" "worca_owner_touch{project=\"sandbox\",reason=\"manager_limit\"}"'
 check "280 after max_decide_failures the ticket is blocked as tooling, with the tooling mark, and the owner is not asked" 'has_label 394 agent:blocked && ! has_label 394 agent:owner && [[ $(comments 394) == *"<!-- agent-tooling -->"*"ended with no decision $mdf times"* && $(comments 394) != *"agent-asked:owner"* ]] && ! djob 394 > /dev/null' "$(labels 394) $(comments 394)"
 done_with 394
 
@@ -2153,19 +2155,26 @@ dg=$(< "$here/../docs/delegation.md"); dg=${dg#*$'\n'## Always the owner\'s}; dg
 for k in "${OR[@]}"; do [[ $dg == *"\`$k\`"* ]] || bad+=" delegation.md-lacks-$k"; done
 check "280 the reasons to reach the owner are one list: routing.json, the escalate enum and docs/delegation.md" '[[ -z $bad && ${#OR[@]} -gt 0 ]]' "reasons=${OR[*]} enum=$en bad=$bad"
 bad=""
-for sf in dispatch site-tools.hibr runner; do
+# every file of agents/ is read (not tests/), and a call split over lines with a backslash is joined first
+for sp in "$here"/*; do
+	[[ -f $sp ]] || continue
+	sf=${sp##*/}; acc=""
 	while IFS= read -r ln || [[ -n $ln ]]; do
-		[[ $ln == *jb_setlabel* && $ln == *" agent:owner "* ]] || continue
+		if [[ $ln == *'\' ]]; then acc+="${ln%'\'} "; continue; fi
+		ln=" $acc$ln "; acc=""; ln=${ln//$'\t'/ }
+		[[ $ln == *'jb_setlabel "'* && $ln == *" agent:owner "* ]] || continue
 		rest=${ln#*" agent:owner "}; tok=${rest%%[ ;]*}; tok=${tok//\"/}
 		[[ $tok == agent:* || " ${OR[*]} " == *" $tok "* ]] || bad+=" $sf:[$ln]"
-	done < "$here/$sf"
+	done < "$sp"
 done
 check "280 every jb_setlabel that adds agent:owner names a reason of the list" '[[ -z $bad ]]' "$bad"
 bad=""
-for sf in dispatch site-tools.hibr runner; do
+for sp in "$here"/*; do
+	[[ -f $sp ]] || continue
+	sf=${sp##*/}
 	while IFS= read -r ln || [[ -n $ln ]]; do
-		[[ $ln == *worca_owner_touch* && $ln != *'"reason=$reason"'* ]] && bad+=" $sf:[$ln]"
-	done < "$here/$sf"
+		[[ $ln == *jb_metric\ worca_owner_touch* && $ln != *'"reason=$reason"'* ]] && bad+=" $sf:[$ln]"
+	done < "$sp"
 done
 check "280 the dispatcher counts an owner ask only with its reason" '[[ -z $bad ]]' "$bad"
 

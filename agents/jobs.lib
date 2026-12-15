@@ -511,7 +511,8 @@ jb_setlabel() {
 	if [[ -n $add ]] && id=$(jb_labelid "$repo" "$add"); then jb_api POST "/repos/$repo/issues/$num/labels" "{\"labels\":[$id]}"; fi
 	# every time a ticket comes to wait for the owner, counted: whether the owner is still the bottleneck (docs/delegation.md)
 	# a repo that is no project's is not counted: no made-up project label
-	if [[ $add == agent:blocked || $add == agent:owner ]] && proj=$(jb_project_of "$repo"); then jb_metric worca_owner_touch "project=$proj" "reason=${reason:-${add#agent:}}"; fi
+	# a block is not an owner ask: IT releases a tooling block, so only agent:owner (with its reason) is counted
+	if [[ $add == agent:owner ]] && proj=$(jb_project_of "$repo"); then jb_metric worca_owner_touch "project=$proj" "reason=$reason"; fi
 	return 0
 }
 # the labels that put a ticket in the flow, the one list (dispatch counts with it, ticket_ready and ticket_close read it; JB_FLOW_TEXT is the same list as text)

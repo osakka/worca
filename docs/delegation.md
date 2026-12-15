@@ -82,9 +82,9 @@ or a key is a `site` question, whatever prefix it has (the runner decides). The 
 `max_decide_failures`; then the ticket is blocked as tooling, which IT releases.
 
 **A question reaches the owner only by rule:** access, money, publishing outside the site, or a decision a manager's handbook says
-it may not make. A manager passes it up with `question_escalate` and names the reason. A missing fact is never passed up: the manager reads the tickets the question names (`ticket_view`, any ticket of
-its project) and, if the fact is still missing, asks the member who knows, by name, on the ticket (`ticket_comment`), then decides
-with what it has.
+it may not make. A manager passes it up with `question_escalate` and names the reason. A missing fact is never passed up: the
+manager reads the tickets the question names (`ticket_view`, any ticket of its project) and, if the fact is still missing,
+asks the member who knows, by name, on the ticket (`ticket_comment`), then decides with what it has.
 
 ## How it is safe
 - **An answer is a tool call, not a comment.** A manager uses `question_answer` or `question_escalate`, and site-tools writes the
