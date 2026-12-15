@@ -4922,8 +4922,9 @@ t := mcpc_text "$h" job_next '{"engine":"claude"}'
 us1=${EPOCHREALTIME/./}
 t82=$t
 mcpc_close "$h"
-held82=""; [[ -e $T/held82 ]] && held82=read
-check "82 9b a second client is answered within 2 seconds while another client call is held" '[[ $t82 == none && $(( us1 - us0 )) -lt 2000000 && -z $held82 ]]' "$t82 $(( us1 - us0 )) $held82"
+held_done=0
+[[ -e $T/held82 ]] && held_done=1
+check "82 9b a second client is answered within 2 seconds while another client call is held" '[[ $t82 == none && $(( us1 - us0 )) -lt 2000000 && $held_done == 0 ]]' "$t82 $(( us1 - us0 )) held_done=$held_done"
 wait "$HB"
 rm -f "$T/held82"
 # an idle runner makes at most a few calls a minute: in 6 seconds on an empty queue the runner asks twice (the first answers at once and makes it ready, the second is held; it asked every 2 seconds before: 3 or more)
