@@ -12,6 +12,7 @@ mcp_arg getDeployment name string --required --description "The deployment"
 gw_get() {
 	local n=${MCP_ARGS["name"]} d=${GW_STATE:?}/def.${MCP_ARGS["name"]}
 	gw_note getDeployment "$n"
+	[[ ! -e ${GW_STATE:?}/get-fail ]] || { mcp_error "the platform cannot read $n"; return 0; }
 	if [[ -e $d ]]; then
 		local c; c=$(< "$d")
 		if [[ $'\n'$c$'\n' == *$'\nbroken: yes\n'* ]]; then mcp_text "deployment $n: starting"$'\n'"$c"; else mcp_text "deployment $n: ready"$'\n'"$c"; fi
@@ -28,7 +29,15 @@ gw_container() { gw_note getContainer; mcp_text "container: env SECRET=hunter2";
 mcp_tool updateDeployment gw_update --description "Change a deployment: its content (a change tool)." --role site-tools
 mcp_arg updateDeployment name string --required --description "The deployment"
 mcp_arg updateDeployment content string --default "" --description "The deployment's new content"
-gw_update() { gw_note updateDeployment "${MCP_ARGS["name"]} ${MCP_ARGS["content"]}"; printf '%s\n' "${MCP_ARGS["content"]}" > "${GW_STATE:?}/def.${MCP_ARGS["name"]}"; mcp_text "updated ${MCP_ARGS["name"]}"; }
+# The file $GW_STATE/fail-second makes the second update after it was written fail (the put-back of a change), then the files are gone.
+gw_update() {
+	gw_note updateDeployment "${MCP_ARGS["name"]} ${MCP_ARGS["content"]}"
+	if [[ -e ${GW_STATE:?}/fail-second ]]; then
+		if [[ -e $GW_STATE/fail-second.seen ]]; then rm -f "$GW_STATE/fail-second" "$GW_STATE/fail-second.seen"; mcp_error "the platform refused the change"; return 0; fi
+		: > "$GW_STATE/fail-second.seen"
+	fi
+	printf '%s\n' "${MCP_ARGS["content"]}" > "${GW_STATE:?}/def.${MCP_ARGS["name"]}"; mcp_text "updated ${MCP_ARGS["name"]}"
+}
 mcp_tool deleteDeployment gw_delete --description "Delete a deployment." --role site-tools
 mcp_arg deleteDeployment name string --required --description "The deployment"
 gw_delete() { gw_note deleteDeployment "${MCP_ARGS["name"]}"; mcp_text "deleted ${MCP_ARGS["name"]}"; }

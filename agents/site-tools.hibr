@@ -869,9 +869,8 @@ fn st_platform_change() {
 		fi
 		json set ST_PA .content "$want" -s
 	elif [[ -n $have ]]; then mcp_error "content comes from the landed commit: name its path and leave content out"; return 0; fi
-	# a change of a deployment's content (a name and a content) is compared, applied one at a time and checked; any other change tool is passed on as it is
-	if [[ -n $(json type ST_PA .name 2> /dev/null) && -n $(json type ST_PA .content 2> /dev/null) ]]; then st_safe_apply "$id" "$tool"
-	else st_gateway platform_change agent_platform_changes "$id" "$tool"; fi
+	# every tool of the allow-list (checked above) changes a deployment's content: compared, applied one at a time and checked
+	st_safe_apply "$id" "$tool"
 }
 # ---- #313 (#39 part B): compare before apply, one deployment at a time, ready in time or put back (docs/design.md, "The apply job") ----
 # The kinds of a definition that are never applied by the maintainer: a change of one is a question to the owner. A definition is lines "key: value" with the list under a key more indented
@@ -879,6 +878,8 @@ fn st_platform_change() {
 declare -ga ST_GUARDED=(image volumes networks addresses devices capabilities secrets)
 # a running deployment the owner keeps for themselves says so in its definition, on a line of its own
 declare -gr ST_OWNER_MARK="managed-by: owner"
+# platform_ready_seconds (projects.json): how long a deployment may take to be ready; 120 when the site names none. The one place the default is written.
+st_ready_seconds() { echo "${JB_CFG["platform_ready_seconds"]-120}"; }
 declare -g ST_BLK="" ST_RUNSTATE="" ST_RUNDEF="" ST_DIFF=""
 # st_defblock KEY TEXT: the value of KEY in the definition TEXT (its line and the lines under it, trimmed, joined by "; ") in ST_BLK; none is ""
 st_defblock() {
@@ -913,7 +914,7 @@ st_run_read() {
 }
 # st_ready NAME ID: whether the deployment is ready within platform_ready_seconds (projects.json, default 120), asked twice a second; the last state seen is in ST_RUNSTATE
 st_ready() {
-	local end=$(( ${EPOCHREALTIME%.*} + ${JB_CFG["platform_ready_seconds"]-120} ))
+	local end=$(( ${EPOCHREALTIME%.*} + $(st_ready_seconds) ))
 	while :; do
 		st_run_read "$1" "$2" && [[ $ST_RUNSTATE == ready ]] && return 0
 		(( ${EPOCHREALTIME%.*} < end )) || return 1
@@ -945,8 +946,15 @@ st_lock() {
 	mkdir -p "$SITE_JOBS"
 	if [[ -e $d/at ]]; then
 		t=$(< "$d/at")
-		(( now - t > 2 * ${JB_CFG["platform_ready_seconds"]-120} + 120 )) || return 1
-		rm -rf "$d"
+		(( now - t > 2 * $(st_ready_seconds) + 120 )) || return 1
+		# two jobs may both see the stale lock: only the one that makes the guard directory takes it over, and it looks again under the guard
+		mkdir "$d.takeover" 2> /dev/null || return 1
+		t=$(< "$d/at") 2> /dev/null || t=$now
+		if (( now - t > 2 * $(st_ready_seconds) + 120 )); then rm -rf "$d"; fi
+		mkdir "$d" 2> /dev/null; t=$?
+		if (( t == 0 )); then printf '%s\n' "$now" > "$d/at"; fi
+		rm -rf "$d.takeover"
+		return $t
 	fi
 	mkdir "$d" 2> /dev/null || return 1
 	printf '%s\n' "$now" > "$d/at"
@@ -957,7 +965,8 @@ declare -g ST_ARGS=""
 st_safe_apply() {
 	local id=$1 tool=$2 name content
 	ST_ARGS=$(json emit ST_PA)
-	name=${ST_PA["name"]} content=${ST_PA["content"]}
+	name=${ST_PA["name"]-} content=${ST_PA["content"]-}
+	[[ -n $name && -n $content ]] || { mcp_error "$tool changes a deployment: its arguments must hold the deployment's name and a content (or a path). Nothing was changed"; return 0; }
 	if ! st_lock; then mcp_error "another deployment is being applied: only one at a time. Nothing was changed; the apply job asks again later"; return 0; fi
 	st_safe_apply_locked "$id" "$tool" "$name" "$content"
 	rm -rf "$SITE_JOBS/apply-lock"
@@ -973,10 +982,10 @@ st_safe_apply_locked() {
 	for kind in "${ST_GUARDED[@]}"; do
 		st_defblock "$kind" "$old"; a=$ST_BLK
 		st_defblock "$kind" "$content"; b=$ST_BLK
-		[[ $a == "$b" ]] || diffs+="- $kind: now \"${a:-nothing}\", the change makes it \"${b:-nothing}\""$'\n'
+		[[ $a == "$b" ]] || diffs+="- $kind: changed"$'\n'
 	done
 	if [[ -n $diffs ]]; then
-		st_ask_owner "$name" "$id" "The landed change (commit ${ST_JOB["commit"]:0:7}) changes what only the owner decides:
+		st_ask_owner "$name" "$id" "The landed change (commit ${ST_JOB["commit"]:0:7}) changes these kinds, which only the owner decides (only the kinds are named here, never their values: they are in the landed file):
 $diffs" || { st_ask_failed $?; return 0; }
 		mcp_error "NOT APPLIED: the change alters ${diffs//$'\n'/ } The owner is asked on the ticket. Stop here."; return 0
 	fi
@@ -987,7 +996,7 @@ $diffs" || { st_ask_failed $?; return 0; }
 	if st_ready "$name" "$id"; then mcp_text "$t. $name is ready."; return 0; fi
 	# not ready in time: the version before is applied again and checked, and the ticket says so
 	if [[ -z $old ]]; then
-		st_say "$ST_REPO" "$ST_NUM" "The deployment $name was applied and was not ready within ${JB_CFG["platform_ready_seconds"]-120} seconds (last state: ${ST_RUNSTATE:-unknown}). The platform gave no earlier definition, so it could not be put back: it needs a session."
+		st_say "$ST_REPO" "$ST_NUM" "The deployment $name was applied and was not ready within $(st_ready_seconds) seconds (last state: ${ST_RUNSTATE:-unknown}). The platform gave no earlier definition, so it could not be put back: it needs a session."
 		mcp_error "$name was not ready in time and there is no earlier version to put back: the ticket says so. Stop here."; return 0
 	fi
 	jb_metric agent_platform_changes "project=$ST_PROJ" "tool=$tool"
@@ -995,10 +1004,10 @@ $diffs" || { st_ask_failed $?; return 0; }
 	json set ST_PA .content "$old" -s
 	st_gw_call platform_change "$id" "$tool" || { st_say "$ST_REPO" "$ST_NUM" "The deployment $name was not ready in time and putting the earlier version back failed: $ST_GWT. It needs a session."; mcp_error "$name was not ready in time and the earlier version could not be put back: $ST_GWT"; return 0; }
 	if st_ready "$name" "$id"; then
-		st_say "$ST_REPO" "$ST_NUM" "The deployment $name was not ready within ${JB_CFG["platform_ready_seconds"]-120} seconds after the change. The version before was applied again and is ready. The change is not live."
+		st_say "$ST_REPO" "$ST_NUM" "The deployment $name was not ready within $(st_ready_seconds) seconds after the change. The version before was applied again and is ready. The change is not live."
 		mcp_error "ROLLED BACK: $name was not ready in time; the version before is applied again and checked ready. The ticket says so."
 	else
-		st_say "$ST_REPO" "$ST_NUM" "The deployment $name was not ready within ${JB_CFG["platform_ready_seconds"]-120} seconds after the change. The version before was applied again and is still not ready (state: ${ST_RUNSTATE:-unknown}). It needs a session."
+		st_say "$ST_REPO" "$ST_NUM" "The deployment $name was not ready within $(st_ready_seconds) seconds after the change. The version before was applied again and is still not ready (state: ${ST_RUNSTATE:-unknown}). It needs a session."
 		mcp_error "$name was not ready in time; the version before was applied again and is not ready either (state: ${ST_RUNSTATE:-unknown}). The ticket says so."
 	fi
 }
