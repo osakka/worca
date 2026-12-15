@@ -3987,6 +3987,19 @@ dispatch_with
 check "310 a pass that is not live writes no release for a due pending landing and leaves it pending" '[[ $(rcount) == $((r0 + 2)) && $(released) == $((n0 + 2)) && -e $T/jobs/release/sandbox.pending ]]'
 dispatch
 check "310 the next live pass releases the pending landing" '[[ $(rcount) == $((r0 + 3)) && $(released) == $((n0 + 3)) && ! -e $T/jobs/release/sandbox.pending ]]'
+# a failed release (the archive cannot be read) ends the pending landing and does not start the interval: the next landing writes the next version
+printf '%s\n' "$((EPOCHSECONDS - 241 * 60))" > "$rl"
+: > "$T/forge/archive-broken"
+issue 640 '[[change]]' agent:ready owner
+rounds 1
+rm -f "$T/forge/archive-broken"
+check "302 a release that fails is said on its ticket, ends the pending landing, and writes nothing" '[[ $(state 640) == closed && $(comments 640) == *"release recipe was not written"* && ! -e $T/jobs/release/sandbox.pending && $(rcount) == $((r0 + 3)) && $(released) == $((n0 + 3)) ]]' "$(comments 640)"
+check "302 the failed release did not start the interval" '(( EPOCHSECONDS - $(< "$rl") >= 241 * 60 ))' "$(< "$rl")"
+issue 641 '[[change]]' agent:ready owner
+rounds 1
+check "302 the next landing writes the next version" '[[ $(state 641) == closed && $(comments 641) == *"Released as worca"* && $(rcount) == $((r0 + 4)) && $(released) == $((n0 + 4)) ]]' "$(comments 641)"
+# the two releases above are counted into the base of the cases below
+r0=$((r0 + 1)); n0=$((n0 + 1))
 # release:now set by IT (projects.json feedback_from) releases at once, like the owner
 v=$(< "$T/projects.json") f='"forge":' r='"feedback_from":["odin"],"forge":'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
