@@ -317,6 +317,15 @@ refuses "a role alias that is not plain words" "$(with '"aliases": ["PM"]' '"ali
 refuses "role aliases that are not a list" "$(with '"aliases": ["PM"]' '"aliases": "PM"')" "role project-manager: aliases must be a list"
 TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json")"
 if [[ ${TP[members][tomas][name]-} == "Tomas Reyne" && ${TP[members][tomas][titles][0]-} == "project manager" && ${TP[members][tomas][titles][1]-} == "project managers" && ${TP[members][tomas][titles][2]-} == PM && ${TP[members][ada][titles][0]-} == engineer && ${TP[members][ada][titles][1]-} == engineers && ${TP[members][greta][titles][2]-} == tester ]]; then ok "table: each member has its full name and its role words (title, title plus s, aliases; the title is the role name without - when the file gives none)"; else bad "table names and titles" "$(json emit TP)"; fi
+# #256: the engines' quota is in the table (the gauges worca_engine_quota and worca_engine_unlimited read it): "unlimited", or the windows with their tokens
+v=${ex/'"quota": "unlimited"'/'"quota": [{ "window": "5h", "tokens": 1000000 }, { "window": "7d", "tokens": 20000000 }]'}
+printf '%s\n' "$v" > "$T/q256.json"
+TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/q256.json")"
+if [[ ${TP[engines][claude][quota][0][window]-} == 5h && ${TP[engines][claude][quota][0][tokens]-} == 1000000 && ${TP[engines][claude][quota][1][window]-} == 7d && ${TP[engines][claude][quota][1][tokens]-} == 20000000 && ${TP[engines][codex][quota]-} == unlimited ]]; then ok "256 table: an engine's quota is in it, the windows with their tokens, or unlimited"; else bad "256 table quota" "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/q256.json")"; fi
+# held like the rest of an engine: a landed change of the quota is inert until applied
+base256=$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json"); PATH=/nonexistent "$HIBR" "$here/org/table" "$T/ex.json" > "$T/ap-q256.json"
+held=$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/q256.json" "$T/ap-q256.json")
+if [[ $held == "$base256" ]]; then ok "256 table: a landed change of an engine's quota is inert until applied"; else bad "256 held quota" "$held"; fi
 # #130: with the owner-applied table, the settings that decide what runs are the applied table's, not the file's: a landed change of each is inert until the owner applies it
 # (the table in place then differs from the file's, so the plan has a table-write line with the new sha), and applied it takes effect
 tab() { PATH=/nonexistent "$HIBR" "$here/org/table" "$@"; }

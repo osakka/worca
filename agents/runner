@@ -433,7 +433,7 @@ ${JOB["body"]-}"
 	(( er == 3 )) && return
 	(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
 	(( er == 2 )) && { unreadable; return; }
-hand_back planned "${J["result"]-}"
+	hand_back planned "${J["result"]-}"
 }
 # a manager decides an engineer's question (docs/delegation.md): its handbook, the question (and what was passed up), the ticket; the repository to read
 # only; it answers with question_answer or passes it up with question_escalate, once

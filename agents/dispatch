@@ -2041,6 +2041,24 @@ registry_gauges() {
 	for k in "${!N[@]}"; do printf 'agent_staff{team="%s",role="%s"} %s\n' "${k%%|*}" "${k#*|}" "${N[$k]}"; done
 	printf 'agent_projects %s\nagent_teams %s\n' "${#pa[@]}" "${#T[@]}"
 }
+# engine_quota_gauges: the quota of each engine in the live table (org/table "engines"): worca_engine_quota{engine,window} in tokens for each window of a limited
+# engine, worca_engine_unlimited{engine} 1 for an unlimited one
+engine_quota_gauges() {
+	local e i n
+	local -a names
+	[[ $(json type JB_TB .engines 2> /dev/null) == object ]] || return 0
+	read -r -a names <<< "$(json keys JB_TB .engines)"
+	for e in "${names[@]}"; do
+		if [[ $(json type JB_TB ".engines.$e.quota" 2> /dev/null) == array ]]; then
+			n=$(json len JB_TB ".engines.$e.quota")
+			for ((i = 0; i < n; i++)); do
+				printf 'worca_engine_quota{engine="%s",window="%s"} %s\n' "$e" "$(json get JB_TB ".engines.$e.quota[$i].window")" "$(json get JB_TB ".engines.$e.quota[$i].tokens")"
+			done
+		else
+			printf 'worca_engine_unlimited{engine="%s"} 1\n' "$e"
+		fi
+	done
+}
 pushmetrics() {
 	local body="" key line series val now f n q=0 t=0
 	declare -A SUM=()
@@ -2064,6 +2082,8 @@ pushmetrics() {
 	n=$(testbox_gauges)
 	[[ -z $n ]] || body+="$n"$'\n'
 	n=$(engine_limit_gauges)
+	[[ -z $n ]] || body+="$n"$'\n'
+	n=$(engine_quota_gauges)
 	[[ -z $n ]] || body+="$n"$'\n'
 	body+=$(registry_gauges)$'\n'
 	[[ $live == 1 && -n ${VM_URL-} ]] || return 0

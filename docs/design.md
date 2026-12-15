@@ -916,6 +916,8 @@ Jobs:
 - `agent_rounds_capped{project}` (counter; series `agent_rounds_capped_total`): a ticket stopped because it used up its review rounds (docs/delegation.md)
 - `agent_releases{project}` (counter; series `agent_releases_total`): each package recipe the dispatcher committed to main after a landing (docs/design.md, "Releasing Worca")
 - `worca_engine_limit{engine,window}` (gauge; series `worca_engine_limit`): when an engine's own limit window resets (Unix seconds), as the engine's last limit notice said; there while the reset is still ahead (docs/design.md, "Engines")
+- `worca_engine_quota{engine,window}` (gauge; series `worca_engine_quota`): the tokens the site may use of an engine in a window (5h, 7d), as the live table's engine quota says; an engine with no limit has no series here but worca_engine_unlimited (docs/design.md, "Engines")
+- `worca_engine_unlimited{engine}` (gauge; series `worca_engine_unlimited`): 1 for each engine whose quota is unlimited, as the live table's engine quota says (docs/design.md, "Engines")
 - `worca_engine_limit_hit{engine}` (counter; series `worca_engine_limit_hit_total`): each time an engine said its limit was reached and a job was queued again after the reset (docs/design.md, "Engines")
 
 The queue:

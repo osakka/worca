@@ -145,6 +145,10 @@
        "meaning": "each package recipe the dispatcher committed to main after a landing (docs/design.md, \"Releasing Worca\")"},
       {"name": "worca_engine_limit", "type": "gauge", "labels": ["engine", "window"],
        "meaning": "when an engine's own limit window resets (Unix seconds), as the engine's last limit notice said; there while the reset is still ahead (docs/design.md, \"Engines\")"},
+      {"name": "worca_engine_quota", "type": "gauge", "labels": ["engine", "window"],
+       "meaning": "the tokens the site may use of an engine in a window (5h, 7d), as the live table's engine quota says; an engine with no limit has no series here but worca_engine_unlimited (docs/design.md, \"Engines\")"},
+      {"name": "worca_engine_unlimited", "type": "gauge", "labels": ["engine"],
+       "meaning": "1 for each engine whose quota is unlimited, as the live table's engine quota says (docs/design.md, \"Engines\")"},
       {"name": "worca_engine_limit_hit", "type": "counter", "labels": ["engine"],
        "meaning": "each time an engine said its limit was reached and a job was queued again after the reset (docs/design.md, \"Engines\")"}
     ]},

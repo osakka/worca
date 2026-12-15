@@ -5085,6 +5085,13 @@ mk89 8909 "ninth question [[iserror]]" "claude-test-b" ""
 runner work
 read89
 check "89 12 an error on a new session: the job fails, nothing is answered, no second try" '[[ ${#SL[@]} == 10 && ${SL[9]} == *"resumed=no"* ]] && contains "$T/runner.log" ".chat.8909 chat -> failed" && ! contains "$T/runner.log" ".chat.8909 chat -> answered"' "${SL[*]}"
+# #256: a chat job stopped by the engine's limit has no ticket to say so: the room is told (an answered reply), and the job waits for the reset
+rm -f "$st89" "$T"/jobs/replies/*.json
+mk89 8910 "tenth question [[limit]]" "claude-test-b" ""
+runner work
+rfile
+json parse I < "${rf:-/dev/null}"
+check "256 a chat job at the engine's limit tells the room when the limit ends, as an answer that is not sent again" '[[ ${I["outcome"]-} == answered && ${I["text"]-} == "Engine claude is at its limit until 00:00 (UTC)."* && -e $(echo "$T"/jobs/queued/*.chat.8910.json) ]]' "$rf $(json emit I)"
 copy "$T/table.keep89" "$T/table.json"
 
 fi # sect 89
@@ -5687,6 +5694,7 @@ copy "$T/table.json" "$T/table.keep244"
 v=$(< "$T/table.json")
 v=${v/'"ada":{"role":"engineer","effort":"high",'/'"ada":{"role":"engineer","engine":"claude","adapter":"claude","start":"claude","effort":"high",'}
 v=${v/'"greta":{"role":"qa","effort":"medium",'/'"greta":{"role":"qa","engine":"claude","adapter":"claude","start":"claude","effort":"medium",'}
+v=${v/'{"members":'/'{"engines":{"claude":{"quota":[{"window":"5h","tokens":1000000},{"window":"7d","tokens":20000000}]},"codex":{"quota":"unlimited"}},"members":'}
 printf '%s\n' "$v" > "$T/table.json"
 # the engine says its 5-hour limit is reached (reset 4102444800 = 2100-01-01 00:00 UTC): the job waits, the ticket says so, nothing is failed or blocked
 issue 2440 '[[change]] [[limit]]' agent:ready owner
@@ -5705,6 +5713,7 @@ runner work
 check "244 the job waits: a runner before the reset finds nothing to take" '[[ -e $lf244 ]]'
 dispatch
 check "244 the dispatcher pushed worca_engine_limit for the engine and window, with the reset" '[[ $(vmval "worca_engine_limit{engine=\"claude\",window=\"5h\"}") == 4102444800 && $(vmval "worca_engine_limit_hit_total{engine=\"claude\"}") != none ]]'
+check "256 the quota of the engines in the table is pushed: tokens per window, and unlimited for an engine without a limit" '[[ $(vmval "worca_engine_quota{engine=\"claude\",window=\"5h\"}") == 1000000 && $(vmval "worca_engine_quota{engine=\"claude\",window=\"7d\"}") == 20000000 && $(vmval "worca_engine_unlimited{engine=\"codex\"}") == 1 && $(vmval "worca_engine_unlimited{engine=\"claude\"}") == none && $(vmval "worca_engine_quota{engine=\"codex\",window=\"5h\"}") == none ]]'
 # #341: the registry as gauges, and the busy seconds of the job just handed back for the limit (held by runner r1, for ada)
 check "341 the dispatcher pushed staff by team and role, the projects and the teams, from the table (3 engineers, 1 project, no project manager: no team)" '[[ $(vmval "agent_staff{team=\"\",role=\"engineer\"}") == 3 && $(vmval agent_projects) == 1 && $(vmval agent_teams) == 0 ]]' "$(vmval "agent_staff{team=\"\",role=\"engineer\"}") $(vmval agent_projects) $(vmval agent_teams)"
 check "341 a job handed back counted its busy seconds for its member and runner" 'contains "$T/jobs/metrics.log" "agent_busy_seconds{member=\"ada\",runner=\"runner."' "$(< "$T/jobs/metrics.log")"

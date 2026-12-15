@@ -1613,6 +1613,10 @@ st_engine_limit() {
 	mkdir -p "$SITE_JOBS/engine-limits"
 	printf '%s %s %s\n' "$eng" "$win" "$reset" > "$SITE_JOBS/engine-limits/$eng@$win"
 	jb_metric worca_engine_limit_hit "engine=$eng"
+	# a chat job has no ticket: the room hears it instead (answered: the message is not sent again, the job itself is queued again)
+	if [[ ${ST_JOB["kind"]} == chat ]]; then
+		jb_reply "${ST_JOB["id"]}" "${ST_JOB["room"]-}" "${ST_JOB["event"]-}" "${ST_JOB["member"]-}" answered "Engine $eng is at its limit until $hm (UTC). I answer after the reset; your message is not lost."
+	fi
 	[[ ${ST_JOB["kind"]} == chat || -z ${ST_JOB["number"]-} ]] || jb_comment "${ST_JOB["repo"]}" "${ST_JOB["number"]}" "Engine $eng is at its limit until $hm (UTC). This job waits and is queued again after the reset; it is not failed and not blocked."
 }
 # ---- tooling failures (docs/design.md, "Tooling failures"): the platform could not give a job its repository. Not the ticket's failure.
