@@ -1218,7 +1218,7 @@ st_test_fail() {
 	jb_metric agent_test_errors "pool=$1" "cause=$2"
 	mcp_error "$3"
 }
-# the most job ids test_run sends the box as `live` (one argument, space separated): a job id is under 40 bytes (digits, a dot, a member name, a dot, a number), so 200 of them are under 8 KB, well inside one request
+# the most job ids test_run sends the box as `live` (one argument, space separated); the list is one argument of one request, so it is bounded, and a site with more running jobs is told (see the check in st_test_run)
 declare -gri ST_LIVE_MAX=200
 fn st_test_run() {
 	local id=${MCP_ARGS["id"]} f h t b pool rc=1 n busy used=0 first=1 err="" limit now at

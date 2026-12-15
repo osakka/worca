@@ -3617,7 +3617,7 @@ check "309 drop removes the workspace of a job that has ended" '[[ $t == dropped
 boxrun "$wj1" 'echo built > out-restart' "$wj1"
 rm -rf "$T/boxtmp/tbws"
 boxrun "$wj1" 'ls -A; echo END' "$wj1" 1
-check "351 with the workspace folder gone (what a box restart leaves; the restart itself is not driven here) the first line says workspace new, and the earlier build is gone" '[[ $t == "workspace: new, "* && $t == *test.txt* && $t != *out-restart* ]]' "$t"
+check "351 with the workspace folder removed by hand (the sweep and a box restart are not driven here) a job that has run before gets workspace new on its first line, and its earlier build is gone" '[[ $t == "workspace: new, "* && $t == *test.txt* && $t != *out-restart* ]]' "$t"
 rm -rf "$T/boxtmp/tbws/$wj1"
 # through site-tools: the setting test_max_seconds (default 1000, at most 3600) is the limit of the timeout
 kp309=$(< "$T/projects.json")
