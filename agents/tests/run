@@ -2846,7 +2846,8 @@ json parse I < "$(cfile)"
 check "66 a message for odin starts one chat job for odin" '[[ $(cjobs) == 1 && ${I["kind"]} == chat && ${I["member"]} == odin && ${I["message"]} == "the disk is full" ]]' "$(< "$T/dispatch.log")"
 rm -f "$(cfile)"
 # ---- 281: members hear each other in a room (docs/design.md, "Members hear each other"): a member's or IT's message starts the answer of the member it names, bounded
-# itadmin is an IT login (projects.json feedback_from) and no member of the table
+# itadmin is an IT login (projects.json feedback_from) and no member of the table. eve (the table above) is a member and no IT login (every feedback_from in this file lists odin or itadmin),
+# so a message of hers in a shared room is a member's and is heard; the cases of "another sender starts nothing" use zoe, who is neither a member, nor IT, nor the owner.
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/chat-in/*.json "$T"/jobs/chat-wait/*.json "$T"/jobs/chat-chain/* "$T"/jobs/chat-rate/*
 copy "$T/projects.json" "$T/projects.keep281"
 v=$(< "$T/projects.json") f='"forge":' r='"feedback_from":["itadmin"],"forge":'
@@ -2871,6 +2872,20 @@ check "281 an answer that names someone new starts that member: ada to greta is 
 rm -f "$T"/jobs/chat-in/*.json
 chat_says "$R7" @greta:chat.test '$m6' "ines: and you?"
 check "281 the depth stop: a fourth job in one chain (the default is 3) starts nothing, is counted, and is said in the room" '[[ $(cin) == 0 ]] && contains "$T/jobs/metrics.log" "worca_chat_member_stops{reason=\"depth\"}" && contains "$T/mx/by-room" "this chain of answers is 3 deep"' "$(< "$T/receiver.log")"
+chat_says "$R7" @greta:chat.test '$m7' "ines: and again"
+check "315 1 the depth stop is said once per chain: a second message that hits it in the same chain starts nothing and is not said again" '[[ $(cin) == 0 && $(posts_by "@greta:chat.test" "I stopped here and asked nobody: this chain") == 1 ]]' "$(posts_by "@greta:chat.test" "I stopped here")"
+# 315 3 and 5: a member asked in two chains keeps the place in each; an answer that replies to, or is in the thread of, the message that asked finds its own chain
+chat_says "$R7" @itadmin:chat.test '$c315a' "leif: one"
+rm -f "$T"/jobs/chat-in/*.json
+chat_raw "$R7" @leif:chat.test '$c315b' '{"msgtype":"m.text","body":"ada: two","m.relates_to":{"m.in_reply_to":{"event_id":"$c315a"}}}'
+rm -f "$T"/jobs/chat-in/*.json
+chat_says "$R7" @itadmin:chat.test '$c315c' "ada: another question"
+rm -f "$T"/jobs/chat-in/*.json
+chat_raw "$R7" @ada:chat.test '$c315d' '{"msgtype":"m.text","body":"leif: done","m.relates_to":{"m.in_reply_to":{"event_id":"$c315b"}}}'
+check "315 3 ada was asked in a second chain after the first: her answer to the first chain still names nobody new (leif is in it), the second chain's place did not replace it" '[[ $(cin) == 0 ]]' "$(printf '%s ' "$T"/jobs/chat-in/*.json)"
+chat_raw "$R7" @ada:chat.test '$c315e' '{"msgtype":"m.text","body":"leif: and you?","m.relates_to":{"rel_type":"m.thread","event_id":"$c315c"}}'
+check "315 5 an answer in the thread of the message that asked belongs to that chain: leif is new to the second chain and is asked" '[[ $(cin) == 1 && -s $(cin_file leif) ]]' "$(printf '%s ' "$T"/jobs/chat-in/*.json)"
+rm -f "$T"/jobs/chat-in/*.json
 # the rate stop: two member-started jobs an hour in a room (chat.member_per_hour), in a room of its own
 v=$(< "$T/projects.json") f='"talk":true' r='"talk":true,"member_per_hour":2'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"

@@ -114,23 +114,44 @@ heard_prune() {
 		if [[ ! $t =~ ^[0-9]+$ ]] || (( EPOCHSECONDS - t > CHAIN_KEEP )); then rm -f "$f"; fi
 	done
 }
-# chain_get ROOM MEMBER: the place of MEMBER in the chain of answers of ROOM, in CH_DEPTH (the depth of the job it was asked in) and CH_PARTS (who took part so far).
-# Returns 1 when MEMBER was not asked in ROOM within CHAIN_KEEP seconds.
-declare -g CH_DEPTH=0 CH_PARTS=""
+# A place in a chain is a file per ROOM, MEMBER and KEY: "DEPTH TIME CHAIN PARTICIPANTS". CHAIN is the event of the chain's first message. A KEY is an event the member was asked
+# by or in the thread of, so an answer that replies to it, or is in its thread, finds its own chain; the KEY "last" is the place the member was last asked in, for an answer with no relation.
+# chain_get ROOM MEMBER KEY...: the place of MEMBER in ROOM, by the first KEY that has one (then "last"): CH_DEPTH (the depth of the job it was asked in), CH_ID (its chain)
+# and CH_PARTS (who took part so far). Returns 1 when MEMBER was not asked in ROOM within CHAIN_KEEP seconds.
+declare -g CH_DEPTH=0 CH_PARTS="" CH_ID=""
 chain_get() {
-	local f=$CHAIN/$(mx_pe "$1").$2 d="" t="" p=""
-	CH_DEPTH=0 CH_PARTS=""
-	[[ -r $f ]] || return 1
-	read -r d t p < "$f" || true
-	[[ $d =~ ^[0-9]+$ && $t =~ ^[0-9]+$ ]] || return 1
-	(( EPOCHSECONDS - t <= CHAIN_KEEP )) || return 1
-	CH_DEPTH=$d CH_PARTS=$p
+	local room=$1 m=$2 k f d t id p
+	shift 2
+	CH_DEPTH=0 CH_PARTS="" CH_ID=""
+	for k in "$@" last; do
+		[[ -n $k ]] || continue
+		f=$CHAIN/$(mx_pe "$room").$m.$(mx_pe "$k")
+		[[ -r $f ]] || continue
+		d="" t="" id="" p=""
+		read -r d t id p < "$f" || true
+		[[ $d =~ ^[0-9]+$ && $t =~ ^[0-9]+$ ]] || continue
+		(( EPOCHSECONDS - t <= CHAIN_KEEP )) || continue
+		CH_DEPTH=$d CH_ID=$id CH_PARTS=$p
+		return 0
+	done
+	return 1
 }
-# chain_put ROOM DEPTH PARTICIPANTS MEMBER...: each MEMBER was asked in ROOM, in a job of that depth, in a chain of those participants
+# chain_put ROOM CHAIN DEPTH PARTICIPANTS "KEY..." MEMBER...: each MEMBER was asked in ROOM, in a job of that depth, in the chain CHAIN of those participants, by the events KEY (and last)
 chain_put() {
-	local room=$1 d=$2 parts=$3 m
-	shift 3
-	for m in "$@"; do printf '%s %s %s\n' "$d" "$EPOCHSECONDS" "$parts" > "$CHAIN/$(mx_pe "$room").$m"; done
+	local room=$1 id=$2 d=$3 parts=$4 keys=$5 m k
+	local -a ks
+	shift 5
+	read -r -a ks <<< "$keys"
+	for m in "$@"; do
+		for k in "${ks[@]}" last; do printf '%s %s %s %s\n' "$d" "$EPOCHSECONDS" "$id" "$parts" > "$CHAIN/$(mx_pe "$room").$m.$(mx_pe "$k")"; done
+	done
+}
+# chain_said CHAIN REASON: success when the stop REASON of chain CHAIN was already said in the room; if not, it is marked as said and the failure says to say it now
+chain_said() {
+	local f=$CHAIN/said.$(mx_pe "$1").$2
+	[[ -e $f ]] && return 0
+	printf '0 %s %s\n' "$EPOCHSECONDS" "$1" > "$f"
+	return 1
 }
 # rate_n ROOM: the member-started chat jobs of ROOM in the last CHAIN_KEEP seconds, in RATE_N (the older lines are dropped from the file)
 declare -g RATE_N=0
@@ -143,19 +164,20 @@ rate_n() {
 	done < "$f"
 	printf '%s' "$kept" > "$f"
 }
-# heard_to ROOM EVENT FROM KIND: a message of FROM (a member, or IT) in a shared room, for the members in MX_TO (mx_recipients). Keeps in MX_TO the members who start a
+# heard_to ROOM EVENT FROM KIND REPLY THREAD: a message of FROM (a member, or IT) in a shared room, for the members in MX_TO (mx_recipients). Keeps in MX_TO the members who start a
 # chat job: not FROM, and not one who took part in this chain already (an answer starts nothing unless it names someone new). The chain stops at chat.member_depth
 # (default DEPTH_DEFAULT) jobs deep, and ROOM at chat.member_per_hour (default PER_HOUR_DEFAULT) member-started jobs an hour. Each stop is counted
-# (worca_chat_member_stops) and the depth and the rate are said in the room, by FROM or else by the first member named. Returns 1 when nothing starts.
-# On success the depth is in HD_DEPTH and the participants in HD_PARTS, and the job is counted.
-declare -g HD_DEPTH=1 HD_PARTS=""
+# (worca_chat_member_stops) and the depth and the rate are said in the room once per chain (chain_said), by FROM or else by the first member named; no-new-name is the end of a chain
+# and is not said. REPLY and THREAD are the events FROM's message replies to and is in the thread of: they say which chain FROM answers (chain_get). Returns 1 when nothing starts.
+# On success the depth is in HD_DEPTH, the participants in HD_PARTS and the chain in HD_ID, and the job is counted.
+declare -g HD_DEPTH=1 HD_PARTS="" HD_ID=""
 heard_to() {
-	local room=$1 ev=$2 from=$3 kind=$4 m say lim=${JB_CFG["chat"]["member_depth"]-$DEPTH_DEFAULT} per=${JB_CFG["chat"]["member_per_hour"]-$PER_HOUR_DEFAULT} osrv=${JB_CFG["chat"]["owner"]-}
+	local room=$1 ev=$2 from=$3 kind=$4 reply=${5-} thread=${6-} m say lim=${JB_CFG["chat"]["member_depth"]-$DEPTH_DEFAULT} per=${JB_CFG["chat"]["member_per_hour"]-$PER_HOUR_DEFAULT} osrv=${JB_CFG["chat"]["owner"]-}
 	local -a parts=() keep=() was=("${MX_TO[@]}")
 	[[ $lim =~ ^[0-9]+$ ]] || lim=$DEPTH_DEFAULT
 	[[ $per =~ ^[0-9]+$ ]] || per=$PER_HOUR_DEFAULT
-	HD_DEPTH=1 HD_PARTS=$from
-	if [[ $kind == member ]] && chain_get "$room" "$from"; then HD_DEPTH=$((CH_DEPTH + 1)) HD_PARTS=$CH_PARTS; fi
+	HD_DEPTH=1 HD_PARTS=$from HD_ID=$ev
+	if [[ $kind == member ]] && chain_get "$room" "$from" "$reply" "$thread"; then HD_DEPTH=$((CH_DEPTH + 1)) HD_PARTS=$CH_PARTS HD_ID=$CH_ID; fi
 	read -r -a parts <<< "$HD_PARTS"
 	for m in "${was[@]}"; do
 		[[ $m == "$from" ]] || mx_is_member "$m" "${parts[@]}" || keep+=("$m")
@@ -167,7 +189,7 @@ heard_to() {
 	if (( HD_DEPTH > lim )); then
 		jb_metric worca_chat_member_stops reason=depth
 		echo "chat: a chain of answers in $room stopped at depth $lim" >&2
-		mx_say_as "@$say:${osrv#*:}" "$room" "I stopped here and asked nobody: this chain of answers is $lim deep, the most it goes without the owner's word." "" || true
+		chain_said "$HD_ID" depth || mx_say_as "@$say:${osrv#*:}" "$room" "I stopped here and asked nobody: this chain of answers is $lim deep, the most it goes without the owner's word." "" || true
 		MX_TO=()
 		return 1
 	fi
@@ -175,7 +197,7 @@ heard_to() {
 	if (( RATE_N + ${#MX_TO[@]} > per )); then
 		jb_metric worca_chat_member_stops reason=rate
 		echo "chat: member-started answers in $room stopped at $per an hour" >&2
-		mx_say_as "@$say:${osrv#*:}" "$room" "I stopped here and asked nobody: this room has had $RATE_N answers started by members in the last hour, and $per is the most." "" || true
+		chain_said "$HD_ID" rate || mx_say_as "@$say:${osrv#*:}" "$room" "I stopped here and asked nobody: this room has had $RATE_N answers started by members in the last hour, and $per is the most." "" || true
 		MX_TO=()
 		return 1
 	fi
@@ -277,7 +299,7 @@ probe_ok() {
 # (the transaction is then answered 500 and chat sends it again).
 declare -ga MEMB=()
 event() {
-	local req i=$1 txn=$2 t room ev sender oid mt rel body ids="" k u dm="" kind=shared addr=false m d n=0 to=nobody fn osrv=${JB_CFG["chat"]["owner"]-} skind from go who
+	local req i=$1 txn=$2 t room ev sender oid mt rel body ids="" k u dm="" kind=shared addr=false m d n=0 to=nobody fn osrv=${JB_CFG["chat"]["owner"]-} skind from go who rply thrd
 	t=${EV["events"][$i]["type"]-}
 	room=${EV["events"][$i]["room_id"]-}
 	ev=${EV["events"][$i]["event_id"]-}
@@ -319,7 +341,8 @@ event() {
 			ids+="${ids:+ }$u"
 		done
 		# a reply or a thread: for the members its target was for or from
-		mx_ref_members "$REF" "${EV["events"][$i]["content"]["m.relates_to"]["m.in_reply_to"]["event_id"]-}" "${EV["events"][$i]["content"]["m.relates_to"]["event_id"]-}"
+		rply=${EV["events"][$i]["content"]["m.relates_to"]["m.in_reply_to"]["event_id"]-} thrd=${EV["events"][$i]["content"]["m.relates_to"]["event_id"]-}
+			mx_ref_members "$REF" "$rply" "$thrd"
 		# the room's products name its host and narrow a role to its holders there (a direct room has neither); chat is asked, never guessed
 		RP=() HOST=""
 		if [[ -z $dm ]]; then
@@ -334,7 +357,7 @@ event() {
 		go=0
 		# a member's or IT's message in a direct room (the owner's with one member) starts nothing
 		if [[ $skind == owner || -z $dm ]] && mx_recipients "$dm" "${osrv#*:}" "$body" "$ids" "$MX_REFS" "$HOST" "${MEMB[@]}"; then
-			if [[ $skind == owner ]]; then go=1; elif heard_to "$room" "$ev" "$from" "$skind"; then go=1; fi
+			if [[ $skind == owner ]]; then go=1; elif heard_to "$room" "$ev" "$from" "$skind" "$rply" "$thrd"; then go=1; fi
 		fi
 		if (( go )); then
 			addr=true
@@ -342,7 +365,7 @@ event() {
 			req=$MX_CUT
 			if [[ $skind == owner ]]; then
 				# the owner's message starts a chain: the members it names are asked at depth 1, and none of them is new to it
-				chain_put "$room" 1 "${MX_TO[*]}" "${MX_TO[@]}"
+				chain_put "$room" "$ev" 1 "${MX_TO[*]}" "$ev $thrd" "${MX_TO[@]}"
 			else
 				# what a member or IT wrote is data, quoted line by line so no line of it can pass for a heading; it is a job of its own that approves nothing (passed_by)
 				who="a member"
@@ -351,7 +374,7 @@ event() {
 				while IFS= read -r d || [[ -n $d ]]; do req+=$'\n'"| $d"; done <<< "$MX_REQ"
 				mx_cut "$req"
 				req=$MX_CUT
-				chain_put "$room" "$HD_DEPTH" "$HD_PARTS" "${MX_TO[@]}"
+				chain_put "$room" "$HD_ID" "$HD_DEPTH" "$HD_PARTS" "$ev $thrd" "${MX_TO[@]}"
 			fi
 			# the file name starts with the time (digits only), so the dispatcher takes messages in the order they came
 			for m in "${MX_TO[@]}"; do

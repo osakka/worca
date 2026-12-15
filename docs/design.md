@@ -548,13 +548,18 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   as `passed_by` the sender, so it is a job of its own that approves nothing: `owner_word` refuses it and it passes nothing on, and its message begins `HEARD IN THE ROOM FROM`
   (`jb_heard`), with what was written quoted after a bar line by line. Nothing about it is the owner's: no `chat-wait` file, no alert for a missing answer. Bounds, each counted
   as `worca_chat_member_stops{reason}` (a stop is also a log line):
-  - **A member's message never addresses itself,** and an answer starts a member only if it names someone who has not taken part in the chain yet (`no-new-name`, silent). The chain is the
-    first message (the owner's, a member's or IT's) and the answers it started. Its participants and depth are kept per member and room in `$SITE_JOBS/chat-chain` for one hour (`chain_get`, `chain_put`).
+  - **A member's message never addresses itself,** and an answer starts a member only if it names someone who has not taken part in the chain yet (`no-new-name`). That stop is counted and
+    never said in the room (#315, decided): it is how a chain ends well (a "thanks" or "done" that names only who asked), and saying it every time would put a line in the room after every chain.
+    The depth and rate stops are the ones that cut work off, so those are said. The chain is the
+    first message (the owner's, a member's or IT's) and the answers it started. Its place for each member is kept per room, member and asking message in `$SITE_JOBS/chat-chain` for one hour
+    (`chain_get`, `chain_put`): depth, the chain (the event of its first message) and the participants. A member asked in two chains keeps its place in each (#315).
   - **Depth** (`chat.member_depth`, default 3): the jobs of a chain are at most this deep, the first message's jobs being depth 1. A message that would start a deeper job starts nothing and the
-    room is told once (`depth`), by the sender.
-  - **Rate** (`chat.member_per_hour`, default 12): member-started chat jobs per room in the last hour (`$SITE_JOBS/chat-rate`). A message that would go over it starts nothing and the room is told (`rate`).
+    room is told once per chain (`depth`), by the sender (`chain_said` marks it in `chat-chain`; the chain's later stops are counted and logged only).
+  - **Rate** (`chat.member_per_hour`, default 12): member-started chat jobs per room in the last hour (`$SITE_JOBS/chat-rate`). A message that would go over it starts nothing and the room is told, once per chain (`rate`).
   - **The owner first:** `talk` takes a member's heard message only when no owner message is waiting for that member.
-  A member's reply without a thread is taken to answer the chain the member was last asked in (within the hour); that only ever makes a chain look deeper, never shallower.
+  Which chain a member's message answers (#315): the place under the event it replies to, else under the root of its thread, else the place the member was last asked in (within the hour). The
+  thread root alone is not used: a message that is in a thread but asked a member deeper in the chain has the root of the first message, and a plain message has no root at all. Both the asking
+  message and its thread root are keys of a place, so a reply or a thread message finds it. Only a message with neither relation takes the last place, and that only ever makes a chain look deeper, never shallower.
 - **The probe** (#76; the owner's decision, 2026-12-11: "yes, one test room only, go"). Only the owner's messages start a member, so the owner was the first real test of
   every release. `chat.probe` in `projects.json` is `{"room": "#alias", "sender": "odin", "member": "HANDLE", "every": 900}`; absent means off; `every` (seconds,
   default 900) is the setting for the time between two questions. It needs `chat.talk` on, like any message.
