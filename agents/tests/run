@@ -2005,6 +2005,32 @@ printf '[{"id":9301,"body":"<!-- agent-question -->\\n<!-- about:site -->\\nNo p
 dispatch
 check "255 a member who is not IT does not answer a site question: IT is asked" '[[ -z $(qfile 367) && $(comments 367) == *"agent-asked:IT"* ]]' "$(comments 367)"
 done_with 367
+# #265: IT's comment on a stuck review (the project manager's question) is feedback, not the answer: the project manager is still asked
+issue 2650 'plain' agent:question claude-worker
+# odin is the IT login in these tests (the same as in the #255 cases above)
+printf '[{"id":9401,"body":"<!-- agent-stuck -->\\nOut of review rounds.","user":{"login":"claude-worker"}},{"id":9402,"body":"The build log shows the failure.","user":{"login":"odin"}}]' > "$T/forge/comments-2650.json"
+dispatch
+nowork=1
+for f in "$T"/jobs/queued/*.sandbox.2650.json; do
+	[[ -e $f ]] || continue
+	json parse I < "$f"
+	[[ ${I["kind"]} == work ]] && nowork=0
+done
+check "265 IT comment on a stuck review is not the answer: no work job is queued, the project manager is asked" '[[ $nowork == 1 && $(djob 2650) == lena && $(comments 2650) == *"agent-asked:lena"* ]]' "$(comments 2650)"
+done_with 2650
+# #265: IT's comment is the answer to a what and to an other question as well, not only to a site question
+issue 2651 'plain' agent:question claude-worker
+printf '[{"id":9411,"body":"<!-- agent-question -->\\n<!-- about:what -->\\nWhich format?","user":{"login":"ada"}},{"id":9412,"body":"Use the short format.","user":{"login":"odin"}}]' > "$T/forge/comments-2651.json"
+dispatch
+json parse I < "$(qfile 2651)"
+check "265 IT comment answers a what question: the work job starts with it as feedback" '[[ ${I["kind"]} == work && ${I["feedback"]} == *"IT (odin) wrote:"*"Use the short format."* ]]' "$(comments 2651) ${I["feedback"]-}"
+done_with 2651
+issue 2652 'plain' agent:question claude-worker
+printf '[{"id":9421,"body":"<!-- agent-question -->\\nWhich name?","user":{"login":"ada"}},{"id":9422,"body":"Call it rune.","user":{"login":"odin"}}]' > "$T/forge/comments-2652.json"
+dispatch
+json parse I < "$(qfile 2652)"
+check "265 IT comment answers an other question: the work job starts with it as feedback" '[[ ${I["kind"]} == work && ${I["feedback"]} == *"IT (odin) wrote:"*"Call it rune."* ]]' "$(comments 2652) ${I["feedback"]-}"
+done_with 2652
 
 # #280 path 1: a decide job that ends with no decision is asked again, and after max_decide_failures the ticket is blocked as tooling: never sent to the owner
 json parse RQ280 < "$here/routing.json"
