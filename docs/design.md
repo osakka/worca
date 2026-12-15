@@ -1011,7 +1011,9 @@ counted as `agent_platform_calls{project,tool}`. Changes to the site stay in the
 
 **The apply job (#39, part A).** When a change of a product a maintainer works has been approved by QA and has landed, `land()` in `agents/dispatch` queues exactly one job of kind `apply` for a maintainer
 (`apply_queue`), naming the landed commit. Only a landing queues it: a retry (a push refused, a patch that no longer applies), a rework and a held-back landing queue none, and a mark file
-`$SITE_JOBS/apply/PROJECT.NUMBER`, written before the job is queued, keeps a restart from queuing a second. The job runs only on a maintainer runner, with no repository, no file and no command: its tools are listed in `roles/maintainer.md` ("The apply job and its limits"), the one place for that list. `platform_change` calls a tool of the second allow-list, `projects.json "platform_change_tools"`; it is refused for every other kind of job
+`$SITE_JOBS/apply/PROJECT.NUMBER`, written before the job is queued, keeps a restart from queuing a second.
+The job runs only on a maintainer runner, with no repository, no file and no command: its tools are listed in `roles/maintainer.md` ("The apply job and its limits"), the one place for that list.
+`platform_change` calls a tool of the second allow-list, `projects.json "platform_change_tools"`; it is refused for every other kind of job
 and every other member, and the read tool `platform_call` is not given to the apply job. A name in that list that deletes, detaches, removes or creates by hand (`jb_change_tool_refused`: the words
 delete, detach, remove or create anywhere in the name, any case, so `updateRemovalPolicy` is refused too) stops the start of the dispatcher and of site-tools, with a message naming it, and is refused again at the call.
 The content of a change is never the job's: site-tools reads the file at `path` from the forge at the landed commit and puts it in the arguments as `content`; a `content` that differs is refused.

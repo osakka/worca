@@ -5453,7 +5453,7 @@ printf '%s' "$lm314" > "$T/forge/site-file"; printf '%s\n' "$c9" > "$T/forge/sit
 out90=$(lim314)
 check "314 1 a landed change of the roles, the repos and who lands has no effect until the owner applies it" '[[ $(< "$T/jobs/org/version") == "$c9" ]] && contains "$T/jobs/org/organization.json" "platform_call" && [[ $out90 == "maintainer|ticket_read|acme/site|true|listDeployments|updateDeployment" ]]' "$out90"
 IFS='|' read -r -a f314 <<< "$out90"
-check "314 2 the maintainer own landing cannot widen what it works under: role, tools, repos and who lands stay the owner applied" '[[ ${#f314[@]} == 6 && ${f314[0]} == maintainer && ${f314[1]} == ticket_read && ${f314[2]} == acme/site && ${f314[3]} == true ]]' "$out90"
+check "314 2 the maintainer own landing cannot widen what it works under: role, tools, repos and who lands stay the owner applied" '[[ ${#f314[@]} == 6 && ${f314[0]} == maintainer && ${f314[1]} == ticket_read && ${f314[2]} == acme/site && ${f314[3]} == true && ${f314[4]} == listDeployments && ${f314[5]} == updateDeployment ]]' "$out90"
 # the allow-lists are not the file's to name at all: a file that names one fails org/check, so it is not used and the lists stay projects.json's
 printf '%s' "$lm314x" > "$T/forge/site-file"; printf '%s\n' "$ca" > "$T/forge/site-commit"
 out90=$(lim314)
