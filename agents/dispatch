@@ -139,35 +139,14 @@ engineers() {
 # (SINCE: the epoch second the dispatcher first saw it in that state), kept in $SITE_JOBS/board-seen so a restart counts no move twice.
 # A change of state is a move (agent_ticket_moves), from "new" when the ticket was not there before, to "closed" when it is no longer open.
 # The first run with no board-seen file only records. BO: the tickets open in this pass. SC["PROJ|STATE"]: this pass's count. OWS[PROJ]: the oldest owner-waiting SINCE.
-declare -g BST="" ACT="" board_seeded=0 bi
-# the states and the label rules that put a ticket in one are written once, in the metric catalogue (agents/metrics.json), which the dashboard and
-# docs/design.md read too. RL_*: the rules in order (a rule's label is empty for the last one, which takes every ticket; RL_FROM names the config key that holds the label).
-declare -ga RL_LABEL=() RL_FROM=() RL_WITH=() RL_STATE=() RL_ACT=()
+declare -g board_seeded=0 bi
+# the states and the label rules that put a ticket in one are written once, in the metric catalogue (agents/metrics.json), which the dashboard,
+# docs/design.md and the web pages read too; the rules and board_state (the one reading of them) are in agents/dashboard.lib
 . "${0%/*}/dashboard.lib"
 db_load || exit 1
-for ((bi = 0; bi < $(json len DB_M .label_rules); bi++)); do
-	RL_LABEL+=("${DB_M[label_rules][$bi][label]-}") RL_FROM+=("${DB_M[label_rules][$bi][label_from]-}") RL_WITH+=("${DB_M[label_rules][$bi][with]-}")
-	RL_STATE+=("${DB_M[label_rules][$bi][state]}") RL_ACT+=("${DB_M[label_rules][$bi][act]-false}")
-done
+db_rules
 [[ -e $SITE_JOBS/board-seen ]] && board_seeded=1
 if (( board_seeded )); then while read -r k v s; do [[ -n $k && -n $v ]] && BS[$k]="$v $s"; done < "$SITE_JOBS/board-seen"; fi
-# board_state LABELS (each with a space on both sides): sets BST (the state) and ACT (the label the flow acts on; empty when none).
-# The first rule of the catalogue (label_rules) that fits: pass() reads ACT from here. A label ending in * is a prefix; "with" is a second label the ticket must have.
-board_state() {
-	local i l
-	ACT=""
-	for ((i = 0; i < ${#RL_STATE[@]}; i++)); do
-		l=${RL_LABEL[$i]}
-		[[ -n ${RL_FROM[$i]} ]] && l=${JB_CFG["${RL_FROM[$i]}"]}
-		if [[ -n $l ]]; then
-			if [[ $l == *"*" ]]; then [[ $1 == *" ${l%"*"}"* ]] || continue; else [[ $1 == *" $l "* ]] || continue; fi
-		fi
-		[[ -z ${RL_WITH[$i]} || $1 == *" ${RL_WITH[$i]} "* ]] || continue
-		BST=${RL_STATE[$i]}
-		[[ ${RL_ACT[$i]} == true ]] && ACT=$l
-		return 0
-	done
-}
 # board_note PROJ NUM LABELS: count the ticket in its state, and record a move when the state changed
 board_note() {
 	local key="$1#$2" old=${BS["$1#$2"]:-new} t=${EPOCHREALTIME%.*}

@@ -4,21 +4,21 @@
 <p class="age" data-at="{{at}}">Updated {{checked}} · <span class="ago">0 s</span> ago · refreshes every {{refresh}} s</p>
 {{#errors}}<p class="err" role="alert">Cannot read: {{.}} (checked {{checked_hm}}). The counts below leave it out.</p>{{/errors}}
 {{^failed}}<section class="tally" aria-label="Counts">
-<a class="count wait" href="#waiting"><b>{{n_wait}}</b><span>waiting for you</span></a>
-<a class="count" href="#moving"><b>{{n_move}}</b><span>moving now</span></a>
-<a class="count stuck" href="#stuck"><b>{{n_stuck}}</b><span>stuck for over 24 hours or failed</span></a>
+<a class="count wait" href="#waiting"><b>{{n_wait}}</b><span>waiting on you</span></a>
+<a class="count" href="#moving"><b>{{n_move}}</b><span>in the flow</span></a>
+<a class="count stuck" href="#stuck"><b>{{n_stuck}}</b><span>stopped (blocked or a question)</span></a>
 </section>
 <h2 id="waiting">Waiting for you</h2>
 {{^wait}}<p class="empty">Nothing waits for you. Checked {{checked_hm}}.</p>{{/wait}}
 <ul class="lines">
 {{#wait}}<li class="line"><a href="{{url}}">#{{number}}</a><span>{{title}}</span><span class="proj">{{project}}</span><span class="tag {{kind}}">{{tag}}</span><span class="person">{{who}}</span><span class="when">{{when}}</span></li>
 {{/wait}}</ul>
-<h2 id="moving">Moving</h2>
+<h2 id="moving">In the flow</h2>
 {{^move}}<p class="empty">Nothing is being worked on. Checked {{checked_hm}}.</p>{{/move}}
 <ul class="lines">
 {{#move}}<li class="line"><a href="{{url}}">#{{number}}</a><span>{{title}}</span><span class="proj">{{project}}</span><span class="tag {{kind}}">{{tag}}</span><span class="person">{{who}}</span><span class="when">{{when}}</span></li>
 {{/move}}</ul>
-<h2 id="stuck">Stuck</h2>
+<h2 id="stuck">Stopped</h2>
 {{^stuck}}<p class="empty">Nothing is stuck. Checked {{checked_hm}}.</p>{{/stuck}}
 <ul class="lines">
 {{#stuck}}<li class="line"><a href="{{url}}">#{{number}}</a><span>{{title}}</span><span class="proj">{{project}}</span><span class="tag {{kind}}">{{tag}}</span><span class="person">{{who}}</span><span class="when">{{when}}</span></li>

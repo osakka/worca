@@ -2,6 +2,7 @@
 <h1>Queue</h1>
 <div data-live="queue">
 {{#errors}}<p class="err">{{.}}</p>{{/errors}}
+<p class="tally">{{n_owner}} waiting on you · {{n_flow}} in the flow · {{n_other}} stopped (the same counts as the home page and Grafana)</p>
 {{^tickets}}<p>No ticket carries an agent label.</p>{{/tickets}}
 <table><thead><tr><th>Project</th><th>Ticket</th><th>Title</th><th>State</th><th>Assignee</th></tr></thead><tbody>
 {{#tickets}}<tr><td>{{project}}</td><td><a href="{{url}}">#{{number}}</a></td><td>{{title}}</td><td><span class="st st-{{state}}">{{state}}</span></td><td>{{assignee}}{{#owner_yes}} · needs the owner's yes{{/owner_yes}}</td></tr>

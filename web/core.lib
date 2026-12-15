@@ -15,6 +15,12 @@
 #       "projects": "/path/projects.json" }   (optional: the dispatcher's file; its "pm" backlog tickets are linked on /projects)
 # A name that comes from a URL is checked against org/check's rule for its kind before it is looked up; ticket text is never trusted.
 declare -gA WC WC_O WC_T WC_R WC_L WC_P WC_Q
+# the board states and the rule that puts a ticket in one: the dispatcher's own (agents/dashboard.lib, from agents/metrics.json), so the home page,
+# the queue and Grafana count the same tickets the same way. JB_CFG is the dispatcher's config; here it is empty (agent:ready is the ready label).
+declare -gA JB_CFG=()
+. "$here/../agents/dashboard.lib"
+WORCA_METRICS=${WORCA_METRICS:-$here/../agents/metrics.json} db_load || { echo "web: cannot read agents/metrics.json" >&2; exit 1; }
+db_rules
 declare -g WC_ERR="" WC_NT="" WC_NH="" WC_NW=""
 # the Worca states the pages show, in flow order (the one list: the projects page counts them, the board makes them its columns): the
 # agent:STATE labels of org/labels.json except "approved" (a moment between the owner's word and the landing, not a place a ticket
@@ -206,8 +212,8 @@ wc_overview() {
 # and the closed-per-day table of wc_closed (cd_head, cd_rows, cd_site)}.
 # Each line: {number, title, project, url, kind (wait, work, stuck, fail), tag (the word), who (the assignee's name, or their login), when ("3h ago",
 # or "no change for 31h")}. One read, the queue's (wc_queue), so the page and the queue agree. Every open agent ticket falls in one list, first
-# rule first: needs:owner is waiting; agent:blocked (a job failed) and no change for over WC_STUCK_HOURS is stuck; agent:working is moving;
-# any other ticket that changed lately is on neither list. Needs wc_load first.
+# rule: its board state (board_state, agents/metrics.json), as Grafana counts it: owner is waiting; a state in the flow (ready, working, review,
+# changes, approved) is moving; any other (blocked, a question) is stopped (the "stuck" list). Needs wc_load first.
 declare -g WC_STUCK_HOURS=24 WC_CLOSED_DAYS=14
 # wc_closed: the tickets each product closed per UTC day over the last WC_CLOSED_DAYS days (today included), counted from the forge's closed tickets
 # on every call; nothing is kept. Sets WC_CJ to the page's fields: "cd_days" (their number), "cd_head":[{d}] (the days, oldest first, as MM-DD), "cd_rows":[{name, total,
@@ -285,11 +291,12 @@ wc_home() {
 	for ((i = 0; i < n; i++)); do
 		st=${WC_Q[tickets][$i][state]} ag=-1
 		wc_epoch "${WC_Q[tickets][$i][updated]-}" && ag=$((now - WC_EP))
-		if [[ ${WC_Q[tickets][$i][owner_yes]} == yes ]]; then k=wait tag="needs you"
-		elif [[ $st == blocked ]]; then k=fail tag=failed
-		elif (( ag > WC_STUCK_HOURS * 3600 )); then k=stuck tag=stuck
-		elif [[ $st == working ]]; then k=work tag=working
-		else continue; fi
+		# the board state, as Grafana counts it: owner is waiting, a state in the flow is moving, every other (blocked, a question) is stopped
+		case ${WC_Q[tickets][$i][board]} in
+			owner) k=wait tag="needs you" ;;
+			backlog) continue ;;
+			*) if [[ -n ${DB_FLOW[${WC_Q[tickets][$i][board]}]-} ]]; then k=work tag=$st; else k=fail tag=$st; fi ;;
+		esac
 		w=${WC_Q[tickets][$i][assignee]} who=$w
 		for ((j = 0; j < $(json len WC_O .members); j++)); do
 			[[ ${WC_O[members][$j][handle]} == "$w" ]] && { who=${WC_O[members][$j][name]}; break; }
@@ -297,7 +304,7 @@ wc_home() {
 		a="age unknown"
 		if (( ag >= 0 )); then
 			a=$(wc_age "$ag")
-			[[ $k == stuck || $k == fail ]] && a="no change for $a" || a="$a ago"
+			[[ $k == fail ]] && a="no change for $a" || a="$a ago"
 		fi
 		ln="{\"number\":${WC_Q[tickets][$i][number]},\"title\":$(wc_js "${WC_Q[tickets][$i][title]}"),\"project\":$(wc_js "${WC_Q[tickets][$i][project]}"),\"url\":$(wc_js "${WC_Q[tickets][$i][url]}"),\"kind\":\"$k\",\"tag\":$(wc_js "$tag"),\"who\":$(wc_js "$who"),\"when\":$(wc_js "$a")}"
 		case $k in
@@ -542,10 +549,12 @@ wc_member() {
 	WC_ERR="no such member"; return 1
 }
 
-# wc_queue: {"tickets":[{project, repo, number, title, state (the agent label without "agent:"), assignee, owner_yes ("yes" with needs:owner), url}], "errors":[..]}
+# wc_queue: {"tickets":[{project, repo, number, title, state (the agent label without "agent:"), assignee, owner_yes ("yes" with needs:owner), url,
+# board (the board state of agents/metrics.json, by board_state: what Grafana counts it as)}], "n_owner", "n_flow", "n_other" (the tickets waiting on the
+# owner, in the flow, and stopped: Grafana's three numbers), "errors":[..]}
 # Every open ticket carrying an agent label, on every project of the table. The title is the forge's, untrusted: the pages escape it.
 wc_queue() {
-	local p repo i n st asg out="" er=""
+	local p repo i n j st asg ls out="" er="" no=0 nf=0 nx=0
 	local -a PS
 	[[ $(json type WC_T .projects 2> /dev/null) == object ]] && read -r -a PS <<< "$(json keys WC_T .projects)"
 	for p in "${PS[@]}"; do
@@ -555,11 +564,14 @@ wc_queue() {
 		for ((i = 0; i < n; i++)); do
 			st=$(wc_state "$i")
 			[[ -n $st ]] || continue
+			ls=" "; for ((j = 0; j < $(json len WC_L ".l[$i].labels"); j++)); do ls+="${WC_L[l][$i][labels][$j][name]} "; done
+			board_state "$ls"
+			case $BST in owner) no=$((no + 1)) ;; *) if [[ -n ${DB_FLOW[$BST]-} ]]; then nf=$((nf + 1)); else nx=$((nx + 1)); fi ;; esac
 			asg=""; [[ $(json type WC_L ".l[$i].assignee" 2> /dev/null) == object ]] && asg=${WC_L[l][$i][assignee][login]}
-			out+="${out:+,}{\"project\":$(wc_js "$p"),\"repo\":$(wc_js "$repo"),\"number\":${WC_L[l][$i][number]},\"title\":$(wc_js "${WC_L[l][$i][title]}"),\"state\":$(wc_js "$st"),\"assignee\":$(wc_js "$asg"),\"owner_yes\":$(wc_js "$(wc_owner_yes "$i")"),\"updated\":$(wc_js "${WC_L[l][$i][updated_at]-}"),\"url\":$(wc_js "${WC[forge][url]}/$repo/issues/${WC_L[l][$i][number]}")}"
+			out+="${out:+,}{\"project\":$(wc_js "$p"),\"repo\":$(wc_js "$repo"),\"number\":${WC_L[l][$i][number]},\"title\":$(wc_js "${WC_L[l][$i][title]}"),\"state\":$(wc_js "$st"),\"assignee\":$(wc_js "$asg"),\"owner_yes\":$(wc_js "$(wc_owner_yes "$i")"),\"updated\":$(wc_js "${WC_L[l][$i][updated_at]-}"),\"url\":$(wc_js "${WC[forge][url]}/$repo/issues/${WC_L[l][$i][number]}"),\"board\":\"$BST\"}"
 		done
 	done
-	printf '{"tickets":[%s],"errors":[%s]}' "$out" "$er"
+	printf '{"tickets":[%s],"n_owner":%s,"n_flow":%s,"n_other":%s,"errors":[%s]}' "$out" "$no" "$nf" "$nx" "$er"
 }
 
 # wc_issues REPO STATE LIMIT [SORT]: the one forge read of REPO's issues of STATE (open, closed, all), at most LIMIT, parsed into WC_L as

@@ -12,6 +12,41 @@ declare -ga DB_SER
 # the shape of a numeric "limit" in the catalogue (also what the catalogue test checks)
 declare -g DB_NUMBER_RE='^[0-9]+(\.[0-9]+)?$'
 
+# ---- the board states (one rule for every reader: agents/dispatch counts with it for Grafana, web/core.lib for the home and queue pages,
+# so the three show the same numbers). RL_*: the catalogue's label_rules in order (a rule's label is empty for the last one, which takes
+# every ticket; RL_FROM names the config key that holds the label). DB_FLOW[STATE] is 1 for a state in the flow. Call db_rules after db_load.
+declare -ga RL_LABEL=() RL_FROM=() RL_WITH=() RL_STATE=() RL_ACT=()
+declare -g BST="" ACT=""
+declare -gA DB_FLOW
+db_rules() {
+	local i
+	RL_LABEL=() RL_FROM=() RL_WITH=() RL_STATE=() RL_ACT=() DB_FLOW=()
+	for ((i = 0; i < $(json len DB_M .label_rules); i++)); do
+		RL_LABEL+=("${DB_M[label_rules][$i][label]-}") RL_FROM+=("${DB_M[label_rules][$i][label_from]-}") RL_WITH+=("${DB_M[label_rules][$i][with]-}")
+		RL_STATE+=("${DB_M[label_rules][$i][state]}") RL_ACT+=("${DB_M[label_rules][$i][act]-false}")
+	done
+	for ((i = 0; i < $(json len DB_M .states); i++)); do [[ ${DB_M[states][$i][flow]-false} == true ]] && DB_FLOW[${DB_M[states][$i][name]}]=1; done
+	return 0
+}
+# board_state LABELS (each with a space on both sides): sets BST (the state) and ACT (the label the flow acts on; empty when none).
+# The first rule of the catalogue (label_rules) that fits. A label ending in * is a prefix; "with" is a second label the ticket must have.
+# A label_from rule reads the caller's JB_CFG (the dispatcher's config); a caller without that key (the web pages) uses agent:STATE.
+board_state() {
+	local i l
+	ACT=""
+	for ((i = 0; i < ${#RL_STATE[@]}; i++)); do
+		l=${RL_LABEL[$i]}
+		[[ -n ${RL_FROM[$i]} ]] && l=${JB_CFG["${RL_FROM[$i]}"]-agent:${RL_STATE[$i]}}
+		if [[ -n $l ]]; then
+			if [[ $l == *"*" ]]; then [[ $1 == *" ${l%"*"}"* ]] || continue; else [[ $1 == *" $l "* ]] || continue; fi
+		fi
+		[[ -z ${RL_WITH[$i]} || $1 == *" ${RL_WITH[$i]} "* ]] || continue
+		BST=${RL_STATE[$i]}
+		[[ ${RL_ACT[$i]} == true ]] && ACT=$l
+		return 0
+	done
+}
+
 db_load() {
 	local cat=${WORCA_METRICS:-${0%/*}/metrics.json}
 	json parse DB_M < "$cat" 2> /dev/null || { echo "agents/dashboard: cannot read the catalogue $cat" >&2; return 1; }

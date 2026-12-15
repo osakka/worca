@@ -17,7 +17,7 @@ Cause, in one line: each page lists what exists. It should answer a question the
 
 | Reader | Sees first | Does next |
 |---|---|---|
-| **Owner** | Three counts, in this order: **waiting for me** (tickets with `needs:owner`), **moving** (tickets being worked now, with who), **stuck** (no change for 24 hours, or a failed job). | Opens a waiting ticket and says yes or no. Opens a stuck one and unblocks it. |
+| **Owner** | Three counts, in this order, the same as the queue page and Grafana (one rule: `board_state` over `agents/metrics.json`): **waiting on you** (the owner state), **in the flow** (ready, working, review, changes, approved, with who), **stopped** (blocked, or a question for someone else). | Opens a waiting ticket and says yes or no. Opens a stuck one and unblocks it. |
 | **Staff** (the members: engineers, managers, QA) | **My tickets**: what is assigned to me, and what is waiting on me, newest change first. | Opens the one at the top. Looks up a page in the wiki. |
 | **IT** | **Is the system healthy**: the queue's running and failed jobs, and the age of the data. | Reads a failed job. Reopens or escalates it. |
 
@@ -27,7 +27,7 @@ The home page serves the owner. Staff and IT start from the queue, which has a f
 
 | Page | Its job | Left out, and why |
 |---|---|---|
-| **Home** (`/`) | Tell the owner: waiting, moving, stuck. Each count opens the list behind it. | Products table, roles list, member and project counts: not a question anyone brought. They live on Projects and Members. |
+| **Home** (`/`) | Tell the owner: waiting on you, in the flow, stopped. Each count opens the list behind it. | Products table, roles list, member and project counts: not a question anyone brought. They live on Projects and Members. |
 | **Queue** (`/queue`) | Every ticket an agent holds or waits on, grouped by state, refreshing itself. | Tickets with no agent label: they are on Boards. |
 | **Projects** (`/projects`) | One row per product: its repositories, room, who lands. | Ticket detail: it is a link to Boards. |
 | **Members** (`/members`, `/chart`) | Who is on the team, their role, what each is doing now. The chart stays as a view of the same list, not a separate page in the navigation. | A second list of people. |
