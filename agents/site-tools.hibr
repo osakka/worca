@@ -1048,6 +1048,9 @@ st_job_take() {
 		printf '%s\n' "$wkey" > "$SITE_TOKENS/member.${ST_JOB["member"]}~$id"
 		fmode -s 600 "$SITE_TOKENS/member.${ST_JOB["member"]}~$id"
 		json set ST_JOB .worker_key "$wkey" -s
+			# the runner reads site_tools_outage_seconds from the job it takes: a job queued before the setting existed has none, so it is put on every job taken
+			jb_outage_seconds
+			json set ST_JOB .site_tools_outage_seconds "$REPLY" -n
 		# the test box (agents/testbox.hibr): the runner offers the job a run tool only when the project has it on and its pool has a box
 		if [[ ${ST_JOB["kind"]} == work || ${ST_JOB["kind"]} == review ]] && jb_testbox "${ST_JOB["project"]}" && [[ -n $(jb_pool_boxes "$(jb_pool "${ST_JOB["project"]}")") ]]; then json set ST_JOB .test_box true -s; fi
 		json emit ST_JOB > "$SITE_JOBS/taken/$id@$t.json"
@@ -1090,6 +1093,17 @@ mcp_arg test_run bundle string --required --description "The job's base: the sna
 mcp_arg test_run patch string --default "" --description "The job's change on the base: git diff --binary"
 mcp_arg test_run command string --required --description "The command (hibr -c), run in the repository's top folder"
 mcp_arg test_run timeout integer --default 600 --min 1 --max 1000 --description "Seconds before it is killed"
+mcp_arg test_run outage integer --default 0 --min 0 --description "The runner only: the seconds it waited for site-tools to come back (a restart) before this call got through; the job's lost-job clock does not count them"
+# st_outage_note FILE: the seconds the runner says it waited for this server (the call's outage) are added to the taken job in FILE, where the dispatcher's lost-job clock (requeue_stale)
+# leaves them out. One call counts at most site_tools_outage_seconds: a runner cannot stretch its own clock by more.
+st_outage_note() {
+	local o=${MCP_ARGS["outage"]-0}
+	(( o > 0 )) || return 0
+	jb_outage_seconds
+	(( o <= REPLY )) || o=$REPLY
+	json set ST_JOB .outage "$(( ${ST_JOB["outage"]-0} + o ))" -n
+	json emit ST_JOB > "$1.tmp" && mv "$1.tmp" "$1"
+}
 # st_test_fail POOL CAUSE MESSAGE: a test run that ended in the tool, not in the tests: counted by pool and cause (agent_test_errors), then answered as an error
 st_test_fail() {
 	jb_metric agent_test_errors "pool=$1" "cause=$2"
@@ -1102,6 +1116,7 @@ fn st_test_run() {
 	f=$(st_taken "$id")
 	st_mine "$f" || { mcp_error "job $id is not yours (wrong key or secret, or it was handed out again)"; return 0; }
 	[[ ${ST_JOB["test_box"]-} == true ]] || { mcp_error "the test box is not on for this job"; return 0; }
+	st_outage_note "$f"
 	declare -F mcpc_open > /dev/null || { mcp_error "this server has no MCP client library (hibr-mcpc)"; return 0; }
 	# the project's pool and nothing else: a box of another pool has another image
 	pool=$(jb_pool "${ST_JOB["project"]}")
@@ -1209,6 +1224,7 @@ mcp_arg job_done restarted integer --default 0 --min 0 --max 1 --description "wo
 mcp_arg job_done model string --default "" --pattern '^[A-Za-z0-9._-]*$' --description "The model the run reported it used (empty when it reported none)"
 mcp_arg job_done kept integer --default 0 --min 0 --max 1 --description "work/unfinished: 1 when a restarted runner hands in the files it kept (#117) for a job it already gave back: they go on the ticket by the same path, unless the ticket was closed or is no longer agent:working"
 mcp_arg job_done turns integer --default 0 --min 0 --description "Turns"
+mcp_arg job_done outage integer --default 0 --min 0 --description "The runner only: the seconds it waited for site-tools to come back (a restart) before this call got through; the job's lost-job clock does not count them"
 # a comment by the job's member, with its own token (the forge shows it as the author); the dispatcher's own notes and every label stay with its token
 st_say() { jb_as "${ST_JOB["member"]-}" || { jb_as_none; JB_RS=0; JB_RB=""; return 1; }; jb_comment "$@"; jb_as_none; }
 # the member's result could not be posted as the member: say so as the dispatcher and block (LABEL is the ticket's label now)
@@ -1241,6 +1257,7 @@ fn st_job_done() {
 		if [[ ${MCP_ARGS["kept"]-0} == 1 ]]; then f=$(st_kept "$id"); st_mine "$f" && kept=1; fi
 		(( kept )) || { mcp_error "job $id is not yours (wrong key or secret, or it was handed out again)"; return 0; }
 	fi
+	(( kept )) || st_outage_note "$f"
 	repo=${ST_JOB["repo"]} num=${ST_JOB["number"]} kind=${ST_JOB["kind"]} proj=${ST_JOB["project"]}
 	if (( kept )); then
 		[[ $kind:$out == work:unfinished ]] || { mcp_error "kept files are an unfinished patch of a work job"; return 0; }
@@ -1422,6 +1439,8 @@ st_release_file() {
 	json set ST_JOB .secret "" -s
 	json set ST_JOB .taker "" -s
 	json set ST_JOB .worker_key "" -s
+	# the seconds of site-tools outage belong to the take that is over: the next take starts its lost-job clock clean
+	json set ST_JOB .outage 0 -n
 	json emit ST_JOB > "$SITE_JOBS/queued/$2.json"
 	rm -f "$1"
 	jb_jl "$SITE_JOBS/queued/$2.json"

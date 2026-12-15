@@ -22,11 +22,13 @@ need bytes
 declare -g engine ad hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind branch proj num title dir gd secret mins rc crc=0 out snap held="" cpid="" kf stopping=0 deadline=0 LASTTEST="" PATCH="" calln=0 callpid="" rdy=0 ok
 # the MCP servers file of the job (with the job's key), or empty
 declare -g MCPF="" er=0 TOOLING_WHY=""
-declare -gA JOB J A G GN GT RA
+declare -gA JOB J A G GN GT RA SA
 # what the runner gives the job's adapter (engines/claude.lib says what each is); the same for every adapter
 declare -ga ENG_ARGV=() ENG_TOOLS=()
 declare -g ENG_START="" ENG_TURNS=0 ENG_MCP="" ENG_SYSTEM="" ENG_SYSTEM_FILE="" ENG_RESUME="" ENG_MODEL="" ENG_EFFORT=""
 declare -g GVERSION=""
+# the engine's own calls to site-tools go from the engine, not through the runner (docs/design.md, "A job survives a site-tools restart"): the one way to ride a restart is to tell it
+declare -gr ENG_RESTART_NOTE=$'\n\nSITE-TOOLS RESTARTING: when a site-tools tool fails with "cannot reach", "no answer" or "session ended", site-tools is restarting and comes back within minutes. Wait a little, then call it again (up to 10 times); a restart is no reason to give up the job.'
 for a in "$@"; do [[ $a == --once ]] && once=1; done
 here=${0%/*}
 . "$here/procstart.lib"
@@ -92,6 +94,29 @@ call_one() {
 	printf '%s' "$t" > "$4.out"
 	[[ $MCPC_ISERR == false ]]
 	echo $? > "$4.rc"
+}
+# call_through TOOL ARRAY WAIT SEND BOUND: call TOOL with the arguments in ARRAY (docs/design.md, "A job survives a site-tools restart"), and ask again while site-tools does not answer
+# (no session, or a call that did not complete: it is restarting), RUNNER_HANDIN_PAUSE seconds apart (default 2, doubled, at most RUNNER_HANDIN_PAUSE_MAX, default 60). The seconds waited
+# are in WAITED. SEND 1: they go to site-tools as outage with the call that gets through, so the dispatcher's lost-job clock leaves them out. BOUND 1: after the job's
+# site_tools_outage_seconds away, OUTAGE_OVER is 1, TOOLING_WHY says so and the call fails. A stopping runner (on_term) asks once. Returns like call.
+declare -g OUTAGE_OVER=0 WAITED=0
+call_through() {
+	local t0=0 now pause=${RUNNER_HANDIN_PAUSE:-2} i allow=${JOB["site_tools_outage_seconds"]:?the job has no site_tools_outage_seconds}
+	WAITED=0
+	(( $4 )) && json set "$2" .outage 0 -n
+	while ! call "$1" "$(json emit "$2")" "$3"; do
+		[[ $out == "no session"* || $out == "the call did not complete"* ]] || return 1
+		(( ! stopping )) || return 1
+		now=${EPOCHREALTIME%.*}
+		(( t0 )) || t0=$now
+		if (( $5 && now - t0 >= allow )); then OUTAGE_OVER=1; TOOLING_WHY="site-tools did not answer for $((now - t0)) seconds ($1): $out"; return 1; fi
+		echo "runner: $id: $1: site-tools is not answering: $out"
+		for ((i = 0; i < pause * 10; i++)); do sleepms 100; done
+		pause=$((pause * 2 > ${RUNNER_HANDIN_PAUSE_MAX:-60} ? ${RUNNER_HANDIN_PAUSE_MAX:-60} : pause * 2))
+		WAITED=$((${EPOCHREALTIME%.*} - t0))
+		(( $4 )) && json set "$2" .outage "$WAITED" -n
+	done
+	return 0
 }
 # git on the job's repository: the git data in $gd, the files in $dir. No git data exists while Claude runs: it is made from the snapshot (held in memory) before
 # and after, and git reads no user or system config, so nothing Claude wrote can configure or run anything through git
@@ -164,7 +189,8 @@ run_engine() {
 	ENG_START=${JOB["start"]-} ENG_MODEL=${JOB["model"]-} ENG_EFFORT=${JOB["effort"]-} ENG_MCP=$MCPF
 	# The prompt goes in on standard input and the system prompt in a file, never as a command-line argument: Linux allows 128 KiB for one argument,
 	# and the rules, a long ticket and a patch must meet no limit.
-	printf '%s' "$1" > "$work/$id.in"
+	OUTAGE_OVER=0
+	printf '%s' "$1$ENG_RESTART_NOTE" > "$work/$id.in"
 	ENG_SYSTEM_FILE=""
 	[[ -z $ENG_SYSTEM ]] || { ENG_SYSTEM_FILE=$work/$id.sys; printf '%s' "$ENG_SYSTEM" > "$ENG_SYSTEM_FILE"; }
 	engine_argv
@@ -176,6 +202,8 @@ run_engine() {
 	while kill -0 "$pid" 2> /dev/null; do
 		if (( ${EPOCHREALTIME%.*} > deadline )); then kill -TERM -"$pid" 2> /dev/null; sleepms 3000; kill -KILL -"$pid" 2> /dev/null; cpid=""; echo "runner: $id stopped at its limit of $mins minutes"; return 1; fi
 		[[ ${JOB["test_box"]-} == true ]] && box_serve
+		# site-tools did not come back within site_tools_outage_seconds (box_call): the engine is stopped with everything it started, and the job goes back for tooling
+		if (( OUTAGE_OVER )); then kill -TERM -"$pid" 2> /dev/null; sleepms 3000; kill -KILL -"$pid" 2> /dev/null; cpid=""; echo "runner: $id: $TOOLING_WHY"; tooling_release; return 3; fi
 		sleepms 2000
 	done
 	cpid=""
@@ -205,22 +233,21 @@ limit_stop() {
 # another reason (the job is not ours: TOOLING_WHY has the text).
 repo_get() {
 	local n=0 tries=${RUNNER_TOOLING_TRIES:-4} pause=${RUNNER_TOOLING_PAUSE:-5} i
+	json parse SA '{}'
+	json set SA .id "$id" -s
+	json set SA .secret "$secret" -s
 	while :; do
 		n=$((n + 1))
 		snap=""
-		if call job_snapshot "{\"id\":\"$id\",\"secret\":\"$secret\"}" 300; then
+		# site-tools away (it or the claude container is restarting, #273): not a failed try. call_through asks again until it answers or the job's site_tools_outage_seconds
+		# are used up (TOOLING_WHY says so: the job goes back for tooling). A stop ends it: the pause polls, so on_term runs within 100 ms (see call) and exits.
+		if call_through job_snapshot SA 300 0 1; then
 			snap=$out
 			repo_up && return 0
 			TOOLING_WHY="could not clone the snapshot: $(< "$work/$id.clone.err")"
 		else
+			(( OUTAGE_OVER )) && return 1
 			TOOLING_WHY=$out
-			# site-tools away (it or the claude container is restarting, #273): not a failed try. The snapshot is asked for again, RUNNER_HANDIN_PAUSE seconds apart,
-			# until it answers, so a restart does not hand the job back for tooling. A stop ends it: the pause polls, so on_term runs within 100 ms (see call) and exits.
-			if [[ $out == "no session"* || $out == "the call did not complete"* ]]; then
-				echo "runner: $id: job_snapshot: $out"
-				for ((i = 0; i < ${RUNNER_HANDIN_PAUSE:-2} * 10; i++)); do sleepms 100; done
-				n=$((n - 1)); continue
-			fi
 			[[ $out == "the forge answered "* ]] || return 2
 		fi
 		snap=""
@@ -238,7 +265,13 @@ tooling_release() {
 	json set RA .id "$id" -s
 	json set RA .secret "$secret" -s
 	json set RA .why "${TOOLING_WHY:0:500}" -s
-	if call job_release "$(json emit RA)" 30; then held=""; else echo "runner: job_release for $id: $out"; fi
+	# site-tools away (restarting, as after an outage that ended a job): asked again every 2 seconds until it answers, so the hand-back is made once; the platform's kill or a stop ends it
+	while :; do
+		if call job_release "$(json emit RA)" 30; then held=""; break; fi
+		echo "runner: job_release for $id: $out"
+		(( ! stopping )) && [[ $out == "no session"* || $out == "the call did not complete"* ]] || break
+		sleepms 2000
+	done
 	echo "runner: $id $kind -> the platform could not give the repository: ${TOOLING_WHY:0:200}"
 }
 # the job's answer was not readable: what the engine said into the log, the job failed with one plain sentence
@@ -259,6 +292,9 @@ box_patch() {
 	rm -rf "$tg" "$ti" "$work/$id.tbundle"
 	return $r
 }
+# box_call: test_run for the request in BQ and BA, through a site-tools restart (call_through); the engine keeps waiting for its answer. Past the job's
+# site_tools_outage_seconds OUTAGE_OVER is 1 and the call fails: run_engine then hands the job back for tooling. Returns 0 with the answer in out.
+box_call() { call_through test_run BA $(( ${BQ["timeout"]-600} + 180 )) 1 1; }
 box_serve() {
 	local q n ans
 	for q in "$work/$id.run"/*.req; do
@@ -278,7 +314,10 @@ box_serve() {
 		json set BA .timeout "${BQ["timeout"]-600}" -n
 		rm -f "$work/$id.tpatch"
 		echo "runner: $id: test box: ${BQ["command"]:0:200}"
-		if call test_run "$(json emit BA)" $(( ${BQ["timeout"]-600} + 180 )); then ans=$out; else ans="error: $out"; fi
+		# the seconds waited for site-tools are not the engine's: its limit moves by them, as the dispatcher's lost-job clock does
+		if box_call; then ans=$out; deadline=$((deadline + WAITED))
+		elif (( OUTAGE_OVER )); then ans="error: site-tools restarting, call again"
+		else ans="error: $out"; fi
 		# what the tests last said (the command and the end of the answer), kept for an unfinished patch (stopped)
 		LASTTEST=${BQ["command"]:0:200}$'\n'$ans
 		(( ${#LASTTEST} > 1500 )) && LASTTEST=${LASTTEST: -1500}
@@ -322,15 +361,8 @@ hand_back() {
 	# job is done and is not given up: the same job_done is tried again, RUNNER_HANDIN_PAUSE seconds apart (default 2, doubled each time, at most RUNNER_HANDIN_PAUSE_MAX,
 	# default 60), until site-tools answers. A stopping runner (on_term) tries once: it has its own loop and its own time. Any other refusal is final:
 	# the job stays held, and a stop or the next start hands it back.
-	local pause=${RUNNER_HANDIN_PAUSE:-2} i
-	# no cap on the number of tries, on purpose: the job is done, and only the hub's answer ends the loop
-	while :; do
-		if call job_done "$(json emit A)" "$hbwait"; then held=""; break; fi
-		echo "runner: job_done for $id: $out"
-		(( ! stopping )) && [[ $out == "no session"* || $out == "the call did not complete"* ]] || break
-		for ((i = 0; i < pause * 10; i++)); do sleepms 100; done
-		pause=$((pause * 2 > ${RUNNER_HANDIN_PAUSE_MAX:-60} ? ${RUNNER_HANDIN_PAUSE_MAX:-60} : pause * 2))
-	done
+	# call_through, not bound by site_tools_outage_seconds, on purpose: the job is done, and only the hub's answer ends the wait
+	if call_through job_done A "$hbwait" 1 0; then held=""; else echo "runner: job_done for $id: $out"; fi
 	echo "runner: $id $kind -> $1"
 }
 review() {
@@ -673,7 +705,7 @@ while true; do
 	[[ $kind != chat ]] || dir=$CHATDIR/${JOB["member"]-}/${JOB["room"]//[^A-Za-z0-9._-]/_}
 	[[ $kind == chat ]] || rm -rf "$dir"
 	rm -rf "$gd"
-	ABOUT=other REDONE=0
+	ABOUT=other REDONE=0 OUTAGE_OVER=0
 	# only a work or review job has a repository (site-tools gives a snapshot to no other); every other kind works on tickets only: an empty folder
 	repo=0
 	[[ $kind != work && $kind != review ]] || repo=1

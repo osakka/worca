@@ -528,6 +528,9 @@ JB_RESTART_LINE="The runner was restarted (a release), not stopped at its limit.
 
 # jb_team PROJECT: the handle of the project's project manager in the table (the first by handle with that role on its repo), or nothing
 jb_team() { jb_pick project-manager "${JB_CFG["projects"][$1]["repo"]-}" || true; }
+# jb_outage_seconds: how long a runner waits for site-tools to come back before it hands the job back for tooling (docs/design.md, "A job survives a site-tools restart").
+# The one place the default is: job_next puts it on the job it hands out, and st_outage_note caps a runner's claim with it. Sets REPLY.
+jb_outage_seconds() { REPLY=${JB_CFG["site_tools_outage_seconds"]-600}; }
 # enqueue ID METRIC_PROJECT: writes queued/<id>.json from the fields in the assoc JB_O (built by the caller). METRIC_PROJECT is the project the job counts
 # for in the metrics (a work job: its own; a chat job: the product of the room or of the member, or nothing); its team is stored with it.
 jb_enqueue() {

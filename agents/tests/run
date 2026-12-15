@@ -4467,6 +4467,88 @@ check "273 that job was not handed back for tooling" '! contains "$T/jobs/metric
 kill "$S78"; wait "$S78" 2> /dev/null
 P78=1
 done_with 792
+# (#296) site-tools restarts in the middle of a job (a roll): the runner rides it through on the test box call, the job finishes on the same runner, and nothing is released
+occ() { local r=${1//"$2"/}; echo $(( (${#1} - ${#r}) / ${#2} )); }
+issue 793 '[[boxride]]' agent:ready owner
+dispatch
+P78=15
+srv78
+m0=$(< "$T/jobs/metrics.log")
+runner_bg
+for ((i = 0; i < 100; i++)); do contains "$T/runner.log" "test box: sleepms 5000" && break; sleepms 200; done
+kill "$S78"; wait "$S78" 2> /dev/null
+sleepms 60000
+srv78
+# the waited seconds are on the taken job (site-tools' outage note) while the job runs: the dispatcher's lost-job clock leaves them out
+o793=""
+for ((i = 0; i < 300; i++)); do
+	kill -0 "$RP" 2> /dev/null || break
+	if [[ -n $(tfile 793) ]]; then json parse I < "$(tfile 793)"; [[ -z ${I["outage"]-} || ${I["outage"]} == 0 ]] || { o793=${I["outage"]}; break; }; fi
+	sleepms 200
+done
+for ((i = 0; i < 300; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
+check "296 the seconds the runner waited reached the taken job as outage" '[[ -n $o793 ]] && (( o793 >= 30 ))' "outage=$o793"
+m1=$(< "$T/jobs/metrics.log")
+check "296 site-tools stopped for 60 seconds in the middle of a job: the job finishes on the same runner, its patch is on the ticket" '[[ $alive78 == 0 && -z $(tfile 793) && -n $(author_of 793 "<!-- agent-patch -->") ]] && ! has_label 793 agent:blocked && contains "$T/runner.log" "test_run: site-tools is not answering"' "$(< "$T/runner.log")"
+check "296 nothing was released and nothing handed back for tooling" '[[ $(occ "$m1" "worca_job_handback") == $(occ "$m0" "worca_job_handback") ]]'
+check "296 the engine is told that a failed site-tools call is a restart and to call again" 'contains "$T/prompts.log" "SITE-TOOLS RESTARTING" && contains "$T/prompts.log" "call it again"'
+kill "$S78"; wait "$S78" 2> /dev/null
+P78=1
+done_with 793
+# (#296) site-tools stays away past site_tools_outage_seconds: the engine is stopped and the job is handed back once, for tooling, as soon as site-tools answers
+v=$(< "$T/projects.json") f='{"test_box":["sandbox"]' r='{"site_tools_outage_seconds":5,"test_box":["sandbox"]'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+issue 794 '[[boxride]]' agent:ready owner
+dispatch
+P78=15
+srv78
+m0=$(< "$T/jobs/metrics.log")
+runner_bg
+for ((i = 0; i < 100; i++)); do contains "$T/runner.log" "sandbox #794)" && break; sleepms 200; done
+sleepms 1000
+json parse I < "$(tfile 794)"
+check "296 job_next puts site_tools_outage_seconds on the job it hands out, though the queued file has none" '[[ ${I["site_tools_outage_seconds"]} == 5 ]]'
+kill "$S78"; wait "$S78" 2> /dev/null
+for ((i = 0; i < 150; i++)); do contains "$T/runner.log" "site-tools did not answer for" && break; sleepms 200; done
+srv78
+for ((i = 0; i < 150; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
+m1=$(< "$T/jobs/metrics.log")
+json parse I < "$(qfile 794)"
+check "296 site-tools away past the limit: the job is handed back once for tooling, no try counted, the ticket keeps its labels" '[[ $alive78 == 0 && -z $(tfile 794) && ${I["attempts"]} == 0 && ${I["tooling_tries"]} == 1 && $(occ "$m1" "reason=\"tooling\"") == $(( $(occ "$m0" "reason=\"tooling\"") + 1 )) ]] && ! has_label 794 agent:blocked && [[ $(comments 794) == *"site-tools did not answer for"* ]]' "$(comments 794) $(< "$T/runner.log")"
+kill "$S78"; wait "$S78" 2> /dev/null
+P78=1
+done_with 794
+v=$(< "$T/projects.json")
+f='{"site_tools_outage_seconds":5,' r='{'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+# (#296) a runner cannot stretch the lost-job clock: a call that says it waited 99999 seconds counts site_tools_outage_seconds (default 600) at most
+issue 795 '[[change]]' agent:ready owner
+dispatch
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
+json parse JOB "$t"
+w=${JOB["id"]}; old=${JOB["secret"]}
+t := mcpc_text "$h" test_run "{\"id\":\"$w\",\"secret\":\"$old\",\"bundle\":\"\",\"command\":\"true\",\"outage\":99999}"
+mcpc_close "$h"
+json parse I < "$(tfile 795)"
+check "296 the outage a runner reports is capped at site_tools_outage_seconds" '[[ ${I["outage"]-} == 600 ]]' "outage=${I["outage"]-}"
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" job_release "{\"id\":\"$w\",\"secret\":\"$old\"}"
+mcpc_close "$h"
+json parse I < "$(qfile 795)"
+check "296 a job handed back starts its next take with no outage" '[[ ${I["outage"]-} == 0 ]]' "outage=${I["outage"]-}"
+done_with 795
+# (#296) the lost-job clock leaves out the seconds site-tools was away: a job taken 3500 seconds ago is lost with no outage, and not lost with 600 seconds of it
+n296=1.sandbox.7960 w296=$(( ${EPOCHREALTIME%.*} - 3500 ))
+printf '{"id":"%s","kind":"work","taker":"x","secret":"s","job_minutes":45,"outage":600}\n' "$n296" > "$T/jobs/taken/$n296@$w296.json"
+dispatch
+check "296 a job taken 3500 seconds ago with 600 seconds of site-tools outage is not lost yet" '[[ -e $T/jobs/taken/$n296@$w296.json && ! -e $T/jobs/queued/$n296.json ]]'
+printf '{"id":"%s","kind":"work","taker":"x","secret":"s","job_minutes":45}\n' "$n296" > "$T/jobs/taken/$n296@$w296.json"
+dispatch
+check "296 the same job without the outage is lost and queued again" '[[ ! -e $T/jobs/taken/$n296@$w296.json && -e $T/jobs/queued/$n296.json ]]'
+rm -f "$T/jobs/queued/$n296.json"
 # another runner took the job again before the kept files came in: the files land as the ticket's last unfinished patch, the other run keeps its key and its taken file, and nothing counts as a finished job
 issue 789 '[[change]]' agent:ready owner
 dispatch

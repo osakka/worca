@@ -432,6 +432,21 @@ outcome `unfinished` and the text: why it stopped, and what the tests last said 
 - **A warning.** In the last 5 minutes of a work job, the answer of its test box run (the run tool) ends with "TIME IS NEARLY UP": leave the files in a good state and
   post a note on the ticket saying what is left. The job prompt also states its limits. A job without the test box has no such channel and is only told in the prompt.
 
+## A job survives a site-tools restart
+site-tools restarts at every roll (a release, an hourly roll, a deployment change). A running job keeps its folder and its engine through it (#296).
+- **The runner waits and asks again.** Every call a runner makes for a job (`test_run`, `job_snapshot`, `job_done`) goes through `call_through` in `agents/runner`. When it fails with
+  no session or a call that did not complete (the texts of "cannot reach", "no answer", "session ended"), it is asked again, `RUNNER_HANDIN_PAUSE` seconds apart
+  (default 2, doubled, at most `RUNNER_HANDIN_PAUSE_MAX`), and the engine simply waits longer for the answer (#273 did this for the start and the end of a job).
+- **Up to `site_tools_outage_seconds`** (projects.json, default 600; `jb_outage_seconds` is the one place the default is, and `job_next` puts it on every job it hands out, so a job queued before the setting existed has it too) for `test_run` and `job_snapshot`. Past it the engine is stopped with everything
+  it started and the job goes back with `job_release` reason `tooling` (asked again every 2 seconds until site-tools answers, so once): queued again after the tooling wait, no try, the ticket's labels kept, `worca_job_handback` counted.
+  `job_done` waits without limit: the work is done, and only site-tools' answer ends it.
+- **The engine is told.** The engine's own calls to site-tools (ticket notes, `search`) go straight from the engine to site-tools: the runner cannot retry them. Every engine prompt ends with
+  `ENG_RESTART_NOTE` (`agents/runner`): a failed call with those texts is a restart, to be called again after a wait, and not a reason to give up the job.
+- **The lost-job clock leaves the outage out.** The call that gets through (`test_run` or `job_done`) carries `outage`, the seconds the runner waited; site-tools adds them to the taken job
+  (`st_outage_note`, at most `site_tools_outage_seconds` per call), and `requeue_stale` adds them to the job's limit (`job_minutes` + 10 minutes). A job that goes back to the queue (a hand-back, a lost job) starts its next take with `outage` 0. The engine's own limit moves by the seconds of a waited
+  `test_run` too. A restart while the engine works, with no call of the runner's in flight, is not measured: the runner has no call to carry it, and the next call that gets through is quick.
+  `job_snapshot` at the start carries no `outage` (it is read-only); the 10 minutes of slack in the clock cover it.
+
 ## Tooling failures
 A job that cannot get its repository (`job_snapshot`, or the clone of what it returned) failed because of the platform, not because of its ticket. It never marks the
 ticket `agent:blocked` (before #252 it did, and a project manager's release failed the same way: six hibr tickets were stuck so).

@@ -72,7 +72,7 @@ box_run() {
 	[[ -n $d ]] || { echo "no box"; return; }
 	n=$d/standin$$
 	json parse BR '{"timeout":30}'; json set BR .command "$1" -s; json set BR .base "${2-0}" -n; json emit BR > "$n.tmp"; mv "$n.tmp" "$n.req"
-	for ((i = 0; i < 300; i++)); do [[ -e $n.res ]] && break; sleepms 100; done
+	for ((i = 0; i < 1800; i++)); do [[ -e $n.res ]] && break; sleepms 100; done
 	if [[ -e $n.res ]]; then printf '%s' "$(< "$n.res")"; rm -f "$n.res"; else echo "no answer"; fi
 }
 if [[ $prompt == *"VERDICT: APPROVE"* && $prompt == *"or"*"VERDICT: CHANGES"* ]]; then
@@ -94,6 +94,7 @@ else
 				printf 'turn %s\n' $((bn + 1)) >> test.txt
 			fi
 			if [[ $prompt == *"[[boxwarn]]"* ]]; then printf 'box: %s\n' "$(box_run 'echo hi')" >> test.txt; fi ;;
+		*"[[boxride]]"*) printf 'partial\n' >> test.txt; box_run 'sleepms 5000' > /dev/null; printf 'made by the stand-in\n' >> test.txt ;;
 		*"[[boxsleep]]"*) printf 'partial\n' >> test.txt; box_run 'sleepms 20000' > /dev/null ;;
 		*"[[hold]]"*) printf 'made by the stand-in\n' >> test.txt; while [[ ! -e $TEST_DIR/hold-over ]]; do sleepms 100; done ;;
 		*"[[sleepwrite]]"*) printf 'partial\n' >> test.txt; sleepms 600000 ;;

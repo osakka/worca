@@ -1020,7 +1020,8 @@ requeue_stale() {
 		took=${took%.json}
 		n=${n%@*}
 		json parse T < "$f"
-		lim=$(( ${T["job_minutes"]-45} * 60 + 600 ))
+		# the seconds site-tools was away while the runner waited for it (the outage that site-tools adds to the taken job) do not count: the clock is paused for them
+		lim=$(( ${T["job_minutes"]-45} * 60 + 600 + ${T["outage"]-0} ))
 		(( ${EPOCHREALTIME%.*} - took > lim )) || continue
 		rm -f "${SITE_TOKENS:-/var/lib/site-tools/tokens}/member.${T["member"]-}~$n"
 		# a chat job is not queued again as it is: it fails like any chat job (send_replies)
@@ -1054,6 +1055,7 @@ A runner took this ${T["kind"]} job $att times and never handed it back within $
 		json set T .secret "" -s
 		json set T .taker "" -s
 		json set T .worker_key "" -s
+		json set T .outage 0 -n
 		json emit T > "$SITE_JOBS/queued/$n.json"
 		rm -f "$f"
 		echo "  requeued a lost job $n (attempt $((att + 1)))"
