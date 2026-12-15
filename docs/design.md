@@ -789,8 +789,12 @@ The next `test_run` of the same job on the same box puts the bundle's base back 
 again over what the build left untracked. `test_run` tries the box the job last ran on first (`$SITE_JOBS/testbox-job/JOBID`: pool and box); a job that lands on another box, or on a box
 that restarted (`/tmp` is memory, so a restart removes every workspace), starts fresh, and the run's first line says `workspace: new, ...`. The first run of a job says nothing.
 The workspace is removed when the job ends: `job_done` and `job_release` call the box's `drop`. A box that could not be reached keeps it until its next run, which removes the
-workspaces of every job not named in `live` (the ids of the jobs taken now, sent by site-tools with each run, from its own `taken/` folder). So one site-tools serves a box: two that shared a box would each sweep the other's jobs. Limit: every command runs as `nobody`, so the workspaces are apart by
+workspaces of every job not named in `live` (the ids of the jobs taken now, sent by site-tools with each run, from its own `taken/` folder). So one site-tools serves a box: two that shared a box would each sweep the other's jobs. `live` is one space-separated argument: `test_run` refuses a run
+when more than `ST_LIVE_MAX` (200) jobs are taken, naming the limit; past that the list moves to a file the box reads. A drop that fails is logged (one line on stderr) and counted (`agent_test_drop_failed{box}`).
+Limit and trust boundary: every command runs as `nobody` (one uid, the workspaces' mode 777), so the workspaces are apart by
 name, not by owner; a command could read another job's folder on the same box. The box is sealed from the network and holds no credential, so what it could read is the other job's checkout and build.
+That is accepted because every job on a box is the same organisation's own work on repositories it already shares. The condition that forces a change: a box that serves jobs of different trust
+(another owner's repositories, or code the organisation does not review). Then each job runs as its own uid and its folder is mode 700, or the pool is split so those jobs never share a box.
 
 **The longest run (#309).** projects.json `test_max_seconds` (a whole number from 1 to 3600, default 1000; one number, `jb_test_max` in `agents/jobs.lib`). `test_run` refuses a larger `timeout`;
 the job carries it as `test_max`, from which the runner sets the run tool's limit and its own wait (the 180 seconds the runner waits beyond it are for finding a box: `test_wait_seconds`, under "Pools"). The box has no limit of its own below the 3600 ceiling (the old `TESTBOX_MAX_SECONDS` is gone).
@@ -909,6 +913,7 @@ The test box:
 - `agent_test_errors{pool,cause}` (counter; series `agent_test_errors_total`): each test run that ended in the tool, not in the tests, by cause: forge_bundle, box_unreachable, all_busy, box_no_answer, box_refused (out of memory, bad bundle), box_setup (the box could not unpack the base or apply the change)
 - `agent_test_wait_seconds{pool,member,role,team}` (counter; series `agent_test_wait_seconds_total`): the seconds runs spent finding a box (not the time the command then ran)
 - `agent_test_busy{pool}` (counter; series `agent_test_busy_total`): once for each run that found every box busy (to alert on waiting and to resize a pool)
+- `agent_test_drop_failed{box}` (counter; series `agent_test_drop_failed_total`): each drop of a job's workspace that a box did not answer or refused at the job's end: the workspace stays until that box's next run sweeps it (#351)
 - `agent_test_box_memory_free_mib{pool,box}` (gauge; series `agent_test_box_memory_free_mib`): the memory (in MiB) a box had free when site-tools last ran something on it (its limit minus what it holds; files under /tmp count as memory): alert before it reaches 0, because a full box refuses every run (#187)
 - `agent_test_box_memory_limit_mib{pool,box}` (gauge; series `agent_test_box_memory_limit_mib`): the memory limit (in MiB) of that box, as it said it when site-tools last ran something on it
 

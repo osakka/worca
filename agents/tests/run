@@ -3602,6 +3602,12 @@ h2 := mcpc_open "http://127.0.0.1:$((port + 9))/mcp" -t "$T/tbtok/site-tools.st"
 t := mcpc_text "$h2" drop "{\"job\":\"$wj1\"}"
 mcpc_close "$h2"
 check "309 drop removes the workspace of a job that has ended" '[[ $t == dropped && ! -e $T/boxtmp/tbws/$wj1 ]]' "$t"
+# (#351) a box restart: /tmp is memory, so every workspace is gone (done here by removing the folder the box keeps them in); the job's next run starts from the base and says so
+boxrun "$wj1" 'echo built > out-restart' "$wj1"
+rm -rf "$T/boxtmp/tbws"
+boxrun "$wj1" 'ls -A; echo END' "$wj1" 1
+check "351 after a box restart the job's workspace is new: the first line says so, and the earlier build is gone" '[[ $t == "workspace: new, "* && $t == *test.txt* && $t != *out-restart* ]]' "$t"
+rm -rf "$T/boxtmp/tbws/$wj1"
 # through site-tools: the setting test_max_seconds (default 1000, at most 3600) is the limit of the timeout
 kp309=$(< "$T/projects.json")
 runin 0 "$T/tm1" 'echo ok' 2000
@@ -3708,6 +3714,20 @@ mcpc_close "$h"
 take
 runin 0 "$T/m4" 'echo kept > out309'
 id309=${JOB["id"]}
+# (#351) a drop that fails is counted by box: the job's record names a box that cannot be reached, the run goes to a pool box, and its drop of the old workspace fails
+printf '%s\n' "hibr 127.0.0.1:1" > "$T/jobs/testbox-job/$id309"
+runin 0 "$T/m5" 'echo drop-failed'
+a=$(< "$T/m5")
+check "351 a failed drop of the workspace on a box that cannot be reached is counted by box, and the run is not hurt" '[[ $a == *"exit: 0"* && $a == *drop-failed* ]] && contains "$T/jobs/metrics.log" "agent_test_drop_failed{box=\"127.0.0.1:1\"} 1"' "$a"
+# (#351) the sweep list is bounded: with more jobs taken than ST_LIVE_MAX the run is refused, naming the limit, and nothing runs
+for ((i = 0; i < 201; i++)); do printf '{"id":"x"}\n' > "$T/jobs/taken/1700000000.fake351-$i.1@1.json"; done
+runin 0 "$T/m6" "echo should-not-run > $T/m6.ran"
+a=$(< "$T/m6")
+rm -f "$T"/jobs/taken/1700000000.fake351-*.json
+check "351 more taken jobs than ST_LIVE_MAX refuse the run and name the limit" '[[ $(< "$T/m6.err") == true && $a == *"at most 200"* && $a == *ST_LIVE_MAX* && ! -e $T/m6.ran ]]' "$a"
+runin 0 "$T/m7" 'echo after-bound'
+a=$(< "$T/m7")
+check "351 with the taken jobs gone the run goes again" '[[ $a == *"exit: 0"* && $a == *after-bound* ]]' "$a"
 before=""; [[ -e $T/jobs/testbox-job/$id309 && -d $T/boxtmp/tbws/$id309 ]] && before=yes
 t := mcpc_text "$h" job_done "{\"id\":\"$id309\",\"secret\":\"${JOB["secret"]}\",\"outcome\":\"no-change\",\"text\":\"case 309\"}"
 check "309 job_done removes the job's record and its folder on the box" '[[ $before == yes && $MCPC_ISERR == false && ! -e $T/jobs/testbox-job/$id309 && ! -e $T/boxtmp/tbws/$id309 ]]' "before=$before $t"

@@ -5,7 +5,7 @@
 # put in the job's workspace (TB_WS/JOBID under /tmp, #309; with: more bundles, each in its own folder beside it, its path in the environment under the name given, #262); the command runs there with hibr -c, as nobody (uid 65534), in its own process group, killed at the
 # time limit; the exit code and the output's last OUT_MAX bytes come back. The workspace lasts across the job's runs: the next run puts the bundle's base back and applies
 # the change over the files the earlier build left. The tool `drop` removes it when the job ends; a run removes the workspaces of jobs not in `live` (the jobs running now, said by site-tools);
-# a restart removes all (/tmp is memory). The first line of a run whose earlier workspace is gone says so. Nobody is one user for all jobs: the workspaces are apart by name, not by owner.
+# a restart removes all (/tmp is memory). The first line of a run whose earlier workspace is gone says so. Nobody is one user for all jobs: the workspaces are apart by name, not by owner (the trust boundary and what would force a per-job uid: docs/design.md, "A job's workspace lasts across its runs").
 # Whatever way a call ends (done, failed, timed out, refused), tb_clean removes its run folder and its lock, and the next run sweeps what a cut-off one left (#187). A box within 5% of its memory limit (tb_full) answers "the box is out
 # of memory: N MiB of M MiB" instead of starting; the tool `memory` reports "USED LIMIT" in MiB for site-tools' metric. One run at a time: a second caller is
 # answered "busy: ..." (how test_run uses that: docs/design.md, "Running tests"). Keep the lock check first in tb_run.

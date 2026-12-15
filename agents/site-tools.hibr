@@ -1172,7 +1172,7 @@ mcp_arg test_run secret string --required --pattern '^[0-9a-f]{32}$' --descripti
 mcp_arg test_run bundle string --required --description "The job's base: the snapshot bundle, base64"
 mcp_arg test_run patch string --default "" --description "The job's change on the base: git diff --binary"
 mcp_arg test_run command string --required --description "The command (hibr -c), run in the repository's top folder"
-mcp_arg test_run timeout integer --default 600 --min 1 --max "$JB_TEST_CEIL" --description "Seconds before it is killed; at most the site's test_max_seconds (projects.json, default 1000)"
+mcp_arg test_run timeout integer --default 600 --min 1 --max "$JB_TEST_CEIL" --description "Seconds before it is killed. The schema allows up to $JB_TEST_CEIL, but the site's own limit is test_max_seconds (projects.json, default 1000): a larger value is refused with a message that names the limit"
 mcp_arg test_run outage integer --default 0 --min 0 --description "The runner only: the seconds it waited for site-tools to come back (a restart) before this call got through; the job's lost-job clock does not count them"
 # st_outage_note FILE: the seconds the runner says it waited for this server (the call's outage) are added to the taken job in FILE, where the dispatcher's lost-job clock (requeue_stale)
 # leaves them out. One call counts at most site_tools_outage_seconds: a runner cannot stretch its own clock by more.
@@ -1193,16 +1193,21 @@ st_workspace_drop() {
 	rm -f "$r"
 	st_box_drop "$b" "$1"
 }
-# st_box_drop BOX ID: asks BOX to remove the workspace of job ID; the answer of the call it is made in (MCPC_ISERR, MCPC_ERR) is left as it was
+# st_box_drop BOX ID: asks BOX to remove the workspace of job ID; the answer of the call it is made in (MCPC_ISERR, MCPC_ERR) is left as it was.
+# A drop that failed is one log line and one count (agent_test_drop_failed, by box): the box keeps the workspace until its next run sweeps it.
 st_box_drop() {
-	local h keep_err=${MCPC_ISERR-} keep_msg=${MCPC_ERR-}
+	local h keep_err=${MCPC_ISERR-} keep_msg=${MCPC_ERR-} ok=0
 	if [[ -n ${SITE_TESTBOX_KEY_FILE-} ]] && declare -F mcpc_open > /dev/null; then
 		h := mcpc_open "http://$1/mcp" -t "$SITE_TESTBOX_KEY_FILE" -n site-tools -w 30 && {
 			json parse DJ '{}'
 			json set DJ .job "$2" -s
-			mcpc_text "$h" drop "$(json emit DJ)" > /dev/null
+			mcpc_text "$h" drop "$(json emit DJ)" > /dev/null && [[ $MCPC_ISERR == false ]] && ok=1
 			mcpc_close "$h"
 		}
+	fi
+	if (( ! ok )); then
+		echo "site-tools: drop of the workspace of job $2 on box $1 failed; the box removes it at its next run" >&2
+		jb_metric agent_test_drop_failed "box=$1"
 	fi
 	MCPC_ISERR=$keep_err MCPC_ERR=$keep_msg
 	return 0
@@ -1212,9 +1217,11 @@ st_test_fail() {
 	jb_metric agent_test_errors "pool=$1" "cause=$2"
 	mcp_error "$3"
 }
+# the most job ids test_run sends the box as `live` (one argument, space separated): about 40 bytes each, so well inside one request
+declare -gri ST_LIVE_MAX=200
 fn st_test_run() {
 	local id=${MCP_ARGS["id"]} f h t b pool rc=1 n busy used=0 first=1 err="" limit now at
-	local -a BOXES
+	local -a BOXES LV
 	local ms=$(( ${EPOCHREALTIME%.*} ))
 	f=$(st_taken "$id")
 	st_mine "$f" || { mcp_error "job $id is not yours (wrong key or secret, or it was handed out again)"; return 0; }
@@ -1248,6 +1255,9 @@ fn st_test_run() {
 		lf=${lf##*/}
 		live+="${lf%@*} "
 	done
+	# the list is one argument of one call: bounded, so a site with more running jobs is told, not cut off
+	read -r -a LV <<< "$live"
+	(( ${#LV[@]} <= ST_LIVE_MAX )) || { mcp_error "$(( ${#LV[@]} )) jobs are running; the test box sweep list takes at most $ST_LIVE_MAX (ST_LIVE_MAX in agents/site-tools.hibr, docs/design.md, The job's workspace)"; return 0; }
 	json set TBA .live "$live" -s
 	# the repos the product's tests need (organisation file, product test_with: environment name -> repo): each one's default-branch bundle goes with the job's, once for all boxes
 	local -a WN
