@@ -212,8 +212,11 @@ wc_overview() {
 	printf '{"owner":%s,"products":[%s],"roles":[%s],"members":%s,"projects":%s}' "$(wc_js "${WC_O[owner]}")" "$p" "$c" "$n" "$m"
 }
 
-# wc_home: the home page for the owner (#131, docs/portal-brief.md): {"wait":[..],"move":[..],"stuck":[..],"n_wait","n_move","n_stuck",
-# "failed" ("yes" when the queue cannot be read at all: the page then shows no counts, never zero, but still the closed-per-day table, which does not depend on the queue), "errors":[..] (the sources that are down, named),
+# wc_home: the home page for the owner (#131, docs/portal-brief.md):
+# {"wait":[..],"move":[..],"stuck":[..],"n_wait","n_move","n_stuck",
+# "failed" ("yes" when the queue cannot be read at all: the page then shows no counts, never zero,
+# but still the closed-per-day table, which does not depend on the queue),
+# "errors":[..] (the sources that are down, named),
 # and the closed-per-day table of wc_closed (cd_head, cd_rows, cd_site)}.
 # Each line: {number, title, project, url, kind (wait, work, stuck, fail), tag (the word), who (the assignee's name, or their login), when ("3h ago",
 # or "no change for 31h")}. One read, the queue's (wc_queue), so the page and the queue agree. Every open agent ticket falls in one list, first
