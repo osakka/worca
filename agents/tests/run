@@ -866,6 +866,13 @@ printf '%s],"truncated":false}' "$tree" > "$F/acme_shell.tree.json"
 mkey "tomas~1700000000.sandbox.128"
 call19 search '{"query":"manyword"}'
 check "128 a search with more than 50 hits gives 50 and says that it stops" '[[ $MCPC_ISERR == false && $t == *"\"count\":50,"* && $t == *"Only the first 50 results are shown."* ]]' "${t:0:300}"
+# 106: every role handbook names both tools (search and document_read)
+lacking=""
+for f in "$here"/../roles/*.md; do
+	v=$(< "$f")
+	[[ $v == *'`search`'* && $v == *'`document_read`'* ]] || lacking+=" ${f##*/}"
+done
+check "106 every role handbook names the search and document_read tools" '[[ -z $lacking ]]' "lacking:$lacking"
 rm -f "$T/tokens/member.tomas~1700000000.sandbox.128"
 copy "$T/table.keep128" "$T/table.json"; copy "$T/org.keep128" "$T/jobs/org/organization.json"
 
