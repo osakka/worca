@@ -1869,6 +1869,12 @@ issue 2930 '[[nochange]]' agent:ready owner
 dispatch; runner work; dispatch
 check "293 a no-change asks the project manager: a question, a decide job for lena, no block" '! has_label 2930 agent:blocked && [[ $(djob 2930) == lena && $(comments 2930) == *"agent-question"*"The worker finished without a change"*"pass it up with a reason"* ]]' "$(labels 2930) $(comments 2930)"
 done_with 2930
+# #426: the third no-change in a row is blocked, not asked again: no decide job, a note that says it loops
+issue 2931 '[[nochange]]' agent:ready owner
+printf '[{"id":94261,"body":"The worker finished without a change: nothing to do. Release it, rescope it, or pass it up with a reason.","user":{"login":"claude-worker"}},{"id":94262,"body":"The worker finished without a change: nothing to do. Release it, rescope it, or pass it up with a reason.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-2931.json"
+dispatch; runner work; dispatch
+check "426 a third no-change in a row blocks the ticket with a note, and asks nobody" 'has_label 2931 agent:blocked && [[ -z $(djob 2931) && $(comments 2931) == *"the third time"*"stops looping"* ]]' "$(labels 2931) $(comments 2931)"
+done_with 2931
 
 # #398: a worker that says the work is already done (an ALREADY DONE: line, no change) goes to QA, not to the project manager and not blocked; QA's approval closes it
 issue 3980 '[[alreadydone]]' agent:ready owner

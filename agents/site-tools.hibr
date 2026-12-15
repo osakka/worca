@@ -1403,6 +1403,22 @@ st_nochange_block() {
 	jb_comment "$repo" "$num" "The worker finished without a change ($out${text:+: $text}). Marking this blocked; reply here to continue."
 	jb_setlabel "$repo" "$num" agent:working agent:blocked
 }
+# st_loops: whether this ticket already ended without a change twice (#426): a third no-change is blocked instead of asking the manager again,
+# so a ticket cannot loop between the worker and the manager. Read from the last page of its comments (the forge gives 50 a page).
+declare -gA SL
+st_loops() {
+	local n i c=0 p e='{}'
+	jb_api GET "/repos/$repo/issues/$num"
+	json parse SL "${JB_RB:-$e}" 2> /dev/null || return 1
+	n=${SL["comments"]-0}
+	[[ $n =~ ^[0-9]+$ ]] || n=0
+	p=$(( (n + 49) / 50 )); (( p >= 1 )) || p=1
+	jb_api GET "/repos/$repo/issues/$num/comments?limit=50&page=$p"
+	json parse SL "${JB_RB:-[]}" 2> /dev/null || return 1
+	n := json len SL .
+	for ((i = 0; i < n; i++)); do [[ ${SL[$i]["body"]-} == *"The worker finished without a change"* ]] && c=$((c + 1)); done
+	(( c >= 2 ))
+}
 # st_ask ABOUT TEXT: the worker's question on the ticket, for whoever decides first (ABOUT: what, site, other); a project with no delegation is answered by the owner
 # on the ticket. Labels the ticket agent:question; returns 1 (and blocks it, st_unsaid) when the note could not be posted
 st_ask() {
@@ -1497,7 +1513,12 @@ The change posted above does not read back exactly as the worker made it (damage
 			st_ask "${MCP_ARGS["about"]-other}" "$text" || out=not-posted ;;
 		work:no-change)
 			# nothing to change, or a decision is needed: the project manager is asked (a decide job, as for a question); a project without delegation blocks
-			if jb_delegates "$proj"; then st_ask other "The worker finished without a change${text:+: $text}. Release it, rescope it, or pass it up with a reason." || out=not-posted
+			# the third time in a row it is blocked, not asked again (#426): the project manager closes it as done (ticket_close takes a blocked
+			# ticket whose worker found nothing to change), rewrites it, or replies to continue it
+			if jb_delegates "$proj" && st_loops; then
+				jb_comment "$repo" "$num" "The worker finished without a change (${out}${text:+: $text}), the third time: the decisions in between did not change the outcome. Marking this blocked so it stops looping. The project manager closes it if it is done (ticket_close), or rewrites it; a reply here continues it."
+				jb_setlabel "$repo" "$num" agent:working agent:blocked
+			elif jb_delegates "$proj"; then st_ask other "The worker finished without a change${text:+: $text}. Release it, rescope it, or pass it up with a reason." || out=not-posted
 			else st_nochange_block; fi ;;
 		work:already-done)
 			# the worker says the work is already on main (its reply has an ALREADY DONE: line): QA confirms it, nobody is asked and nothing is blocked.
