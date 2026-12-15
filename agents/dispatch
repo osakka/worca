@@ -2022,6 +2022,24 @@ engine_limit_gauges() {
 		printf 'worca_engine_limit{engine="%s",window="%s"} %s\n' "$eng" "$win" "$reset"
 	done
 }
+# registry_gauges: the organisation as numbers, read from the table (JB_TB) and the projects (pa), no second list: agent_staff{team,role} (members by the team they work in, the
+# project manager of the first project they work on as in chat_room_head, "" for none, and by role), agent_projects and agent_teams (the distinct project managers of the projects).
+# At most one series per team and role: bounded by the table.
+registry_gauges() {
+	local h p tm k
+	local -a H
+	local -A N=() T=()
+	read -r -a H <<< "$(json keys JB_TB .members 2> /dev/null)"
+	for p in "${pa[@]}"; do tm=$(jb_team "$p"); [[ -z $tm ]] || T[$tm]=1; done
+	for h in "${H[@]}"; do
+		tm=""
+		for p in "${pa[@]}"; do jb_works_on "$h" "${PI[$p]}" && { tm=$(jb_team "$p"); break; }; done
+		k="$tm|$(jb_role "$h")"
+		N[$k]=$(( ${N[$k]-0} + 1 ))
+	done
+	for k in "${!N[@]}"; do printf 'agent_staff{team="%s",role="%s"} %s\n' "${k%%|*}" "${k#*|}" "${N[$k]}"; done
+	printf 'agent_projects %s\nagent_teams %s\n' "${#pa[@]}" "${#T[@]}"
+}
 pushmetrics() {
 	local body="" key line series val now f n q=0 t=0
 	declare -A SUM=()
@@ -2046,6 +2064,7 @@ pushmetrics() {
 	[[ -z $n ]] || body+="$n"$'\n'
 	n=$(engine_limit_gauges)
 	[[ -z $n ]] || body+="$n"$'\n'
+	body+=$(registry_gauges)$'\n'
 	[[ $live == 1 && -n ${VM_URL-} ]] || return 0
 	JB_R := fetch post "$VM_URL/api/v1/import/prometheus" -d "$body" -t 10
 }

@@ -3500,12 +3500,12 @@ a1=$(< "$T/p1") a2=$(< "$T/p2") a3=$(< "$T/p3")
 check "40 two runs at once in a pool of two boxes both run, one in each box" '[[ $a1 == *"exit: 0"* && $a2 == *"exit: 0"* && ( ( $a1 == *on-box1* && $a2 == *on-box2* ) || ( $a1 == *on-box2* && $a2 == *on-box1* ) ) ]]' "$a1 / $a2"
 check "40 a third run waits for a free box, then runs in one of the pool" '[[ $a3 == *"exit: 0"* && ( $a3 == *on-box1* || $a3 == *on-box2* ) ]]' "$a3"
 check "40 no run of the pool hibr went to the pool other" '[[ $a1$a2$a3 != *on-box3* ]]'
-check "40 the metrics: the wait was counted, and each run by pool, project and kind" 'contains "$T/jobs/metrics.log" "agent_test_busy{pool=\"hibr\"} 1" && contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"} 1"'
+check "40 the metrics: the wait was counted, and each run by pool, project and kind" 'contains "$T/jobs/metrics.log" "agent_test_busy{pool=\"hibr\"} 1" && contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\",member=\"ada\",role=\"engineer\",team=\"\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"} 1"'
 # the wait counts the time to find a box, not the time the command ran: a run of 3 seconds on a free box waited 0 or 1 seconds
 runin 3 "$T/p9"
 a9=$(< "$T/p9")
 lastwait=""
-while IFS= read -r l; do [[ $l == "agent_test_wait_seconds{pool=\"hibr\"} "* ]] && lastwait=${l##* }; done < "$T/jobs/metrics.log"
+while IFS= read -r l; do [[ $l == "agent_test_wait_seconds{pool=\"hibr\",member=\"ada\",role=\"engineer\",team=\"\"} "* ]] && lastwait=${l##* }; done < "$T/jobs/metrics.log"
 check "40 a run of 3 seconds on a free box recorded a wait of 0 or 1 seconds, not its run time" '[[ $a9 == *"exit: 0"* && ( $lastwait == 0 || $lastwait == 1 ) ]]' "wait=$lastwait $a9"
 # a product of the pool other runs in its box only, never in the pool hibr
 v=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":false,"test_pool":"other"'
@@ -5601,6 +5601,9 @@ runner work
 check "244 the job waits: a runner before the reset finds nothing to take" '[[ -e $lf244 ]]'
 dispatch
 check "244 the dispatcher pushed worca_engine_limit for the engine and window, with the reset" '[[ $(vmval "worca_engine_limit{engine=\"claude\",window=\"5h\"}") == 4102444800 && $(vmval "worca_engine_limit_hit_total{engine=\"claude\"}") != none ]]'
+# #341: the registry as gauges, and the busy seconds of the job just handed back for the limit (held by runner r1, for ada)
+check "341 the dispatcher pushed staff by team and role, the projects and the teams, from the table (3 engineers, 1 project, no project manager: no team)" '[[ $(vmval "agent_staff{team=\"\",role=\"engineer\"}") == 3 && $(vmval agent_projects) == 1 && $(vmval agent_teams) == 0 ]]' "$(vmval "agent_staff{team=\"\",role=\"engineer\"}") $(vmval agent_projects) $(vmval agent_teams)"
+check "341 a job handed back counted its busy seconds for its member and runner" 'contains "$T/jobs/metrics.log" "agent_busy_seconds{member=\"ada\",runner=\"runner."' "$(< "$T/jobs/metrics.log")"
 # the reset has passed: the engine answers, the job runs again and the ticket goes on to landing
 : > "$T/limit-over"
 v=$(< "$lf244")
@@ -5764,6 +5767,7 @@ check "112 the tokens of a chat job carry the same labels" 'contains "$T/jobs/me
 check "112 a chat job of a room with no product counts for no project, not for one called chat" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"\",kind=\"chat\",outcome=\"failed\",member=\"mira\""'
 check "112 the time and test numbers carry them too" 'contains "$T/jobs/metrics.log" "agent_job_seconds_count{project=\"sandbox\",kind=\"plan\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\",engine=\"\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"review\",member=\"greta\""'
 check "112 a work job and a review job on a project with a project manager carry the team and the member effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"lena\",model=\"\",effort=\"high\",engine=\"\"}" && contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"review\",outcome=\"approve\",member=\"greta\",role=\"qa\",team=\"lena\",model=\"\",effort=\"medium\",engine=\"\"}"'
+check "341 a finished job counted its busy seconds for its member, and a review wait carries member, role and team" 'contains "$T/jobs/metrics.log" "agent_busy_seconds{member=\"lena\",runner=\"runner." && contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\",member=\"greta\",role=\"qa\",team=\"lena\"}"'
 check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
 fi
 

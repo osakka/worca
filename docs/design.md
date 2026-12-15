@@ -885,6 +885,7 @@ Jobs:
 - `agent_tokens_cache_read{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_tokens_cache_read_total`): input tokens the jobs read from the cache
 - `agent_tokens_cache_write{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_tokens_cache_write_total`): input tokens the jobs wrote to the cache
 - `agent_tokens_out{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_tokens_out_total`): output tokens the jobs reported
+- `agent_busy_seconds{member,runner}` (counter; series `agent_busy_seconds_total`): the seconds a job was held, from taken to handed in or handed back, counted when the take ends, for the member the job is for and the runner (the token's role and name) that held it; its rate over agent_capacity is the utilization (busy / capacity, 1 when every slot is held all the time)
 - `agent_rounds_capped{project}` (counter; series `agent_rounds_capped_total`): a ticket stopped because it used up its review rounds (docs/delegation.md)
 - `agent_releases{project}` (counter; series `agent_releases_total`): each package recipe the dispatcher committed to main after a landing (docs/design.md, "Releasing Worca")
 - `worca_engine_limit{engine,window}` (gauge; series `worca_engine_limit`): when an engine's own limit window resets (Unix seconds), as the engine's last limit notice said; there while the reset is still ahead (docs/design.md, "Engines")
@@ -895,6 +896,9 @@ The queue:
 - `agent_queue_depth` (gauge; series `agent_queue_depth`): jobs waiting for a runner
 - `agent_running` (gauge; series `agent_running`): jobs a runner has taken
 - `agent_capacity` (gauge; series `agent_capacity`): the most jobs that may run at once (projects.json max_concurrent)
+- `agent_staff{team,role}` (gauge; series `agent_staff`): the members in the table, by role and by team (the project manager of the first project the member works on, empty for none); one series for each team and role that has a member
+- `agent_projects` (gauge; series `agent_projects`): the projects in the table
+- `agent_teams` (gauge; series `agent_teams`): the teams: the distinct project managers of the projects
 - `agent_dispatcher_last_pass_seconds` (timestamp; series `agent_dispatcher_last_pass_seconds`): when the dispatcher last ran a pass (the panel shows its age; it grows when the dispatcher is stuck)
 
 The test box:
@@ -902,7 +906,7 @@ The test box:
 - `agent_test_runs{pool,project,kind,member,role,team,model,effort,engine}` (counter; series `agent_test_runs_total`): each test run that reached a box
 - `agent_test_calls{pool}` (counter; series `agent_test_calls_total`): each test run started for a job whose pool has boxes: the denominator of the tool-error rate (agent_test_errors / agent_test_calls)
 - `agent_test_errors{pool,cause}` (counter; series `agent_test_errors_total`): each test run that ended in the tool, not in the tests, by cause: forge_bundle, box_unreachable, all_busy, box_no_answer, box_refused (out of memory, bad bundle), box_setup (the box could not unpack the base or apply the change)
-- `agent_test_wait_seconds{pool}` (counter; series `agent_test_wait_seconds_total`): the seconds runs spent finding a box (not the time the command then ran)
+- `agent_test_wait_seconds{pool,member,role,team}` (counter; series `agent_test_wait_seconds_total`): the seconds runs spent finding a box (not the time the command then ran)
 - `agent_test_busy{pool}` (counter; series `agent_test_busy_total`): once for each run that found every box busy (to alert on waiting and to resize a pool)
 - `agent_test_box_memory_free_mib{pool,box}` (gauge; series `agent_test_box_memory_free_mib`): the memory (in MiB) a box had free when site-tools last ran something on it (its limit minus what it holds; files under /tmp count as memory): alert before it reaches 0, because a full box refuses every run (#187)
 - `agent_test_box_memory_limit_mib{pool,box}` (gauge; series `agent_test_box_memory_limit_mib`): the memory limit (in MiB) of that box, as it said it when site-tools last ran something on it

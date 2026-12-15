@@ -1269,6 +1269,8 @@ fn st_test_run() {
 		for b in "${BOXES[@]}"; do [[ $b == "$rb" ]] || ORD+=("$b"); done
 		BOXES=("${ORD[@]}")
 	fi
+	# who the run is for (member, role, team, from the job file): the labels of the wait and of the run
+	jb_jl "$f"
 	# the first free box in the pool's order; a box that says "busy" has a run going: the next one. All busy: wait a second and go round again.
 	while :; do
 		busy=0
@@ -1290,7 +1292,7 @@ fn st_test_run() {
 		first=0
 		now=${EPOCHREALTIME%.*}
 		if (( now - ms >= limit )); then
-			jb_metric agent_test_wait_seconds "pool=$pool" -- "$(( now - ms ))"
+			jb_metric agent_test_wait_seconds "pool=$pool" "${JB_JL[@]:0:3}" -- "$(( now - ms ))"
 			[[ -z $err ]] || err=", the others could not be reached: $err"
 			st_test_fail "$pool" all_busy "all $n boxes of $pool are busy$err"
 			return 0
@@ -1298,9 +1300,8 @@ fn st_test_run() {
 		sleepms 1000
 	done
 	# the wait is the time until the accepting box was asked, not the time the command then ran
-	jb_metric agent_test_wait_seconds "pool=$pool" -- "$(( at - ms ))"
+	jb_metric agent_test_wait_seconds "pool=$pool" "${JB_JL[@]:0:3}" -- "$(( at - ms ))"
 	echo "site-tools: test_run $id (${ST_JOB["kind"]}): pool $pool, box $b, waited $(( at - ms ))s, ${t%%$'\n'*}" >&2
-	jb_jl "$f"
 	jb_metric agent_test_runs "pool=$pool" "project=$JB_JP" "kind=${ST_JOB["kind"]}" "${JB_JL[@]}"
 	(( rc == 0 )) || { st_test_fail "$pool" box_no_answer "the test box did not answer: $MCPC_ERR"; return 0; }
 	[[ $MCPC_ISERR == false ]] || { st_test_fail "$pool" box_refused "$t"; return 0; }
@@ -1541,6 +1542,7 @@ ${text:-done}"
 	jb_metric agent_tokens_out "project=$JB_JP" "kind=$kind" "${JB_JL[@]}" -- "${MCP_ARGS["output_tokens"]}"
 	jb_metric agent_job_seconds_sum "project=$JB_JP" "kind=$kind" "${JB_JL[@]}" -- "$(( ${EPOCHREALTIME%.*} - took ))"
 	jb_metric agent_job_seconds_count "project=$JB_JP" "kind=$kind" "${JB_JL[@]}"
+	st_busy "$f"
 	rm -f "$SITE_TOKENS/member.${ST_JOB["member"]-}~$id" "$SITE_JOBS/decided/${ST_JOB["member"]-}~$id"
 	# the job's own record keeps what came out, for member_jobs (st_job_numbers): outcome, end, seconds and the four token numbers
 	json set ST_JOB .done_outcome "$out" -s
@@ -1553,6 +1555,13 @@ ${text:-done}"
 	json emit ST_JOB > "$f"
 	mv "$f" "$SITE_JOBS/done/$id.json"
 	if [[ $kind == chat ]]; then mcp_text "job $id: $out recorded"; else mcp_text "job $id: $out recorded on ticket #$num"; fi
+}
+# st_busy FILE: the taken job in ST_JOB (FILE is its taken file, NAME@TAKEN.json) ends its take: the seconds since it was taken are counted as busy time of its member and of the
+# runner that held it (agent_busy_seconds{member,runner}; the runner is the token's role and name). Call it before the taker is cleared.
+st_busy() {
+	local took=${1##*@}
+	took=${took%.json}
+	jb_metric agent_busy_seconds "member=${ST_JOB["member"]-}" "runner=${ST_JOB["taker"]-}" -- "$(( ${EPOCHREALTIME%.*} - took ))"
 }
 # job_release: a stopped runner hands its job back. The job goes straight back to the queue, as it was (ticket labels, chat message and all): no result is
 # posted and it is NOT a try (attempts stays as it was), unlike a lost job (dispatch requeue_stale). See docs/design.md, "When a runner stops".
@@ -1568,6 +1577,7 @@ mcp_arg job_release files_lost integer --default 0 --min 0 --max 1 --description
 # st_release_file FILE ID REASON: the taken job in ST_JOB goes back to queued/ with its secret, taker and worker key cleared, and its member key revoked;
 # the hand-back is counted with its reason (worca_job_handback)
 st_release_file() {
+	st_busy "$1"
 	st_workspace_drop "$2"
 	rm -f "$SITE_TOKENS/member.${ST_JOB["member"]-}~$2"
 	json set ST_JOB .secret "" -s
