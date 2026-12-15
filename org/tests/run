@@ -433,6 +433,11 @@ if [[ $rc == 0 ]]; then ok "a wiki.guidance_repo of the form OWNER/NAME passes";
 printf '{"wiki":{"guidance_repo":"recipes"}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo with no owner" "$ex" "wiki.guidance_repo must be OWNER/NAME, not 'recipes'"
 printf '{"wiki":{"guidance_repo":"a/b/c"}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo with two slashes" "$ex" "wiki.guidance_repo must be OWNER/NAME, not 'a/b/c'"
 printf '{"wiki":{"guidance_repo":7}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo that is not a string" "$ex" "wiki.guidance_repo must be OWNER/NAME"
+# #374: null, empty, and . or .. as a part are refused
+printf '{"wiki":{"guidance_repo":null}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo that is null" "$ex" "wiki.guidance_repo must be OWNER/NAME"
+printf '{"wiki":{"guidance_repo":""}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo that is empty" "$ex" "wiki.guidance_repo must be OWNER/NAME, not ''"
+printf '{"wiki":{"guidance_repo":"./.."}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo of ./.." "$ex" "wiki.guidance_repo must be OWNER/NAME, not './..'"
+printf '{"wiki":{"guidance_repo":"a/.."}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo of a/.." "$ex" "wiki.guidance_repo must be OWNER/NAME, not 'a/..'"
 
 # #226: the tool file's mcp_tool lines and st_talks lines (who a tool talks to: none, ticket, room or room,ticket) hold each other both ways.
 # The tool file is this repository's own, cut down to those two kinds of line; each case changes it in one place.

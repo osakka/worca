@@ -50,6 +50,8 @@ POOL_NAME='^[a-z0-9][a-z0-9-]*$'
 CALL="^[[:alnum:]][[:alnum:] '-]{0,59}\$"
 # a model name: one word, or vendor/name (OpenRouter's form); a part starts with a letter or digit, so no part is . or ..
 MODEL_NAME='^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?$'
+# OWNER/NAME of a repository (a product's repo, wiki.guidance_repo); a part starts with a letter, digit or _, so no part is . or ..
+REPO_NAME='^[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$'
 PORTRAIT_URL='^https://[A-Za-z0-9._~%/?#:@+=,;-]+$'
 PORTRAIT_PATH='^/static/portraits/[A-Za-z0-9._-]+$'
 here=${0%/*}/..
@@ -185,7 +187,7 @@ for ((i = 0; i < n; i++)); do
 	if [[ $(json type D ".products[$i].repos") == array ]] && (( $(json len D ".products[$i].repos") > 0 )); then
 		for ((j = 0; j < $(json len D ".products[$i].repos"); j++)); do
 			r=$(json get D ".products[$i].repos[$j]")
-			[[ $r =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { bad "product $p: repo '$r' is not org/name"; continue; }
+			[[ $r =~ $REPO_NAME ]] || { bad "product $p: repo '$r' is not org/name"; continue; }
 			[[ -z ${REPO[$r]-} ]] || bad "product $p: repo $r already belongs to product ${REPO[$r]}"
 			REPO[$r]=$p
 			# the name after the org names the dispatcher's project and goes in job ids: lower case, digits and -, one repo per name
@@ -461,7 +463,7 @@ fi
 # the wiki's guidance repository (wiki.guidance_repo in the site's projects.json, optional): OWNER/NAME, as a product's repo is
 if [[ -n $(json type SP .wiki.guidance_repo 2> /dev/null) ]]; then
 	t=$(json get SP .wiki.guidance_repo 2> /dev/null) || t=""
-	[[ $(json type SP .wiki.guidance_repo) == string && $t =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || bad "wiki.guidance_repo must be OWNER/NAME, not '$t'"
+	[[ $(json type SP .wiki.guidance_repo) == string && $t =~ $REPO_NAME ]] || bad "wiki.guidance_repo must be OWNER/NAME, not '$t'"
 fi
 
 # coverage: work cannot flow in a product that lacks one of these
