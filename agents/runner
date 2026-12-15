@@ -688,8 +688,8 @@ ready_set() {
 }
 while true; do
 	ok=1; call job_next "{\"tier\":\"${RUNNER_TIER-product}\",\"engine\":\"$engine\",\"wait\":$((once || ! rdy ? 0 : 55))}" 70 || ok=0
-	# site-tools not answering (as in the kept files above) takes the file away; the next answer of any kind writes it again
-	if [[ $out == "no session"* || $out == "the call did not complete"* ]]; then [[ $rdy == 0 ]] || ready_set 0; else [[ $rdy == 1 ]] || ready_set 1; fi
+	# ready only while job_next is answered without an error: site-tools not answering (as in the kept files above) and an answer of refusal (a key that may not ask, a wrong tier) both take the file away, because this runner can take no job
+	if (( ok )); then [[ $rdy == 1 ]] || ready_set 1; else [[ $rdy == 0 ]] || ready_set 0; fi
 	if (( ! ok )) || [[ $out == none ]]; then
 		[[ $out == none ]] || echo "runner: $out"
 		[[ $once == 1 ]] && break

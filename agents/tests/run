@@ -5006,6 +5006,9 @@ ready85 claude runner.r1
 check "85 2 claude is not ready before the runner has started and reached site-tools" '[[ $rc85 != 0 && $out85 == "not ready: runner runner.r1 has not started"* ]]' "$rc85 $out85"
 ready85 claude
 check "85 2 claude is not ready when no runner is named" '[[ $rc85 != 0 ]]' "$rc85 $out85"
+# a release copies the agents folder as a tree (recipes/package), so a library ships with the scripts when each script sources it from its own folder and it is in that folder
+t85r=$(< "$here/runner") t85y=$(< "$here/ready")
+check "85 2 agents/ready and agents/runner each source procstart.lib from their own folder, and it is there" '[[ $t85r == *". \"\$here/procstart.lib\""* && $t85y == *". \"\${0%/*}/procstart.lib\""* && -r $here/procstart.lib ]]'
 runner work
 pid85="" st85=""
 if [[ -r $T/home/ready/runner.r1 ]]; then read -r pid85 st85 < "$T/home/ready/runner.r1"; fi
@@ -5042,6 +5045,17 @@ srv78
 for ((i = 0; i < 100; i++)); do [[ -r $T/home/ready/runner.r1 ]] && break; sleepms 200; done
 ready85 claude runner.r1
 check "85 4 when site-tools answers again the ready file is written again and claude is ready" '[[ $up78 == 1 && -r $T/home/ready/runner.r1 && $rc85 == 0 && $out85 == ready ]]' "$up78 $rc85 $out85"
+kill -TERM "$RP"
+for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+rm -rf "$T/home/ready"
+# site-tools answers, but with an error (job_next refuses a product runner the tier maintainer): the runner is not ready
+export RUNNER_TIER=maintainer
+runner_bg loop
+unset RUNNER_TIER
+for ((i = 0; i < 100; i++)); do contains "$T/runner.log" "runner: this runner is not named in maintainer_runners" && break; sleepms 200; done
+sleepms 2500
+ready85 claude runner.r1
+check "85 4 a runner whose job_next answers with an error has no ready file, and claude is not ready" '[[ ! -e $T/home/ready/runner.r1 && $rc85 != 0 && $out85 == "not ready: runner runner.r1 has not started"* ]] && kill -0 "$RP"' "$rc85 $out85 $(< "$T/runner.log")"
 kill -TERM "$RP"
 for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
 kill "$S78"; wait "$S78" 2> /dev/null
