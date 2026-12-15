@@ -64,7 +64,7 @@ fn tb_memory() {
 mcp_tool run tb_run --description "Run COMMAND (hibr -c) in a fresh copy of the repository: the bundle checked out, the patch applied. Returns the exit code and the output." --role site-tools
 mcp_arg run bundle string --required --description "The repository: a git bundle, base64, whose branch 'bundle' is the base"
 mcp_arg run patch string --default "" --description "The change on top of the base: git diff --binary output (empty: the base as it is)"
-mcp_arg run with string --default "" --description "More repositories the tests need: a JSON object of environment name (capital letters, digits, _) to git bundle, base64, whose branch 'bundle' or main is checked out beside the repository; the command runs with each name set to its folder"
+mcp_arg run with string --default "" --description "More repositories the tests need: a JSON object of environment name (capital letters, digits, _) to git bundle, base64, whose branch 'bundle' is checked out beside the repository; the command runs with each name set to its folder"
 mcp_arg run command string --required --description "The command, run with hibr -c in the repository's top folder"
 mcp_arg run timeout integer --default 600 --min 1 --max 3600 --description "Seconds before the command and everything it started are killed"
 fn tb_run() {
@@ -128,13 +128,13 @@ tb_run_in() {
 			# the other repositories, each in $w/with/NAME, its path in the environment under NAME; the product's own test step builds them
 			for n in "${WN[@]}"; do
 				git -c init.defaultBranch=main init -q "$w/with/$n" && git -C "$w/with/$n" fetch -q "$d/with.$n.bundle" "+refs/heads/*:refs/remotes/b/*" || { echo "testbox: the bundle of $n cannot be read"; exit 126; }
-				git -C "$w/with/$n" checkout -q -B main b/bundle 2> /dev/null || git -C "$w/with/$n" checkout -q -B main b/main || { echo "testbox: the bundle of $n has no branch bundle or main"; exit 126; }
+				git -C "$w/with/$n" checkout -q -B main b/bundle || { echo "testbox: the bundle of $n has no branch bundle"; exit 126; }
 				export "$n=$w/with/$n"
 			done
-			# the base: the bundle's branch "bundle" (a job snapshot), or its main
+			# the base: the bundle's branch "bundle" (the forge names it so whatever the repository's default branch is)
 			git -c init.defaultBranch=main init -q "$w/src" && cd "$w/src" || { echo "testbox: cannot make the copy"; exit 126; }
 			git fetch -q "$d/repo.bundle" "+refs/heads/*:refs/remotes/b/*" || { echo "testbox: the bundle cannot be read"; exit 126; }
-			git checkout -q -B main b/bundle 2> /dev/null || git checkout -q -B main b/main || { echo "testbox: the bundle has no branch bundle or main"; exit 126; }
+			git checkout -q -B main b/bundle || { echo "testbox: the bundle has no branch bundle"; exit 126; }
 			if [[ -s $d/change.patch ]]; then git apply --whitespace=nowarn "$d/change.patch" || { echo "testbox: the patch does not apply to the base"; exit 126; }; fi
 			exec /usr/bin/hibr -c "$c"
 		} < /dev/null

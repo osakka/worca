@@ -5230,6 +5230,24 @@ for v in 2523 2529 2990 2991 2992 2993; do done_with $v; done
 rm -f "$T/jobs/tooling" "$T/forge/ticket-posted.json" "$T/tokens/member.tess~1700000000.sandbox.2529"
 copy "$T/projects.keep252" "$T/projects.json"; copy "$T/table.keep252" "$T/table.json"
 fi # sect 252
+if sect 298; then
+# ---- 298. a repository whose default branch is master (cix, cix-website) or mainline (jdbx): the snapshot, the patch base and the landing use it, nothing asks for main ----
+rb298=$T/forge/o/r.git
+git -C "$rb298" branch -m main master
+git -C "$rb298" symbolic-ref HEAD refs/heads/master
+printf 'master' > "$T/forge/default-branch"
+: > "$T/forge/requests.log"
+issue 2980 '[[change]]' agent:ready owner
+dispatch; runner work; dispatch; runner review; dispatch
+rl298=$(< "$T/forge/requests.log")
+check "298 the snapshot is the bundle of master, and main is never asked for" '[[ $rl298 == *"GET /api/v1/repos/o/r/archive/master.bundle"* && $rl298 != *"archive/main.bundle"* ]]' "$rl298"
+check "298 the patch landed on master, and there is no main" '[[ $(state 2980) == closed && $(git -C "$rb298" show master:test.txt) == *"made by the stand-in"* ]] && ! git -C "$rb298" rev-parse -q --verify refs/heads/main > /dev/null' "$(comments 2980)"
+check "298 the landing says master" '[[ $(comments 2980) == *"Landed on master as"* ]]' "$(comments 2980)"
+done_with 2980
+git -C "$rb298" branch -m master main
+git -C "$rb298" symbolic-ref HEAD refs/heads/main
+rm -f "$T/forge/default-branch"
+fi # sect 298
 if sect 272; then
 # ---- 272. a block caused only by tooling is released by the dispatcher, once; a worker's no-change still blocks ----
 issue 2720 'x' agent:blocked owner

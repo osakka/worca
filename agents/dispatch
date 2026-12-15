@@ -568,7 +568,7 @@ job_engine() {
 }
 queue_job() {
 	# queue_job KIND PROJ REPO NUM TITLE BODY [FEEDBACK PREV_PATCH PATCH ROUNDS]
-	local kind=$1 proj=$2 repo=$3 num=$4 title=$5 body=$6 feedback prev patch rounds member role lbl=agent:working
+	local kind=$1 proj=$2 repo=$3 num=$4 title=$5 body=$6 feedback prev patch rounds member role lbl=agent:working branch
 	QUEUED=0
 	role=$(jb_worker "$repo")
 	shift 6
@@ -587,8 +587,15 @@ queue_job() {
 		echo "  $proj #$num: no $role for $repo: blocked"
 		return 0
 	fi
+	# a job that works on the repository carries its default branch, read now: the snapshot, the patch base and the runner's clone all use it
+	branch=""
+	if [[ $kind == work || $kind == review ]]; then
+		jb_branch "$repo" || { echo "  $proj #$num: the forge gave no default branch for $repo (answer $JB_RS), no $kind job this pass"; return 0; }
+		branch=$JB_BRANCH
+	fi
 	json parse JB_O '{}'
 	json set JB_O .kind "$kind" -s
+	json set JB_O .branch "$branch" -s
 	json set JB_O .member "$member" -s
 	json set JB_O .project "$proj" -s
 	json set JB_O .repo "$repo" -s
@@ -688,13 +695,13 @@ lg() {
 # heading (UTC), which is added when it is the first of the day. A project whose main has no CHANGELOG.md has no entry. On failure LD.err says why.
 changelog_add() {
 	local num=$1 title=${2%.} body sum entry today line out="" put=0 skip=0 blob
-	lg cat-file -e main:CHANGELOG.md 2> /dev/null || return 0
+	lg cat-file -e "$LBR:CHANGELOG.md" 2> /dev/null || return 0
 	body=${CPATCH#*$'\n\n'}
 	sum=${body%%$'\n'*}
 	[[ $body == "$CPATCH" || $sum == "---" ]] && sum=""
 	entry="- #$num: $title${sum:+. $sum}"
 	TZ=UTC printf -v today '%(%Y-%m-%d)T' "$EPOCHSECONDS"
-	lg cat-file blob main:CHANGELOG.md > "$LD.cl" 2> "$LD.err" || return 1
+	lg cat-file blob "$LBR:CHANGELOG.md" > "$LD.cl" 2> "$LD.err" || return 1
 	while IFS= read -r line || [[ -n $line ]]; do
 		if (( skip )); then
 			skip=0
@@ -716,16 +723,19 @@ changelog_add() {
 # land the reviewed patch on main with git: main fetched with no files checked out, the patch applied to the index exactly as written (CR, trailing
 # spaces and binary kept; the forge's diffpatch strips them), one commit, pushed as the worker account. A push refused because main moved is tried
 # again next pass; a patch that no longer applies sends the ticket back to agent:ready once (no try counted) and blocks it the second time in a row.
-declare -g LD
+declare -g LD LBR
 land() {
 	local repo=$1 num=$2 title=$3 tree commit
 	LD=$SITE_JOBS/land-$proj-$num.git
 	rm -rf "$LD" "$LD.index"
+	# the repository's own default branch, read now (LBR: the landing, the changelog and the release all use it)
+	jb_branch "$repo" || { echo "  #$num: the forge gave no default branch for $repo (answer $JB_RS), trying next pass"; return 0; }
+	LBR=$JB_BRANCH
 	printf '%s\n' "$CPATCH" > "$LD.patch"
-	if ! lg clone -q --bare --single-branch --branch main "${SITE_FORGE_GIT:-$SITE_FORGE}/$repo.git" "$LD" > "$LD.err" 2>&1; then
-		echo "  #$num: could not fetch main, trying next pass: $(< "$LD.err")"; rm -rf "$LD"; return 0
+	if ! lg clone -q --bare --single-branch --branch "$LBR" "${SITE_FORGE_GIT:-$SITE_FORGE}/$repo.git" "$LD" > "$LD.err" 2>&1; then
+		echo "  #$num: could not fetch $LBR, trying next pass: $(< "$LD.err")"; rm -rf "$LD"; return 0
 	fi
-	lg read-tree main
+	lg read-tree "$LBR"
 	# a three-way merge (the patch names the blobs it was made from): main moving elsewhere in a file the patch touches is no reason to redo the work, only a
 	# real conflict is. CHANGELOG.md is the dispatcher's alone (changelog_add): what a patch holds of it is left out, so it can never conflict.
 	if ! lg apply --cached --3way --exclude=CHANGELOG.md "$LD.patch" 2> "$LD.err"; then
@@ -752,19 +762,19 @@ $(< "$LD.err")
 		echo "  #$num: the changelog entry could not be written, trying next pass: $(< "$LD.err")"; rm -rf "$LD" "$LD.index" "$LD.patch" "$LD.cl"; return 0
 	fi
 	tree=$(lg write-tree)
-	commit=$(lg commit-tree "$tree" -p main -m "ticket #$num: $title" -m "Reviewed and landed by the site's agents; the change is on the ticket.")
-	if ! lg push -q origin "$commit:refs/heads/main" 2> "$LD.err"; then
-		echo "  #$num: push refused (main moved, or protection), trying next pass: $(< "$LD.err")"
+	commit=$(lg commit-tree "$tree" -p "$LBR" -m "ticket #$num: $title" -m "Reviewed and landed by the site's agents; the change is on the ticket.")
+	if ! lg push -q origin "$commit:refs/heads/$LBR" 2> "$LD.err"; then
+		echo "  #$num: push refused ($LBR moved, or protection), trying next pass: $(< "$LD.err")"
 		rm -rf "$LD" "$LD.index" "$LD.patch"
 		return 0
 	fi
 	LANDED[$proj]+=",$num"   # its landing wakes the project manager itself: pass() does not count its leaving the flow again
-	jb_comment "$repo" "$num" "Landed on main as ${commit:0:7}. The reviewer approved the change; closing this ticket."
+	jb_comment "$repo" "$num" "Landed on $LBR as ${commit:0:7}. The reviewer approved the change; closing this ticket."
 	jb_setlabel "$repo" "$num" agent:approved ""
 	jb_api PATCH "/repos/$repo/issues/$num" '{"state":"closed"}'
 	jb_metric agent_job_outcome "project=$proj" kind=land outcome=landed
 	echo "  #$num: landed as ${commit:0:7}"
-	note "$proj" "$proj #$num: landed on main as ${commit:0:7}  $SITE_FORGE/$repo/issues/$num"
+	note "$proj" "$proj #$num: landed on $LBR as ${commit:0:7}  $SITE_FORGE/$repo/issues/$num"
 	release "$repo" "$num" "$commit"
 	jb_pm "$proj" > /dev/null && pm_wake "$proj" "#$num landed"
 	rm -rf "$LD" "$LD.index" "$LD.patch" "$LD.err" "$LD.ls" "$LD.old" "$LD.recipe" "$LD.tgz" "$LD.chk" "$LD.cl"
@@ -909,8 +919,8 @@ release() {
 	if ! blob=$(lg hash-object -w "$LD.recipe" 2> "$LD.err") || ! lg update-index --add --cacheinfo "100644,$blob,$path" 2>> "$LD.err"; then rel_fail "$repo" "$num" "the recipe could not be written to git: $(< "$LD.err")"; return 0; fi
 	tree=$(lg write-tree)
 	rc=$(lg commit-tree "$tree" -p "$commit" -m "release: $pkg $ver-1 (ticket #$num landed as ${commit:0:7})" -m "Written by the dispatcher after the landing. The recipe is the last one with the new version, commit and sha256 of the archive.")
-	if ! lg push -q origin "$rc:refs/heads/main" 2> "$LD.err"; then rel_fail "$repo" "$num" "the recipe commit was refused (main moved, or protection): $(< "$LD.err")"; return 0; fi
-	jb_comment "$repo" "$num" "Released as $pkg $ver-1: the recipe $path is on main as ${rc:0:7}, for the archive of ${commit:0:7} (sha256 $sha)."
+	if ! lg push -q origin "$rc:refs/heads/$LBR" 2> "$LD.err"; then rel_fail "$repo" "$num" "the recipe commit was refused ($LBR moved, or protection): $(< "$LD.err")"; return 0; fi
+	jb_comment "$repo" "$num" "Released as $pkg $ver-1: the recipe $path is on $LBR as ${rc:0:7}, for the archive of ${commit:0:7} (sha256 $sha)."
 	jb_metric agent_releases "project=$proj"
 	echo "  #$num: released $pkg $ver-1 as ${rc:0:7}"
 }

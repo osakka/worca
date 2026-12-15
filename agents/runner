@@ -19,7 +19,7 @@
 strict
 need sys
 need bytes
-declare -g engine ad hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind proj num title dir gd secret mins rc crc=0 out snap held="" cpid="" kf stopping=0 deadline=0 LASTTEST="" PATCH="" calln=0 callpid="" rdy=0 ok
+declare -g engine ad hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind branch proj num title dir gd secret mins rc crc=0 out snap held="" cpid="" kf stopping=0 deadline=0 LASTTEST="" PATCH="" calln=0 callpid="" rdy=0 ok
 # the MCP servers file of the job (with the job's key), or empty
 declare -g MCPF="" er=0 TOOLING_WHY=""
 declare -gA JOB J A G GN GT RA
@@ -98,8 +98,8 @@ repo_up() {
 	rm -rf "$gd"
 	bytes unb64 "$snap" > "$work/$id.bundle"
 	git clone -q --bare "$work/$id.bundle" "$gd" 2> "$work/$id.clone.err" || return 1
-	git --git-dir="$gd" branch -q -f main bundle 2>> "$work/$id.clone.err" || return 1
-	git --git-dir="$gd" symbolic-ref HEAD refs/heads/main
+	git --git-dir="$gd" branch -q -f "$branch" bundle 2>> "$work/$id.clone.err" || return 1
+	git --git-dir="$gd" symbolic-ref HEAD "refs/heads/$branch"
 	rm -f "$work/$id.bundle"
 }
 repo_down() { rm -rf "$gd" "$work/$id.bundle"; }
@@ -511,13 +511,13 @@ ${JOB["message"]-}"
 	printf '%s\n' "${hl[@]:i}" > "$sumf.tmp" && mv "$sumf.tmp" "$sumf"
 	hand_back answered "${J["result"]}"
 }
-# make_patch [SUMMARY]: one commit from main to the files as Claude left them (a rework's earlier change included), as a patch in PATCH. SUMMARY, one line,
+# make_patch [SUMMARY]: one commit from the job's branch (the repository's default branch) to the files as Claude left them (a rework's earlier change included), as a patch in PATCH. SUMMARY, one line,
 # is the commit message's body: the dispatcher writes it into CHANGELOG.md when the ticket lands.
 # Returns 1 when the files hold no change, 2 when the repository could not be rebuilt.
 make_patch() {
 	PATCH=""
 	repo_up || return 2
-	g reset -q main
+	g reset -q "$branch"
 	g add -A
 	g diff --cached --quiet && return 1
 	if [[ -n ${1-} ]]; then g commit -q --no-verify -m "ticket #$num: $title" -m "$1"
@@ -639,7 +639,7 @@ while true; do
 		continue
 	fi
 	json parse JOB "$out"
-	id=${JOB["id"]} kind=${JOB["kind"]} proj=${JOB["project"]} num=${JOB["number"]} title=${JOB["title"]} secret=${JOB["secret"]} mins=${JOB["job_minutes"]-45}
+	id=${JOB["id"]} kind=${JOB["kind"]} branch=${JOB["branch"]-} proj=${JOB["project"]} num=${JOB["number"]} title=${JOB["title"]} secret=${JOB["secret"]} mins=${JOB["job_minutes"]-45}
 	held=$id
 	echo "runner: took $id ($kind, $proj #$num)"
 	# the guides of the commit that is live now; when site-tools cannot give them, the last good ones are used
@@ -652,13 +652,13 @@ while true; do
 	ABOUT=other REDONE=0
 	# a plan job (the project manager) works on tickets only: no repository, an empty folder
 	if [[ $kind != plan && $kind != chat ]]; then
-		# the forge's bundle names its one branch "bundle": main is made from it, and its files checked out into $dir
+		# the forge's bundle names its one branch "bundle": the job's branch is made from it, and its files checked out into $dir
 		repo_get; er=$?
 		if (( er == 1 )); then tooling_release; job_clean; [[ $once == 1 ]] && break; continue
 		elif (( er == 2 )); then echo "runner: no snapshot for $id: $TOOLING_WHY"; J=(); hand_back failed "no repository snapshot: $TOOLING_WHY"; job_clean; [[ $once == 1 ]] && break; continue; fi
 	fi
 	mkdir -p "$dir"
-	[[ $kind == plan || $kind == chat ]] || g checkout -q -f main -- . 2> /dev/null
+	[[ $kind == plan || $kind == chat ]] || g checkout -q -f "$branch" -- . 2> /dev/null
 	# the worker's key for the ticket tools (minted for this job, revoked at job_done), in an MCP config outside $dir
 	# a worker gets site-tools, the delete tool and (if on) the run tool; a chat job gets site-tools; a reviewer gets the run tool at most
 	MCPF=""

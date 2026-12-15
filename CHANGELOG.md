@@ -2,6 +2,10 @@
 
 Newest first. One entry per meaningful change, with the ticket.
 
+## 2026-12-15
+
+- #298: Jobs use the repository's own default branch: cix, cix-website and jdbx cannot work at all (main is hard-coded). I changed jobs, landings and snapshots to use each repository's own default branch, but I could not run any test. The test box answered "all 6 boxes of hibr are busy" on three tries, so nothing here has been run.  - **Branch reader:** a new `jb_branch` in `agents/jobs.lib` reads `default_branch` from the forge. It is the one reader. It fails if the forge gives no plain branch name. - **Dispatcher:** `queue_job` stores the branch in each work and review job. If the forge gives none, no job is mad [cut]
+
 ## 2026-12-14
 
 - #303: #297 part 3: portal home page shows product tickets closed per day. The home page now shows tickets closed per day for the last 14 days, one row per product, with Worca on its own line after them. I could not do the sample check against the real forge: this job has no network or credentials, so criterion 2 is open.  - **Counting:** each page load reads the closed tickets of each product's repositories from the forge, 50 per page, and counts them by UTC day of `closed_at`. No copy is kept. - **Worca line:** products with `worked_by: maintainer` are left out of th [cut]

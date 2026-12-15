@@ -18,7 +18,7 @@ flowchart TD
     review -->|APPROVE| owner["agent:owner<br/>products that publish or deploy wait for the owner"]
     owner -->|the owner sets agent:approved| land
     owner -->|the owner sets agent:changes| work
-    land["Dispatcher lands it on main<br/>and closes the ticket"] --> next([The project manager wakes:<br/>next ticket from the backlog<br/>when it wakes: docs/delegation.md])
+    land["Dispatcher lands it on the default branch<br/>and closes the ticket"] --> next([The project manager wakes:<br/>next ticket from the backlog<br/>when it wakes: docs/delegation.md])
     next --> pm
 ```
 

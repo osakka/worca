@@ -182,13 +182,19 @@ handle() {
 			reply 201 "$(< "$ST/issue-$n.json")" ;;
 		"GET /issues/"*) n=${p#/issues/}; if [[ -e $ST/issue-broken-$n ]]; then reply 500 '{"message":"issue broken on purpose"}'
 			elif [[ -f $ST/issue-$n.json ]]; then reply 200 "$(< "$ST/issue-$n.json")"; else reply 404 '{"message":"no such issue"}'; fi ;;
-		"GET /archive/main.bundle")
-			# the file bundle-broken makes the forge answer 404 for the bundle, as it did for a repository whose branch is not main (case 252)
+		"GET ")
+			# the repository itself: its default branch is the one in the file default-branch (main when there is none), as the forge says it (case 298)
+			if [[ -e $ST/default-branch ]]; then reply 200 "{\"default_branch\":\"$(< "$ST/default-branch")\"}"; else reply 200 '{"default_branch":"main"}'; fi ;;
+		"GET /archive/"*".bundle")
+			# the forge answers 404 for a bundle of a branch the repository does not have (case 298), as it did for main on a repository whose branch is master
+			n=${p#/archive/}; n=${n%.bundle}
+			git -C "$ST/o/r.git" rev-parse -q --verify "refs/heads/$n" > /dev/null 2>&1 || { reply 404 "{\"message\":\"unrecognized repository reference: $n\"}"; return 0; }
+			# the file bundle-broken makes the forge answer 404 for the bundle (case 252)
 			[[ ! -e $ST/bundle-broken ]] || { reply 404 '{"message":"bundle broken on purpose"}'; return 0; }
 			# the file bundle-hold keeps the forge waiting, so that a test can restart site-tools while job_snapshot is in flight (case 273)
 			while [[ -e $ST/bundle-hold ]]; do sleepms 100; done
 			# like the real forge: the bundle's one branch is named "bundle"
-			git -C "$ST/o/r.git" branch -f bundle main 2> /dev/null
+			git -C "$ST/o/r.git" branch -f bundle "$n" 2> /dev/null
 			git -C "$ST/o/r.git" bundle create "$ST/out.bundle" bundle 2> /dev/null
 			r=$(bytes b64 -f "$ST/out.bundle")
 			printf 'HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n'

@@ -273,14 +273,17 @@ A `projects.json` that names no `web_config` does not stop it (step one of the r
 When `organization` is set, the `org/guides` gate is skipped (the live file's guides are read from the forge, which a gate cannot check): only `org/check` runs on the file, so the runner can still wait on guides in that case.
 
 ## Landing and the changelog
-`land()` in `agents/dispatch` applies the approved patch to a fresh main with `git apply --cached --3way`: main moving in a file the patch touches
+The base of every job and landing is the repository's own default branch (`default_branch` of the forge's repository, read by `jb_branch` in `agents/jobs.lib`; no
+product names its branch, and none is assumed to use `main`). `queue_job` reads it when a work or review job is made and stores it in the job (`branch`): the snapshot
+(`archive/BRANCH.bundle`), the runner's clone and the patch base use that one value. A landing and the release recipe read it again when they run.
+`land()` in `agents/dispatch` applies the approved patch to a fresh clone of that branch with `git apply --cached --3way`: the branch moving in a file the patch touches
 is no reason to redo the work. Only a real conflict sends the ticket back (`agent:ready` once, then `agent:blocked`).
 
 `CHANGELOG.md` is written by the dispatcher alone (`changelog_add()`), in the same commit as the landing: one line `- #NUM: TITLE. SUMMARY`, first under
 today's (UTC) heading, which is added by the day's first landing. The summary is the engineer's last reply collapsed to one line (at most 500
 characters): the runner puts it in the body of the patch's commit message (`make_patch`), and the dispatcher reads it back from the patch. A patch
 that carries a change to `CHANGELOG.md` has that part left out (`--exclude`), so the file can never conflict, and the review sends such a patch back
-(`roles/qa.md`). A project whose main has no `CHANGELOG.md` gets no entry. Why: every landing used to move the top of the file, so each other
+(`roles/qa.md`). A project whose default branch has no `CHANGELOG.md` gets no entry. Why: every landing used to move the top of the file, so each other
 approved patch failed to apply and its work and review round was lost (#250).
 
 ## Releasing Worca (the only release path)
@@ -301,7 +304,7 @@ After each landing of such a project (`land()` in `agents/dispatch`, right after
 1. takes the next version: 0.2.N, one more than the highest recipe in the folder;
 2. fetches the forge's archive of the landed commit (`FORGE/REPO/archive/COMMIT.tar.gz`, no token, as the package source does) and
    measures its sha256;
-3. commits `recipes/package/worca@0.2.N-1.cbs` to main as the landing identity: the last recipe with only the version, the commit
+3. commits `recipes/package/worca@0.2.N-1.cbs` to the default branch as the landing identity: the last recipe with only the version, the commit
    (in the url and in the metadata), the sha256 and the changelog text changed. The url is `RELEASE_SOURCE/archive/COMMIT.tar.gz`, where `RELEASE_SOURCE` is
    `projects.json "release_source"` (an http(s) address without a trailing slash, such as `https://forge.example.org/owner/worca`). With no usable `release_source` nothing is published and the ticket says so;
 4. says the version on the ticket and counts it (`agent_releases{project}`).
@@ -440,8 +443,8 @@ ticket `agent:blocked` (before #252 it did, and a project manager's release fail
   "failed: no repository snapshot" or "failed: could not clone the snapshot" (blocks made before this section) is not counted by the "released once" rule. A comment of IT (`feedback_from`) on the ticket that starts with `<!-- agent-cause-fixed -->` and then says what was fixed
   (`ST_CAUSE_FIXED_MARK` in `agents/site-tools.hibr`) counts the project manager's releases from zero again: one more release, then refused until the next such note. It stays on the ticket as the reason it runs again; a note from anyone else, or with no text after the mark, is ignored.
 - **Not done here.** The repository still travels through MCP as one base64 reply (its size is the likely cause of the early failures of #252): fetching the bundle from
-  the forge in the runner is its own ticket. A repository whose branch is not `main` answers 404 for the bundle and now trips the breaker; the default-branch fix is
-  its own ticket as well.
+  the forge in the runner is its own ticket. A repository whose default branch is not `main` once answered 404 for the bundle and tripped the breaker; the snapshot now
+  asks for the repository's own default branch (see "Landing and the changelog").
 
 ## Talking with a member in chat
 The owner writes to any member (Mira, Leif, ...) in any room the members are in, by naming the member, or in a direct room with that member
@@ -754,7 +757,7 @@ offered the run tool only when its project has `test_box` on and its pool has at
 
 **Repos a product's tests need (#262).** A product may say `"test_with": {"HIBR_TREE": "itdlabs/hibr"}` in the organisation file: an environment
 name mapped to a repo (org/check refuses a repo that is in no product's `repos`, or a name that is not capital letters, digits and `_`; org/table
-carries it to the project). `test_run` fetches each named repo's `main` bundle from the forge, as `job_snapshot` does for the job's own repo, and sends
+carries it to the project). `test_run` fetches each named repo's default-branch bundle from the forge, as `job_snapshot` does for the job's own repo, and sends
 them with the job's in the `with` argument of the box's `run`. The box checks each one out in its own folder beside the product's, and the command runs
 with the name set to that folder's path. Building it (such as `build/hibr`) is the product's own test step: the box only unpacks. The bundles are sent
 to every box tried, like the job's own.

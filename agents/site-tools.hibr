@@ -939,7 +939,7 @@ fn st_test_run() {
 	json set TBA .patch "${MCP_ARGS["patch"]-}" -s
 	json set TBA .command "${MCP_ARGS["command"]}" -s
 	json set TBA .timeout "${MCP_ARGS["timeout"]}" -n
-	# the repos the product's tests need (organisation file, product test_with: environment name -> repo): each one's main bundle goes with the job's, once for all boxes
+	# the repos the product's tests need (organisation file, product test_with: environment name -> repo): each one's default-branch bundle goes with the job's, once for all boxes
 	local -a WN
 	local w r
 	read -r -a WN <<< "$(json keys JB_CFG ".projects.${ST_JOB["project"]}.test_with" 2> /dev/null)"
@@ -947,7 +947,8 @@ fn st_test_run() {
 		json parse WJ '{}'
 		for w in "${WN[@]}"; do
 			r=${JB_CFG["projects"][${ST_JOB["project"]}]["test_with"][$w]}
-			st_bundle "$id" "$r" || { st_test_fail "$pool" forge_bundle "$w: $ST_BERR"; return 0; }
+			jb_branch "$r" || { st_test_fail "$pool" forge_bundle "$w: the forge gave no default branch for $r (answer $JB_RS)"; return 0; }
+			st_bundle "$id" "$r" "$JB_BRANCH" || { st_test_fail "$pool" forge_bundle "$w: $ST_BERR"; return 0; }
 			json set WJ ".$w" "$ST_BUNDLE" -s
 		done
 		json set TBA .with "$(json emit WJ)" -s
@@ -991,14 +992,14 @@ fn st_test_run() {
 	if [[ $t == "exit: 12"[56]$'\n'* && $t == *$'\n'"testbox: "* ]]; then jb_metric agent_test_errors "pool=$pool" cause=box_setup; fi
 	mcp_text "$t"
 }
-mcp_tool job_snapshot st_job_snapshot --description "The repository of a job you took, as a git bundle (base64) of its main branch (the bundle names it 'bundle')." --read-only --role runner --role reviewer
+mcp_tool job_snapshot st_job_snapshot --description "The repository of a job you took, as a git bundle (base64) of its default branch (the bundle names it 'bundle')." --read-only --role runner --role reviewer
 mcp_arg job_snapshot id string --required --pattern '^[0-9]+[.][a-z0-9-]+[.][0-9]+$' --description "The job id"
 mcp_arg job_snapshot secret string --required --pattern '^[0-9a-f]{32}$' --description "The job's secret, from job_next"
-# st_bundle ID REPO: the bundle of REPO's main branch (the bundle names it 'bundle') as base64 in ST_BUNDLE; returns 1 with ST_BERR when the forge does not give it
+# st_bundle ID REPO BRANCH: the bundle of REPO's BRANCH (its default branch, from jb_branch; the bundle names it 'bundle') as base64 in ST_BUNDLE; returns 1 with ST_BERR when the forge does not give it
 declare -g ST_BUNDLE="" ST_BERR=""
 st_bundle() {
 	local b=$SITE_JOBS/tmp-$1.bundle
-	JB_R := fetch get "$SITE_FORGE/api/v1/repos/$2/archive/main.bundle" -t 120 -o "$b" -H "Authorization: token $JB_TOKEN"
+	JB_R := fetch get "$SITE_FORGE/api/v1/repos/$2/archive/$3.bundle" -t 120 -o "$b" -H "Authorization: token $JB_TOKEN"
 	[[ ${JB_R["status"]-0} == 200 ]] || { ST_BERR="the forge answered ${JB_R["status"]-0} for the bundle of $2"; rm -f "$b"; return 1; }
 	ST_BUNDLE=$(bytes b64 -f "$b")
 	rm -f "$b"
@@ -1007,7 +1008,8 @@ fn st_job_snapshot() {
 	local id=${MCP_ARGS["id"]} f
 	f=$(st_taken "$id")
 	st_mine "$f" || { mcp_error "job $id is not yours (wrong key or secret, or it was handed out again)"; return 0; }
-	st_bundle "$id" "${ST_JOB["repo"]}" || { mcp_error "$ST_BERR"; return 0; }
+	[[ -n ${ST_JOB["branch"]-} ]] || { mcp_error "job $id has no branch (only a work or review job has a repository)"; return 0; }
+	st_bundle "$id" "${ST_JOB["repo"]}" "${ST_JOB["branch"]}" || { mcp_error "$ST_BERR"; return 0; }
 	# a good snapshot ends a run of tooling failures (st_tooling_failed): the count and the one infrastructure ticket start again
 	rm -f "$SITE_JOBS/tooling"
 	mcp_text "$ST_BUNDLE"
@@ -1289,7 +1291,7 @@ st_tooling_ticket() {
 
 The last failure, on ${ST_JOB["repo"]}#${ST_JOB["number"]} (job ${ST_JOB["id"]}): $1
 
-Check the forge, the bundle path (\`archive/main.bundle\` of the repository) and site-tools. Nothing else needs doing here: close this ticket when the jobs run again." -s
+Check the forge, the bundle path (\`archive/BRANCH.bundle\` of the repository, BRANCH its default branch) and site-tools. Nothing else needs doing here: close this ticket when the jobs run again." -s
 	jb_as_none
 	jb_api POST "/repos/${ST_JOB["repo"]}/issues" "$(json emit JB_O)"
 	[[ $JB_RS == 201 ]]
