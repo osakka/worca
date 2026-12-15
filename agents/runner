@@ -95,11 +95,13 @@ call_one() {
 	[[ $MCPC_ISERR == false ]]
 	echo $? > "$4.rc"
 }
-# call_through TOOL ARRAY WAIT SEND BOUND: call TOOL with the arguments in ARRAY (docs/design.md, "A job survives a site-tools restart"), and ask again while site-tools does not answer
+# call_through TOOL ARRAY WAIT SEND BOUND (SEND and BOUND are each one of the names below, never a bare 0 or 1): call TOOL with the arguments in ARRAY (docs/design.md, "A job survives a site-tools restart"), and ask again while site-tools does not answer
 # (no session, or a call that did not complete: it is restarting), RUNNER_HANDIN_PAUSE seconds apart (default 2, doubled, at most RUNNER_HANDIN_PAUSE_MAX, default 60). The seconds waited
-# are in WAITED. SEND 1: they go to site-tools as outage with the call that gets through, so the dispatcher's lost-job clock leaves them out. BOUND 1: after the job's
-# site_tools_outage_seconds away, OUTAGE_OVER is 1, TOOLING_WHY says so and the call fails. A stopping runner (on_term) asks once. Returns like call.
+# are in WAITED. SEND is SEND_OUTAGE or NO_OUTAGE: whether WAITED goes to site-tools as outage with the call that gets through, so the dispatcher's lost-job clock leaves it out.
+# BOUND is BOUND_BY_OUTAGE or UNBOUNDED: whether the wait ends after the job's site_tools_outage_seconds (OUTAGE_OVER is 1, TOOLING_WHY says so, the call fails) or never.
+# A stopping runner (on_term) asks once. Returns like call.
 declare -g OUTAGE_OVER=0 WAITED=0
+declare -gr SEND_OUTAGE=1 NO_OUTAGE=0 BOUND_BY_OUTAGE=1 UNBOUNDED=0
 call_through() {
 	local t0=0 now pause=${RUNNER_HANDIN_PAUSE:-2} i allow=${JOB["site_tools_outage_seconds"]:?the job has no site_tools_outage_seconds}
 	WAITED=0
@@ -245,7 +247,7 @@ repo_get() {
 		snap=""
 		# site-tools away (it or the claude container is restarting, #273): not a failed try. call_through asks again until it answers or the job's site_tools_outage_seconds
 		# are used up (TOOLING_WHY says so: the job goes back for tooling). A stop ends it: the pause polls, so on_term runs within 100 ms (see call) and exits.
-		if call_through job_snapshot SA 300 0 1; then
+		if call_through job_snapshot SA 300 $NO_OUTAGE $BOUND_BY_OUTAGE; then
 			snap=$out
 			repo_up && return 0
 			TOOLING_WHY="could not clone the snapshot: $(< "$work/$id.clone.err")"
@@ -298,7 +300,7 @@ box_patch() {
 }
 # box_call: test_run for the request in BQ and BA, through a site-tools restart (call_through); the engine keeps waiting for its answer. Past the job's
 # site_tools_outage_seconds OUTAGE_OVER is 1 and the call fails: run_engine then hands the job back for tooling. Returns 0 with the answer in out.
-box_call() { call_through test_run BA $(( ${BQ["timeout"]-600} + 180 )) 1 1; }
+box_call() { call_through test_run BA $(( ${BQ["timeout"]-600} + 180 )) $SEND_OUTAGE $BOUND_BY_OUTAGE; }
 box_serve() {
 	local q n ans
 	for q in "$work/$id.run"/*.req; do
@@ -366,7 +368,7 @@ hand_back() {
 	# default 60), until site-tools answers. A stopping runner (on_term) tries once: it has its own loop and its own time. Any other refusal is final:
 	# the job stays held, and a stop or the next start hands it back.
 	# call_through, not bound by site_tools_outage_seconds, on purpose: the job is done, and only the hub's answer ends the wait
-	if call_through job_done A "$hbwait" 1 0; then held=""; else echo "runner: job_done for $id: $out"; fi
+	if call_through job_done A "$hbwait" $SEND_OUTAGE $UNBOUNDED; then held=""; else echo "runner: job_done for $id: $out"; fi
 	echo "runner: $id $kind -> $1"
 }
 review() {
