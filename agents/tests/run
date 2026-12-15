@@ -4858,6 +4858,23 @@ t82=$t
 mcpc_close "$h"
 check "82 9 a call with no wait answers at once, and the three calls were counted" '[[ $t82 == none && $(( $(nextcalls) - c0 )) == 3 ]]' "$t82 $(( $(nextcalls) - c0 ))"
 free82
+# while one client has a call held, a second client is still served at once (a held call must not block the server)
+( hh := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test -w 40
+  tt := mcpc_text "$hh" job_next '{"engine":"claude","wait":6}'
+  mcpc_close "$hh"
+  echo "$tt" > "$T/held82" ) &
+HB=$!
+sleepms 1000
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/reviewer.v1" -n test -w 40
+us0=${EPOCHREALTIME/./}
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
+us1=${EPOCHREALTIME/./}
+t82=$t
+mcpc_close "$h"
+held82=""; [[ -e $T/held82 ]] && held82=read
+check "82 9b a second client is answered within 2 seconds while another client call is held" '[[ $t82 == none && $(( us1 - us0 )) -lt 2000000 && -z $held82 ]]' "$t82 $(( us1 - us0 )) $held82"
+wait "$HB"
+rm -f "$T/held82"
 # an idle runner makes at most a few calls a minute: in 6 seconds on an empty queue the runner asks twice (the first answers at once and makes it ready, the second is held; it asked every 2 seconds before: 3 or more)
 c0=$(nextcalls)
 runner_bg keep

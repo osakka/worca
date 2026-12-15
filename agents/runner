@@ -693,8 +693,7 @@ while true; do
 	if (( ! ok )) || [[ $out == none ]]; then
 		[[ $out == none ]] || echo "runner: $out"
 		[[ $once == 1 ]] && break
-		# job_next holds the call up to 55 seconds: an idle runner asks about once a minute, and a queued job (a chat message too, docs/design.md, "How runners are shared") reaches it within a second.
-		# An error answer comes at once, so only that is paced here.
+		# job_next holds the call while idle (agents/mcp-tools.md), so only an error answer, which comes at once, is paced here.
 		[[ $out == none ]] || sleepms 2000
 		continue
 	fi

@@ -1035,8 +1035,7 @@ mcp_tool job_next st_job_next --description "Take the next queued job of your ki
 mcp_arg job_next tier string --pattern '^(product|maintainer)$' --description "The tier of jobs this runner takes: product (default) or maintainer"
 mcp_arg job_next wait integer --default 0 --min 0 --max 55 --description "Seconds to hold the call while no job is queued (long poll): a job queued meanwhile is given within a second. 0 (default) answers none at once"
 mcp_arg job_next engine string --required --pattern '^[a-z0-9-]+$' --description "The engine this runner serves (its RUNNER_ENGINE): it is given only jobs of members whose entry names this engine (a member with none runs claude)"
-# st_job_next: counts the call (worca_job_next_calls: idle runners made 389,000 a day, #274; target under 10,000), then looks for a job; with wait it
-# holds the call and looks again every second until a job exists or the wait is over (no second queue: st_job_take is the one place that chooses)
+# st_job_next: counts the call (worca_job_next_calls, agents/metrics.json), then asks st_job_take; with wait it holds the call and asks again every second until a job exists or the wait is over
 fn st_job_next() {
 	local until=$(( ${EPOCHREALTIME%.*} + ${MCP_ARGS["wait"]-0} ))
 	jb_metric worca_job_next_calls "role=$MCP_ROLE"
