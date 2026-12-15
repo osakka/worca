@@ -5281,6 +5281,40 @@ check "130 2 once the owner has applied the table the start and the release are 
 printf '{"members":{"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]}}}\n' > "$T/table90.json"
 printf '%s' "$v" > "$T/forge/site-file"; printf '%s\n' "$c2" > "$T/forge/site-commit"
 live90 > /dev/null
+# #314 (#39 part C): the limits are out of the maintainer's reach. The applied table has odin, a maintainer with ticket_read on acme/site (site is the owner's to land); the allow-lists are
+# projects.json's. The landed file is the maintainer's own landing: it gives the maintainer role platform_change and platform_call, every product, QA landing, and names both allow-lists.
+lm314=$ex90
+f='{ "name": "qa", "may": []'; r='{ "name": "maintainer", "may": ["platform_change", "platform_call", "tell_member"], "tier": "maintainer" }, { "name": "qa", "may": []'
+lm314=${lm314/"$f"/"$r"}
+f='{ "name": "shell", "repos"'; r='{ "name": "site", "repos": ["acme/site"], "room": "#shell", "deploys": false, "worked_by": "maintainer", "lands": "qa" }, { "name": "shell", "repos"'
+lm314=${lm314/"$f"/"$r"}
+f='"members": ['; r='"members": [ { "handle": "odin", "name": "Odin Voss", "role": "maintainer", "reports_to": "owner", "products": ["*"], "skills": ["ops"], "personality": "Careful.", "engine": "claude", "model": "claude-sonnet-5-5", "effort": "high", "job_description": "Runs the site." }, { "handle": "hanna", "name": "Hanna Berg", "role": "qa", "reports_to": "owner", "products": ["site"], "skills": ["testing"], "personality": "Careful.", "engine": "claude", "model": "claude-sonnet-5-5", "effort": "high", "job_description": "Checks the site changes." },'
+lm314=${lm314/"$f"/"$r"}
+# the same file naming both allow-lists
+f='"owner": "owner",'; r='"owner": "owner", "platform_tools": ["getContainer"], "platform_change_tools": ["updateDeployment"],'
+lm314x=${lm314/"$f"/"$r"}
+c9=9999999999999999999999999999999999999999 ca=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+v9=$(< "$T/projects.json") f='"organization":{' r='"platform_tools":["listDeployments"],"platform_change_tools":["updateDeployment"],"organization":{'
+printf '%s\n' "${v9/"$f"/"$r"}" > "$T/projects.json"
+printf '%s\n' 'declare -gA JB_CFG' '. "$JOBSLIB"' 'jb_org_refresh || true' 'jb_table' 'echo "${JB_TB[members][odin][role]-none}|${JB_TB[members][odin][may][*]-none}|${JB_TB[members][odin][repos][*]-none}|${JB_TB[projects][site][owner_lands]-none}|${JB_CFG["platform_tools"][*]-none}|${JB_CFG["platform_change_tools"][*]-none}"' > "$T/lim314.hibr"
+lim314() { JOBSLIB=$here/jobs.lib SITE_TABLE=$T/table90.json SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_FORGE=$forge JB_TOKEN=worker-token PATH=$T/bin "$HIBR" "$T/lim314.hibr" 2>> "$T/live90.err"; }
+printf '{"members":{"odin":{"role":"maintainer","products":["site"],"repos":["acme/site"],"may":["ticket_read"]}},"projects":{"site":{"repo":"acme/site","product":"site","room":"#shell","owner_lands":true,"worker":"maintainer"}}}\n' > "$T/table90.json"
+printf '%s' "$lm314" > "$T/forge/site-file"; printf '%s\n' "$c9" > "$T/forge/site-commit"
+out90=$(lim314)
+check "314 1 a landed change of the roles, the repos and who lands has no effect until the owner applies it" '[[ $(< "$T/jobs/org/version") == "$c9" && $out90 == "maintainer|ticket_read|acme/site|true|listDeployments|updateDeployment" ]]' "$out90"
+check "314 2 the maintainer own landing cannot widen what it works under: role, tools, repos and who lands stay the owner applied" '[[ $out90 != *platform_change\|* && $out90 != *platform_call* && $out90 != *false* ]]' "$out90"
+# the allow-lists are not the file's to name at all: a file that names one fails org/check, so it is not used and the lists stay projects.json's
+printf '%s' "$lm314x" > "$T/forge/site-file"; printf '%s\n' "$ca" > "$T/forge/site-commit"
+out90=$(lim314)
+check "314 3 a landed file that names an allow-list is refused whole, and the lists stay projects.json's" '[[ $(< "$T/jobs/org/version") == "$c9" && -s "$T/jobs/org/alerts/$ca" && $out90 == "maintainer|ticket_read|acme/site|true|listDeployments|updateDeployment" ]]' "$out90"
+printf '%s' "$lm314" > "$T/forge/site-file"; printf '%s\n' "$c9" > "$T/forge/site-commit"
+printf '{"members":{"odin":{"role":"maintainer","products":["site"],"repos":["acme/site"],"may":["ticket_read","platform_change"]}},"projects":{"site":{"repo":"acme/site","product":"site","room":"#shell","owner_lands":false,"worker":"maintainer"}}}\n' > "$T/table90.json"
+out90=$(lim314)
+check "314 4 once the owner has applied the table the roles are live" '[[ $out90 == "maintainer|ticket_read platform_change|acme/site|false|listDeployments|updateDeployment" ]]' "$out90"
+printf '{"members":{"ada":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]}}}\n' > "$T/table90.json"
+printf '%s\n' "$v9" > "$T/projects.json"
+printf '%s' "$v" > "$T/forge/site-file"; printf '%s\n' "$c2" > "$T/forge/site-commit"
+live90 > /dev/null
 # the guides are in the same record, read at the same commit (the site's roles/, WOW.md and notes/)
 check "90 8 the guides come with the file, from the same commit: the WOW and a member's notes are in them" 'contains "$T/jobs/org/guides.json" "WOW-MARK" && contains "$T/jobs/org/guides.json" "ADA-LESSON"'
 # a landed handbook that is a draft (the QA handbook is the review job prompt) is refused: the last good guides and file stay, the reason is left for #it

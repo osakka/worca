@@ -979,7 +979,16 @@ delete, detach, remove or create anywhere in the name, any case, so `updateRemov
 The content of a change is never the job's: site-tools reads the file at `path` from the forge at the landed commit and puts it in the arguments as `content`; a `content` that differs is refused.
 The same gateway helper (`st_gateway`) serves both platform tools, so the login stays in one place: never printed, logged, counted or put in a prompt. When no maintainer works the product at landing
 time, or the member is gone when the job is taken, the job is dropped with a line on the log (its ticket is closed: nothing is written there).
-Each change is logged (job, tool, arguments) and counted as `agent_platform_changes{project,tool}`; each apply job queued as `agent_apply_jobs{project}`. The limits the maintainer cannot reach and `roles/maintainer.md` are part C (#314).
+Each change is logged (job, tool, arguments) and counted as `agent_platform_changes{project,tool}`; each apply job queued as `agent_apply_jobs{project}`.
+
+**The limits the maintainer cannot reach (#39, part C).** What the apply job and the maintainer may do is held by the owner, never by a file the maintainer can land:
+- *The allow-lists* (`platform_tools`, `platform_change_tools`) and the gateway live in `projects.json` on the site, which no landing writes. The organisation file does not carry them: `org/check` fails a file
+  with such a top-level key, and a failed file is not used at all (the last good one stays, with the reason left for IT).
+- *The roles, their `may`, a member's role, products and repos, who lands a project and what runs it* come from the table the owner applied (`SITE_TABLE`, `org/table` with its second argument; see "One live organisation file").
+  A landed change of any of them, the maintainer's own landing included, has no effect until the owner applies it.
+- The maintainer's landing changes the repository and nothing else: the apply job only puts the landed files on the site, through the change allow-list, and cannot widen the list, its own `may` or its own scope.
+
+Proven in `agents/tests/run`, case 314 (with cases 90 and 130 for the table); the narrow login and the marking of services as the owner's are the owner's and IT's, not part of this.
 
 **Compare, one at a time, ready, put back (#39 part B, #313).** Every `platform_change` (each tool of the allow-list is a change of a deployment) goes through `st_safe_apply` in `agents/site-tools.hibr`; a call with no deployment `name` or no content is refused, never passed on unchecked.
 - *One at a time:* a lock directory `$SITE_JOBS/apply-lock` is made atomically for the whole apply; a second apply while it is held changes nothing and is told so. A lock older than twice `platform_ready_seconds` plus two minutes is a dead job's and is taken over: the job that makes the guard directory `apply-lock.takeover` takes it (and looks at the lock's age again under the guard), any other is told the lock is held.
