@@ -179,10 +179,13 @@ One place changes the organisation: the owner's file in the site's repository on
     (`SITE_TABLE`); the runner's guides are made from that file with `org/guides` (the package's WOW and handbooks, no members' notes), and the version is the file's sha256.
     The readers are the same; only the source of the file differs. `search` and `document_read` read the same two files.
   - The portal asks `org_get` (`part=web`) for the organisation (#221).
-  - The portal's config: `site_tools` (`url`, `key_file`) and `keep`. They come in two steps (#231), so a release never needs a config the site has not yet applied:
-    - Step one, release 0.2.127: a config with no `site_tools` but with `organization` and `table` (file paths) still works from those files, and `web/serve` prints `warning: site_tools is not set ...`.
-    - Step two, a later release than 0.2.127 (its version is not decided; the recipes do not show it): `site_tools` and `keep` are required and the file settings are removed; `web/serve` (`--check`, `--check-shape`) refuses a config without `site_tools.url`, saying that the organisation comes from site-tools. IT applies the config between the two releases.
-    - A config with neither is refused in both steps.
+  - The portal's config: `site_tools` (`url`, `key_file`) and `keep` are required (#231 accepted them, #186 requires them). The file settings `organization` and `table` are gone, with no fallback: `web/serve`
+    (`--check`, `--check-shape` and the start) refuses a config without `site_tools.url`, saying that the organisation comes from site-tools, not from a file.
+  - No deployment ships an `organization.json` (#186): on 2026-12-13 the runner's and the portal's own copies of the site's file failed the stricter `org/check` (#79) while the gate had only checked site-tools' copy
+    (0.2.87 and 0.2.88 were rolled back). The one file is site-tools' (`organization_file`, or the live record); the runner's guides and the portal's table are asked from it with `org_get` at start, so the gate's `org/check`
+    on that file is the check of everything the release starts on. A one-shot that fails still names the file and the rule (`org/table`: "FILE does not pass org/check").
+  - A start while site-tools is down does not crash-loop: the runner's start waits and asks again (it returns "org_get: ..." and keeps its last guides); the portal starts (its start checks read `keep`, not site-tools),
+    uses the last good pair in `keep` and answers 503 until it has one.
   - The worca package recipe declares the runtime package `hibr-mcpc` (the client, `lib/mcpc`) that `web/serve` loads when `site_tools` is set (#231); the release gate checks it (#238, "Releasing Worca").
   - To turn them on: add `organization` to `projects.json` (once the owner has decided where the live file is read from and has given the dispatcher the read it needs), and `site_tools` and `keep`
     to the portal's config. Nothing has to roll back.
