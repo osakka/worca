@@ -36,7 +36,7 @@ flowchart TD
 ## After landing: the release
 
 A landing does not release by itself. For a product with a `release` entry in the organisation file the landing is recorded as pending, and the dispatcher
-writes one release for everything that landed, at most once every `release_every_minutes` (`projects.json`; empty or missing means 240). A ticket labelled
+writes one release for everything that landed, at most once every `release_every_minutes` (`projects.json`). A ticket labelled
 `release:now` by the owner or IT releases at once. A landing that waits says so on its ticket. A failed release is said on its ticket and not retried; the next
 landing's release covers that batch. How it works: `docs/design.md`, "Releasing Worca".
 

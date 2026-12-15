@@ -4127,6 +4127,7 @@ for v in abc 1.5 -1 007; do
 	w=$(< "$T/projects.keep310")
 	f='"release_every_minutes":240,'
 	printf '%s\n' "${w/"$f"/"$r"}" > "$T/projects.json"
+	check "310 the test config now holds the release_every_minutes $v" 'contains "$T/projects.json" "$r"'
 	rc=0
 	dispatch || rc=$?
 	check "310 release_every_minutes $v is refused, naming the key" '[[ $rc != 0 ]] && contains "$T/dispatch.log" "release_every_minutes in projects.json must be a whole number of minutes, 0 or more, no leading zero (got \"$v\")"' "$rc $(< "$T/dispatch.log")"
