@@ -1,0 +1,24 @@
+{
+	"about": "The one map from changed paths to test suites (ticket #294). A review and an engineer's hand-in run the suites the change's paths map to (agents/suites.lib). The first entry whose path pattern matches a path names the suites. A path no entry matches, a change to this file, and a change with no path run every suite.",
+	"suites": {
+		"agents": "agents/tests/run",
+		"chat": "chat/tests/run",
+		"org": "org/tests/run",
+		"web": "web/tests/run"
+	},
+	"map": [
+		{ "path": "agents/suites.json", "suites": ["agents", "chat", "org", "web"] },
+		{ "path": "agents/*", "suites": ["agents"] },
+		{ "path": "chat/*", "suites": ["chat"] },
+		{ "path": "org/*", "suites": ["org"] },
+		{ "path": "roles/*", "suites": ["org"] },
+		{ "path": "recipes/*", "suites": ["org"] },
+		{ "path": "web/*", "suites": ["web"] },
+		{ "path": "docs/*", "suites": ["org"] },
+		{ "path": "README.md", "suites": ["org"] },
+		{ "path": "CLAUDE.md", "suites": ["org"] },
+		{ "path": "WOW.md", "suites": ["org"] },
+		{ "path": "PRODUCT.md", "suites": ["org"] },
+		{ "path": "CHANGELOG.md", "suites": ["org"] }
+	]
+}

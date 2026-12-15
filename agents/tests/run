@@ -3359,6 +3359,18 @@ issue 392 '[[box-base]] [[change]]' agent:ready owner
 rounds 2
 check "39 a suite failing on the base too: the review ran it on the base, noted it, and gave no CHANGES" '[[ $(comments 392) == *"already failing on main"* && $(comments 392) != *"VERDICT: CHANGES"* && $(git -C "$T/forge/o/r.git" show main:test.txt) == *"made by the stand-in"* ]]'
 check "39 the prompts and the reviewer handbook tell it to run the base first" '[[ $(< "$T/prompts.log") == *"run the same suite on the base without the patch"* && $(< "$T/prompts.log") == *"already failing on main\", is never a reason for CHANGES"* && $(< "$T/prompts.log") == *"base set to 1"* ]]'
+# (#294) the review prompt lists the suites the patch's paths map to: a patch touching only chat/ gets the chat suite only; a patch touching an unmapped path (test.txt) gets all four
+issue 393 '[[chat-change]]' agent:ready owner
+rounds 2
+rest294=$(< "$T/prompts.log") rp391="" rp393=""
+while [[ $rest294 == *"===END==="* ]]; do
+	seg294=${rest294%%"===END==="*}; rest294=${rest294#*"===END==="}
+	[[ $seg294 == *"Run exactly these suites"* && $seg294 == *"TICKET #391:"* ]] && rp391=$seg294
+	[[ $seg294 == *"Run exactly these suites"* && $seg294 == *"TICKET #393:"* ]] && rp393=$seg294
+done
+check "294 a review of a patch touching only chat runs the chat suite only, and the prompt says why" '[[ $rp393 == *"chat (hibr chat/tests/run): touched chat/standin-note.txt"* && $rp393 != *"hibr agents/tests/run"* && $rp393 != *"hibr org/tests/run"* && $rp393 != *"hibr web/tests/run"* ]]' "$rp393"
+check "294 a review of a patch touching an unmapped path runs all four suites, and the prompt names the path" '[[ $rp391 == *"agents (hibr agents/tests/run): all suites run, because of: test.txt (not in the map)"* && $rp391 == *"chat (hibr chat/tests/run): all suites"* && $rp391 == *"org (hibr org/tests/run): all suites"* && $rp391 == *"web (hibr web/tests/run): all suites"* ]]' "$rp391"
+check "294 the reviewer is told to name the suites it ran and why, and the work prompt points the engineer at the same map" '[[ $rp393 == *"name each suite you ran and why"* && $(< "$T/prompts.log") == *"hibr agents/suites PATH..."* ]]'
 # (#73) QA blocks only on behaviour, tests, security and broken behaviour; the rest is a note and one follow-up ticket; the review job may open it
 check "73 the reviewer handbook blocks only on behaviour, tests, security and broken behaviour, and sends the rest to Notes and one follow-up" '[[ $(< "$T/prompts.log") == *"You block (VERDICT: CHANGES) only for these four things"* && $(< "$T/prompts.log") == *"Everything else is a note, never a block"* && $(< "$T/prompts.log") == *"open ONE follow-up ticket"* ]]'
 check "73 the review job was given ticket_open" 'contains "$T/calls.log" "mcp__site-tools__ticket_open"'
@@ -5438,6 +5450,47 @@ check "293 a block whose last note is an old took-twice note is released once" '
 check "293 a ticket already released and blocked by an old note again is not released twice" 'has_label 2933 agent:blocked && ! has_label 2933 agent:ready' "$(labels 2933)"
 for v in 2931 2932 2933; do done_with $v; done
 fi # sect 272
+if sect 299; then
+# ---- 299. the map from paths to suites (#294): agents/suites.json read by agents/suites.lib ----
+. "$here/suites.lib"
+sr299() { suites_for "$here/suites.json" "$@"; echo "${SUITES_RUN[*]}"; }
+check "294 a patch touching only chat runs the chat suite only" '[[ $(sr299 chat/listen chat/tests/run) == chat ]]'
+check "294 agents and chat paths run those two suites, in the map order" '[[ $(sr299 chat/listen agents/runner) == "agents chat" ]]'
+check "294 org, roles and recipes paths run the org suite" '[[ $(sr299 roles/qa.md recipes/package/x.cbs org/check) == org ]]'
+check "294 a web path runs the web suite only" '[[ $(sr299 web/tests/run) == web ]]'
+check "294 a docs-only change runs the org suite" '[[ $(sr299 docs/design.md CLAUDE.md README.md) == org ]]'
+check "294 a path the map does not name runs all four suites" '[[ $(sr299 chat/listen tests/run) == "agents chat org web" && $(sr299 notes.txt) == "agents chat org web" ]]'
+check "294 a change to the map itself runs all four suites" '[[ $(sr299 agents/suites.json) == "agents chat org web" ]]'
+check "294 a change with no path runs all four suites" '[[ $(sr299) == "agents chat org web" ]]'
+suites_for "$here/suites.json" chat/listen tests/run
+check "294 the reason names the path that is not in the map" '[[ $SUITES_WHY == *"chat (hibr chat/tests/run): all suites run, because of: tests/run (not in the map)"* ]]' "$SUITES_WHY"
+suites_for "$here/suites.json" agents/runner agents/dispatch chat/say
+want299=$'agents (hibr agents/tests/run): touched agents/runner agents/dispatch\nchat (hibr chat/tests/run): touched chat/say'
+check "294 the reason names the paths that touched each suite" '[[ $SUITES_WHY == "$want299" ]]' "$SUITES_WHY"
+printf '%s\n' 'diff --git a/chat/say b/chat/say' '--- a/chat/say' '+++ b/chat/say' '@@ -1 +1 @@' '-old' '+diff --git a/web/x b/web/x' 'diff --git a/org/old b/roles/new' 'similarity index 90%' > "$T/p299.patch"
+suites_patch_paths "$T/p299.patch"
+check "294 the paths of a patch are the diff header paths, both sides of a rename, and never a line of file content" '[[ ${SUITES_PATHS[*]} == "chat/say org/old roles/new" ]]' "${SUITES_PATHS[*]}"
+printf '%s\n' 'diff --git a/chat/say b/chat/say' 'diff --git "a/agents/caf\303\251" "b/agents/caf\303\251"' > "$T/p299q.patch"
+suites_patch_paths "$T/p299q.patch"
+suites_for "$here/suites.json" "${SUITES_PATHS[@]}"
+check "294 a quoted diff header beside a chat path runs all four suites" '[[ ${SUITES_RUN[*]} == "agents chat org web" ]]' "${SUITES_RUN[*]}"
+# the map holds both ways: every suite has a command that exists and a path, and every entry names a suite that exists
+json parse MJ299 < "$here/suites.json"
+read -r -a SN299 <<< "$(json keys MJ299 .suites)"
+bad299="" used299=" "
+for s299 in "${SN299[@]}"; do [[ -r $here/../${MJ299[suites][$s299]} ]] || bad299+=" $s299:no-command"; done
+for ((i = 0; i < $(json len MJ299 .map); i++)); do
+	for ((j = 0; j < $(json len MJ299 ".map.$i.suites"); j++)); do
+		n299=${MJ299[map][$i][suites][$j]}
+		[[ -n ${MJ299[suites][$n299]-} ]] || bad299+=" $n299:no-such-suite"
+		used299+="$n299 "
+	done
+done
+for s299 in "${SN299[@]}"; do [[ $used299 == *" $s299 "* ]] || bad299+=" $s299:no-path"; done
+check "294 every suite of the map has a command that exists and a path, and every entry names a suite" '[[ -z $bad299 && ${#SN299[@]} == 4 ]]' "$bad299 ${SN299[*]}"
+out299=$("$HIBR" "$here/suites" chat/say) all299=$("$HIBR" "$here/suites" nowhere/x)
+check "294 agents/suites prints the suites for the given paths and all four for an unmapped one" '[[ $out299 == "chat (hibr chat/tests/run): touched chat/say" && $all299 == *"web (hibr web/tests/run): all suites run, because of: nowhere/x (not in the map)" ]]' "$out299 | $all299"
+fi # sect 299
 
 # ---- whole run, second part: the metrics the whole run pushed, and the filter itself (#100) ----
 if [[ -z $filter ]]; then

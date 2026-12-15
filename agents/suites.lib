@@ -1,0 +1,69 @@
+# suites.lib: which test suites a change must run (ticket #294). The map is agents/suites.json, the one place; this file only reads it.
+# The runner (review jobs) and agents/suites (an engineer's hand-in) both call suites_for, so engineer and reviewer run the same set.
+declare -ga SUITES_RUN=() SUITES_PATHS=()
+declare -g SUITES_WHY=""
+declare -gA SUITES_M SUITES_HIT
+
+# suites_patch_paths FILE: SUITES_PATHS = the paths a git patch changes (both sides of a rename), from its "diff --git" lines
+# (a line of file content never starts with "diff --git": it starts with a space, + or -)
+suites_patch_paths() {
+	local l a b
+	SUITES_PATHS=()
+	while IFS= read -r l; do
+		[[ $l == "diff --git "* ]] || continue
+		# a header git quotes (a name with non-ASCII or special characters) or one that is not an a/ b/ pair cannot be read as paths:
+		# it counts as a path no map entry names, so every suite runs
+		if [[ $l != "diff --git a/"* || $l != *" b/"* ]]; then
+			SUITES_PATHS+=("$l")
+			continue
+		fi
+		l=${l#"diff --git a/"}
+		a=${l%% b/*}
+		b=${l#* b/}
+		SUITES_PATHS+=("$a")
+		[[ $a == "$b" ]] || SUITES_PATHS+=("$b")
+	done < "$1"
+}
+
+# suites_for MAPFILE [PATH...]: SUITES_RUN = the suite names to run, in the map's order; SUITES_WHY = one line per suite saying which paths put it there
+# and the command, for a reviewer's note. The first map entry whose path pattern matches a path names its suites. A path no entry matches, or no path
+# at all, runs every suite.
+suites_for() {
+	local mapf=$1 f i j k n m p s all="" shown more
+	local -a NAMES
+	shift
+	SUITES_M=(); SUITES_HIT=(); SUITES_RUN=(); SUITES_WHY=""
+	json parse SUITES_M < "$mapf" || return 1
+	read -r -a NAMES <<< "$(json keys SUITES_M .suites)"
+	n=$(json len SUITES_M .map)
+	(( $# == 0 )) && all="no path"
+	for f in "$@"; do
+		k=0
+		for ((i = 0; i < n; i++)); do
+			p=${SUITES_M[map][$i][path]}
+			# shellcheck disable=SC2053
+			[[ $f == $p ]] || continue
+			k=1
+			m=$(json len SUITES_M ".map.$i.suites")
+			for ((j = 0; j < m; j++)); do
+				s=${SUITES_M[map][$i][suites][$j]}
+				SUITES_HIT[$s]+="${SUITES_HIT[$s]:+ }$f"
+			done
+			break
+		done
+		(( k )) || all+="${all:+ }$f (not in the map)"
+	done
+	for s in "${NAMES[@]}"; do
+		if [[ -n $all ]]; then
+			SUITES_RUN+=("$s")
+			SUITES_WHY+="${SUITES_WHY:+$'\n'}$s (hibr ${SUITES_M[suites][$s]}): all suites run, because of: $all"
+		elif [[ -n ${SUITES_HIT[$s]-} ]]; then
+			SUITES_RUN+=("$s")
+			read -r -a shown <<< "${SUITES_HIT[$s]}"
+			more=""
+			(( ${#shown[@]} > 5 )) && more=" and $((${#shown[@]} - 5)) more" && shown=("${shown[@]:0:5}")
+			SUITES_WHY+="${SUITES_WHY:+$'\n'}$s (hibr ${SUITES_M[suites][$s]}): touched ${shown[*]}$more"
+		fi
+	done
+	return 0
+}

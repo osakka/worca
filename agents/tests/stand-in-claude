@@ -145,6 +145,8 @@ else
 			printf 'no final newline' > bytes/nonl.txt ;;
 		*"[[delete]]"*) rm -f README.md ;;
 		*"[[change]]"*) printf 'made by the stand-in\n' >> test.txt ;;
+		# a change that touches only chat/ (a new file there): the suites a review runs follow the paths (agents/suites.json)
+		*"[[chat-change]]"*) mkdir -p chat; printf 'made by the stand-in\n' > chat/standin-note.txt ;;
 	esac
 fi
 declare -gA J

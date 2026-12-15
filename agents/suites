@@ -1,0 +1,11 @@
+#!/usr/bin/hibr
+# suites: the test suites a change must run, from the paths it changes (the map is agents/suites.json; docs/design.md, "Which suites a change runs").
+# usage: hibr agents/suites PATH...   prints one line per suite to run: its name, its command, and the paths that put it there.
+# No path, or a path the map does not name, prints every suite.
+strict
+need sys
+here=${0%/*}
+[[ $here == "$0" ]] && here=.
+. "$here/suites.lib"
+suites_for "$here/suites.json" "$@" || { echo "suites: cannot read $here/suites.json" >&2; exit 1; }
+printf '%s\n' "$SUITES_WHY"

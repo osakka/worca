@@ -893,6 +893,15 @@ Chat:
 
 Open tickets are read by one function, `jb_issues REPO [-1] [-u LOGIN] [LABEL...]`: every page, 50 a page, capped at 40 pages (2000 tickets) per call. Labels and `-u` (the poster) are filters the forge applies, so a long backlog costs nothing where they are given. The dispatcher's pass filters: it makes two reads, the tickets with an agent label (the work it starts) and the tickets the owner opened (the owner-opened wake), and joins them. Everything that needs every ticket gives no filter: `backlog_list`, `ticket_ready` (the ticket asked for has no label) and the chat's view of the board. Reaching the cap is logged, counted as `worca_tickets_cut` and shown to the member; a pass whose read was cut concludes nothing about tickets that left the list.
 
+## Which suites a change runs
+The owner's decision (#294): a review runs only the suites its change touches, because the agents suite alone takes 10 to 14 minutes and a long review widens the window in which another landing makes the patch stale. The one map from paths to suites is `agents/suites.json`; `agents/suites.lib` reads it and nothing else holds a copy.
+
+- The first map entry whose path pattern matches a changed path names its suites. `agents/*` is the agents suite, `chat/*` chat, `org/*`, `roles/*` and `recipes/*` org, `web/*` web. `docs/*` and the top-level documents run the org suite (the documentation map check).
+- A path no entry matches runs all four suites, and so does a change to `agents/suites.json` itself or a change with no path.
+- A review job with a test box: the runner reads the paths from the patch's `diff --git` lines (`suites_patch_paths`), asks `suites_for`, and puts the suites and the reason for each in the reviewer's prompt. The reviewer runs those and no others, and names each suite and why in the review, so the verdict says what it covers (`roles/qa.md`).
+- An engineer's hand-in follows the same map: `hibr agents/suites PATH...` prints the suites for the paths the engineer changed, from the same `suites_for`.
+- The agents suite (case 299) checks the map: a patch touching only `chat/` gets only the chat suite, an unmapped path gets all four, and every suite in the map has a command that exists.
+
 ## Every system through MCP
 A member touches the outside world only through MCP tools; the only direct work is in its own job's scratch clone (edit, build, test).
 No member holds a token, a password, or a raw API.
