@@ -651,15 +651,17 @@ while true; do
 	[[ $kind == chat ]] || rm -rf "$dir"
 	rm -rf "$gd"
 	ABOUT=other REDONE=0
-	# a plan job (the project manager) works on tickets only: no repository, an empty folder
-	if [[ $kind != plan && $kind != chat ]]; then
+	# only a work or review job has a repository (site-tools gives a snapshot to no other); every other kind works on tickets only: an empty folder
+	repo=0
+	[[ $kind != work && $kind != review ]] || repo=1
+	if (( repo )); then
 		# the forge's bundle names its one branch "bundle": the job's branch is made from it, and its files checked out into $dir
 		repo_get; er=$?
 		if (( er == 1 )); then tooling_release; job_clean; [[ $once == 1 ]] && break; continue
 		elif (( er == 2 )); then echo "runner: no snapshot for $id: $TOOLING_WHY"; J=(); hand_back failed "no repository snapshot: $TOOLING_WHY"; job_clean; [[ $once == 1 ]] && break; continue; fi
 	fi
 	mkdir -p "$dir"
-	[[ $kind == plan || $kind == chat ]] || g checkout -q -f "$branch" -- . 2> /dev/null
+	(( ! repo )) || g checkout -q -f "$branch" -- . 2> /dev/null
 	# the worker's key for the ticket tools (minted for this job, revoked at job_done), in an MCP config outside $dir
 	# a worker gets site-tools, the delete tool and (if on) the run tool; a chat job gets site-tools; a reviewer gets the run tool at most
 	MCPF=""

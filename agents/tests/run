@@ -1867,8 +1867,10 @@ done_with 363
 # #91 1: a decide job passes a question up only by rule; a missing fact is never passed up (read the named tickets, ask the member who knows)
 issue 911 '[[question]]' agent:ready owner
 dispatch; runner work; dispatch
-: > "$T/calls.log"; : > "$T/prompts.log"
+: > "$T/calls.log"; : > "$T/prompts.log"; : > "$T/forge/requests.log"; rl0=$(< "$T/runner.log")
 runner work
+rl311=$(< "$T/runner.log"); rl311=${rl311#"$rl0"}
+check "311 a decide job runs with no repository: no snapshot is asked for, none fails, and the job is not failed" '[[ $(< "$T/forge/requests.log") != *"/archive/"* && $rl311 == *"(decide, "* && $rl311 != *"no snapshot for"* && $rl311 != *"-> failed"* ]]' "$rl311"
 check "91 1 the decide prompt says to pass up only by rule, and that a missing fact is asked of the member by name" '[[ $(< "$T/prompts.log") == *"only by rule: it is about access, money, publishing outside the site"*"A missing fact is never a reason to pass it up"*"ask the member who knows, by name, with ticket_comment"* ]]' "$(< "$T/prompts.log")"
 check "97 the decide job carries the WOW" '[[ $(< "$T/prompts.log") == *"HOW THIS ORGANISATION WORKS"*"WOW-MARK"* ]]' "$(< "$T/prompts.log")"
 check "91 1 the decide job is given ticket_view and ticket_comment" '[[ $(< "$T/calls.log") == *mcp__site-tools__ticket_view*mcp__site-tools__ticket_comment* ]]' "$(< "$T/calls.log")"
