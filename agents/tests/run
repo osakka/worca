@@ -4293,7 +4293,7 @@ check "362 a login file with trailing spaces and a tab is trimmed whole: the pla
 # #382: a login file of only whitespace is an empty login, not the whole file sent as the password: the stand-in answers 401, so the release is refused and nothing is published
 r0=$(rcount); n0=$(released)
 umask 077; printf '  \t \r\n\n' > "$T/platform.login"; umask 022
-# the stand-in accepts only the base64 of the file as it is: a gate that sent the whole file would be answered 200 and release, so the 401 proves the empty login
+# the stand-in accepts only the base64 of $(< file), which already drops trailing newlines (it is not the raw file bytes): a gate that sent the whole file's spaces and tab would be answered 200 and release, so the 401 proves the empty login
 printf '%s' "$(bytes b64 "$(< "$T/platform.login")")" > "$T/forge/pkg-basic"
 issue 692 '[[change]]' agent:ready owner
 rounds 1
