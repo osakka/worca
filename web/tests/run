@@ -39,7 +39,7 @@ fresh=$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' "${EPOCHREALTIME%.*}")
 printf '[{"number":9,"title":"job failed here","state":"open","updated_at":"%s","labels":[{"name":"agent:blocked"}],"assignee":{"login":"ada"}},{"number":10,"title":"ready but forgotten","state":"open","updated_at":"2020-01-01T00:00:00Z","labels":[{"name":"agent:ready"}],"assignee":null},{"number":4,"title":"<script>alert(1)</script> & \\"quotes\\"","state":"open","updated_at":"2020-01-01T00:00:00Z","labels":[{"name":"bug"},{"name":"agent:review"}],"assignee":{"login":"ada"}},{"number":5,"title":"not ours","labels":[{"name":"bug"}],"assignee":null},{"number":6,"title":"next up","state":"open","updated_at":"2020-01-01T00:00:00Z","labels":[{"name":"needs:owner"},{"name":"agent:ready"}],"assignee":null},{"number":8,"title":"<i>cooking</i> now","state":"open","labels":[{"name":"agent:working"}],"assignee":{"login":"ada"}}]' "$fresh" > "$T/forge/acme_shell.open.json"
 printf '[{"number":3,"title":"<b>landed</b> & \\"done\\"","state":"closed","closed_at":"2026-12-01T10:00:00Z","labels":[]},{"number":2,"title":"landed long ago","state":"closed","closed_at":"2026-11-20T09:00:00Z","labels":[{"name":"agent:ready"}]}]' > "$T/forge/acme_shell.closed.json"
 forge_fails "$T/forge/acme_shell-apps.json"
-printf '{"pm":{"shell":{"backlog":7}},"organization":{"repo":"acme/site","notes":"notes","branch":"main"}}\n' > "$T/projects.json"
+printf '{"pm":{"shell":{"backlog":7}},"organization":{"repo":"acme/site","notes":"notes","branch":"main"},"wiki":{"guidance_repo":"acme/recipes"}}\n' > "$T/projects.json"
 mkdir -p "$T/forge/acme_site.files/notes"
 printf '%s\n' "Quote tests plainly. <script>alert(1)</script> & \"q\"" > "$T/forge/acme_site.files/notes/ada.md"
 printf '\n' > "$T/forge/acme_site.files/notes/greta.md"
@@ -528,6 +528,25 @@ get /wiki
 check "106 the wiki opens with the company and role guidance, before the products, for a member with no site right" '[[ $s == 200 && $b == *"<h2>Company</h2>"*"path=WOW.md\">WOW.md</a>"*"<h2>Role</h2>"*"path=roles/engineer.md\">engineer.md</a>"*"class=\"wtree plain\""* && $b != *"x.md"* && $b != *"<h2>Team</h2>"* && $b != *"<h2>Job</h2>"* && $b != *"<h2>Person</h2>"* ]]' "$b"
 get "/wiki/doc?repo=acme/recipes&path=WOW.md"
 check "106 a guidance document opens" '[[ $s == 200 && $b == *"# WOW"* ]]' "$s $b"
+# 270 a guidance document is listed once: with the product and its category open, the tree does not list it again
+get "/wiki?open=recipes,recipes/roles"
+v=${b/"path=roles/engineer.md"/} w=${b/"path=WOW.md"/}
+check "270 a guidance document is not listed again in the tree of its product" '[[ $s == 200 && $b == *"path=roles/engineer.md"* && $v != *"path=roles/engineer.md"* && $w != *"path=WOW.md"* ]]' "$s $b"
+# 270 a guidance folder with no file shows no level for it
+printf '{"tree":[{"path":"WOW.md","type":"blob"}],"truncated":false}' > "$F/acme_recipes.tree.json"
+get /wiki
+check "270 a guidance level with no file is not shown, the others are" '[[ $s == 200 && $b == *"<h2>Company</h2>"* && $b != *"<h2>Role</h2>"* ]]' "$s $b"
+printf '{"tree":[{"path":"WOW.md","type":"blob"},{"path":"roles/engineer.md","type":"blob"},{"path":"roles/deep/x.md","type":"blob"}],"truncated":false}' > "$F/acme_recipes.tree.json"
+# 270 a guidance repository the forge cannot read shows no guidance, and the page still opens with the products
+forge_fails "$F/acme_recipes.repo.json"
+get /wiki
+check "270 an unreadable guidance repository shows no guidance and does not fail the page" '[[ $s == 200 && $b != *"<h2>Company</h2>"* && $b != *"<h2>Role</h2>"* && $b == *"shell"* ]]' "$s $b"
+printf '{"default_branch":"main"}' > "$F/acme_recipes.repo.json"
+# 270 without the setting there is no guidance
+printf '{"pm":{"shell":{"backlog":7}},"organization":{"repo":"acme/site","notes":"notes","branch":"main"}}\n' > "$T/projects.json"
+get /wiki
+check "270 without wiki.guidance_repo in projects.json there is no guidance" '[[ $s == 200 && $b != *"<h2>Company</h2>"* && $b == *"shell"* ]]' "$s $b"
+printf '{"pm":{"shell":{"backlog":7}},"organization":{"repo":"acme/site","notes":"notes","branch":"main"},"wiki":{"guidance_repo":"acme/recipes"}}\n' > "$T/projects.json"
 # ---- the wiki as a tree (#133): products, then categories (the first folder), then documents; the place is in the address ----
 get /wiki
 check "133 the tree opens closed: the product with its count, no category or document, a link that opens it" '[[ $s == 200 && $b == *"class=\"tg closed\" href=\"/wiki?open=shell\" aria-expanded=\"false\">shell</a>"* && $b == *"2 documents"* && $b != *"guide.md"* && $b != *"README.md"* ]]' "$b"

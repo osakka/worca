@@ -129,7 +129,7 @@ The organisation file's `engines` list is the only place that says which engines
   `web/static/worca.css`, so they follow `prefers-color-scheme` until the toggle (`web/static/frame.js`, saved in the browser's `localStorage`) sets `data-theme` on `<html>`.
   The footer says: the Worca release (one more than the highest `worca@0.2.N-1.cbs` in the recipe folder of the product that has a `release` entry, under the tree the page runs
   from, which holds `recipes/` as installed; the number the dispatcher gives the next recipe; "not known" without one), the organisation's commit (the first 7 characters of
-  `org_get`'s `version`; "not known" when the portal read the files or site-tools did not answer) and a link to `WOW.md` in that product's first repository on the forge.
+  `org_get`'s `version`; "not known" when the portal read the files or site-tools did not answer) and a link to `WOW.md` in the guidance repository (`wiki.guidance_repo` of `projects.json`, see "The wiki") on the forge.
 - **Search (#127, part 2 of #106):** a box on every page of `web/serve` sends `?q=WORDS` to `/search` (and `/api/search`). The one index is `wc_search` in
   `web/core.lib`: it reads the documents (the product repositories' Markdown on the default branch), the tickets (open and closed, at most 500 a repository), the members
   and the decisions from the forge and the organisation file for every search, and keeps no copy, so a landing, a change or a deletion shows at once and the MCP tools of part 3 can
@@ -208,7 +208,7 @@ One place changes the organisation: the owner's file in the site's repository on
 
 ## The wiki
 
-The portal's `/wiki` is a view of the repositories: it reads each document from the default branch on every request and copies nothing. It opens with the guidance, then lists each product's Markdown documents. The guidance is read from the repository of the first product that has a release (the footer's WOW link uses the same one), and every member who can open the portal sees it. Site documents (a product with `"worked_by": "maintainer"`) are shown only to the owner and the maintainer: not in a list, a count or a title.
+The portal's `/wiki` is a view of the repositories: it reads each document from the default branch on every request and copies nothing. It opens with the guidance, then lists each product's Markdown documents. The guidance is read from the repository named by `wiki.guidance_repo` in `projects.json` (`"wiki": {"guidance_repo": "OWNER/NAME"}`; the footer's WOW link uses the same one; without it there is no guidance and no link), and every member who can open the portal sees it. A guidance document is shown there only: its product's tree and count leave it out. A guidance repository the forge cannot read, or a level with no file, shows no guidance for that level and never fails the page. Site documents (a product with `"worked_by": "maintainer"`) are shown only to the owner and the maintainer: not in a list, a count or a title.
 
 The wiki's guidance levels come from one list, `WC_LEVELS` in `web/core.lib`, widest to narrowest: company (`WOW.md`) and role (`roles/*.md`) today. A level with no document is not shown. #107 extends that list with its team, job and person levels; nothing else changes.
 

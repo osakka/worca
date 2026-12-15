@@ -136,16 +136,11 @@ wc_menu() {
 	done
 	printf '[%s]' "$out"
 }
-# wc_guide_repo: the repository that holds WOW.md and roles/ in WC_GREPO (the first repository of the first product that has a release); return 1 when there is none
+# wc_guide_repo: the repository that holds WOW.md and roles/ in WC_GREPO: the "wiki": {"guidance_repo": "OWNER/NAME"} setting of projects.json
+# (docs/design.md, "The wiki"); return 1 when it is not set. Needs wc_load first.
 declare -g WC_GREPO=""
 wc_guide_repo() {
-	local i
-	WC_GREPO=""
-	for ((i = 0; i < $(json len WC_O .products); i++)); do
-		[[ -n ${WC_O[products][$i][release][package]-} ]] || continue
-		WC_GREPO=${WC_O[products][$i][repos][0]-}
-		break
-	done
+	WC_GREPO=${WC_P[wiki][guidance_repo]-}
 	[[ -n $WC_GREPO ]]
 }
 # wc_frame PAGE ROOT: the frame's JSON members (no braces): the menu, and the footer's facts: the Worca release, the organisation's commit, the WOW's address.
@@ -944,6 +939,16 @@ wc_docs_n() { (( $1 == 1 )) && printf '1 document' || printf '%s documents' "$1"
 # (docs/design.md, "The wiki"): PATH is one document of the guidance repository (wc_guide_repo), or a folder ending in "/" for each Markdown file in it.
 # A level with no document is not shown. #107 adds the team, job and person levels here, and nowhere else.
 declare -ga WC_LEVELS=("Company|WOW.md" "Role|roles/")
+# wc_level_has PATTERN PATH: 0 when PATH is the document PATTERN names, or a file directly in the folder it names (a PATTERN ending in "/")
+wc_level_has() {
+	if [[ $1 == */ ]]; then [[ $2 == "$1"* && ${2#"$1"} != */* ]]; else [[ $2 == "$1" ]]; fi
+}
+# wc_is_guidance PATH: 0 when some level of WC_LEVELS holds PATH (a guidance document is shown as guidance, not again in the product's tree)
+wc_is_guidance() {
+	local e
+	for e in "${WC_LEVELS[@]}"; do wc_level_has "${e#*|}" "$1" && return 0; done
+	return 1
+}
 # wc_guidance: the members of the "guidance" array of wc_wiki, one {level, docs:[{label, href}]} per level that has a document, read from the default branch
 # of the guidance repository. Guidance is for every member, not a site document, so no right is asked. Prints nothing when the repository cannot be read.
 wc_guidance() {
@@ -953,7 +958,7 @@ wc_guidance() {
 	for e in "${WC_LEVELS[@]}"; do
 		pat=${e#*|} docs=""
 		for x in "${WC_DOCS[@]}"; do
-			if [[ $pat == */ ]]; then [[ $x == "$pat"* && ${x#"$pat"} != */* ]] || continue; else [[ $x == "$pat" ]] || continue; fi
+			wc_level_has "$pat" "$x" || continue
 			docs+="${docs:+,}{\"label\":$(wc_js "${x##*/}"),\"href\":$(wc_js "/wiki/doc?repo=$r&path=$x")}"
 		done
 		[[ -z $docs ]] || out+="${out:+,}{\"level\":$(wc_js "${e%%|*}"),\"docs\":[$docs]}"
@@ -966,12 +971,14 @@ wc_guidance() {
 # A category is the first folder of a path ("~": documents at the top of the repository), merged across the repositories of a product. OPEN is the
 # ?open= of the address, see wc_wiki_open. A site product (worked_by maintainer) is left out whole, for anyone but wc_viewer_site: it is
 # not listed, not counted, not named, not even in an error. A repository the forge cannot read shows with a note and never fails the page.
+# A guidance document (wc_is_guidance, in the guidance repository) is in "guidance" only: not a row of its product, not in its count ("repos" still lists it).
 # "repos" is for /api/wiki on purpose (the "106" tests in web/tests/run read the document paths from it, as "path":"..."); the page draws only "rows".
 wc_wiki() {
-	local i j n out="" p r docs note site="" x g pn tc gd
+	local i j n out="" p r docs note site="" x g pn tc gd gr=""
 	local -a CL
 	local -A CD CC
 	gd=$(wc_guidance)
+	wc_guide_repo && gr=$WC_GREPO
 	wc_viewer_site "$1" && site=yes
 	wc_wiki_open "${2-}"
 	WC_ROWS=""
@@ -994,6 +1001,7 @@ wc_wiki() {
 				note=$WC_DOCS_NOTE
 				for x in "${WC_DOCS[@]}"; do
 					docs+="${docs:+,}{\"path\":$(wc_js "$x"),\"href\":$(wc_js "/wiki/doc?repo=$r&path=$x")}"
+					[[ $r == "$gr" ]] && wc_is_guidance "$x" && continue
 					g="~"; [[ $x == */* ]] && g=${x%%/*}
 					[[ -n ${CC[$g]+x} ]] || { CL+=("$g"); CC[$g]=0; CD[$g]=""; }
 					CC[$g]=$(( CC[$g] + 1 )) tc=$((tc + 1))
