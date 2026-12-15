@@ -56,6 +56,20 @@ it is reachable through MCP, and all of it is configurable in the organisation f
   agents discuss in their project room: **ticket** #251.
 - "Told" means a message in a room or on a ticket that anyone can read.
 
+## 4b. Context
+
+Context is important (2026-12-15). A member acts on everything that was said, not on a fragment of it.
+- A chat job goes on in one session per member and room, so the room carries the conversation: **live**.
+- Every work, review, plan and decide job starts with the whole ticket (every comment, not only the last review), the product's
+  room, and the member's memory: **ticket** #444. Today a rework job reads only the last review, so later answers are lost.
+
+## 4c. Escalation
+
+Escalations move up the management chain (2026-12-15). A question goes to the member's manager. What the manager cannot decide goes
+one level up, to whom they report, and only the owner's things reach the owner (access outside the site, money, publishing,
+irreversible acts): **live** (docs/delegation.md, `agents/routing.json`). A manager never answers "go on" to stop a loop: they
+park the ticket on what it waits for, or close it as done: **ticket** #426.
+
 ## 5. How work runs
 
 - The owner gives each product its **goal** (a `goal:` line on its backlog ticket or in its room) and approves its milestone set
