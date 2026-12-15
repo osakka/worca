@@ -56,6 +56,8 @@ trap stop_all EXIT
 ok() { passes=$((passes + 1)); echo "  ok   $1"; }
 # tail_of FILE: the last 8 lines of FILE, indented (the box has no tail)
 tail_of() { local l k=0 n=0; local -a L=(); [[ -e $1 ]] || return 0; while IFS= read -r l; do L+=("$l"); n=$((n + 1)); done < "$1"; (( n > 8 )) && k=$((n - 8)); for ((; k < n; k++)); do echo "        ${L[$k]}"; done; }
+# fn_text FILE NAME...: sets FN_TEXT to the text of the functions NAME of FILE, each from its "NAME() {" line to the next line that is a bare "}"
+fn_text() { local f=$1 l n in=0; shift; FN_TEXT=""; while IFS= read -r l; do for n in "$@"; do [[ $l == "$n() {" ]] && in=1; done; (( in )) && FN_TEXT+=$l$'\n'; [[ $l == "}" ]] && in=0; done < "$f"; }
 # bad DESCRIPTION [EXPRESSION [COMPARED]]: a failed check shows what it tested, the value it compared, and the end of the logs that belong to it
 bad() {
 	local f
@@ -2213,12 +2215,7 @@ check "324 the job queued for it is the engineer's rework, not an apply job" '[[
 done_with 376
 # 319: an apply job with no maintainer to pick is dropped with a note in the project room, its mark file removed and no job queued. land() cannot reach this (the table is read once
 # per pass), so apply_queue runs on its own, from the text of agents/dispatch, on the table that has no maintainer, with a stand-in for note.
-fn319="" in319=0
-while IFS= read -r l319; do
-	[[ $l319 == "queue_job() {" || $l319 == "apply_queue() {" ]] && in319=1
-	(( in319 )) && fn319+=$l319$'\n'
-	[[ $l319 == "}" ]] && in319=0
-done < "$here/dispatch"
+fn_text "$here/dispatch" queue_job apply_queue; fn319=$FN_TEXT
 : > "$T/note319"
 w319=$( ( SITE_TABLE=$T/table.keep SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/j319; . "$here/jobs.lib"; jb_table; proj=sandbox; note() { echo "$1: $2" >> "$T/note319"; }; eval "$fn319"; echo "worker=$(jb_worker o/r)"; apply_queue o/r 378 "case 378" abc1234 > /dev/null; echo "queued=$QUEUED" ) 2>&1 )
 n319=0
@@ -3789,12 +3786,7 @@ runin 0 "$T/m5" 'echo drop-failed'
 a=$(< "$T/m5")
 check "351 a failed drop of the workspace on a box that cannot be reached is counted by box, and the run is not hurt" '[[ $a == *"exit: 0"* && $a == *drop-failed* ]] && contains "$T/jobs/metrics.log" "agent_test_drop_failed{box=\"127.0.0.1:1\"} 1"' "$a"
 # (#370) a site with no SITE_TESTBOX_KEY_FILE has no box to ask: st_box_drop (its text read from the tool file) logs nothing and counts nothing
-src370=""; in370=0
-while IFS= read -r l; do
-	[[ $l == "st_box_drop() {" ]] && in370=1
-	(( in370 )) && src370+="$l"$'\n'
-	(( in370 )) && [[ $l == "}" ]] && break
-done < "$here/site-tools.hibr"
+fn_text "$here/site-tools.hibr" st_box_drop; src370=$FN_TEXT
 eval "$src370"
 m370=$(< "$T/jobs/metrics.log")
 nokey370=$( (unset SITE_TESTBOX_KEY_FILE; st_box_drop 127.0.0.1:1 9999.ada.1) 2>&1 )
