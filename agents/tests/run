@@ -5629,7 +5629,7 @@ gate218() {
 		[[ $l == "}" ]] && fn=""
 		if [[ $fn == jb_org_key || $fn == jb_org_refresh ]]; then
 			[[ $l == *"$own"* || $l == *"$add"* ]] && bad+="$fn builds its own list: $l "
-			if [[ $l == *"for p in "* ]]; then
+			if [[ $l =~ (^|[^a-z_0-9])for\ [a-zA-Z_0-9]+\ in\  ]]; then
 				loops=$((loops + 1))
 				[[ $l == *"$list"* ]] || bad+="$fn loops over another list: $l "
 			fi
@@ -5640,7 +5640,7 @@ gate218() {
 }
 res218=$(gate218 "$here/jobs.lib")
 check "218 1 jb_org_key and jb_org_refresh loop over JB_WATCHED and build no list of their own" '[[ $res218 == ok ]]' "$res218"
-printf '%s\n' 'jb_org_key() {' '	for p in "a" "b"; do' '	done' '}' 'jb_org_refresh() {' '	JB_WATCHED=(x)' '	for p in "${JB_WATCHED[@]}"; do' '	done' '}' > "$T/gate218.lib"
+printf '%s\n' 'jb_org_key() {' '	for q in "a" "b"; do' '	done' '}' 'jb_org_refresh() {' '	JB_WATCHED=(x)' '	for p in "${JB_WATCHED[@]}"; do' '	done' '}' > "$T/gate218.lib"
 res218=$(gate218 "$T/gate218.lib")
 check "218 2 the gate fails on an inline list in jb_org_key and on one in jb_org_refresh" '[[ $res218 == *"jb_org_key loops over another list"* && $res218 == *"jb_org_refresh builds its own list"* ]]' "$res218"
 printf '%s\n' "$c2" > "$T/forge/site-commit"
