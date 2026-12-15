@@ -465,7 +465,7 @@ ticket `agent:blocked` (before #252 it did, and a project manager's release fail
   A plan job lost twice is still dropped; a chat job fails as any chat job. A job that really hangs is queued again for ever, at the capped wait: every loss is
   counted in `worca_job_lost` (#282), and that rising count is the signal (a metric, not a ticket: the ticket's own comment repeats already).
 - **The dispatcher releases an old tooling block, once.** A ticket labelled `agent:blocked` (without `needs:owner` or `agent:owner`) whose last dispatcher note carries
-  `<!-- agent-tooling -->` (or one of the two notes written before the mark existed: "failed: no repository snapshot" and "took this work job twice";
+  `<!-- agent-tooling -->` (or one of the three notes written before the mark existed: "failed: no repository snapshot", "took this work job twice" and the old no-change note "nothing to change, or it needs the owner's input", whose rerun asks the project manager, #300;
   `jb_note_is_tooling` in `agents/jobs.lib` is the one list) is released by the dispatcher: a note carrying `<!-- agent-tooling-released -->`, then `agent:ready` set by the dispatcher, which the next
   pass takes up as it does a release by the project manager. A ticket that carries the release note already is not released again, and neither is one where someone else (the owner, the project manager) commented after that note. A worker's `failed`
   carries no tooling mark and blocks as before. A worker's `no-change` is asked as a question (`st_ask`): a decide job for the project's project manager, who releases the

@@ -519,10 +519,12 @@ JB_REDONE_LINE="Redone from the new main: the earlier patch no longer applied."
 # the marker a block caused by tooling (a runner lost, the forge refusing or damaging a post) carries in its note: site-tools and dispatch write it, dispatch's
 # last_block_is_tooling reads it back; only such a block may be released by IT (feedback_from)
 JB_TOOLING_MARK="<!-- agent-tooling -->"
-# jb_note_is_tooling NOTE: NOTE is a dispatcher note of a block caused by tooling: it carries JB_TOOLING_MARK, or it is one of the two notes written before the mark
-# existed (a snapshot failure, "no repository snapshot"; a lost job, "took this work job twice"). The one list of them (#293).
+# jb_note_is_tooling NOTE: NOTE is a dispatcher note of a block caused by tooling: it carries JB_TOOLING_MARK, or it is one of the notes written before the mark
+# existed (a snapshot failure, "no repository snapshot"; a lost job, "took this work job twice"; the old no-change note, "nothing to change, or it needs the
+# owner's input", which the runner no longer writes: released once, the job runs again and a no-change then asks the project manager, #300). The one list of them (#293).
 jb_note_is_tooling() {
-	[[ $1 == "$JB_TOOLING_MARK"* || $1 == "The worker finished without a change (failed: no repository snapshot"* || $1 == "A runner took this work job twice and never handed it back"* ]]
+	[[ $1 == "$JB_TOOLING_MARK"* || $1 == "The worker finished without a change (failed: no repository snapshot"* || $1 == "A runner took this work job twice and never handed it back"* \
+		|| $1 == "The worker finished without a change (no-change: nothing to change, or it needs the owner's input"* ]]
 }
 # the note of the dispatcher that releases a ticket blocked only by tooling, once (agents/dispatch, release_tooling_block)
 JB_TOOLING_RELEASED="<!-- agent-tooling-released -->"

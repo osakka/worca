@@ -515,6 +515,14 @@ if sect 4; then
 issue 4 '[[nochange]]' agent:ready owner
 rounds 1
 check "4 no change blocked" 'has_label 4 agent:blocked'
+check "4 a no-change in a project without delegation blocks with a note, and asks nobody" '[[ $(comments 4) == *"The worker finished without a change (no-change"*"Marking this blocked; reply here to continue."* && $(comments 4) != *"agent-question"* && $(djob 4) != lena ]]' "$(comments 4)"
+
+# the member's question cannot be posted (ada has no forge token): the platform failed, so the note carries the tooling mark and does not send the owner the work (#300)
+issue 3000 '[[question]]' agent:ready owner
+mv "$T/members/ada.forge.token" "$T/members/ada.forge.token.aside"
+rounds 1
+mv "$T/members/ada.forge.token.aside" "$T/members/ada.forge.token"
+check "300 a result that could not be posted is noted with the tooling mark, says the platform failed, and does not name the owner (the dispatcher then releases it)" '[[ $(comments 3000) == *"<!-- agent-tooling -->"*"could not be posted on the ticket as ada"*"the platform failed, not the ticket"* && $(comments 3000) != *"for the owner"* ]]' "$(comments 3000)"
 
 fi # sect 4
 if sect 5; then
@@ -1974,6 +1982,13 @@ printf '[{"id":9401,"body":"<!-- agent-tooling -->\\nA runner took this work job
 dispatch
 check "255 IT releases a block caused by tooling: the work goes on" '[[ -n $(qfile 368) ]] && has_label 368 agent:working && ! has_label 368 agent:blocked' "$(labels 368) $(< "$T/dispatch.log")"
 done_with 368
+# #300: the no-change note the runner wrote before #293 ("nothing to change, or it needs the owner's input", hibr#691) is released once like the other old notes
+printf '{"number":3001,"title":"case 3001","body":"plain","state":"open","labels":[{"name":"agent:blocked"},{"name":"agent:ready"}]}' > "$T/forge/issue-3001.json"
+printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"odin"}}]' > "$T/forge/timeline-3001.json"
+printf '[{"id":9402,"body":"The worker finished without a change (no-change: nothing to change, or it needs the owner'"'"'s input). Marking this blocked; reply here to continue.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-3001.json"
+dispatch
+check "300 IT releases a block written by the old no-change note: the work goes on" '[[ -n $(qfile 3001) ]] && has_label 3001 agent:working && ! has_label 3001 agent:blocked' "$(labels 3001) $(< "$T/dispatch.log")"
+done_with 3001
 # a block that is not tooling (the review cap here) stays blocked when IT sets agent:ready; so does a tooling block that also waits on the owner
 printf '{"number":371,"title":"case 371","body":"plain","state":"open","labels":[{"name":"agent:blocked"},{"name":"agent:ready"}]}' > "$T/forge/issue-371.json"
 printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"odin"}}]' > "$T/forge/timeline-371.json"

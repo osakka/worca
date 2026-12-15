@@ -1358,7 +1358,13 @@ mcp_arg job_done outage integer --default 0 --min 0 --description "The runner on
 st_say() { jb_as "${ST_JOB["member"]-}" || { jb_as_none; JB_RS=0; JB_RB=""; return 1; }; jb_comment "$@"; jb_as_none; }
 # the member's result could not be posted as the member: say so as the dispatcher and block (LABEL is the ticket's label now)
 st_unsaid() { jb_comment "$repo" "$num" "$JB_TOOLING_MARK
-${ST_JOB["member"]-}'s $kind result could not be posted on the ticket as ${ST_JOB["member"]-} (the forge answered $JB_RS). Marking this blocked for the owner."; jb_setlabel "$repo" "$num" "$1" agent:blocked; }
+${ST_JOB["member"]-}'s $kind result could not be posted on the ticket as ${ST_JOB["member"]-} (the forge answered $JB_RS). Marking this blocked: the platform failed, not the ticket."; jb_setlabel "$repo" "$num" "$1" agent:blocked; }
+# the worker finished without a change and nobody is asked: the ticket is blocked, and a reply on it continues (a failed job, or a no-change in a project without delegation)
+# takes $repo, $num, $out (the outcome) and $text (the worker's words) from st_job_done
+st_nochange_block() {
+	jb_comment "$repo" "$num" "The worker finished without a change ($out${text:+: $text}). Marking this blocked; reply here to continue."
+	jb_setlabel "$repo" "$num" agent:working agent:blocked
+}
 # st_ask ABOUT TEXT: the worker's question on the ticket, for whoever decides first (ABOUT: what, site, other); a project with no delegation is answered by the owner
 # on the ticket. Labels the ticket agent:question; returns 1 (and blocks it, st_unsaid) when the note could not be posted
 st_ask() {
@@ -1454,13 +1460,9 @@ The change posted above does not read back exactly as the worker made it (damage
 		work:no-change)
 			# nothing to change, or a decision is needed: the project manager is asked (a decide job, as for a question); a project without delegation blocks
 			if jb_delegates "$proj"; then st_ask other "The worker finished without a change${text:+: $text}. Release it, rescope it, or pass it up with a reason." || out=not-posted
-			else
-				jb_comment "$repo" "$num" "The worker finished without a change ($out${text:+: $text}). Marking this blocked; reply here to continue."
-				jb_setlabel "$repo" "$num" agent:working agent:blocked
-			fi ;;
+			else st_nochange_block; fi ;;
 		work:failed)
-			jb_comment "$repo" "$num" "The worker finished without a change ($out${text:+: $text}). Marking this blocked; reply here to continue."
-			jb_setlabel "$repo" "$num" agent:working agent:blocked ;;
+			st_nochange_block ;;
 		review:approve)
 			st_say "$repo" "$num" "<!-- agent-review -->
 Tokens: $tokens.
