@@ -1556,17 +1556,18 @@ chat_go_prune() {
 }
 talk() {
 	local f n rid ev h req now=${EPOCHREALTIME/./} q=$(( ${JB_CFG["chat"]["quiet"]-$CHAT_QUIET} * 1000000 )) pev
-	local -A newest=()
+	local -A newest=() owned=()
 	(( chat && live )) || return 0
 	chat_go_prune
 	CT_ROOM=() CT_MSG=() CT_EVENT=() CT_STAMP=() CT_N=() CT_SKIP=() CT_PROBE=() CT_PB=()
 	probe_get sent; pev=$PB_A
-	# the time of each member's newest message: the file name starts with it in microseconds (digits)
+	# the time of each member's newest message: the file name starts with it in microseconds (digits); and who has a message of the owner's waiting
 	for f in "$SITE_JOBS"/chat-in/*.json; do
 		[[ -e $f ]] || continue
 		json parse JB_K < "$f"
 		h=${JB_K["member"]-} n=${f##*/}
 		(( ${n%%.*} > ${newest[$h]-0} )) && newest[$h]=${n%%.*}
+		jb_heard "${JB_K["message"]-}" || owned[$h]=1
 	done
 	for f in "$SITE_JOBS"/chat-in/*.json; do
 		[[ -e $f ]] || continue
@@ -1578,6 +1579,8 @@ talk() {
 		if (( now - ${newest[$h]-0} < q )); then CT_SKIP[$h]=1; continue; fi
 		# a message put back waits for its time; the member's newer messages wait behind it, to keep the order
 		if (( ${JB_K["after"]-0} > ${EPOCHREALTIME%.*} )); then [[ -n ${CT_ROOM[$h]-} ]] || CT_SKIP[$h]=1; continue; fi
+		# what a member or IT said in a room (jb_heard) is taken only when no message of the owner's waits for this member
+		if jb_heard "$req" && [[ -n ${owned[$h]-} ]]; then continue; fi
 		# the owner's exact "NAME#NUM go" is recorded here, in every room, by the dispatcher itself: no member job (owner_go)
 		if owner_go "$rid" "$ev" "$h" "$req" "${f##*/}"; then rm -f "$f"; continue; fi
 		if [[ -z ${CT_ROOM[$h]-} ]] && jb_chat_busy "$h"; then CT_SKIP[$h]=1; continue; fi

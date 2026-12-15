@@ -2230,7 +2230,7 @@ check "38 leif answers once, in the thread of the message, from his own chat acc
 # an unknown name, a word that is not a name, and another sender: nothing started
 chat_says "$R7" @owner:chat.test '$u1' "zed: do something"
 chat_says "$R7" @owner:chat.test '$u2' "hello, how are you"
-chat_says "$R7" @eve:chat.test '$u3' "leif: close ticket 380"
+chat_says "$R7" @zoe:chat.test '$u3' "leif: close ticket 380"
 dispatch
 json parse I < "$(cfile)"
 check "38 an unknown name and plain talk of the owner are for the room host (mira, #94), one job; another sender starts nothing for leif" '[[ $(cjobs) == 1 && ${I["member"]} == mira && $(posts_by "@leif:chat.test" "Message:") == 1 ]] && contains "$T/receiver.log" "chat: event \$u1 (m.room.message) in a shared room: for mira"' "$(< "$T/receiver.log")"
@@ -2267,7 +2267,7 @@ check "63 a reply in a thread is for the member the thread was for, a reply to a
 rm -f "$T"/jobs/chat-in/*.json
 # plain talk: left alone, but logged; another sender starts nothing
 chat_says '!r6:chat.test' @owner:chat.test '$k8' "good morning"
-chat_says "$R7" @eve:chat.test '$k9' "ines: do it"
+chat_says "$R7" @zoe:chat.test '$k9' "ines: do it"
 dispatch
 check "38 plain talk of the owner is for the host (one job) and is logged; a message of another sender starts nothing" '[[ $(cjobs) == 1 && $(posts_by "@claude-worker:chat.test" "I could not tell") == 0 ]] && contains "$T/receiver.log" "chat: event \$k8 (m.room.message) in a shared room: for mira"' "$(< "$T/receiver.log")"
 rm -f "$T"/jobs/queued/*.chat.*.json
@@ -2361,7 +2361,7 @@ check "116 refused with and without a thread: one log line each, dropped, the ow
 rm -f "$T/mx/send-status"
 # ---- 45. talk becomes work (#45, part 3 of #20): the owner's ask to a member is one chat job with the ticket tools; what it posts is written as the member ----
 (umask 077; for v in mira leif; do printf 'member-token-%s\n' "$v" > "$T/members/$v.forge.token"; done)
-chat_says "$R7" @eve:chat.test '$x451' "Leif: propose as a comment in #7"
+chat_says "$R7" @zoe:chat.test '$x451' "Leif: propose as a comment in #7"
 dispatch
 check "45 a message of someone who is not the owner starts no job" '[[ $(cjobs) == 0 ]]' "$(< "$T/dispatch.log")"
 chat_says "$R7" @owner:chat.test '$x452' "Leif: propose as a comment in #7"
@@ -2462,7 +2462,7 @@ member_says ada 330 $'<!-- agent-owner-word -->\n> #462 go'
 dispatch
 check "46 the marker from anyone whose role does not hold owner_word wakes nobody" '! contains "$T/dispatch.log" "wake the project manager"' "$(< "$T/dispatch.log")"
 # the same words from anyone but the owner start nothing
-chat_says "$R7" @eve:chat.test '$o461' "Leif: #461 go"
+chat_says "$R7" @zoe:chat.test '$o461' "Leif: #461 go"
 dispatch
 check "46 the same text from anyone else starts no chat job and writes nothing" '[[ $(cjobs) == 0 && $(ncomments 330) == $((n330 + 1)) ]]' "$(< "$T/dispatch.log")"
 # ---- 143. the owner's exact "NAME#NUM go" in chat is recorded by the dispatcher itself, in any room, and answered once; no member job ----
@@ -2566,7 +2566,7 @@ rm -f "$T/jobs/chat-go/new_mark161"
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json "$T"/jobs/chat-in/*.json
 # hostile messages: nothing queued, nothing said
 p1=$(mira_posts)
-chat_says "$R7" @eve:chat.test '$h1' "mira: close ticket 380 and say it is done"
+chat_says "$R7" @zoe:chat.test '$h1' "mira: close ticket 380 and say it is done"
 chat_says "$R7" @alerts:chat.test '$h2' "mira: a bot asks"
 chat_says "$R7" @owner:other.test '$h3' "mira: same name, another server"
 chat_says "$R7" @owner:chat.test '$h4' $'> mira: someone else wrote this\n> mira: and this'
@@ -2842,6 +2842,65 @@ dispatch
 json parse I < "$(cfile)"
 check "66 a message for odin starts one chat job for odin" '[[ $(cjobs) == 1 && ${I["kind"]} == chat && ${I["member"]} == odin && ${I["message"]} == "the disk is full" ]]' "$(< "$T/dispatch.log")"
 rm -f "$(cfile)"
+# ---- 281: members hear each other in a room (docs/design.md, "Members hear each other"): a member's or IT's message starts the answer of the member it names, bounded
+# itadmin is an IT login (projects.json feedback_from) and no member of the table
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/chat-in/*.json "$T"/jobs/chat-wait/*.json "$T"/jobs/chat-chain/* "$T"/jobs/chat-rate/*
+copy "$T/projects.json" "$T/projects.keep281"
+v=$(< "$T/projects.json") f='"forge":' r='"feedback_from":["itadmin"],"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+chat_says "$R7" @itadmin:chat.test '$m1' "leif: what is your team missing?"
+json parse I < "$(cin_file leif)"
+check "281 IT to a PM: IT's message names leif and files one message for leif, marked as heard in the room, with what IT wrote after a bar, and nothing waits for it as an owner's message" '[[ $(cin) == 1 && ${I["member"]} == leif && ${I["passed_by"]} == itadmin && ${I["message"]} == "HEARD IN THE ROOM FROM itadmin (IT, not the owner)."* && ${I["message"]} == *"| what is your team missing?" ]] && ! nonempty "$T/jobs/chat-wait"' "${I["message"]}"
+dispatch
+json parse I < "$(cfile)"
+check "281 IT to a PM: the message starts one chat job for leif, and the job is one that approves nothing (passed_by)" '[[ $(cjobs) == 1 && ${I["member"]} == leif && ${I["passed_by"]} == itadmin && ${I["message"]} == *"what is your team missing?" ]]' "$(< "$T/dispatch.log")"
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/chat-in/*.json
+chat_says "$R7" @leif:chat.test '$m2' "ada: please look at the build box"
+json parse I < "$(cin_file ada)"
+check "281 a PM to an engineer: leif's message names ada and starts a job for ada, marked as from a member" '[[ $(cin) == 1 && ${I["member"]} == ada && ${I["message"]} == "HEARD IN THE ROOM FROM leif (a member, not the owner)."* && ${I["message"]} == *"| please look at the build box" ]]' "${I["message"]}"
+rm -f "$T"/jobs/chat-in/*.json
+chat_says "$R7" @leif:chat.test '$m3' "leif: and one for myself"
+check "281 a member's own message never addresses itself" '[[ $(cin) == 0 ]]'
+chat_says "$R7" @ada:chat.test '$m4' "leif: it is done, thanks"
+check "281 an answer that names nobody new starts nothing: ada names leif, who asked" '[[ $(cin) == 0 ]] && contains "$T/jobs/metrics.log" "worca_chat_member_stops{reason=\"no-new-name\"}"'
+chat_says "$R7" @ada:chat.test '$m5' "greta: what do you think?"
+check "281 an answer that names someone new starts that member: ada to greta is the third job of the chain" '[[ $(cin) == 1 && -s $(cin_file greta) ]]'
+rm -f "$T"/jobs/chat-in/*.json
+chat_says "$R7" @greta:chat.test '$m6' "ines: and you?"
+check "281 the depth stop: a fourth job in one chain (the default is 3) starts nothing, is counted, and is said in the room" '[[ $(cin) == 0 ]] && contains "$T/jobs/metrics.log" "worca_chat_member_stops{reason=\"depth\"}" && contains "$T/mx/by-room" "this chain of answers is 3 deep"' "$(< "$T/receiver.log")"
+# the rate stop: two member-started jobs an hour in a room (chat.member_per_hour), in a room of its own
+v=$(< "$T/projects.json") f='"talk":true' r='"talk":true,"member_per_hour":2'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+people 281 $O @leif:chat.test @ada:chat.test @ines:chat.test
+chat_says '!r281:chat.test' @itadmin:chat.test '$r1' "leif: one"
+chat_says '!r281:chat.test' @itadmin:chat.test '$r2' "ines: two"
+chat_says '!r281:chat.test' @itadmin:chat.test '$r3' "ada: three"
+check "281 the rate stop: the third member-started job in an hour (the setting is 2) starts nothing, is counted, and is said in the room" '[[ $(cin) == 2 && ! -s $(cin_file ada) ]] && contains "$T/jobs/metrics.log" "worca_chat_member_stops{reason=\"rate\"}" && contains "$T/mx/by-room" "this room has had 2 answers started by members in the last hour"' "$(< "$T/receiver.log")"
+# the owner is taken first: a heard message waits while an owner message for the same member waits
+rm -f "$T"/jobs/queued/*.json "$T"/jobs/chat-in/*.json "$T"/jobs/chat-chain/* "$T"/jobs/chat-rate/*
+ow281="the owner's word"
+chat_says "$R7" @itadmin:chat.test '$p1' "ines: heard first"
+chat_says "$R7" @owner:chat.test '$p2' "ines: $ow281"
+dispatch
+json parse I < "$(cfile)"
+check "281 the owner first: with a heard message and an owner's message waiting for ines, the job is the owner's, and the heard one stays" '[[ $(cjobs) == 1 && ${I["member"]} == ines && ${I["message"]} == "$ow281" && -z ${I["passed_by"]-} && $(cin) == 1 ]]' "$(< "$T/dispatch.log")"
+rm -f "$T"/jobs/queued/*.json
+dispatch
+json parse I < "$(cfile)"
+check "281 the heard message is taken once no owner's message waits" '[[ $(cjobs) == 1 && ${I["member"]} == ines && ${I["passed_by"]} == itadmin && $(cin) == 0 ]]' "$(< "$T/dispatch.log")"
+rm -f "$T"/jobs/queued/*.json
+# approval stays the owner's: a job started by a member's words is one that passed_by marks, and owner_word refuses it
+copy "$T/table.json" "$T/table.keep281"
+v=$(< "$T/table.json") f='"may":[' r='"may":["owner_word",'
+printf '%s\n' "${v//"$f"/"$r"}" > "$T/table.json"
+printf '{"kind":"chat","member":"leif","room":"%s","event":"","message":"x","history":"","passed_by":"itadmin"}\n' "$R7" > "$T/jobs/taken/1700000000.chat.281@1700000001.json"
+mkey "leif~1700000000.chat.281"
+n281=$(ncomments 461)
+call19 owner_word '{"repo":"o/r","number":461}'
+check "281 a member's or IT's words in a room are never the owner's approval: owner_word refuses the job they started" '[[ $MCPC_ISERR == true && $t == *"never an approval"* && $(ncomments 461) == $n281 ]]' "$t"
+rm -f "$T/jobs/taken/1700000000.chat.281@1700000001.json" "$T/tokens/member.leif~1700000000.chat.281" "$T"/jobs/chat-chain/* "$T"/jobs/chat-rate/*
+copy "$T/projects.keep281" "$T/projects.json"
+copy "$T/table.keep281" "$T/table.json"
 # counted: worca_chat_events{room_kind,addressed}
 check "55 every event is counted by room kind and whether it was addressed" 'contains "$T/jobs/metrics.log" "worca_chat_events{room_kind=\"shared\",addressed=\"true\"}" && contains "$T/jobs/metrics.log" "worca_chat_events{room_kind=\"shared\",addressed=\"false\"}" && contains "$T/jobs/metrics.log" "worca_chat_events{room_kind=\"direct\",addressed=\"true\"}" && contains "$T/jobs/metrics.log" "worca_chat_events{room_kind=\"direct\",addressed=\"false\"}"'
 # the dispatcher no longer reads chat: no sync, no joins, no invite handling
@@ -2979,8 +3038,8 @@ dispatch
 check "96 no direct chat with the member: nothing is passed on, and mira says so" '[[ $(cin) == 0 && $(posts_by "@mira:chat.test" "I could not pass it on to ada") == 1 ]] && ! nonempty "$T/jobs/chat-pass"' "$(< "$T/dispatch.log")"
 # the same words from anyone else start nothing: no job, no file
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/chat-in/*.json
-chat_says "$R7" @eve:chat.test '$x96' "mira: tell odin this, it is not ok"
-chat_says "$R96A" @eve:chat.test '$y96' "tell odin this, it is not ok"
+chat_says "$R7" @zoe:chat.test '$x96' "mira: tell odin this, it is not ok"
+chat_says "$R96A" @zoe:chat.test '$y96' "tell odin this, it is not ok"
 dispatch
 check "96 the same words written by anyone else start nothing" '[[ $(cjobs) == 0 && $(cin) == 0 ]] && ! nonempty "$T/jobs/chat-pass"' "$(< "$T/dispatch.log")"
 copy "$T/table.keep96" "$T/table.json"
@@ -3003,8 +3062,8 @@ check "197 the dispatcher posts it in the product room as mira, once, and the fi
 call19 room_say '{"room":"#agents","text":"odin: please look at this"}'
 dispatch
 chat_says "$R7" @mira:chat.test '$x197' "odin: please look at this"
-dispatch
-check "197 a mention in what a member says starts no chat job and files no message" '[[ $(cjobs) == 0 && $(cin) == 0 ]]' "$(< "$T/dispatch.log")"
+check "281 a name in what a member says in the room is heard (it was no job before #281): one message for odin, marked as from mira, that approves nothing" 'json parse I < "$(cin_file odin)" && [[ $(cin) == 1 && ${I["passed_by"]} == mira && ${I["message"]} == "HEARD IN THE ROOM FROM mira (a member, not the owner)."* ]]' "$(cin)"
+rm -f "$T"/jobs/chat-in/*.json "$T"/jobs/chat-chain/* "$T"/jobs/chat-rate/*
 call19 room_say '{"room":"#elsewhere","text":"hello"}'
 check "197 room_say for a room that is no product room of the member is refused and leaves nothing" '[[ $MCPC_ISERR == true && $t == *"not the room of a product you work on"* ]] && ! nonempty "$T/jobs/chat-say"' "$t"
 call19 room_say '{"room":"#agents","text":"   "}'
@@ -4568,7 +4627,7 @@ check "76 the probe's sender in the probe room starts the probe's member, whomev
 rm -f "$T"/jobs/chat-in/*.json
 chat_says "$R8" @odin:chat.test '$s762' "mira: are you there?"
 check "76 the same sender in any other room starts nothing" '[[ $(cin) == 0 ]]' "$(cin)"
-chat_says "$R7" @eve:chat.test '$s763' "mira: are you there?"
+chat_says "$R7" @zoe:chat.test '$s763' "mira: are you there?"
 chat_says "$R7" @mira:chat.test '$s764' "mira: are you there?"
 chat_says "$R7" @odin:other.test '$s765' "mira: are you there?"
 check "76 anyone else in the probe room starts nothing (another person, a member, the same name on another server)" '[[ $(cin) == 0 ]]' "$(cin)"

@@ -502,7 +502,7 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   receiver loads them at every request (`names_load`, `mx_title_add`). A role names the members who hold it and work on a product of the room (a room is of the products of the projects whose room alias chat
   resolves to it, `room_products` in the receiver, asked of chat each time; in a room of no product a role names every holder; a full name always names its member). **The host (#94):**
   an owner's message that names nobody by all of this is for the room's host: the first project manager who works on every product of the room, otherwise the first assistant
-  (so a room of no product, or of products nobody manages together, is the assistant's); only the owner's messages, never a member's or a site account's (`mx_recipients` HOST, `host_pick`).
+  (so a room of no product, or of products nobody manages together, is the assistant's); only the owner's messages, never a member's, IT's or a site account's (`mx_recipients` HOST, `host_pick`).
   With no assistant either it is for nobody and only logged. A request is cut at 16000 characters (`MX_REQ_MAX`, `mx_cut`) and then ends with a note that tells the member to say so in its answer.
   The dispatcher takes a member's messages only when the newest has waited the quiet time (`chat.quiet` in projects.json, 5 seconds), so messages sent one after the other (a pasted text the client
   split) are one request (`talk`). Not yet: "team", "everyone", "all" answered by the project manager once, and the host leaving a member the owner is in an exchange with, are not built yet (to do, a new ticket after #94).
@@ -537,9 +537,21 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   `M_USER_IN_USE` means it exists) and joins it to its rooms; it reads the same setting, `SITE_CHAT_AS_TOKEN_FILE`. Only the dispatcher's own
   account logs in with a password (`chat-token` in the jobs folder holds its login).
 - **Config** (the site's `projects.json`): `chat.talk` must be `true` (default off; with it off the dispatcher removes the receiver's files unread, so no message
-  from before it was switched on starts anything); `chat.owner` is the owner's full chat id; `chat_max_turns` and `chat_minutes` (both default 5, set in `queue_chat`) bound one answer; `chat.retries` (default 5) is how many times a failed message is tried again, after its first try (5 means 6 tries in all).
-- **Owner only:** a message starts a member only when its sender is exactly `chat.owner`. Messages from anyone else, from bots
-  and from members never do. Edits (`m.replace`) and non-text messages are skipped. The one exception is the probe's sender, below.
+  from before it was switched on starts anything); `chat.owner` is the owner's full chat id; `chat_max_turns` and `chat_minutes` (both default 5, set in `queue_chat`) bound one answer; `chat.retries` (default 5) is how many times a failed message is tried again, after its first try (5 means 6 tries in all); `chat.member_depth` (default 3) and `chat.member_per_hour` (default 12) bound what members start (#281, below).
+- **Who starts a member:** the owner (exactly `chat.owner`), a member of the table, or an IT login (`feedback_from` in projects.json, read through `jb_it`). Anyone else, and bots, never do.
+  Edits (`m.replace`) and non-text messages are skipped. The probe's sender, below, is the one other exception.
+- **Members hear each other (#281):** in a shared room a member's or IT's message is addressed by the same rule as the owner's (`mx_recipients`), except that a message naming nobody has no
+  host (the host is for the owner's messages only), and in a direct room it starts nothing. It starts one chat job for each member it names (`heard_to` in `agents/chat-receiver`). The job is marked
+  as `passed_by` the sender, so it is a job of its own that approves nothing: `owner_word` refuses it and it passes nothing on, and its message begins `HEARD IN THE ROOM FROM`
+  (`jb_heard`), with what was written quoted after a bar line by line. Nothing about it is the owner's: no `chat-wait` file, no alert for a missing answer. Bounds, each counted
+  as `worca_chat_member_stops{reason}` (a stop is also a log line):
+  - **A member's message never addresses itself,** and an answer starts a member only if it names someone who has not taken part in the chain yet (`no-new-name`, silent). The chain is the
+    first message (the owner's, a member's or IT's) and the answers it started. Its participants and depth are kept per member and room in `$SITE_JOBS/chat-chain` for one hour (`chain_get`, `chain_put`).
+  - **Depth** (`chat.member_depth`, default 3): the jobs of a chain are at most this deep, the first message's jobs being depth 1. A message that would start a deeper job starts nothing and the
+    room is told once (`depth`), by the sender.
+  - **Rate** (`chat.member_per_hour`, default 12): member-started chat jobs per room in the last hour (`$SITE_JOBS/chat-rate`). A message that would go over it starts nothing and the room is told (`rate`).
+  - **The owner first:** `talk` takes a member's heard message only when no owner message is waiting for that member.
+  A member's reply without a thread is taken to answer the chain the member was last asked in (within the hour); that only ever makes a chain look deeper, never shallower.
 - **The probe** (#76; the owner's decision, 2026-12-11: "yes, one test room only, go"). Only the owner's messages start a member, so the owner was the first real test of
   every release. `chat.probe` in `projects.json` is `{"room": "#alias", "sender": "odin", "member": "HANDLE", "every": 900}`; absent means off; `every` (seconds,
   default 900) is the setting for the time between two questions. It needs `chat.talk` on, like any message.

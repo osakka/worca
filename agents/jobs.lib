@@ -304,6 +304,10 @@ jb_ops_runner() { [[ " ${JB_CFG["maintainer_runners"][*]-} " == *" ${MCP_TOKEN_N
 jb_delegates() { [[ ${JB_CFG["delegation"]-} == true || " ${JB_CFG["delegation"][*]-} " == *" $1 "* ]]; }
 # jb_it LOGIN: LOGIN is IT, one of projects.json "feedback_from" (the site's maintainers): the one list of IT's logins
 jb_it() { [[ " ${JB_CFG["feedback_from"][*]-} " == *" $1 "* ]]; }
+# jb_heard MESSAGE: MESSAGE is what a member or IT said in a room (the receiver starts a chat job with it, docs/design.md, "Members hear each other"), not the owner's words.
+# The one mark is JB_HEARD_MARK, written by the receiver; talk takes the owner's messages before these.
+declare -g JB_HEARD_MARK="HEARD IN THE ROOM FROM "
+jb_heard() { [[ $1 == "$JB_HEARD_MARK"* ]]; }
 # jb_testbox PROJECT: whether PROJECT's work and review jobs may run commands in the sealed test box (projects.json "test_box": true for all,
 # or a list of projects, to switch it on one team at a time; off unless set)
 jb_testbox() { [[ ${JB_CFG["test_box"]-} == true || " ${JB_CFG["test_box"][*]-} " == *" $1 "* ]]; }
