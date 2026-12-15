@@ -5467,7 +5467,7 @@ check "90 shared room: the second member gets what the first said, and only what
 check "90 12 the rules say a reaction is never an approval" '[[ $(< "$T/system.log") == *"A reaction"*"never an approval"* ]]'
 # items 13, 14 and 15: an edit and a deletion, a long message of another member, and something said more than 200 messages ago, all for the member leif
 long90=""; for ((i = 0; i < 35; i++)); do long90+="0123456789"; done; long90+=" ENDMARK"
-ev90 @mira:chat.test '$ed0' '{"msgtype":"m.text","body":"the plan uses a stack"}' m.room.message ""
+ev90 @mira:chat.test '$ed0' '{"msgtype":"m.text","body":"the plan uses a stack"}' m.room.message 1800000500000
 ev90 @mira:chat.test '$ed1' '{"msgtype":"m.text","body":"* the plan uses a queue","m.new_content":{"msgtype":"m.text","body":"the plan uses a queue"},"m.relates_to":{"rel_type":"m.replace","event_id":"$ed0"}}' m.room.message ""
 ev90 @mira:chat.test '$dl0' '{"msgtype":"m.text","body":"wrong number 4711"}' m.room.message ""
 ev90 @mira:chat.test '$dl1' '{"redacts":"$dl0"}' m.room.redaction ""
@@ -5485,6 +5485,7 @@ check "90 15 something said more than 200 messages ago is found and given to the
 check "283 90 a long message said long ago (2500 characters) is given whole in older, its last words kept, no cut mark" '[[ ${I["older"]} == *"the zebraplan: $long283"* && ${I["older"]} != *"[cut]"* && $l90 == *"the zebraplan: $long283"* ]]' "${#long283} ${I["older"]:0:200}"
 # the other edit paths, after the member's last answer: an edit by someone who did not write the message, an edit of a message the member already had, an edit of a message
 # older than what was read, and two edits of one new message
+dispatch   # posts the answer to $m93 in the room now: an edit below comes after the member's last answer, so it is new
 edit90() { ev90 "$1" "$2" "{\"msgtype\":\"m.text\",\"body\":\"* $4\",\"m.new_content\":{\"msgtype\":\"m.text\",\"body\":\"$4\"},\"m.relates_to\":{\"rel_type\":\"m.replace\",\"event_id\":\"$3\"}}" m.room.message ""; }
 edit90 @gus:chat.test '$ex1' '$a0' "HIJACKED by gus"
 edit90 @mira:chat.test '$ex2' '$ed0' "the plan uses a queue and a cache"
@@ -5500,7 +5501,7 @@ read89
 l90=${PL[${#PL[@]} - 1]}
 check "90 13a an edit by someone who did not write the message changes nothing: no new text, no mark, no line" '[[ ${I["since"]} != *HIJACKED* && ${I["history"]} != *HIJACKED* && $l90 != *HIJACKED* && ${I["history"]} == *"mira ["*"UTC]: Mira first answer"* && ${I["history"]} != *"(edited): Mira first answer"* ]]' "${I["since"]}"
 check "90 13b an edit of a message the member already had is one line: SENDER edited an earlier message of theirs to: the new text" '[[ ${I["since"]} == *"mira"*" edited an earlier message of theirs to: the plan uses a queue and a cache"* && $l90 == *"edited an earlier message of theirs to: the plan uses a queue and a cache"* ]]' "${I["since"]}"
-check "90 13c an edit of a message older than what was read is the line: SENDER corrected TEXT to: the new text" '[[ ${I["since"]} == *"gus"*" corrected filler 1 to: filler one, revised"* ]]' "${I["since"]}"
+check "90 13c an edit of a message older than what was read is the line: SENDER corrected WRITER: TEXT to: the new text (as a reaction and a reply name the message)" '[[ ${I["since"]} == *"gus"*" corrected gus: filler 1 to: filler one, revised"* ]]' "${I["since"]}"
 check "90 13d two edits of one message: the newest text is shown, marked (edited), once, and neither older text" '[[ ${I["since"]} == *"(edited): the vote is on tuesday"* && ${I["since"]} != *"on friday"* && ${I["since"]} != *"on monday"* && $l90 == *"(edited): the vote is on tuesday"* && $l90 != *"on monday"* ]]' "${I["since"]}"
 check "90 13e the rules explain the (edited) mark and the line edited an earlier message of theirs as corrections" '[[ $(< "$T/system.log") == *"(edited)"*"was changed by its sender"*"edited an earlier message of theirs to: B"*"corrections"* ]]' "$(< "$T/system.log")"
 check "90 15 the talk with the owner is kept per member and room" '[[ $(< "$T/home/chat/leif/_r90_chat.test.summary") == *"the owner: "*"what should we do first?"* ]]'
