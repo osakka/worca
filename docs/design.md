@@ -454,7 +454,7 @@ ticket `agent:blocked` (before #252 it did, and a project manager's release fail
   carries no tooling mark and blocks as before. A worker's `no-change` is asked as a question (`st_ask`): a decide job for the project's project manager, who releases the
   ticket, rescopes it or passes it up with a reason; a project without delegation blocks it as before.
 - **The circuit breaker.** `$SITE_JOBS/tooling` holds the failures in a row. At `tooling_limit` (default 3) `job_next` gives no work or review job for
-  `tooling_cooldown` seconds (default 600); plan, decide and chat jobs need no repository and go on. The failure that reaches the limit opens one ticket for IT (`feedback_from`) in the job's repository, with no
+  `tooling_cooldown` seconds (default 600); plan, decide, chat and apply jobs need no repository and go on. The failure that reaches the limit opens one ticket for IT (`feedback_from`) in the job's repository, with no
   owner label, and one alert in #it (`$SITE_JOBS/org/alerts/tooling.*`): it is IT's, never the owner's (docs/delegation.md). After the cooldown the next job taken is the probe (it restarts the cooldown, so no second one is taken until it is known); a good
   `job_snapshot` removes the file, so the count and the one-ticket rule start again. A probe that fails keeps the count going, with no second ticket.
 - **`ticket_ready`.** It refuses to release a blocked ticket while the pickup is stopped (the release would fail the same way). A release whose next block was only

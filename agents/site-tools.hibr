@@ -857,7 +857,7 @@ st_job_take() {
 			busy=$((busy + 1))
 		done
 	fi
-	# tooling failures in a row (st_tooling_failed): work and review jobs wait for the cooldown; plan, decide and chat jobs need no repository and go on
+	# tooling failures in a row (st_tooling_failed): work and review jobs wait for the cooldown; plan, decide, chat and apply jobs need no repository and go on (an apply job runs no command and reads no snapshot: only the forge and the platform gateway; held back it would only delay a change that has landed)
 	st_tooling_stopped && tstop=1
 	for pass in chat rest; do
 	for f in "$SITE_JOBS"/queued/*.json; do
