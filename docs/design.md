@@ -862,7 +862,7 @@ The web UI still has its own copy of the label order (`wc_state`, `WC_BOARD_COLU
 
 **The time helpers keep their `wc_` names (#416, #421).** `web/time.lib` is sourced by `web/core.lib` and by `agents/dispatch`. Its functions
 (`wc_epoch`, `wc_age`) and its one global (`WC_EP`) keep the `wc_` and `WC_` prefix they had in `web/core.lib`: no rename, and no alias under another
-name. The landed history is not rewritten. The CHANGELOG entries of #416 to #419 are cut off in the file, so this paragraph is where the decision is written.
+name. The landed history is not rewritten.
 
 **Metrics.** Worca owns its dashboard (#54). One catalogue, `agents/metrics.json`, gives the board states (and which are in the flow) and every
 metric with its labels, type and meaning, and the `label_rules` that put a ticket in a state (in order, the first that fits; `board_state` in
