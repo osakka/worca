@@ -4056,11 +4056,9 @@ ra=$(< "$T/r346a"); rb=$(< "$T/r346b"); n346=0
 [[ $ra == *"only one at a time"* ]] && n346=$((n346 + 1)); [[ $rb == *"only one at a time"* ]] && n346=$((n346 + 1))
 check "346 two jobs taking a stale lock at once: exactly one is turned away with only one at a time, the other applies" '[[ $n346 == 1 && ( $ra == *"ROLLED BACK"* || $rb == *"ROLLED BACK"* ) && ! -e $T/jobs/apply-lock && -z $(moved346) ]]' "$ra / $rb"
 rm -rf "$T"/jobs/apply-lock "$T"/jobs/apply-lock.*
-# two jobs at once on a free lock (no lock at all): exactly one is let in, the other is told "only one at a time".
-# The test needs the winner to hold the lock until the loser has tried: a change that is not ready (race.yml)
-# keeps it for the whole readiness wait, seconds.
-# The hold cannot be taken out: a lock released at once is free again, and the loser may then apply too.
-# That is correct behaviour, not a race to test.
+# two jobs at once on a free lock: exactly one is let in, the other is told "only one at a time".
+# The winner must hold the lock until the loser has tried (race.yml is not ready, so it waits seconds);
+# a lock released at once is free again.
 job336 3159; job336 3160; printf 'image: web:2\nmem: 1\n' > "$T/gw/def.web"; printf 'image: web:2\nbroken: yes\nmem: 2' > "$T/forge/raw/abc1234/race.yml"
 rm -f "$T/r346a" "$T/r346b"
 ( pcc312 "max~1700000000.sandbox.3159" '{"tool":"updateDeployment","path":"race.yml","arguments":"{\"name\":\"web\"}"}'; printf '%s' "$t" > "$T/r346a" ) &
