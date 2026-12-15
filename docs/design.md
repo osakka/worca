@@ -80,11 +80,12 @@ The organisation file's `engines` list is the only place that says which engines
   never stops at "turns" (the time limit holds); its own `CODEX_HOME` must hold no MCP server (no flag ignores it); its events name no model, so the model that ran is the one the job asked
   for; a usage-limit notice gives a reset only when it says "try again in N days, hours, minutes". The event and option names are not measured on a real Codex run.
 - **What OpenRouter cannot be held to** (`agents/engines/openrouter.lib`, run by `opencode run --format json`): the model is the member's `model` (an OpenRouter id, `vendor/name`, so a model name may hold one `/`, and no part is `.` or `..`),
-  given as `openrouter/MODEL`; the key (`OPENROUTER_API_KEY`) comes from the container's environment, never the command line. OpenCode's config is given in its environment (`OPENCODE_CONFIG_CONTENT`), and it holds the bearer header for the MCP servers, so that header is visible to the engine's own process (the test stand-in writes the whole config to a file); the OpenRouter key is not in it. The shell and web tools
+  given as `openrouter/MODEL`; the key (`OPENROUTER_API_KEY`) comes from the container's environment, never the command line. The shell and web tools
   are always denied, the file tools only as the role allows, and each MCP server gets only the role's tools (a server with none is left out). `opencode run` has no turn limit, so a job never stops at
   "turns" (the time limit holds); its own configuration must hold no MCP server; its events name no model, so the model that ran is the one asked for (a `/` written as `-`); OpenRouter's errors give no reset, so
   there is no limit reset. For the usage and limits of #244 the adapter gives the run's spend (`cost_micro_usd`) and `engine_quota`, which reads OpenRouter's key endpoint: the quota is `unlimited` when
   OpenRouter reports no limit. The event, option and config names and the key endpoint's fields are not measured on a real run.
+  - OpenCode's config is given in its environment (`OPENCODE_CONFIG_CONTENT`). It holds the bearer header for the MCP servers, so that header is visible to the engine's own process (the test stand-in writes the whole config to a file); the OpenRouter key is not in it.
 - Not built yet (the next tickets of #111): the engine that does not answer (the job says so and waits; it never changes engine by itself),
   the OpenAI-format adapter, and the cost per engine and model. Each further engine needs from the owner an account and key, a cost limit, and a yes to our tickets and code being sent to that company.
 - A member may also have a `title` (plain text, at most 60 characters) and a `portrait` (an https URL or a path under

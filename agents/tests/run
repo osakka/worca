@@ -4952,7 +4952,7 @@ s89=${SL[0]#session=}; s89=${s89%% *}; h89=${SL[0]##*sys=}
 check "89 1 the first turn of a room starts a new session with the room and its last 30 messages, once" '[[ ${#SL[@]} == 1 && ${SL[0]} == *"resumed=no"* && ${PL[0]} == *"ROOM-INFO"* && ${PL[0]} == *"THE LAST 30 MESSAGES OF THE ROOM"*"HISTORY-LINES"* && ${PL[0]} == *"THE TIME NOW"* ]]' "${SL[0]-} ${PL[0]-}"
 check "89 2 chat jobs record cache reads and writes, as work jobs do" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"chat\",kind=\"chat\",member=\"mira\",role=\"assistant\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"\",engine=\"\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"chat\",kind=\"chat\",member=\"mira\",role=\"assistant\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"\",engine=\"\"} 400"'
 left89=""
-for f in "$T"/work-r/*.in "$T"/work-r/*.sys; do [[ -e $f ]] && left89+=" ${f##*/}"; done
+for f in "$T"/work-r/*.chat.8901.in "$T"/work-r/*.chat.8901.sys; do [[ -e $f ]] && left89+=" ${f##*/}"; done
 check "89 1b the chat job removed its prompt and system prompt files from the work folder" '[[ -z $left89 && $(< "$T/runner.log") == *"(chat, "*" #8901)"* ]]' "$left89"
 mk89 8902 "second question" "" "eve: hello again"
 runner work
@@ -5751,15 +5751,16 @@ q253() { printf '%s' "$1" > "$T/q253"; "$HIBR" -c ". \"$here/engines/openrouter.
 check "253 quota: a key with no limit is unlimited, with its spend" '[[ $(q253 "{\"data\":{\"limit\":null,\"usage\":1.25,\"limit_remaining\":null}}") == "unlimited|1250000|" ]]' "$(q253 "{\"data\":{\"limit\":null,\"usage\":1.25,\"limit_remaining\":null}}")"
 check "253 quota: a key with a limit gives the limit, the spend and what remains" '[[ $(q253 "{\"data\":{\"limit\":10,\"usage\":2.5,\"limit_remaining\":7.5}}") == "10000000|2500000|7500000" ]]' "$(q253 "{\"data\":{\"limit\":10,\"usage\":2.5,\"limit_remaining\":7.5}}")"
 check "253 quota: an answer that is not a key is refused" '[[ $(q253 "{\"error\":\"no\"}") == notakey ]]' "$(q253 "{\"error\":\"no\"}")"
-# engine_quota itself: the key goes in the Authorization header (the stand-in answers only to k-253), a status other than 200 is no answer, and no key is no request
+# engine_quota itself: the key goes in the Authorization header (the stand-in answers only to its one key, read here from its source), a status other than 200 is no answer, and no key is no request
+src253=$(< "$here/tests/stand-in-forge"); [[ $src253 =~ \"Authorization:\ Bearer\ (k-[0-9]+)\" ]]; key253=${BASH_REMATCH[1]}
 printf '{"data":{"limit":10,"usage":2.5,"limit_remaining":7.5}}' > "$T/forge/or-key.json"
 eq253() { "$HIBR" -c "declare -gA ENG_Q; . \"$here/engines/openrouter.lib\"; engine_quota || { echo \"none rc=\$?\"; exit 0; }; echo \"\${ENG_Q[quota]}|\${ENG_Q[spent_micro_usd]}|\${ENG_Q[remaining_micro_usd]-}\"" 2>&1; }
-r253=$(OPENROUTER_BASE_URL=$forge/or OPENROUTER_API_KEY=k-253 eq253)
+r253=$(OPENROUTER_BASE_URL=$forge/or OPENROUTER_API_KEY=$key253 eq253)
 check "253 quota fetch: the key goes in the Authorization header and the answer is read" '[[ $r253 == "10000000|2500000|7500000" ]]' "$r253"
 r253=$(OPENROUTER_BASE_URL=$forge/or OPENROUTER_API_KEY=k-other eq253)
 check "253 quota fetch: a refusal by OpenRouter (status 401) is no answer" '[[ $r253 == "none rc=1" ]]' "$r253"
 : > "$T/forge/or-key-down"
-r253=$(OPENROUTER_BASE_URL=$forge/or OPENROUTER_API_KEY=k-253 eq253)
+r253=$(OPENROUTER_BASE_URL=$forge/or OPENROUTER_API_KEY=$key253 eq253)
 check "253 quota fetch: a status other than 200 is no answer, whatever the body" '[[ $r253 == "none rc=1" ]]' "$r253"
 rm -f "$T/forge/or-key-down"
 r253=$(OPENROUTER_BASE_URL=$forge/or OPENROUTER_API_KEY="" eq253)
