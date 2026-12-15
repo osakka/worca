@@ -14,6 +14,7 @@ Every document has one row. A document with no row is not allowed, and a row nev
 | `README.md` | Front door: what Worca is, links out | When a top-level capability or link appears; never carries status tables |
 | `CLAUDE.md` | How to work here, and this map | When a rule, a command or a document changes |
 | `WOW.md` | The one set of rules for every project | Only by the owner |
+| `docs/direction.md` | The owner's direction: every decision, dated, with its ticket and how far it is built; read first, and it wins over any other document | When the owner decides something, or a direction's ticket is live |
 | `PRODUCT.md` | What the product is and is not: mission, vision | When the owner changes the product's direction |
 | `CHANGELOG.md` | What changed, newest first, one entry per change with its ticket | By the dispatcher, in the commit that lands the change (`docs/design.md`, Landing and the changelog); never by hand |
 | `docs/design.md` | How Worca works and where each fact lives | When the mechanism it describes changes |

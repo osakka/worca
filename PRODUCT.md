@@ -29,7 +29,8 @@ How members and changes are held to account is in the WOW (#97). This file does 
 - No tracker, board or database of its own: the forge holds the work, chat holds the conversation, metrics hold the numbers.
 - The portal shows the forge, chat, the metrics and the organisation file, and changes them at their source. It keeps no copy and no
   database of its own.
-- No private memory in members: what a role knows is written in the product's repositories and tickets.
+- No hidden memory in members: each member's memory is its own, kept by Worca and reached through MCP, and never hidden from the owner
+  (docs/direction.md, Identities; not built yet). What a product knows is still written in its repositories and tickets.
 - No member holds a credential or calls a system directly: every system is reached through MCP tools.
 - No second source of truth: the organisation file is the only place a member, role or product is defined.
 - No site details in this repository: names, addresses and secrets belong to the site that runs Worca.

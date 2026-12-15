@@ -59,10 +59,11 @@ guides_load() {
 	G=(); json parse G "${GT[guides]}"
 	GVERSION=${GT[version]-}
 }
-# guide ROLE [SKIP]: the WOW, ROLE's handbook (left out with SKIP: it is the prompt already) and the job's member, for the end of
+# guide ROLE [SKIP]: the owner's direction, the WOW, ROLE's handbook (left out with SKIP: it is the prompt already) and the job's member, for the end of
 # the job's rules; empty while none is approved
 guide() {
 	local m=${JOB["member"]-} g=""
+	[[ -z ${G[direction]-} ]] || g+=$'\n\nTHE OWNER\'S DIRECTION (what the owner wants Worca and this organisation to be; plan and act towards it, it wins over every other document):\n'"${G[direction]}"
 	[[ -z ${G[wow]-} ]] || g+=$'\n\nHOW THIS ORGANISATION WORKS (the WOW of the owner; it wins over your personality and your handbook):\n'"${G[wow]}"
 	[[ -n ${2-} || -z ${G[handbooks][$1]-} ]] || g+=$'\n\nYOUR HANDBOOK:\n'"${G[handbooks][$1]}"
 	[[ -z $m || -z ${G[members][$m]-} ]] || g+=$'\n\nWHO YOU ARE:\n'"${G[members][$m]}"

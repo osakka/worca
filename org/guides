@@ -1,7 +1,8 @@
 #!/usr/bin/hibr
 # org/guides: the one file the runner reads for how members work, made from an organisation file that passes org/check.
 #   org/guides ORG-FILE NOTES-DIR [GUIDES-DIR]
-#     -> {"wow": TEXT, "handbooks": {ROLE: TEXT}, "members": {HANDLE: TEXT}}   (one line)
+#     -> {"wow": TEXT, "direction": TEXT, "handbooks": {ROLE: TEXT}, "members": {HANDLE: TEXT}}   (one line)
+# "direction" is docs/direction.md, the owner's direction (empty when it is missing or a draft).
 # GUIDES-DIR (default: this repository) holds WOW.md and roles/ROLE.md. NOTES-DIR is the site's: one HANDLE.md per member
 # with what that member has learned (a member may have none).
 # A file whose first line is the DRAFT marker is left out, so no job reads text the owner has not approved. "members" stays empty
@@ -22,7 +23,8 @@ approved() { [[ -f $1 ]] || return 1; IFS= read -r -d "" t < "$1"; [[ $t != "$DR
 
 "$here/org/check" "$org" > /dev/null 2>&1 || fail "$org does not pass org/check"
 json parse O < "$org"
-json parse B '{"wow":"","handbooks":{},"members":{}}'
+json parse B '{"wow":"","direction":"","handbooks":{},"members":{}}'
+approved "$dir/docs/direction.md" && json set B .direction "$t" -s
 for f in "$dir"/roles/*.md; do
 	r=${f##*/}; r=${r%.md}
 	approved "$f" && json set B ".handbooks.$r" "$t" -s
