@@ -3607,7 +3607,7 @@ check "309 drop removes the workspace of a job that has ended" '[[ $t == dropped
 boxrun "$wj1" 'echo built > out-restart' "$wj1"
 rm -rf "$T/boxtmp/tbws"
 boxrun "$wj1" 'ls -A; echo END' "$wj1" 1
-check "351 after a box restart the job's workspace is new: the first line says so, and the earlier build is gone" '[[ $t == "workspace: new, "* && $t == *test.txt* && $t != *out-restart* ]]' "$t"
+check "351 with the workspace folder gone (what a box restart leaves; the restart itself is not driven here) the first line says workspace new, and the earlier build is gone" '[[ $t == "workspace: new, "* && $t == *test.txt* && $t != *out-restart* ]]' "$t"
 rm -rf "$T/boxtmp/tbws/$wj1"
 # through site-tools: the setting test_max_seconds (default 1000, at most 3600) is the limit of the timeout
 kp309=$(< "$T/projects.json")
@@ -3720,6 +3720,17 @@ printf '%s\n' "hibr 127.0.0.1:1" > "$T/jobs/testbox-job/$id309"
 runin 0 "$T/m5" 'echo drop-failed'
 a=$(< "$T/m5")
 check "351 a failed drop of the workspace on a box that cannot be reached is counted by box, and the run is not hurt" '[[ $a == *"exit: 0"* && $a == *drop-failed* ]] && contains "$T/jobs/metrics.log" "agent_test_drop_failed{box=\"127.0.0.1:1\"} 1"' "$a"
+# (#370) a site with no SITE_TESTBOX_KEY_FILE has no box to ask: st_box_drop (its text read from the tool file) logs nothing and counts nothing
+src370=""; in370=0
+while IFS= read -r l; do
+	[[ $l == "st_box_drop() {" ]] && in370=1
+	(( in370 )) && src370+="$l"$'\n'
+	(( in370 )) && [[ $l == "}" ]] && break
+done < "$here/site-tools.hibr"
+eval "$src370"
+m370=$(< "$T/jobs/metrics.log")
+nokey370=$( (unset SITE_TESTBOX_KEY_FILE; st_box_drop 127.0.0.1:1 9999.ada.1) 2>&1 )
+check "370 a site with no box key leaves the drop metric and the log unchanged" '[[ -n $src370 && -z $nokey370 && $(< "$T/jobs/metrics.log") == "$m370" ]]' "src=${#src370} out=$nokey370"
 # (#351) the sweep list is bounded: with more jobs taken than ST_LIVE_MAX the run is refused, naming the limit, and nothing runs
 for ((i = 0; i < 201; i++)); do printf '{"id":"x"}\n' > "$T/jobs/taken/1700000000.fake351-$i.1@1.json"; done
 runin 0 "$T/m6" "echo should-not-run > $T/m6.ran"

@@ -1193,9 +1193,11 @@ st_workspace_drop() {
 }
 # st_box_drop BOX ID: asks BOX to remove the workspace of job ID; the answer of the call it is made in (MCPC_ISERR, MCPC_ERR) is left as it was.
 # A drop that failed is one log line and one count (agent_test_drop_failed, by box): the box keeps the workspace until its next run sweeps it.
+# A site with no SITE_TESTBOX_KEY_FILE has no box to ask: nothing is logged or counted.
 st_box_drop() {
 	local h keep_err=${MCPC_ISERR-} keep_msg=${MCPC_ERR-} ok=0
-	if [[ -n ${SITE_TESTBOX_KEY_FILE-} ]] && declare -F mcpc_open > /dev/null; then
+	[[ -n ${SITE_TESTBOX_KEY_FILE-} ]] || return 0
+	if declare -F mcpc_open > /dev/null; then
 		h := mcpc_open "http://$1/mcp" -t "$SITE_TESTBOX_KEY_FILE" -n site-tools -w 30 && {
 			json parse DJ '{}'
 			json set DJ .job "$2" -s
@@ -1215,7 +1217,7 @@ st_test_fail() {
 	jb_metric agent_test_errors "pool=$1" "cause=$2"
 	mcp_error "$3"
 }
-# the most job ids test_run sends the box as `live` (one argument, space separated): about 40 bytes each, so well inside one request
+# the most job ids test_run sends the box as `live` (one argument, space separated): a job id is under 40 bytes (digits, a dot, a member name, a dot, a number), so 200 of them are under 8 KB, well inside one request
 declare -gri ST_LIVE_MAX=200
 fn st_test_run() {
 	local id=${MCP_ARGS["id"]} f h t b pool rc=1 n busy used=0 first=1 err="" limit now at
