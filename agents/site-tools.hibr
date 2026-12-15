@@ -19,6 +19,8 @@ SITE_ROUTING=${SITE_ROUTING:-${BASH_SOURCE[0]%/*}/routing.json}
 . "${SITE_JOBS_LIB:-${BASH_SOURCE[0]%/*}/jobs.lib}"
 [[ -n $SITE_FORGE ]] || SITE_FORGE=${JB_CFG["forge"]}
 JB_TOKEN=$(< "${SITE_FORGE_TOKEN_FILE:?SITE_FORGE_TOKEN_FILE is not set}")
+# the apply job's allow-list (projects.json platform_change_tools): a delete, detach, remove or create-by-hand name stops this server's start, naming it
+jb_change_tools_check || exit 1
 # the live organisation (jobs.lib): a session start never asks the forge. The dispatcher's pass refreshes it (jb_org_refresh); jobs.lib read the table it left when this file was loaded,
 # and this server reports the commit it runs on
 mkdir -p "$SITE_JOBS"
@@ -94,6 +96,7 @@ st_talks ticket_open ticket
 st_talks question_answer ticket
 st_talks question_escalate ticket
 st_talks platform_call none
+st_talks platform_change none
 st_talks job_next none
 st_talks test_run none
 st_talks job_snapshot none
@@ -734,7 +737,7 @@ mcp_tool platform_call st_platform_call --description "Call one read-only tool o
 mcp_arg platform_call tool string --required --pattern '^[A-Za-z][A-Za-z0-9_]*$' --description "The gateway's tool, for example listDeployments"
 mcp_arg platform_call arguments string --default "{}" --description "The tool's arguments, a JSON object"
 fn st_platform_call() {
-	local tool=${MCP_ARGS["tool"]} args=${MCP_ARGS["arguments"]} id f h t rc=1 url=${JB_CFG["platform_gateway"]-}
+	local tool=${MCP_ARGS["tool"]} args=${MCP_ARGS["arguments"]} id f
 	st_own platform_call || { mcp_error "$ST_ERR"; return 0; }
 	# a maintainer's work job on a product worked by a maintainer, or a maintainer's chat job (it names no product): no plan, decide or review key, and no other member
 	[[ $(jb_role "$ST_WHO") == maintainer ]] && { [[ $ST_PROJ == chat ]] || [[ $(jb_worker "$ST_REPO") == maintainer ]]; } || { mcp_error "the platform tools are for a maintainer's work or chat job only"; return 0; }
@@ -744,19 +747,55 @@ fn st_platform_call() {
 	# the list holds read tools only: a name that is not a read never gets a call, even if a site listed it
 	[[ $tool =~ ^(get|list)[A-Z] ]] || { mcp_error "$tool changes something, or is not a read: a work job only reads"; return 0; }
 	json parse ST_PA "$args" 2> /dev/null && [[ $(json type ST_PA .) == object ]] || { mcp_error "arguments must be a JSON object"; return 0; }
+	st_gateway platform_call agent_platform_calls "$id" "$tool"
+}
+# st_gateway LABEL METRIC ID TOOL: the one place that calls the platform gateway, for platform_call and platform_change: the arguments are ST_PA. The login is read here, used as the
+# key of the connection, and never logged, counted or answered. The call is logged (LABEL, job, tool, arguments) and counted under METRIC{project,tool}; answers the tool call itself.
+st_gateway() {
+	local h t rc=1 url=${JB_CFG["platform_gateway"]-}
 	[[ -n $url && -r ${SITE_PLATFORM_TOKEN_FILE-} ]] || { mcp_error "this site has no platform gateway set up (projects.json platform_gateway, SITE_PLATFORM_TOKEN_FILE)"; return 0; }
 	declare -F mcpc_open > /dev/null || { mcp_error "this server has no MCP client library (hibr-mcpc)"; return 0; }
 	ST_LOGIN=$(< "$SITE_PLATFORM_TOKEN_FILE")
-	echo "site-tools: platform_call $id $tool $(st_scrub "$(json emit ST_PA)")" >&2
-	jb_metric agent_platform_calls "project=$ST_PROJ" "tool=$tool"
+	echo "site-tools: $1 $3 $4 $(st_scrub "$(json emit ST_PA)")" >&2
+	jb_metric "$2" "project=$ST_PROJ" "tool=$4"
 	h := mcpc_open "$url" -t "$SITE_PLATFORM_TOKEN_FILE" -n site-tools -w 60 || { t=$(st_scrub "$MCPC_ERR"); ST_LOGIN=""; mcp_error "the platform gateway cannot be reached: $t"; return 0; }
-	t := mcpc_text "$h" "$tool" "$(json emit ST_PA)"
+	t := mcpc_text "$h" "$4" "$(json emit ST_PA)"
 	rc=$?
 	mcpc_close "$h"
 	t=$(st_scrub "$t"); ST_LOGIN=""
 	(( rc == 0 )) || { mcp_error "the platform gateway did not answer: $t"; return 0; }
 	[[ $MCPC_ISERR == false ]] || { mcp_error "$t"; return 0; }
 	mcp_text "$t"
+}
+# ---- the platform's change tools, for the apply job only (#39, docs/design.md, "The apply job"): the one job the dispatcher queues after a maintainer's change landed ----
+mcp_tool platform_change st_platform_change --description "Call one change tool of the platform's gateway, as the maintainer (the apply job only, queued once when a change landed). Only the tools the site allows for changes (projects.json platform_change_tools) are called. The content of a change is the file at path in the landed commit: name the path and leave content out (a content that differs from the file is refused)." --role member
+mcp_arg platform_change tool string --required --pattern '^[A-Za-z][A-Za-z0-9_]*$' --description "The gateway's change tool"
+mcp_arg platform_change path string --default "" --pattern '^[A-Za-z0-9._/-]*$' --description "A file of the landed commit: its content is put in the arguments as content"
+mcp_arg platform_change arguments string --default "{}" --description "The tool's arguments, a JSON object"
+fn st_platform_change() {
+	local tool=${MCP_ARGS["tool"]} args=${MCP_ARGS["arguments"]} path=${MCP_ARGS["path"]-} id f want have commit
+	st_own platform_change || { mcp_error "$ST_ERR"; return 0; }
+	id=${MCP_TOKEN_NAME#*~}; f=$(st_taken "$id")
+	# the apply job of this key only: not a work, plan, decide, review or chat job, and not another member's
+	[[ $(jb_role "$ST_WHO") == maintainer && -e $f ]] && json parse ST_JOB < "$f" && [[ ${ST_JOB["kind"]-} == apply && ${ST_JOB["member"]-} == "$ST_WHO" ]] || { mcp_error "the change tools are for the maintainer's apply job only"; return 0; }
+	commit=${ST_JOB["commit"]-}
+	[[ $commit =~ ^[0-9a-f]{7,64}$ ]] || { mcp_error "this apply job names no landed commit"; return 0; }
+	jb_change_tool_refused "$tool" && { mcp_error "$tool deletes, detaches, removes or creates by hand: it is never a change tool"; return 0; }
+	[[ " ${JB_CFG["platform_change_tools"][*]-} " == *" $tool "* ]] || { mcp_error "$tool is not on the site's list of change tools (projects.json platform_change_tools)"; return 0; }
+	json parse ST_PA "$args" 2> /dev/null && [[ $(json type ST_PA .) == object ]] || { mcp_error "arguments must be a JSON object"; return 0; }
+	have=$(json type ST_PA .content 2> /dev/null) || have=""
+	# content comes from the landed commit and nowhere else: the file at path, read now from the forge at that commit
+	if [[ -n $path ]]; then
+		[[ $path != /* && $path != *..* ]] || { mcp_error "path must be a file inside the repository"; return 0; }
+		jb_api GET "/repos/$ST_REPO/raw/$path?ref=$commit"
+		[[ $JB_RS == 200 ]] || { mcp_error "the forge has no $path at the landed commit ${commit:0:7} (answer $JB_RS): nothing was changed"; return 0; }
+		want=$JB_RB
+		if [[ -n $have ]]; then
+			[[ ${ST_PA["content"]-} == "$want" ]] || { mcp_error "the content given differs from $path at the landed commit ${commit:0:7}: refused, nothing was changed"; return 0; }
+		fi
+		json set ST_PA .content "$want" -s
+	elif [[ -n $have ]]; then mcp_error "content comes from the landed commit: name its path and leave content out"; return 0; fi
+	st_gateway platform_change agent_platform_changes "$id" "$tool"
 }
 # ---- runner and reviewer: the job queue ----
 # the kept record of job ID (a runner restarted with files it could not hand in: job_release files_kept), or a path that does not exist
@@ -824,7 +863,7 @@ st_job_take() {
 	for f in "$SITE_JOBS"/queued/*.json; do
 		[[ -e $f ]] || continue
 		json parse ST_JOB < "$f"
-		[[ ${ST_JOB["kind"]} == "$want" || ( $want == work && ( ${ST_JOB["kind"]} == plan || ${ST_JOB["kind"]} == decide || ${ST_JOB["kind"]} == chat ) ) ]] || continue
+		[[ ${ST_JOB["kind"]} == "$want" || ( $want == work && ( ${ST_JOB["kind"]} == plan || ${ST_JOB["kind"]} == decide || ${ST_JOB["kind"]} == chat || ${ST_JOB["kind"]} == apply ) ) ]] || continue
 		# a job whose engine said its limit is reached waits for the reset (st_engine_limit)
 		(( ${ST_JOB["not_before"]-0} <= ${EPOCHREALTIME%.*} )) || continue
 		[[ ${ST_JOB["kind"]} != work && ${ST_JOB["kind"]} != review ]] || (( ! tstop )) || continue
@@ -846,8 +885,10 @@ st_job_take() {
 		mv "$f" "$SITE_JOBS/taken/$id@$t.json" 2> /dev/null || continue
 		# the job's member must still be in the table, with the role for this kind, on this repo (a member taken out of the file gets no job)
 		if ! st_fits; then
-			# a plan or decide job for someone no longer in that role is dropped: the next pass asks whoever decides now
-			if [[ ${ST_JOB["kind"]} == plan || ${ST_JOB["kind"]} == decide ]]; then mv "$SITE_JOBS/taken/$id@$t.json" "$SITE_JOBS/done/$id.json"; continue; fi
+			# a plan or decide job for someone no longer in that role is dropped: the next pass asks whoever decides now. An apply job is dropped too (its ticket is
+			# closed: nothing is written on it); the landed change stays in main, and the loss is on this log
+			[[ ${ST_JOB["kind"]} != apply ]] || echo "site-tools: apply job $id dropped: ${ST_JOB["member"]-} is no maintainer of ${ST_JOB["repo"]} now" >&2
+			if [[ ${ST_JOB["kind"]} == plan || ${ST_JOB["kind"]} == decide || ${ST_JOB["kind"]} == apply ]]; then mv "$SITE_JOBS/taken/$id@$t.json" "$SITE_JOBS/done/$id.json"; continue; fi
 			# a chat job for someone no longer in the table is dropped, and the owner told in the room
 			if [[ ${ST_JOB["kind"]} == chat ]]; then
 				jb_reply "$id" "${ST_JOB["room"]-}" "${ST_JOB["event"]-}" "${ST_JOB["member"]-}" failed "${ST_JOB["member"]-} is not in the organisation (the table)."
@@ -1017,7 +1058,7 @@ fn st_job_snapshot() {
 mcp_tool job_done st_job_done --description "Hand back the result of a job you took. work: outcome committed (patch = git format-patch, one commit), unfinished (the job was stopped at its limit: patch = what the files held then, text = why and what the tests last said; kept on the ticket, never reviewed or landed), question (text = one question for the owner), no-change or failed (text = why). review: outcome approve or changes (text = the review)." --role runner --role reviewer
 mcp_arg job_done id string --required --pattern '^[0-9]+[.][a-z0-9-]+[.][0-9]+$' --description "The job id"
 mcp_arg job_done secret string --required --pattern '^[0-9a-f]{32}$' --description "The job's secret, from job_next"
-mcp_arg job_done outcome string --required --enum committed,unfinished,question,no-change,failed,approve,changes,planned,decided,answered --description "What came out (plan: planned or failed; decide: decided or failed; chat: answered or failed)"
+mcp_arg job_done outcome string --required --enum committed,unfinished,question,no-change,failed,approve,changes,planned,decided,answered,applied --description "What came out (plan: planned or failed; decide: decided or failed; chat: answered or failed; apply: applied or failed)"
 mcp_arg job_done about string --default other --enum what,other,site --description "work/question: what (the need or how to tell it is done: the product manager decides), site (a test box, a tool, access within the site, a snapshot, the forge: IT answers) or other (the project manager)"
 mcp_arg job_done text string --default "" --description "The question, the review, or why it failed"
 mcp_arg job_done patch string --default "" --description "work/committed or work/unfinished: the patch"
@@ -1176,6 +1217,9 @@ $text"
 The reviewer asked for changes $((rounds + 1)) times, the most a ticket gets. The project manager decides how this goes on: what the engineer does next, a rewritten or split ticket, or passing it up."
 				jb_setlabel "$repo" "$num" agent:review agent:question
 			elif (( rounds + 1 >= maxr )); then jb_setlabel "$repo" "$num" agent:review agent:blocked; jb_comment "$repo" "$num" "The reviewer asked for changes $((rounds + 1)) times. Marking this blocked for the owner."; else jb_setlabel "$repo" "$num" agent:review agent:changes; fi ;;
+		apply:applied|apply:failed)
+			# what the apply job did, on the landed ticket (closed), as the member; the changes themselves are in the log and counted (platform_change)
+			st_say "$repo" "$num" "Apply job ($out), ${MCP_ARGS["turns"]} turns. ${text:-no report}" ;;
 		decide:decided|decide:failed)
 			# the manager's decision is its question_answer or question_escalate, already on the ticket; nothing more to post
 			: ;;

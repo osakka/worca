@@ -23,4 +23,5 @@ Not like the forge (a test must not rely on these):
 - labels= given as ids, and a name with a "-" in front, are not understood.
 - Comment lists: since= is ignored.
 - The file "endless" in the forge's state folder makes every page the first page; the real forge never does.
+- GET /raw/PATH?ref=COMMIT (the apply job's content, run case 312) answers 200 with the file $ST/raw/COMMIT/PATH as text/plain, and 404 when there is none. The real forge's raw endpoint (Gitea: GET /repos/{owner}/{repo}/raw/{filepath}?ref=) was not compared; refs other than a commit, and a path with a "?" in it, are not understood.
 - GET /or/key is not the forge's: it stands in for OpenRouter's key endpoint (run, case 253), answering 200 with the file or-key.json only to the header "Authorization: Bearer k-253", 401 to any other, and 500 while the file or-key-down exists. Nothing in it was compared with OpenRouter.

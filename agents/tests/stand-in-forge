@@ -116,6 +116,9 @@ handle() {
 				if (( k <= 1 )); then rm -f "$ST/list-down-at"; down=1; else printf '%s\n' "$((k - 1))" > "$ST/list-down-at"; fi
 			fi
 			if (( down )); then reply 500 '{"message":"page 2 is down"}'; else reply 200 "$r]"; fi ;;
+		# a file of the work repository at a commit (the apply job's content, case 312): $ST/raw/COMMIT/PATH, 404 when there is none
+		"GET /raw/"*) f=${p#/raw/}; k=${f#*\?ref=}; f=${f%%\?*}
+			if [[ -f $ST/raw/$k/$f ]]; then reply 200 "$(< "$ST/raw/$k/$f")" text/plain; else reply 404 '{"message":"not found"}'; fi ;;
 		"GET /milestones?"*) if [[ -e $ST/milestones-broken ]]; then reply 500 "{}"
 			elif [[ -e $ST/milestones.json ]]; then reply 200 "$(< "$ST/milestones.json")"; else reply 200 "[]"; fi ;;
 		"POST /api/v1/import/prometheus") printf '%s' "$body" > "$ST/vm.body"; reply 204 "" ;;

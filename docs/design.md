@@ -938,7 +938,19 @@ printed, logged, counted, put in a prompt or given to a job, and an answer that 
 (its role's `may` must list it): site-tools passes the call on only when the key is a maintainer's work job on a product worked by a maintainer (no other member, no plan,
 decide, review or chat job), the tool is on the site's allow-list (`projects.json "platform_tools"`, read tools only), and its name is a read (`get…` or `list…`), so a change tool
 is refused even if listed. Tools that render secrets (such as getContainer, platform issue #748) are left off the list. Each passed call is logged (job, tool, arguments) and
-counted as `agent_platform_calls{project,tool}`. Changes to the site stay in the apply step (#39). What a maintainer must still leave to the owner is in `roles/maintainer.md`.
+counted as `agent_platform_calls{project,tool}`. Changes to the site stay in the apply job (#39, below). What a maintainer must still leave to the owner is in `roles/maintainer.md`.
+
+**The apply job (#39, part A).** When a change of a product a maintainer works has been approved by QA and has landed, `land()` in `agents/dispatch` queues exactly one job of kind `apply` for a maintainer
+(`apply_queue`), naming the landed commit. Only a landing queues it: a retry (a push refused, a patch that no longer applies), a rework and a held-back landing queue none, and a mark file
+`$SITE_JOBS/apply/PROJECT.NUMBER`, written before the job is queued, keeps a restart from queuing a second. The job runs only on a maintainer runner, with no repository, no file and no command: its tools are
+`ticket_read`, `ticket_comment` and `platform_change`. `platform_change` calls a tool of the second allow-list, `projects.json "platform_change_tools"`; it is refused for every other kind of job
+and every other member, and the read tool `platform_call` is not given to the apply job. A name in that list that deletes, detaches, removes or creates by hand (`jb_change_tool_refused`: the words
+delete, detach, remove or create anywhere in the name, any case, so `updateRemovalPolicy` is refused too) stops the start of the dispatcher and of site-tools, with a message naming it, and is refused again at the call.
+The content of a change is never the job's: site-tools reads the file at `path` from the forge at the landed commit and puts it in the arguments as `content`; a `content` that differs is refused.
+The same gateway helper (`st_gateway`) serves both platform tools, so the login stays in one place: never printed, logged, counted or put in a prompt. When no maintainer works the product at landing
+time, or the member is gone when the job is taken, the job is dropped with a line on the log (its ticket is closed: nothing is written there).
+Each change is logged (job, tool, arguments) and counted as `agent_platform_changes{project,tool}`; each apply job queued as `agent_apply_jobs{project}`. Comparison, readiness and rollback are part B (#313); the limits the
+maintainer cannot reach and `roles/maintainer.md` are part C (#314).
 
 ## Control
 - Inside its role, a member acts without asking. Outside, it asks the owner in chat; the owner approves by replying.

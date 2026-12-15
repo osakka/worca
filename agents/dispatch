@@ -47,6 +47,8 @@ if [[ -n ${JB_CFG["release_every_minutes"]-} ]]; then
 	*[!0-9]*|0?*) echo "dispatch: release_every_minutes in projects.json must be a whole number of minutes, 0 or more, no leading zero (got \"${JB_CFG["release_every_minutes"]}\")" >&2; exit 1 ;;
 	esac
 fi
+# platform_change_tools (the apply job's allow-list, #39): a delete, detach, remove or create-by-hand name stops the start, naming it
+jb_change_tools_check || exit 1
 # the projects and their repos, again every pass (the table may have changed them)
 projects() {
 	local p pk
@@ -588,6 +590,8 @@ queue_job() {
 	elif [[ $kind == decide ]]; then
 		member=$DECIDER
 	elif ! member=$(jb_pick "$role" "$repo" "$ASSIGNEE"); then
+		# an apply job is for a ticket already landed and closed: nothing is written on it, the landing is told in the chat note
+		[[ $kind != apply ]] || { echo "  $proj #$num: no $role for $repo: no apply job"; return 0; }
 		jb_comment "$repo" "$num" "No $role works on $repo in the organisation (the table). Marking this blocked for the owner."
 		jb_setlabel "$repo" "$num" "$lbl" agent:blocked
 		echo "  $proj #$num: no $role for $repo: blocked"
@@ -622,6 +626,7 @@ queue_job() {
 	json set JB_O .plan_max_turns "${JB_CFG["plan_max_turns"]-20}" -n
 	json set JB_O .role "$(jb_role "$member")" -s
 	json set JB_O .stage "$STAGE" -s
+	json set JB_O .commit "${QCOMMIT-}" -s
 	job_engine "$member"
 	if [[ $kind == plan || $kind == decide ]]; then json set JB_O .job_minutes "${JB_CFG["plan_minutes"]-15}" -n; else json set JB_O .job_minutes "${JB_CFG["job_minutes"]-45}" -n; fi
 	json set JB_O .attempts 0 -n
@@ -729,7 +734,21 @@ changelog_add() {
 # land the reviewed patch on main with git: main fetched with no files checked out, the patch applied to the index exactly as written (CR, trailing
 # spaces and binary kept; the forge's diffpatch strips them), one commit, pushed as the worker account. A push refused because main moved is tried
 # again next pass; a patch that no longer applies sends the ticket back to agent:ready once (no try counted) and blocks it the second time in a row.
-declare -g LD LBR
+declare -g LD LBR QCOMMIT=""
+# apply_queue REPO NUM TITLE COMMIT: a landing on a product a maintainer works queues ONE apply job for a maintainer (docs/design.md, "The apply job"). Only land() calls it, after
+# its push went through, so a retry (a push refused, a patch that no longer applies), a rework and a held-back landing queue none; the landing's mark file is written before the
+# job is queued and kept, so a restart (land() run again on a ticket whose close was lost) queues none either.
+apply_queue() {
+	local repo=$1 num=$2 title=$3 commit=$4 mark=$SITE_JOBS/apply/$proj.$num
+	[[ $(jb_worker "$repo") == maintainer && ! -e $mark ]] || return 0
+	mkdir -p "$SITE_JOBS/apply"
+	printf '%s\n' "$commit" > "$mark"
+	STAGE="" ASSIGNEE="" QCOMMIT=$commit
+	queue_job apply "$proj" "$repo" "$num" "$title" "Apply the change that landed as $commit."
+	QCOMMIT=""
+	(( QUEUED )) || { rm -f "$mark"; return 0; }
+	jb_metric agent_apply_jobs "project=$proj"
+}
 land() {
 	local repo=$1 num=$2 title=$3 tree commit
 	LD=$SITE_JOBS/land-$proj-$num.git
@@ -782,6 +801,7 @@ $(< "$LD.err")
 	echo "  #$num: landed as ${commit:0:7}"
 	note "$proj" "$proj #$num: landed on $LBR as ${commit:0:7}  $SITE_FORGE/$repo/issues/$num"
 	release_landing "$repo" "$num" "$commit"
+	apply_queue "$repo" "$num" "$title" "$commit"
 	jb_pm "$proj" > /dev/null && pm_wake "$proj" "#$num landed"
 	rm -rf "$LD" "$LD.index" "$LD.patch" "$LD.err" "$LD.ls" "$LD.old" "$LD.recipe" "$LD.tgz" "$LD.chk" "$LD.cl"
 }

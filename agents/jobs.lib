@@ -300,6 +300,24 @@ jb_a() { case $1 in [aeiou]*) echo "an $1" ;; *) echo "a $1" ;; esac; }
 # jb_ops_runner: whether the calling runner (MCP_TOKEN_NAME) is one of projects.json "maintainer_runners": the runners that take the
 # maintainer's jobs and only those (they hold the platform's credentials; every other runner never gets a maintainer's job)
 jb_ops_runner() { [[ " ${JB_CFG["maintainer_runners"][*]-} " == *" ${MCP_TOKEN_NAME-} "* ]]; }
+# jb_change_tool_refused NAME: NAME is a tool that deletes, detaches, removes or creates by hand, or is not a plain tool name: the change allow-list (projects.json
+# "platform_change_tools", the apply job's, #39) never holds one. Matched on the name, any case, anywhere in it.
+jb_change_tool_refused() {
+	local n=${1,,}
+	[[ $1 =~ ^[A-Za-z][A-Za-z0-9_]*$ ]] || return 0
+	[[ $n == *delete* || $n == *detach* || $n == *remove* || $n == *create* ]]
+}
+# jb_change_tools_check: every name in "platform_change_tools" may be listed. Says the first that may not (on stderr, naming it) and returns 1; the dispatcher and site-tools
+# both stop their start on it
+jb_change_tools_check() {
+	local t
+	local -a L
+	read -r -a L <<< "${JB_CFG["platform_change_tools"][*]-}"
+	for t in "${L[@]}"; do
+		jb_change_tool_refused "$t" && { echo "projects.json platform_change_tools lists '$t': a tool that deletes, detaches, removes or creates by hand is never a change tool (or the name is not a tool name). Not started." >&2; return 1; }
+	done
+	return 0
+}
 # jb_delegates PROJECT: whether delegation is on for PROJECT (projects.json "delegation": true for all, or a list of projects, to switch it on one team at a time)
 jb_delegates() { [[ ${JB_CFG["delegation"]-} == true || " ${JB_CFG["delegation"][*]-} " == *" $1 "* ]]; }
 # jb_it LOGIN: LOGIN is IT, one of projects.json "feedback_from" (the site's maintainers): the one list of IT's logins

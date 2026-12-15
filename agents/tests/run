@@ -2110,6 +2110,15 @@ check "37 the maintainer runner takes it: site-tools only, no credential, the ma
 check "37 the maintainer job is offered the platform tool, through site-tools" '[[ $(< "$T/calls.log") == *mcp__site-tools__platform_call* ]]' "$(< "$T/calls.log")"
 dispatch; runner review; dispatch
 check "37 the maintainer posts the patch as itself, QA reviews it, and it lands" '[[ $(author_of 370 "<!-- agent-patch -->") == max && $(author_of 370 "<!-- agent-review -->") == greta && $(state 370) == closed ]]' "$(comments 370)"
+# 312: the landing queued exactly one apply job, for the maintainer, naming the landed commit; a later pass queues none; a landing of an engineer's product queues none
+n312=0
+for f in "$T"/jobs/queued/*.sandbox.370.json; do [[ -e $f ]] && { n312=$((n312 + 1)); json parse I < "$f"; }; done
+check "312 a landed maintainer change gives exactly one apply job, for the maintainer, naming the landed commit" '[[ $n312 == 1 && ${I["kind"]} == apply && ${I["member"]} == max && ${I["commit"]} =~ ^[0-9a-f]{7,64}$ && -e $T/jobs/apply/sandbox.370 ]]' "$n312"
+dispatch
+n312=0
+for f in "$T"/jobs/queued/*.sandbox.370.json "$T"/jobs/taken/*.sandbox.370@*.json; do [[ -e $f ]] && n312=$((n312 + 1)); done
+check "312 a later pass (a restart) queues no second apply job" '[[ $n312 == 1 ]]' "$n312"
+rm -f "$T"/jobs/queued/*.sandbox.370.json
 check "37 the extra MCP config is not left behind" '! nonempty "$T/work-o" || [[ -z $(for f in "$T"/work-o/*.mcp.json; do [[ -e $f ]] && echo "$f"; done) ]]'
 # an engineer's job never goes to the maintainer runner
 v=$(< "$T/projects.ops") f='{"forge":' r='{"maintainer_runners":["ops"],"forge":'
@@ -2152,6 +2161,7 @@ printf '%s\n' "$(< "$T/guides.json")" > "$T/jobs/org/guides.json"
 check "37 a maintainer job does not start while the maintainer handbook is a draft" '[[ $(wc_lines "$T/calls.log") == 0 && $(< "$T/runner.log") == *"the maintainer handbook is not approved"* ]]'
 done_with 373
 check "37 a product runner still does" '[[ $(state 371) == closed && $(author_of 371 "<!-- agent-patch -->") == ada ]]' "$(comments 371)"
+check "312 a landing of an engineer change queues no apply job" '[[ ! -e $T/jobs/apply/sandbox.371 && -z $(qfile 371) ]]' "$(qfile 371)"
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
 fi # sect 37
@@ -3619,6 +3629,70 @@ rm -f "$T/jobs/taken/1700000000.sandbox.56@1.json" "$T/jobs/taken/1700000000.san
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
 fi # sect 56
+if sect 312; then
+# ---- 312. the apply job (#39 part A): a landed maintainer change gives exactly one apply job; only that job calls change tools, from projects.json platform_change_tools, and
+# the content of a change is the landed commit's ----
+copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
+v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"max":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","platform_call","platform_change"]},"mia":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","platform_call"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+v=$(< "$T/projects.keep") f='{"forge":' r='{"platform_gateway":"http://127.0.0.1:'$((port + 16))'/mcp","platform_tools":["listDeployments"],"platform_change_tools":["updateDeployment"],"forge":'
+v=${v/"$f"/"$r"} f='"owner_lands":false}' r='"owner_lands":false,"worker":"maintainer"}'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+mkdir -p "$T/forge/raw/abc1234"
+printf 'image: web:2' > "$T/forge/raw/abc1234/web.yml"
+# the job files as job_next writes them: the apply job of max (it names the landed commit), a work, a plan, a decide, a review and a chat job of max, an apply job of mia
+printf '{"kind":"apply","project":"sandbox","repo":"o/r","number":3120,"member":"max","commit":"abc1234"}\n' > "$T/jobs/taken/1700000000.sandbox.3120@1.json"
+printf '{"kind":"work","project":"sandbox","repo":"o/r","number":3121,"member":"max"}\n' > "$T/jobs/taken/1700000000.sandbox.3121@1.json"
+printf '{"kind":"apply","project":"sandbox","repo":"o/r","number":3122,"member":"mia","commit":"abc1234"}\n' > "$T/jobs/taken/1700000000.sandbox.3122@1.json"
+printf '{"kind":"plan","project":"sandbox","repo":"o/r","number":3123,"member":"max"}\n' > "$T/jobs/taken/1700000000.sandbox.3123@1.json"
+printf '{"kind":"decide","project":"sandbox","repo":"o/r","number":3124,"member":"max"}\n' > "$T/jobs/taken/1700000000.sandbox.3124@1.json"
+printf '{"kind":"review","project":"sandbox","repo":"o/r","number":3125,"member":"max"}\n' > "$T/jobs/taken/1700000000.sandbox.3125@1.json"
+printf '{"kind":"chat","project":"chat","repo":"","number":3126,"member":"max"}\n' > "$T/jobs/taken/1700000000.chat.3126@1.json"
+pcc312() { t=""; mk56 "$1"; w := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/k56" -n test && { t := mcpc_text "$w" platform_change "$2"; mcpc_close "$w"; }; rm -f "$T/tokens/member.$1"; }
+g0=$(gw56)
+pcc312 "max~1700000000.sandbox.3120" '{"tool":"updateDeployment","path":"web.yml","arguments":"{\"name\":\"web\"}"}'
+check "312 the apply job changes with the content of the landed commit, and the gateway is called once" '[[ $MCPC_ISERR == false && $t == "updated web" && $(gw56) == $((g0 + 1)) ]] && contains "$T/gw/calls" "updateDeployment web image: web:2"' "$t"
+pcc312 "max~1700000000.sandbox.3120" '{"tool":"updateDeployment","path":"web.yml","arguments":"{\"name\":\"web\",\"content\":\"image: web:3\"}"}'
+check "312 content given by the job that differs from the landed commit is refused, and the gateway is not called" '[[ $MCPC_ISERR == true && $t == *"differs from web.yml"* && $(gw56) == $((g0 + 1)) ]]' "$t"
+pcc312 "max~1700000000.sandbox.3120" '{"tool":"updateDeployment","path":"web.yml","arguments":"{\"name\":\"web\",\"content\":\"image: web:2\"}"}'
+check "312 content given by the job that is the commit own is accepted" '[[ $MCPC_ISERR == false && $(gw56) == $((g0 + 2)) ]]' "$t"
+pcc312 "max~1700000000.sandbox.3120" '{"tool":"updateDeployment","arguments":"{\"name\":\"web\",\"content\":\"image: web:9\"}"}'
+check "312 content with no path in the landed commit is refused" '[[ $MCPC_ISERR == true && $t == *"name its path"* && $(gw56) == $((g0 + 2)) ]]' "$t"
+pcc312 "max~1700000000.sandbox.3120" '{"tool":"updateDeployment","path":"missing.yml","arguments":"{\"name\":\"web\"}"}'
+check "312 a path the landed commit does not hold is refused" '[[ $MCPC_ISERR == true && $t == *"has no missing.yml"* && $(gw56) == $((g0 + 2)) ]]' "$t"
+pcc312 "max~1700000000.sandbox.3120" '{"tool":"deleteDeployment","arguments":"{\"name\":\"web\"}"}'
+check "312 a delete tool is refused in the apply job too" '[[ $MCPC_ISERR == true && $t == *"never a change tool"* && $(gw56) == $((g0 + 2)) ]]' "$t"
+pcc312 "max~1700000000.sandbox.3120" '{"tool":"getContainer"}'
+check "312 a tool not on the change list is refused" '[[ $MCPC_ISERR == true && $t == *"not on the site"* && $(gw56) == $((g0 + 2)) ]]' "$t"
+for k312 in sandbox.3121 sandbox.3123 sandbox.3124 sandbox.3125 chat.3126; do
+	pcc312 "max~1700000000.$k312" '{"tool":"updateDeployment","arguments":"{\"name\":\"web\"}"}'
+	check "312 the job $k312 (not an apply job) of the same maintainer is refused the change tool" '[[ $MCPC_ISERR == true && $t == *"apply job only"* && $(gw56) == $((g0 + 2)) ]]' "$t"
+done
+pcc312 "mia~1700000000.sandbox.3122" '{"tool":"updateDeployment","arguments":"{\"name\":\"web\"}"}'
+check "312 another maintainer whose role does not list the tool is refused, even in an apply job" '[[ $MCPC_ISERR == true && $t == *"may not use platform_change"* && $(gw56) == $((g0 + 2)) ]]' "$t"
+pcc312 "ada~1700000000.sandbox.3120" '{"tool":"updateDeployment","arguments":"{\"name\":\"web\"}"}'
+check "312 an engineer is refused the change tool" '[[ $MCPC_ISERR == true && $t == *"may not use platform_change"* && $(gw56) == $((g0 + 2)) ]]' "$t"
+pc56 "max~1700000000.sandbox.3120" '{"tool":"updateDeployment"}'
+check "312 the read tool does not call a change tool, in any job" '[[ $MCPC_ISERR == true && $(gw56) == $((g0 + 2)) ]]' "$t"
+rl=""
+for f in "$T/mcp.log" "$T/jobs/metrics.log" "$T/dispatch.log" "$T/runner.log" "$T/gateway.log"; do [[ -e $f ]] && contains "$f" "platform-login-s3cret" && rl="$rl $f"; done
+check "312 the login is in no log or metric file" '[[ -z $rl ]]' "$rl"
+check "312 each change is logged with its job, tool and arguments, and counted by project and tool; a refused one is not counted" 'contains "$T/mcp.log" "platform_change 1700000000.sandbox.3120 updateDeployment " && contains "$T/jobs/metrics.log" "agent_platform_changes{project=\"sandbox\",tool=\"updateDeployment\"} 1"&& ! contains "$T/jobs/metrics.log" "tool=\"getContainer\"" && ! contains "$T/jobs/metrics.log" "tool=\"deleteDeployment\""'
+rm -f "$T"/jobs/taken/1700000000.sandbox.312[0-6]@1.json "$T/jobs/taken/1700000000.chat.3126@1.json" "$T/k56"
+# a delete, detach, remove or create-by-hand name in the allow-list stops the dispatcher's start, naming it
+copy "$T/projects.json" "$T/projects.good"
+for n312 in deleteDeployment DetachVolume removeStack createContainerByHand; do
+	v=$(< "$T/projects.good") f='"platform_change_tools":["updateDeployment"]' r='"platform_change_tools":["updateDeployment","'$n312'"]'
+	printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+	: > "$T/dispatch.log"
+	dispatch; rc312=$?
+	want312="platform_change_tools lists '$n312'"
+	check "312 $n312 in the change allow-list stops the dispatcher at start, with a message naming it" '[[ $rc312 != 0 ]] && contains "$T/dispatch.log" "$want312"' "$(< "$T/dispatch.log")"
+done
+copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
+rm -rf "$T/forge/raw" "$T/projects.good"
+
+fi # sect 312
 if sect 61; then
 # ---- 61. the release: each landing of a project with a release entry writes the next package recipe (docs/design.md, "Releasing Worca") ----
 # (before case 52 and 54: the catalogue test needs agent_releases to have been pushed). main already holds the last recipe (the template, as IT

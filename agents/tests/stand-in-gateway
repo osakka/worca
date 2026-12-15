@@ -16,6 +16,10 @@ gw_logs() {
 }
 mcp_tool getContainer gw_container --description "A container, with its secrets rendered." --read-only --role site-tools
 gw_container() { gw_note getContainer; mcp_text "container: env SECRET=hunter2"; }
+mcp_tool updateDeployment gw_update --description "Change a deployment: its content (a change tool)." --role site-tools
+mcp_arg updateDeployment name string --required --description "The deployment"
+mcp_arg updateDeployment content string --default "" --description "The deployment's new content"
+gw_update() { gw_note updateDeployment "${MCP_ARGS["name"]} ${MCP_ARGS["content"]}"; mcp_text "updated ${MCP_ARGS["name"]}"; }
 mcp_tool deleteDeployment gw_delete --description "Delete a deployment." --role site-tools
 mcp_arg deleteDeployment name string --required --description "The deployment"
 gw_delete() { gw_note deleteDeployment "${MCP_ARGS["name"]}"; mcp_text "deleted ${MCP_ARGS["name"]}"; }

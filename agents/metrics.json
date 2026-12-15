@@ -117,7 +117,11 @@
     ]},
     {"title": "The platform", "metrics": [
       {"name": "agent_platform_calls", "type": "counter", "labels": ["project", "tool"],
-       "meaning": "each read-only platform tool a maintainer's work job called through site-tools (the call was allowed and was passed to the gateway), by tool"}
+       "meaning": "each read-only platform tool a maintainer's work job called through site-tools (the call was allowed and was passed to the gateway), by tool"},
+      {"name": "agent_platform_changes", "type": "counter", "labels": ["project", "tool"],
+       "meaning": "each change tool the apply job called through site-tools (the call was allowed and was passed to the gateway), by tool"},
+      {"name": "agent_apply_jobs", "type": "counter", "labels": ["project"],
+       "meaning": "each apply job the dispatcher queued: one for each landed change of a product a maintainer works"}
     ]},
     {"title": "The organisation file", "metrics": [
       {"name": "worca_org_version", "type": "counter", "labels": ["part", "commit"],
