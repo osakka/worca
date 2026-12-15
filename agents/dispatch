@@ -1174,7 +1174,7 @@ chat_room_head() {
 # the last CHAT_HISTORY_MAX messages before EVENT (the member's own earlier answers among them), oldest first, each with sender and time, the message a reply answers, and the
 # reactions (who reacted with what to which message: information, never an approval); in CR_SINCE the same for what is new since the member's last answer, minus the
 # owner's own messages (the job's message) and the member's own, and with who joined or left the room. CR_HIST and CR_SINCE hold whole messages, up to CHAT_CONTEXT_CHARS counted over each text as a whole (chat_budget): the newest first, the message
-# that passes it cut with its start and its questions kept (chat_fit), older ones left out with a line saying so. An edit is a line "SENDER [TIME] corrected TEXT to: the new text"; a deleted message is left out and a line says it was deleted. In CR_OLDER
+# that passes it cut with its start and its questions kept (chat_fit), older ones left out with a line saying so. An edited message shows its newest text, marked "(edited)", in the place of the original (an edit of a message not read is a line "SENDER [TIME] corrected TEXT to: the new text"); a deleted message is left out and a line says it was deleted. In CR_OLDER
 # the older messages of the room (CHAT_DEEP_PAGES pages back) that hold a word of MESSAGE (the owner's, the fourth argument), when there are any. All are read as the member, in this one room.
 # CR_PROJS holds every project whose room it is (its canonical
 # alias is the project's room; a shared room has several), empty when it is no project's room. The dispatcher's own account is left out: it is only the plumbing.
@@ -1183,7 +1183,7 @@ chat_room_head() {
 chat_room() {
 	local rid=$1 i j n shown=0 past=0 b s oh=${JB_CFG["chat"]["owner"]-} et ts key tg ms pm at line looked=0 rt id ids=" $2 "
 	local -a xk=() xs=() xb=() xt=() xi=() xr=() xn=() sl=()
-	local -A tx=() gone=()
+	local -A tx=() gone=() ed=() eds=() sd=() nw=() ised=()
 	oh=${oh#@}; oh=${oh%%:*}
 	CR_HIST="" CR_SINCE="" CR_OLDER=""
 	CB_LINES=()
@@ -1209,12 +1209,19 @@ chat_room() {
 					[[ -z ${gone[$tg]-} ]] || continue
 					b=${CR["chunk"][$i]["content"]["m.new_content"]["body"]-}
 					[[ -n $b && -n $tg ]] || continue
-					xk+=(e) xs+=("$s") xb+=("$(chat_cut "$b" "$CHAT_BODY_MAX")") xt+=("$ts") xi+=("") xr+=("$tg") xn+=($(( ! past )))
+					b=$(chat_cut "$b" "$CHAT_BODY_MAX")
+					# the newest edit (read first) gives the text of the message it names
+					[[ -n ${ed[$tg]+x} ]] || { ed["$tg"]=$b; eds["$tg"]=$s; }
+					xk+=(e) xs+=("$s") xb+=("$b") xt+=("$ts") xi+=("") xr+=("$tg") xn+=($(( ! past )))
 					continue
 				fi
 				b=${CR["chunk"][$i]["content"]["body"]-}
 				[[ -n $b ]] || continue
-				xk+=(m) xs+=("$s") xb+=("$(chat_cut "$b" "$CHAT_BODY_MAX")") xt+=("$ts") xi+=("$id")
+				b=$(chat_cut "$b" "$CHAT_BODY_MAX")
+				# an edited message shows its newest text, marked; only the sender of a message may edit it
+				if [[ -n ${ed[$id]+x} && ${eds[$id]} == "$s" ]]; then b=${ed[$id]}; ised["$id"]=1; fi
+				sd["$id"]=$s
+				xk+=(m) xs+=("$s") xb+=("$b") xt+=("$ts") xi+=("$id")
 				# a reply names its message; the reply a thread writes only for clients that know no threads (is_falling_back) names none
 				tg=${CR["chunk"][$i]["content"]["m.relates_to"]["m.in_reply_to"]["event_id"]-}
 				[[ ${CR["chunk"][$i]["content"]["m.relates_to"]["is_falling_back"]-} != true ]] || tg=""
@@ -1247,6 +1254,7 @@ chat_room() {
 		for ((j = 0; j < ${#xk[@]}; j++)); do
 			[[ ${xk[$j]} == m ]] || continue
 			tx["${xi[$j]}"]="${xs[$j]}: $(chat_cut "${xb[$j]}" "$CHAT_REPLY_LEN")"
+			nw["${xi[$j]}"]=${xn[$j]}
 			ids+="${xi[$j]} "
 		done
 		# then oldest first, one line each: SENDER [TIME] and what they said or did. The owner's messages are not in what is new: they are the job's message.
@@ -1262,6 +1270,14 @@ chat_room() {
 				(( ${xn[$j]} )) && [[ $s != "$3" ]] && sl+=("$line")
 				continue
 			fi
+			if [[ ${xk[$j]} == e && -n ${sd[$tg]+x} ]]; then
+				# the message it names is in the room text with this text, marked (edited): an edit by someone else changes nothing; an edit of a message the member
+				# already has (it is not new) is said once, in what is new
+				if [[ ${sd[$tg]} == "$s" ]] && (( ${xn[$j]} && ! ${nw[$tg]} )) && [[ $s != "$3" ]]; then
+					sl+=("  $s$at edited an earlier message of theirs to: ${xb[$j]}")
+				fi
+				continue
+			fi
 			if [[ -n $tg ]]; then
 				if [[ -n ${tx[$tg]-} ]]; then CR_TXT=${tx[$tg]}
 				elif (( looked < CHAT_LOOKUP_MAX )); then looked=$((looked + 1)); chat_event_text "$rid" "$3" "$tg"
@@ -1269,7 +1285,7 @@ chat_room() {
 			fi
 			if [[ ${xk[$j]} == m ]]; then
 				[[ -z $tg ]] || tg=" (reply to $CR_TXT)"
-				line="  $s$at$tg: ${xb[$j]}"
+				line="  $s$at$tg${ised[${xi[$j]}]:+ (edited)}: ${xb[$j]}"
 				CB_LINES+=("$line")
 				# what another member said is given as it is, within the same total
 				(( ${xn[$j]} )) && [[ $s != "$oh" && $s != "$3" ]] && sl+=("$line")

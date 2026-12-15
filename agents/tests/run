@@ -5308,7 +5308,7 @@ json parse I < "$(cfile)"
 runner work
 read89
 l90=${PL[${#PL[@]} - 1]}
-check "90 13 an edit reaches the member as a correction of the message it names" '[[ ${I["since"]} == *"mira corrected mira: the plan uses a stack to: the plan uses a queue"* && $l90 == *"mira corrected mira: the plan uses a stack to: the plan uses a queue"* ]]' "${I["since"]}"
+check "90 13 an edited message shows its new text marked (edited), once, and the old text is gone" '[[ ${I["since"]} == *"mira [2027-01-15"*" UTC] (edited): the plan uses a queue"* && ${I["since"]} != *"the plan uses a stack"* && ${I["history"]} == *"(edited): the plan uses a queue"* && ${I["history"]} != *"the plan uses a stack"* && $l90 == *"(edited): the plan uses a queue"* && $l90 != *"the plan uses a stack"* && ${I["since"]} != *corrected* ]]' "${I["since"]}"
 check "90 13 a deleted message is left out and a line says it was deleted" '[[ ${I["since"]} == *"mira deleted a message (what it said is no longer to be used)"* && ${I["since"]} != *4711* && ${I["history"]} != *4711* && $l90 != *4711* ]]' "${I["since"]}"
 check "197 90 14 what another member said is given whole in since and in the room history alike (the limit is over the whole text, not per message)" '[[ ${I["since"]} == *"gus: $long90"* && $l90 == *"gus: $long90"* && ${I["history"]} == *"gus: $long90"* ]]' "${I["since"]}"
 check "90 15 something said more than 200 messages ago is found and given to the member" '[[ ${I["older"]} == *"leif [2027-01-15 05:13 UTC]: the pelican plan: two queues and one cache"* && ${I["history"]} != *pelican* && ${I["since"]} != *pelican* && $l90 == *"OLDER MESSAGES OF THIS ROOM"*"the pelican plan: two queues and one cache"* ]]' "${I["older"]}"
