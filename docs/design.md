@@ -32,7 +32,7 @@ A handbook (`roles/ROLE.md`) that puts a tool name between backticks tells its r
 - `owner` is the directory user whose word starts work and approves; never a member.
 - `deploys` marks a product whose landing reaches running systems: it lands only after the owner approves that exact change.
 - A product may say `"test_pool"`: its test box pool (see "Running tests").
-- A product may say `"release"`: where the dispatcher writes the package recipe after each landing (see "Releasing Worca").
+- A product may say `"release"`: where the dispatcher writes the package recipe for the landings of each batch (see "Releasing Worca").
 - A role is one of Worca's roles; its `may` lists tools Worca's MCP server offers. A member's `products` may be `["*"]` (all).
 - Every product must have a product manager, an architect, a project manager, a QA and an engineer, or work could not flow in it.
 - **Reporting lines.** The project manager is each team's single-threaded lead and people manager. Every member has `reports_to`:
@@ -292,7 +292,13 @@ Worca ships as one package. Its recipes live in Worca's own repository, in `reci
 organisation file: `"release": {"recipes": "recipes/package", "package": "worca"}`; `org/table` passes it on to the project, and a
 product without one gets no recipe.
 
-After each landing of such a project (`land()` in `agents/dispatch`, right after "landed as COMMIT"), the dispatcher:
+A landing does not release by itself (#302). `land()` records the landing as pending (`$SITE_JOBS/release/PROJECT.pending`: the newest landing's commit and ticket) and the dispatcher releases
+what has landed at most once every `release_every_minutes` (`projects.json`, a whole number of minutes, 0 or more; empty or missing means 240, the one default, `RELEASE_EVERY_MINUTES` in `agents/dispatch`; 0
+releases every landing). The time of the last written release is `$SITE_JOBS/release/PROJECT.last`. A landing inside the interval says on its ticket that the release waits for its batch; the first pass after
+the interval has run out releases the pending landing, so three landings in one interval give one recipe and one roll. A ticket labelled `release:now` (set by the owner or IT, for an outage fix) releases at once
+when it lands, with everything that landed before it; the same label from anyone else is ignored and said on the ticket. A release that fails is said on its ticket and ends the pending landing: the next landing writes the next version.
+
+A release (at once, or when the batch is due, `release()` in `agents/dispatch`) runs these steps for the pending landing:
 0. runs the release gate of the **landed commit**, `agents/release-check` from that commit (never the dispatcher's own copy), with the site's settings:
    `organization_file`, `web_config`, and whether `organization` is set (see "Two steps"). The gate decides what is refused, which settings are needed and what only warns
    (a line `warning: TEXT` on its output is said on the ticket, the portal's `--check-shape` ones too). The gate also refuses a release whose `web/serve` (or `web/core.lib`) loads a

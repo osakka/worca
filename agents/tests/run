@@ -3563,7 +3563,7 @@ copy "$T/projects.json" "$T/projects.rel0"
 src246=https://forge.example.org/o/worca
 v=$(< "$T/projects.json") f='"owner_lands":false' r='"owner_lands":false,"release":{"recipes":"recipes/package","package":"worca"}'
 v=${v/"$f"/"$r"}
-f="\"organization_file\":\"$T/org-file.json\"" r="\"release_source\":\"$src246\",\"organization_file\":\"$T/site-org.json\",\"web_config\":\"$T/web-config.json\",\"platform_api\":\"$forge\""
+f="\"organization_file\":\"$T/org-file.json\"" r="\"release_every_minutes\":0,\"release_source\":\"$src246\",\"organization_file\":\"$T/site-org.json\",\"web_config\":\"$T/web-config.json\",\"platform_api\":\"$forge\""
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 head0=$(git -C "$rb" rev-parse main)
 issue 610 '[[change]]' agent:ready owner
@@ -3776,6 +3776,37 @@ issue 629 '[[change]]' agent:ready owner
 rounds 1
 rm -f "$T/forge/nopkg-hibr-gone"
 check "238 an older recipe naming a runtime package the platform answers 404 for is refused, naming the recipe and the package" '[[ $(state 629) == closed && $(comments 629) == *"nothing is published"* && $(comments 629) == *"worca@0.2.1-1.cbs"* && $(comments 629) == *"hibr-gone"* && $(rcount) == "$r0" && $(released) == "$n0" ]]' "$(comments 629)"
+# #302: releases go out in batches. Until here release_every_minutes was 0 (every landing releases); now it is 240 and the last release is just now
+v=$(< "$T/projects.json") f='"release_every_minutes":0,' r='"release_every_minutes":240,'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+v=$(< "$T/projects.json")
+check "302 the setup sets release_every_minutes to 240" '[[ $v == *"\"release_every_minutes\":240,"* ]]'
+rl=$T/jobs/release/sandbox.last
+printf '%s\n' "$EPOCHSECONDS" > "$rl"
+r0=$(rcount); n0=$(released)
+issue 631 '[[change]]' agent:ready owner
+issue 632 '[[change]]' agent:ready owner
+issue 633 '[[change]]' agent:ready owner
+rounds 3
+check "302 three landings within the interval write no recipe, and each says that the release waits for its batch" '[[ $(state 631) == closed && $(state 632) == closed && $(state 633) == closed && $(rcount) == "$r0" && $(released) == "$n0" && $(comments 631) == *"release waits for its batch"* && $(comments 633) == *"release waits for its batch"* ]]' "$(comments 633)"
+printf '%s\n' "$((EPOCHSECONDS - 241 * 60))" > "$rl"
+dispatch
+head302=$(git -C "$rb" rev-parse main)
+check "302 when the interval has run out the three landings give one recipe, for the newest landing" '[[ $(rcount) == $((r0 + 1)) && $(released) == $((n0 + 1)) && $(comments 631)$(comments 632)$(comments 633) == *"Released as worca"* ]]' "$(comments 633)"
+dispatch
+check "302 a further pass writes nothing more" '[[ $(rcount) == $((r0 + 1)) && $(released) == $((n0 + 1)) && $(git -C "$rb" rev-parse main) == "$head302" ]]'
+# release:now by the owner releases at once, inside the interval
+printf '{"number":634,"title":"case 634","body":"[[change]]","state":"open","labels":[{"name":"agent:ready"},{"name":"release:now"}]}' > "$T/forge/issue-634.json"
+printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"owner"}},{"type":"label","label":{"name":"release:now"},"user":{"login":"owner"}}]' > "$T/forge/timeline-634.json"
+printf '[]' > "$T/forge/comments-634.json"
+rounds 1
+check "302 a landing labelled release:now by the owner is released at once, inside the interval" '[[ $(state 634) == closed && $(comments 634) == *"Released as worca"* && $(rcount) == $((r0 + 2)) && $(released) == $((n0 + 2)) ]]' "$(comments 634)"
+# the same label set by someone else is ignored
+printf '{"number":635,"title":"case 635","body":"[[change]]","state":"open","labels":[{"name":"agent:ready"},{"name":"release:now"}]}' > "$T/forge/issue-635.json"
+printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"owner"}},{"type":"label","label":{"name":"release:now"},"user":{"login":"stranger"}}]' > "$T/forge/timeline-635.json"
+printf '[]' > "$T/forge/comments-635.json"
+rounds 1
+check "302 release:now set by someone who is not the owner or IT is ignored" '[[ $(state 635) == closed && $(comments 635) == *"who is not the owner or IT"* && $(rcount) == $((r0 + 2)) && $(released) == $((n0 + 2)) ]]' "$(comments 635)"
 copy "$T/projects.rel0" "$T/projects.json"
 r0=$(rcount); n0=$(released)
 issue 614 '[[change]]' agent:ready owner

@@ -41,6 +41,12 @@ if [[ -n ${JB_CFG["pm_idle_minutes"]-} ]]; then
 	*[!0-9]*|0*) echo "dispatch: pm_idle_minutes in projects.json must be a whole number of minutes, 1 or more, no leading zero (got \"${JB_CFG["pm_idle_minutes"]}\")" >&2; exit 1 ;;
 	esac
 fi
+# release_every_minutes (release_due): a whole number of minutes, 0 or more, no leading zero; 0 releases every landing. Empty or missing means RELEASE_EVERY_MINUTES.
+if [[ -n ${JB_CFG["release_every_minutes"]-} ]]; then
+	case ${JB_CFG["release_every_minutes"]} in
+	*[!0-9]*|0?*) echo "dispatch: release_every_minutes in projects.json must be a whole number of minutes, 0 or more, no leading zero (got \"${JB_CFG["release_every_minutes"]}\")" >&2; exit 1 ;;
+	esac
+fi
 # the projects and their repos, again every pass (the table may have changed them)
 projects() {
 	local p pk
@@ -775,7 +781,7 @@ $(< "$LD.err")
 	jb_metric agent_job_outcome "project=$proj" kind=land outcome=landed
 	echo "  #$num: landed as ${commit:0:7}"
 	note "$proj" "$proj #$num: landed on $LBR as ${commit:0:7}  $SITE_FORGE/$repo/issues/$num"
-	release "$repo" "$num" "$commit"
+	release_landing "$repo" "$num" "$commit"
 	jb_pm "$proj" > /dev/null && pm_wake "$proj" "#$num landed"
 	rm -rf "$LD" "$LD.index" "$LD.patch" "$LD.err" "$LD.ls" "$LD.old" "$LD.recipe" "$LD.tgz" "$LD.chk" "$LD.cl"
 }
@@ -923,6 +929,63 @@ release() {
 	jb_comment "$repo" "$num" "Released as $pkg $ver-1: the recipe $path is on $LBR as ${rc:0:7}, for the archive of ${commit:0:7} (sha256 $sha)."
 	jb_metric agent_releases "project=$proj"
 	echo "  #$num: released $pkg $ver-1 as ${rc:0:7}"
+	REL_OK=1
+}
+# ---- the batch (docs/design.md, "Releasing Worca"): a landing does not release by itself. It records itself as pending ($SITE_JOBS/release/PROJ.pending: "COMMIT NUM",
+# the newest landing), and the release goes out when the last one is at least release_every_minutes ago ($SITE_JOBS/release/PROJ.last: the epoch of the last release that
+# was written), or at once for a ticket labelled release:now by the owner or IT. One release covers every landing before it: one recipe, one roll.
+declare -gr RELEASE_EVERY_MINUTES=240
+declare -g REL_OK=0
+# release_every: the minutes between releases, from projects.json (empty or missing: RELEASE_EVERY_MINUTES)
+release_every() { echo "${JB_CFG["release_every_minutes"]:-$RELEASE_EVERY_MINUTES}"; }
+# release_due PROJ: 0 when the last release is at least release_every_minutes ago (or there was none)
+release_due() {
+	local last=0 every
+	[[ -e $SITE_JOBS/release/$1.last ]] && last=$(< "$SITE_JOBS/release/$1.last")
+	every=$(release_every)
+	(( EPOCHSECONDS - last >= every * 60 ))
+}
+# release_run REPO NUM COMMIT: writes the release (LD is the clone with COMMIT on LBR); a written one starts the interval, and the pending landing is done either way
+# (a failure is said on the ticket: the next landing writes the next version)
+release_run() {
+	REL_OK=0
+	release "$1" "$2" "$3"
+	(( REL_OK )) && printf '%s\n' "$EPOCHSECONDS" > "$SITE_JOBS/release/$proj.last"
+	rm -f "$SITE_JOBS/release/$proj.pending"
+}
+# release_landing REPO NUM COMMIT (in land())
+release_landing() {
+	local repo=$1 num=$2 commit=$3 who="" now=0
+	[[ -n ${JB_CFG[projects][$proj][release][recipes]-} && -n ${JB_CFG[projects][$proj][release][package]-} ]] || return 0
+	mkdir -p "$SITE_JOBS/release"
+	printf '%s %s\n' "$commit" "$num" > "$SITE_JOBS/release/$proj.pending"
+	if [[ ${PL[$num]-} == *" release:now "* ]]; then
+		who=$(setter "$repo" "$num" release:now)
+		if [[ $who == "$owner" ]] || jb_it "$who"; then now=1
+		else jb_comment "$repo" "$num" "The label release:now was set by '${who:-unknown}', who is not the owner or IT: it is ignored and the release waits for its batch."; fi
+	fi
+	if (( now )) || release_due "$proj"; then release_run "$repo" "$num" "$commit"
+	else jb_comment "$repo" "$num" "Landed. The release waits for its batch: it is written when the last one is $(release_every) minutes old, with every landing before it (the label release:now, set by the owner or IT, releases at once)."; fi
+}
+# release_pending: at the start of a pass, a pending landing whose release is now due is released (the next pass after the interval has run out)
+release_pending() {
+	local proj repo line commit num
+	for proj in "${pa[@]}"; do
+		[[ -e $SITE_JOBS/release/$proj.pending ]] || continue
+		release_due "$proj" || continue
+		line=$(< "$SITE_JOBS/release/$proj.pending")
+		read -r commit num <<< "$line"
+		repo=${PI[$proj]}
+		LD=$SITE_JOBS/land-$proj-release.git
+		rm -rf "$LD"
+		jb_branch "$repo" || { echo "  $proj: the pending release could not read the default branch (answer $JB_RS), trying next pass"; continue; }
+		LBR=$JB_BRANCH
+		if ! lg clone -q --bare --single-branch --branch "$LBR" "${SITE_FORGE_GIT:-$SITE_FORGE}/$repo.git" "$LD" > "$LD.err" 2>&1; then
+			echo "  $proj: the pending release could not fetch $LBR, trying next pass: $(< "$LD.err")"; rm -rf "$LD" "$LD.err"; continue
+		fi
+		release_run "$repo" "$num" "$commit"
+		rm -rf "$LD" "$LD.err" "$LD.ls" "$LD.old" "$LD.recipe" "$LD.tgz" "$LD.chk"
+	done
 }
 # a job taken longer ago than its time limit plus 10 minutes was lost (the runner stops Claude at the limit): revoke its secret and worker key, and queue it again
 # after a wait that grows with each loss (jb_tooling_wait); the ticket is never blocked for it
@@ -1796,6 +1859,7 @@ pass() {
 	# which tickets have a job, taken BEFORE the tickets are listed: a job that finishes during the pass leaves a stale label, and must not get a second job
 	jb_busy_set
 	requeue_stale
+	if (( live )); then release_pending; fi
 	for proj in "${pa[@]}"; do
 		repo=${PI[$proj]}
 		pass_read "$repo"
