@@ -28,7 +28,7 @@ it is reachable through MCP, and all of it is configurable in the organisation f
 
 - Personality and job description: **live** (the organisation file).
 - Memory per identity: in part. Each member has a notes file, approved by the owner, that every job of theirs reads: **live**. The
-  member reading and writing its own memory through MCP, visible to the owner: **not built**. PRODUCT.md's "no private memory" line was
+  member reading and writing its own memory through MCP, visible to the owner: **ticket** #436. PRODUCT.md's "no private memory" line was
   written against this direction and is replaced by it: a member's memory is its own, kept by Worca, reachable through MCP, and
   never hidden from the owner.
 - Members own their profile, role notes and memory, and change them themselves, effective at once. Guard rails come when a real
@@ -39,12 +39,12 @@ it is reachable through MCP, and all of it is configurable in the organisation f
 - Every capability a member has is an MCP tool. Which tools an identity holds is configuration: the organisation-wide default
   (`may`), plus its role's, plus its own. Giving or taking a tool is a one-line change, never code (2026-12-15).
 - The tools the owner named, and their state:
-  - chat (speak in rooms, read the room): **live** for chat jobs only. For every job: **not built**.
+  - chat (speak in rooms, read the room): **live** for chat jobs only. For every job: **ticket** #437.
   - Worca: tickets, milestones, search, documents: **live**.
-  - the wiki: read and search **live**. Write: **not built**.
-  - the vault (a team vault per team; the owner sees all of them; no member holds a long-lived key): **not built**.
-  - file management: **not built**.
-  - git: read (`repo_view`) **live**. More than read: **not built**.
+  - the wiki: read and search **live**. Write: **ticket** #438.
+  - the vault (a team vault per team; the owner sees all of them; no member holds a long-lived key): **ticket** #439.
+  - file management: **ticket** #440.
+  - git: read (`repo_view`) **live**. More than read: **ticket** #441.
 - Guardrails, not leashes. Members decide inside their role. Limits only for what is irreversible or outward: publishing,
   deploying, secrets, money, the owner's held settings, and anything outside the member's products (2026-12-13).
 
