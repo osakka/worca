@@ -1223,8 +1223,19 @@ call19 release_list '{"repo":""}'
 check "42 release_list with an empty repository (a project manager plan-job key, two products) does not reach the repository of another product" '[[ $MCPC_ISERR == false && $t == *"Repository o/web"* && $t != *"o/other"* ]] && ! contains "$T/forge/requests.log" "/repos/o/other/tags"' "$t"
 call19 release_list '{"repo":"o/other"}'
 check "42 release_list refuses the repository of another product for a member of two products, and the forge is not asked for it" '[[ $MCPC_ISERR == true && $t == *"your own products only"* ]] && ! contains "$T/forge/requests.log" "/repos/o/other/tags"' "$t"
-disp408=$(< "$here/dispatch"); core408=$(< "$here/../web/core.lib"); time408=$(< "$here/../web/time.lib")
-check "408 dispatch loads the shared time helper (web/time.lib) and not the whole of web/core.lib, and wc_epoch and wc_age are defined only there" '[[ $disp408 == *"/../web/time.lib\""* && $disp408 != *"core.lib\""* && $time408 == *"wc_epoch() {"* && $time408 == *"wc_age() {"* && $core408 != *"wc_epoch() {"* && $core408 != *"wc_age() {"* ]]'
+dollar0416='${0%/*}'; bsrc416='${BASH_SOURCE[0]%/*}'; load408=""; webload416=""
+while IFS= read -r l416; do
+	[[ $l416 == '. "'*'/time.lib"' ]] && load408=$l416
+done < "$here/dispatch"
+while IFS= read -r l416; do
+	[[ $l416 == '. "'*'/../web/core.lib}"' ]] && webload416=$l416
+done < "$here/site-tools.hibr"
+# 408, 416: run the load line of dispatch in a bare shell, and see which functions it leaves defined
+out408=$("$HIBR" -c "${load408//"$dollar0416"/$here}"'; echo "$(type -t wc_epoch)"; echo "$(type -t wc_age)"; echo "$(type -t wc_search)"' 2>&1)
+check "408 the load line of dispatch gives wc_epoch and wc_age (web/time.lib) and not the read side of web/core.lib" '[[ -n $load408 && $out408 == $'"'"'function\nfunction'"'"' ]]' "$load408 => $out408"
+# 416: the load line of site-tools.hibr (core.lib by BASH_SOURCE) run from another directory brings core.lib and, through it, time.lib
+out416=$("$HIBR" -c "cd \"$T\"; need fetch; need bytes; ${webload416//"$bsrc416"/$here}"'; echo "$(type -t wc_search)"; echo "$(type -t wc_epoch)"; echo "$(type -t wc_age)"' 2>&1)
+check "416 site-tools loads web/core.lib by its own path, and core.lib loads time.lib by its own path, so wc_epoch and wc_age are defined there too" '[[ -n $webload416 && $out416 == $'"'"'function\nfunction\nfunction'"'"' ]]' "$webload416 => $out416"
 many42="["; sep42=""; for ((i = 0; i < 25; i++)); do many42+="$sep42{\"name\":\"t$i\",\"commit\":{\"sha\":\"cccccccccccc$i\",\"created\":\"2026-12-01T00:00:00Z\"}}"; sep42=","; done; many42+="]"
 printf '%s\n' "$many42" > "$T/forge/wiki/o_web.tags.json"
 call19 release_list '{"repo":"o/web"}'
