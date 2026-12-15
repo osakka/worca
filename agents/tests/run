@@ -536,7 +536,7 @@ rounds 1
 mv "$T/members/ada.forge.token.aside" "$T/members/ada.forge.token"
 check "300 a result that could not be posted is noted with the tooling mark, says the platform failed, and does not name the owner (the dispatcher then releases it)" '[[ $(comments 3000) == *"<!-- agent-tooling -->"*"could not be posted on the ticket as ada"*"the platform failed, not the ticket"* && $(comments 3000) != *"for the owner"* ]]' "$(comments 3000)"
 # the ticket stays open and ready: close it so later cases get no decide job for it on every pass.
-# Measured 2026-12-15: without the next line `hibr agents/tests/run 300` gives 46 passed, 28 failed; with it 74 passed, 0 failed (ticket 380).
+# Measured 2026-12-15 with `hibr agents/tests/run 300`: without the next line, cases fail on the leaked open ticket 3000 (ticket 380).
 done_with 3000
 
 fi # sect 4
