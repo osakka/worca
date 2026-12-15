@@ -2581,6 +2581,7 @@ for ((i = 0; i < $(json len EX191 .roles); i++)); do
 	tm191+=",\"g191-$ro191\":{\"role\":\"$ro191\",\"products\":[\"sandbox\"],\"repos\":[\"o/r\"],\"may\":[${ml191%,}]}"
 	seen191+="$ro191 "
 done
+# The edit below assumes table.json ends in two closing braces (the members object, then the table). It is a string cut because hibr has no JSON writer: it cuts those two braces and appends the new members.
 v=$(< "$T/table.json"); printf '%s\n' "${v%\}\}}$tm191}}" > "$T/table.json"
 read -r -a rl191 <<< "$seen191"
 for r191 in "${rl191[@]}"; do
