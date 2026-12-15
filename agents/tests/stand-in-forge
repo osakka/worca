@@ -212,9 +212,9 @@ handle() {
 		# like the platform's REST API it takes HTTP Basic only (#269): when the file $ST/pkg-basic exists, any header but "Authorization: Basic " plus its text gets 401
 		"GET /v1/pkg/"*) n=${p##*/}; if [[ -e $ST/pkg-basic && $auth != "Authorization: Basic $(< "$ST/pkg-basic")" ]]; then reply 401 '{"error":"basic only"}'
 		elif [[ -e $ST/nopkg-$n ]]; then reply 404 '{"error":"no such package"}'; else reply 200 "{\"name\":\"$n\",\"versions\":[\"1.0.0\"]}"; fi ;;
-		# OpenRouter's key endpoint (case 253, engine_quota): the file $ST/or-key.json for the key k-253 only, 401 for any other header, 500 when $ST/or-key-down exists
+		# OpenRouter's key endpoint (case 253, engine_quota): the file $ST/or-key.json for the key held in the file $ST/or-key-token only, 401 for any other header or with no such file, 500 when $ST/or-key-down exists
 		"GET /or/key")
-			if [[ $auth != "Authorization: Bearer k-253" ]]; then reply 401 '{"error":{"message":"no key"}}'
+			if [[ ! -e $ST/or-key-token || $auth != "Authorization: Bearer $(< "$ST/or-key-token")" ]]; then reply 401 '{"error":{"message":"no key"}}'
 			elif [[ -e $ST/or-key-down ]]; then reply 500 '{"error":{"message":"down"}}'
 			else reply 200 "$(< "$ST/or-key.json")"; fi ;;
 		"GET /api/v1/repos/"*)
