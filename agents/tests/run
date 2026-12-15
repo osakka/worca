@@ -363,13 +363,14 @@ series_match() {
 }
 # panels_match CATALOGUE: 0 when every metric and state a generated panel names is in the catalogue, and every series of the catalogue has a panel
 panels_match() {
-	local i n e w st s ok=0
+	local i n e w st s u ok=0
 	local -a W SA
 	declare -A want seen states
 	json parse CJ < "$1"
 	for ((i = 0; i < $(json len CJ .states); i++)); do states[${CJ[states][$i][name]}]=1; done
-	while IFS= read -r s; do [[ -n $s ]] && want[$s]=1; done <<< "$(dashc "$1" series)"
-	json parse DJ "$(dashc "$1" json)"
+	while IFS= read -r s; do [[ -n $s ]] && want[$s]=1; done <<< "$(dashc "$1" series)"$'\n'"$(dashc "$1" series setting)"
+	while IFS= read -r u; do
+	json parse DJ "$(dashc "$1" json "$u")"
 	n=$(json len DJ .panels)
 	for ((i = 0; i < n; i++)); do
 		e=$(json get DJ ".panels[$i].targets[0].expr" 2> /dev/null) || continue
@@ -385,6 +386,7 @@ panels_match() {
 			for w in "${SA[@]}"; do [[ -n ${states[$w]-} ]] || { echo "a panel names a state that is not in the catalogue: $w"; ok=1; }; done
 		fi
 	done
+	done <<< "$(dashc "$1" boards)"
 	for s in "${!want[@]}"; do [[ -n ${seen[$s]-} ]] || { echo "no panel for $s"; ok=1; }; done
 	return $ok
 }
@@ -5893,18 +5895,55 @@ nolim60=${nolim60/'"per": "kind=work,outcome=committed", '/}
 printf '%s\n' "$nolim60" > "$T/metrics-nolimit.json"
 check "60 the test sees a ratio with no per and no numeric limit" '! headlines_match "$T/metrics-nolimit.json" > /dev/null'
 check "60 the generator refuses a ratio with no limit" '! dashc "$T/metrics-nolimit.json" json > /dev/null 2>&1'
-r1='sum (increase(agent_job_outcome_total{project=~\"$project\",kind=\"plan\"}[48h])) / sum (increase(agent_job_outcome_total{project=~\"$project\",kind=\"work\",outcome=\"committed\"}[48h]))'
+ch60='project=~\"$project\",team=~\"$team\",member=~\"$person\",role=~\"$role\",model=~\"$model\"'
+r1='sum (increase(agent_job_outcome_total{'$ch60',kind=\"plan\"}[48h])) / sum (increase(agent_job_outcome_total{'$ch60',kind=\"work\",outcome=\"committed\"}[48h]))'
 r2='(limit 1)'
 r3='{"color":"red","value":1}'
 check "60 the ratio tile divides the plan jobs by the committed work jobs over 48 h, and shows the limit 1" '[[ $dash54 == *"$r1"* && $dash54 == *"$r2"* && $dash54 == *"$r3"* ]]'
 check "60 every headline and summary of the catalogue is on a metric of the catalogue" 'headlines_match "$here/metrics.json"'
 check "60 the test sees a headline that names a metric the catalogue lacks" '! headlines_match "$T/metrics-renamed.json" > /dev/null'
-w1='agent_job_outcome_total{project=~\"$project\",kind=\"land\",outcome=\"landed\"}[24h]'
+w1='agent_job_outcome_total{'$ch60',kind=\"land\",outcome=\"landed\"}[24h]'
 w2='kind=\"review\",outcome=\"changes\"'
 w3='sum(agent_capacity)'
 w4='max (agent_owner_waiting_oldest_seconds'
 check "60 the tiles ask for what the catalogue says: landed and sent back from the outcome counter, the cap beside the working count, the oldest as a maximum" '[[ $dash54 == *"$w1"* && $dash54 == *"$w2"* && $dash54 == *"$w3"* && $dash54 == *"$w4"* ]]'
 check "60 each summary view says no data when empty" '[[ $(bare_views) == 0 ]]'
+
+# ---- 331. the boards (#113 part 1): one generator, the shared choices, "The company today" and "Tokens" ----
+today331=$(dashc "$here/metrics.json" json worca-today)
+tokens331=$(dashc "$here/metrics.json" json worca-tokens)
+boards331=$(dashc "$here/metrics.json" boards)
+nl331=$'\n'
+vars331=1; link331=1; novalue331=1
+for v in project team person role model; do
+	for b in "$dash54" "$today331" "$tokens331"; do
+		[[ $b == *"\"name\":\"$v\",\"type\":\"query\""*"\"multi\":true,\"includeAll\":true"* ]] || vars331=0
+	done
+done
+for b in "$dash54" "$today331" "$tokens331"; do
+	[[ $b == *'"links":[{"title":"Worca boards","type":"dashboards","tags":["worca"],"asDropdown":true,"includeVars":true,"keepTime":true}]'* && $b == *'"tags":["worca"]'* ]] || link331=0
+done
+for b in "$today331" "$tokens331"; do [[ $b == *'"noValue":"nothing yet"'* && $b != *'"noValue":"no data"'* ]] || novalue331=0; done
+red331=0; [[ $tokens331 != *'"color":"red"'* ]] && red331=1
+o='{"name": "agent_tokens_out", "type": "counter",' n='{"name": "agent_tokens_out", "link": "https://example.org/worca/tokens", "type": "counter",'
+printf '%s\n' "${cat54/"$o"/"$n"}" > "$T/metrics-linked.json"
+linked331=$(dashc "$T/metrics-linked.json" json worca-tokens)
+nometric331=${cat54/'"metric": "agent_tokens_out", "show": "increase 24h", "by": "team"'/'"metric": "agent_tokens_nope", "show": "increase 24h", "by": "team"'}
+printf '%s\n' "$nometric331" > "$T/metrics-nometric.json"
+price331='worca_model_price{token=\"in\"}'
+check "331 the catalogue lists the boards: the first board and the two new ones, each made by the one generator" '[[ $boards331 == "worca-agents${nl331}worca-today${nl331}worca-tokens" && -n $today331 && -n $tokens331 ]]' "$boards331"
+check "331 every board has the five shared choices (project, team, person, role, model), each all or any number, from the one catalogue list" '[[ $vars331 == 1 ]]'
+check "331 every board links to the others, keeping the choices and the time" '[[ $link331 == 1 ]]'
+check "331 the new boards say nothing yet when there is no data, and the tokens board has no red" '[[ $novalue331 == 1 && $red331 == 1 ]]'
+check "331 red is only on what someone must act on: the company board turns red from a limit, with the limit shown" '[[ $today331 == *"\"color\":\"red\",\"value\":300"* && $today331 == *"\"color\":\"red\",\"value\":1"* && $today331 == *"(limit 1)"* ]]'
+check "331 the company board answers moving, stuck and needs me, from the catalogue" '[[ $today331 == *"Are we moving?"* && $today331 == *"Is something stuck?"* && $today331 == *"What needs you?"* && $today331 == *"agent_owner_waiting_oldest_seconds"* && $today331 == *"state=\\\"owner\\\""* && $today331 == *"worca_job_lost_total"* ]]'
+check "331 the tokens board shows in, out and cache, today against the same day last week, split by project, team, person, kind of job and model" '[[ $tokens331 == *"agent_tokens_in_total"* && $tokens331 == *"agent_tokens_out_total"* && $tokens331 == *"agent_tokens_cache_read_total"* && $tokens331 == *"[24h] offset 7d"* && $tokens331 == *"by (project)"* && $tokens331 == *"by (team)"* && $tokens331 == *"by (member)"* && $tokens331 == *"by (kind)"* && $tokens331 == *"by (model)"* ]]'
+check "331 the tokens board has a figure for each landed ticket: tokens divided by the tickets landed" '[[ $tokens331 == *"/ (sum by (project) (increase(agent_job_outcome_total{"*"kind=\\\"land\\\",outcome=\\\"landed\\\"}[24h])))"* ]]'
+check "331 the price panel prices each kind of token by the model price metric" '[[ $tokens331 == *"$price331"* && $tokens331 == *"worca_model_price{token=\\\"cache_write\\\"}"* && $tokens331 == *"Price of the tokens, by model"* && $tokens331 == *"/ 1000000"* ]]'
+check "331 the price metric is read from a setting, not emitted: it is not among the series the dispatcher must push" '[[ $(dashc "$here/metrics.json" series) != *worca_model_price* && $(dashc "$here/metrics.json" series setting) == worca_model_price ]]'
+check "331 a board that names a metric the catalogue lacks is refused" '! dashc "$T/metrics-nometric.json" json worca-tokens > /dev/null 2>&1'
+check "331 a board that is not in the catalogue is refused" '! dashc "$here/metrics.json" json worca-nope > /dev/null 2>&1'
+check "331 a click on a number goes where the metric field link says; no metric has one before #62 gives the pages" '[[ $linked331 == *"\"links\":[{\"title\":\"Open in Worca\",\"url\":\"https://example.org/worca/tokens\"}]"* && $tokens331 != *"Open in Worca"* && $cat54 != *"\"link\""* ]]'
 fi # sect 54
 if sect 250; then
 # ---- 250. landing: a three-way merge, and CHANGELOG.md written by the dispatcher (docs/design.md, "Landing and the changelog") ----

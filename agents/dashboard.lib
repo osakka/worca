@@ -6,7 +6,8 @@
 # agents/dispatch). A metric not yet emitted has no series: its panel says "no data" (no value is made up).
 # Needs: json, and the caller's "strict". Call db_load first (env WORCA_METRICS: another catalogue, for tests; default agents/metrics.json beside the script).
 declare -gA DB_M
-declare -g DB_SEL="" DB_nst=0 DB_nr=0 DB_PID=0 DB_px=0 DB_sx=0 DB_py=0 DB_EXPR DB_GP DB_PANELS="" DB_name DB_type DB_unit DB_meaning DB_LBL DB_HASP DB_EXPOSED
+declare -g DB_SEL="" DB_nst=0 DB_nr=0 DB_PID=0 DB_px=0 DB_sx=0 DB_py=0 DB_EXPR DB_GP DB_PANELS="" DB_name DB_type DB_unit DB_meaning DB_LBL DB_CHS DB_EXPOSED
+declare -g DB_LINK="" DB_SRC="" DB_SLAB="" DB_FR=0 DB_FM=0 DB_BI=0 DB_TITLE="" DB_NOVAL="no data"
 declare -ga DB_SER
 # the shape of a numeric "limit" in the catalogue (also what the catalogue test checks)
 declare -g DB_NUMBER_RE='^[0-9]+(\.[0-9]+)?$'
@@ -19,16 +20,21 @@ db_load() {
 }
 # db_esc TEXT: TEXT for inside a JSON string
 db_esc() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '%s' "$s"; }
-# db_metric R M: sets DB_name DB_type DB_unit DB_meaning, DB_LBL (the labels, comma-separated), DB_HASP (1 when it has a project label), DB_EXPOSED (the series names)
+# db_metric R M: sets DB_name DB_type DB_unit DB_meaning, DB_LBL (the labels, comma-separated), DB_CHS (the shared choices that filter it: one
+# ,label=~"$variable" for each choice of dashboard.choices whose label the metric has), DB_LINK (the page a click on its number opens: the
+# catalogue's "link", empty when none), DB_SRC (the catalogue's "from_setting": the setting a metric is read from instead of being emitted),
+# DB_SLAB (its state_label), DB_EXPOSED (the series names)
 db_metric() {
-	local l n
+	local l n c nc
 	DB_name=${DB_M[rows][$1][metrics][$2][name]} DB_type=${DB_M[rows][$1][metrics][$2][type]}
 	DB_unit=${DB_M[rows][$1][metrics][$2][unit]-} DB_meaning=${DB_M[rows][$1][metrics][$2][meaning]}
-	DB_LBL="" DB_HASP=0
+	DB_LINK=${DB_M[rows][$1][metrics][$2][link]-} DB_SRC=${DB_M[rows][$1][metrics][$2][from_setting]-} DB_SLAB=${DB_M[rows][$1][metrics][$2][state_label]-}
+	DB_LBL="" DB_CHS=""
 	n=$(json len DB_M ".rows[$1].metrics[$2].labels")
-	for ((l = 0; l < n; l++)); do
-		DB_LBL+="${DB_LBL:+,}${DB_M[rows][$1][metrics][$2][labels][$l]}"
-		[[ ${DB_M[rows][$1][metrics][$2][labels][$l]} == project ]] && DB_HASP=1
+	for ((l = 0; l < n; l++)); do DB_LBL+="${DB_LBL:+,}${DB_M[rows][$1][metrics][$2][labels][$l]}"; done
+	nc=$(json len DB_M .dashboard.choices)
+	for ((c = 0; c < nc; c++)); do
+		[[ ",$DB_LBL," == *",${DB_M[dashboard][choices][$c][label]},"* ]] && DB_CHS+=",${DB_M[dashboard][choices][$c][label]}=~\"\$${DB_M[dashboard][choices][$c][var]}\""
 	done
 	case $DB_type in
 		gauge|timestamp) DB_EXPOSED=$DB_name ;;
@@ -42,6 +48,18 @@ db_flow_states() {
 	local s r=""
 	for ((s = 0; s < DB_nst; s++)); do [[ ${DB_M[states][$s][flow]} == true ]] && r+="${r:+|}${DB_M[states][$s][name]}"; done
 	printf '%s' "$r"
+}
+# db_find NAME: db_metric for the catalogue metric NAME; sets DB_FR and DB_FM (its row and place). Fails when the catalogue has no such metric.
+db_find() {
+	local r m nm
+	for ((r = 0; r < DB_nr; r++)); do
+		nm=$(json len DB_M ".rows[$r].metrics")
+		for ((m = 0; m < nm; m++)); do
+			if [[ ${DB_M[rows][$r][metrics][$m][name]} == "$1" ]]; then DB_FR=$r DB_FM=$m; db_metric "$r" "$m"; return; fi
+		done
+	done
+	echo "agents/dashboard: a board names the metric $1, which the catalogue lacks" >&2
+	return 1
 }
 # the place of the next panel: two to a row, a row title across the full width
 db_place_row() {
@@ -66,17 +84,20 @@ db_add() { DB_PANELS+="${DB_PANELS:+,
 # db_panel TITLE DESCRIPTION UNIT EXPR LEGEND [TYPE [EXPR2 LEGEND2 [LIMIT]]]: TYPE is timeseries (default), stat or bargauge; the last two ask for the value now, not a series
 # LIMIT (a number): shown in the description and as the threshold where the value turns red
 db_panel() {
-	local t=${6:-timeseries} inst="" tg th="" d=$2 limit=${9-}
+	local t=${6:-timeseries} inst="" tg th="" d=$2 limit=${9-} lk=""
 	if [[ -n $limit ]]; then
 		d+=" (limit $limit)"
 		th=",\"thresholds\":{\"mode\":\"absolute\",\"steps\":[{\"color\":\"green\",\"value\":null},{\"color\":\"red\",\"value\":$limit}]},\"color\":{\"mode\":\"thresholds\"}"
+	elif [[ $t != timeseries ]]; then
+		th=',"color":{"mode":"fixed","fixedColor":"blue"}' # red is only for what someone must act on: a value with no limit is one neutral colour
 	fi
+	[[ -n $DB_LINK ]] && lk=",\"links\":[{\"title\":\"Open in Worca\",\"url\":\"$(db_esc "$DB_LINK")\"}]"
 	if [[ $t == stat ]]; then db_place_stat; else db_place_panel; fi
 	[[ $t == timeseries ]] || inst=',"instant":true'
 	DB_PID=$((DB_PID + 1))
 	tg="{\"refId\":\"A\",\"expr\":\"$(db_esc "$4")\",\"legendFormat\":\"$(db_esc "$5")\"$inst}"
 	[[ -n ${7-} ]] && tg+=",{\"refId\":\"B\",\"expr\":\"$(db_esc "$7")\",\"legendFormat\":\"$(db_esc "${8-}")\"$inst}"
-	db_add "{\"id\":$DB_PID,\"type\":\"$t\",\"title\":\"$(db_esc "$1")\",\"description\":\"$(db_esc "$d")\",\"datasource\":{\"type\":\"prometheus\",\"uid\":\"\${datasource}\"},\"gridPos\":$DB_GP,\"fieldConfig\":{\"defaults\":{\"noValue\":\"no data\"${3:+,\"unit\":\"$3\"}$th},\"overrides\":[]},\"targets\":[$tg]}"
+	db_add "{\"id\":$DB_PID,\"type\":\"$t\",\"title\":\"$(db_esc "$1")\",\"description\":\"$(db_esc "$d")\",\"datasource\":{\"type\":\"prometheus\",\"uid\":\"\${datasource}\"},\"gridPos\":$DB_GP,\"fieldConfig\":{\"defaults\":{\"noValue\":\"$DB_NOVAL\"${3:+,\"unit\":\"$3\"}$th},\"overrides\":[]},\"targets\":[$tg]$lk}"
 }
 # db_row TITLE: a row title across the full width
 db_row() {
@@ -84,11 +105,10 @@ db_row() {
 	DB_PID=$((DB_PID + 1))
 	db_add "{\"id\":$DB_PID,\"type\":\"row\",\"title\":\"$(db_esc "$1")\",\"collapsed\":false,\"gridPos\":$DB_GP,\"panels\":[]}"
 }
-# db_selector WHERE INFLOW STATE_LABEL: sets DB_SEL, the label selector of a view: the project variable (when the metric has a project label), the WHERE pairs, and the flow states
+# db_selector WHERE INFLOW STATE_LABEL: sets DB_SEL, the label selector of a view: the shared choices the metric has labels for, the WHERE pairs, and the flow states
 db_selector() {
-	local m="" p
+	local m=$DB_CHS p
 	local -a A
-	(( DB_HASP )) && m=',project=~"$project"'
 	if [[ -n $1 ]]; then
 		IFS=, read -r -a A <<< "$1"
 		for p in "${A[@]}"; do m+=",${p%%=*}=\"${p#*=}\""; done
@@ -149,10 +169,10 @@ db_views() {
 }
 # the legend of a split: {{label}} for each label
 db_legend() { local l r="" a; local -a A; IFS=, read -r -a A <<< "$1"; for l in "${A[@]}"; do r+="${r:+ }{{$l}}"; done; printf '%s' "$r"; }
-# db_json: the dashboard (JSON) on stdout
-db_json() {
+# db_main: the panels of the first board ("dashboard" in the catalogue): the headline row, the summaries, and a row per catalogue row with a panel per metric
+db_main() {
 	local r m nm sel by expr unit t
-	DB_PID=0 DB_px=0 DB_sx=0 DB_py=0 DB_PANELS=""
+	DB_TITLE=${DB_M[dashboard][title]} DB_NOVAL="no data"
 	db_views headline "${DB_M[dashboard][headline_row]}" stat || return 1
 	db_views summaries "${DB_M[dashboard][summaries_row]}" bargauge || return 1
 	for ((r = 0; r < DB_nr; r++)); do
@@ -161,7 +181,7 @@ db_json() {
 		for ((m = 0; m < nm; m++)); do
 			db_metric "$r" "$m" || return 1
 			sel="" by="" unit=$DB_unit
-			(( DB_HASP )) && sel='{project=~"$project"}'
+			[[ -n $DB_CHS ]] && sel="{${DB_CHS#,}}"
 			[[ -n $DB_LBL ]] && by="by ($DB_LBL) "
 			case $DB_type in
 				gauge) expr="sum $by($DB_name$sel)" ;;
@@ -171,14 +191,108 @@ db_json() {
 			esac
 			db_panel "$DB_name" "$DB_meaning" "$unit" "$expr" "$(db_legend "$DB_LBL")"
 			# a metric with a state label also gets a panel for the states that are in the flow (a property of a state in the catalogue)
-			t=${DB_M[rows][$r][metrics][$m][state_label]-}
-			if [[ -n $t ]]; then
-				db_panel "$DB_name: in the flow" "$DB_meaning (only the states that are in the flow)" "$unit" "sum by (project) ($DB_name{project=~\"\$project\",$t=~\"$(db_flow_states)\"})" "{{project}}"
+			if [[ -n $DB_SLAB ]]; then
+				db_selector "" 1 "$DB_SLAB"
+				db_panel "$DB_name: in the flow" "$DB_meaning (only the states that are in the flow)" "$unit" "sum by (project) ($DB_name$DB_SEL)" "{{project}}"
 			fi
 		done
 	done
-	printf '{"uid":"%s","title":"%s","schemaVersion":39,"refresh":"30s","time":{"from":"now-24h","to":"now"},"templating":{"list":[{"name":"datasource","type":"datasource","query":"prometheus","label":"Data source"},{"name":"project","type":"query","label":"Project","datasource":{"type":"prometheus","uid":"${datasource}"},"query":"label_values(%s, project)","definition":"label_values(%s, project)","refresh":2,"multi":true,"includeAll":true}]},"panels":[\n%s\n]}\n' \
-		"$(db_esc "${DB_M[dashboard][uid]}")" "$(db_esc "${DB_M[dashboard][title]}")" "${DB_M[dashboard][project_from]}" "${DB_M[dashboard][project_from]}" "$DB_PANELS"
+}
+# db_find_board UID: sets DB_BI to the place of the board UID in the catalogue's "boards"; fails when there is none
+db_find_board() {
+	local i n
+	n=$(json len DB_M .boards)
+	for ((i = 0; i < n; i++)); do
+		[[ ${DB_M[boards][$i][uid]} == "$1" ]] && { DB_BI=$i; return 0; }
+	done
+	echo "agents/dashboard: the catalogue has no board $1 (agents/dashboard boards lists them)" >&2
+	return 1
+}
+# db_board_panel B R P: one panel of a board of the catalogue: a catalogue metric (metric), what to show of it (show, by, where, in_flow as for a summary)
+#   and optionally: type (timeseries, stat or bargauge), unit, of, red_from (the number where it turns red: for what someone must act on),
+#   last_week (true: the same figure for the same 24 h a week earlier beside it), per_metric and per_where (divide by that figure of another metric:
+#   a figure per landed ticket), priced_by (a catalogue metric with "prices": the tokens times the price of the model, by model)
+db_board_panel() {
+	local t m show by where infl pm pw pr uo ty of red wk expr="" e2="" l1 l2 i n tk tm fr fm
+	t=${DB_M[boards][$1][rows][$2][panels][$3][title]} m=${DB_M[boards][$1][rows][$2][panels][$3][metric]}
+	show=${DB_M[boards][$1][rows][$2][panels][$3][show]}
+	by=${DB_M[boards][$1][rows][$2][panels][$3][by]-} where=${DB_M[boards][$1][rows][$2][panels][$3][where]-} infl=${DB_M[boards][$1][rows][$2][panels][$3][in_flow]-}
+	pm=${DB_M[boards][$1][rows][$2][panels][$3][per_metric]-} pw=${DB_M[boards][$1][rows][$2][panels][$3][per_where]-}
+	pr=${DB_M[boards][$1][rows][$2][panels][$3][priced_by]-} uo=${DB_M[boards][$1][rows][$2][panels][$3][unit]-}
+	ty=${DB_M[boards][$1][rows][$2][panels][$3][type]-timeseries} of=${DB_M[boards][$1][rows][$2][panels][$3][of]-}
+	red=${DB_M[boards][$1][rows][$2][panels][$3][red_from]-} wk=${DB_M[boards][$1][rows][$2][panels][$3][last_week]-}
+	if [[ -n $pr ]]; then
+		[[ $by == model ]] || { echo "agents/dashboard: \"$t\" is priced and must be split by model" >&2; return 1; }
+		db_find "$pr" || return 1
+		fr=$DB_FR fm=$DB_FM
+		n=$(json len DB_M ".rows[$fr].metrics[$fm].prices") || return 1
+		for ((i = 0; i < n; i++)); do
+			tk=${DB_M[rows][$fr][metrics][$fm][prices][$i][token]} tm=${DB_M[rows][$fr][metrics][$fm][prices][$i][metric]}
+			db_find "$tm" || return 1
+			db_view_expr "$tm" "$show" "$by" "$where" "" "" || return 1
+			expr+="${expr:+ + }($DB_EXPR) * on ($by) ${pr}{token=\"$tk\"}"
+		done
+		expr="($expr) / 1000000"
+		db_find "$pr" || return 1
+	else
+		if [[ -n $pm ]]; then
+			db_find "$pm" || return 1
+			db_view_expr "$pm" "$show" "$by" "$pw" "" "" || return 1
+			e2=$DB_EXPR
+		fi
+		db_find "$m" || return 1
+		db_view_expr "$m" "$show" "$by" "$where" "$infl" "$DB_SLAB" || return 1
+		expr=$DB_EXPR
+		[[ -n $e2 ]] && expr="($expr) / ($e2)" e2=""
+	fi
+	l1=$(db_legend "$by") l2=""
+	if [[ $wk == true ]]; then
+		e2=${expr//'[24h]'/'[24h] offset 7d'}
+		[[ $e2 != "$expr" ]] || { echo "agents/dashboard: \"$t\" asks for last week and shows a figure that is not over 24 h" >&2; return 1; }
+		l2="${l1:+$l1 }last week" l1="${l1:+$l1 }today"
+	elif [[ -n $of ]]; then
+		e2="sum($of)" l2=$of
+	fi
+	[[ $show == "per hour" ]] && ty=timeseries
+	db_panel "$t" "$DB_meaning" "${uo:-$DB_unit}" "$expr" "$l1" "$ty" "$e2" "$l2" "$red"
+}
+# db_board UID: the panels of the board UID: its rows, and the panels of each row, in the order the catalogue gives (the largest first: top left)
+db_board() {
+	local b r p nr np
+	db_find_board "$1" || return 1
+	b=$DB_BI
+	DB_TITLE=${DB_M[boards][$b][title]} DB_NOVAL="nothing yet"
+	nr=$(json len DB_M ".boards[$b].rows")
+	for ((r = 0; r < nr; r++)); do
+		db_row "${DB_M[boards][$b][rows][$r][title]}"
+		np=$(json len DB_M ".boards[$b].rows[$r].panels")
+		for ((p = 0; p < np; p++)); do db_board_panel "$b" "$r" "$p" || return 1; done
+	done
+}
+# db_choices: the shared choices of every board (the catalogue's dashboard.choices) as Grafana variables: each "all" or any number, the same on every board
+db_choices() {
+	local c n v=""
+	n=$(json len DB_M .dashboard.choices)
+	for ((c = 0; c < n; c++)); do
+		v+=",{\"name\":\"${DB_M[dashboard][choices][$c][var]}\",\"type\":\"query\",\"label\":\"$(db_esc "${DB_M[dashboard][choices][$c][title]}")\",\"datasource\":{\"type\":\"prometheus\",\"uid\":\"\${datasource}\"},\"query\":\"label_values(${DB_M[dashboard][choices][$c][from]}, ${DB_M[dashboard][choices][$c][label]})\",\"definition\":\"label_values(${DB_M[dashboard][choices][$c][from]}, ${DB_M[dashboard][choices][$c][label]})\",\"refresh\":2,\"multi\":true,\"includeAll\":true,\"allValue\":\".*\"}"
+	done
+	printf '%s' "$v"
+}
+# db_boards: the uid of each board, one per line (the first is the dashboard of the catalogue)
+db_boards() {
+	local i n
+	echo "${DB_M[dashboard][uid]}"
+	n=$(json len DB_M .boards)
+	for ((i = 0; i < n; i++)); do echo "${DB_M[boards][$i][uid]}"; done
+}
+# db_json [UID]: the board UID (default: the first) as Grafana JSON on stdout. Every board carries the same choices and a link to all the others
+# that keeps them and the time (the boards share a tag)
+db_json() {
+	local uid=${1:-${DB_M[dashboard][uid]}}
+	DB_PID=0 DB_px=0 DB_sx=0 DB_py=0 DB_PANELS=""
+	if [[ $uid == "${DB_M[dashboard][uid]}" ]]; then db_main || return 1; else db_board "$uid" || return 1; fi
+	printf '{"uid":"%s","title":"%s","tags":["%s"],"links":[{"title":"Worca boards","type":"dashboards","tags":["%s"],"asDropdown":true,"includeVars":true,"keepTime":true}],"schemaVersion":39,"refresh":"30s","time":{"from":"now-24h","to":"now"},"templating":{"list":[{"name":"datasource","type":"datasource","query":"prometheus","label":"Data source"}%s]},"panels":[\n%s\n]}\n' \
+		"$(db_esc "$uid")" "$(db_esc "$DB_TITLE")" "${DB_M[dashboard][tag]}" "${DB_M[dashboard][tag]}" "$(db_choices)" "$DB_PANELS"
 }
 # db_docs: the generated metric list (markdown) on stdout
 db_docs() {
@@ -198,13 +312,15 @@ db_docs() {
 	done
 	printf '<!-- metrics:end -->\n'
 }
-# db_series: the names of the series Worca must emit, one per line (what the tests compare with what is pushed)
+# db_series [setting]: the names of the series Worca must emit, one per line (what the tests compare with what is pushed); with "setting", the series
+# of the metrics that come from a setting (their "from_setting") instead: the dispatcher does not emit those
 db_series() {
 	local r m s nm
 	for ((r = 0; r < DB_nr; r++)); do
 		nm=$(json len DB_M ".rows[$r].metrics")
 		for ((m = 0; m < nm; m++)); do
 			db_metric "$r" "$m" || return 1
+			if [[ ${1-} == setting ]]; then [[ -n $DB_SRC ]] || continue; else [[ -z $DB_SRC ]] || continue; fi
 			read -r -a DB_SER <<< "$DB_EXPOSED"
 			for s in "${DB_SER[@]}"; do echo "$s"; done
 		done

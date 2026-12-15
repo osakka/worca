@@ -853,8 +853,24 @@ Each entry has a `title` and a `show`: `now`, `max now`, `increase 24h`, `per ho
 `ratio 48h` (a counter) is the increase over 48 h of the series `where` selects, divided by that of the series `per` selects (same form as `where`);
 it needs `per` and a numeric `limit`, which the tile shows in its description and as the value where it turns red. The generator refuses a ratio without them.
 `show` must fit the metric's type; the generator refuses one that does not, and `agents/tests/run` checks that each `of` is a catalogue metric.
-The board reaches Grafana as a file: the site's Grafana builds it from the Worca package at start (it runs `agents/dashboard json` into its `Worca` folder),
-so the board changes with each Worca release and the dispatcher holds no Grafana token. `agents/dashboard json` prints that JSON.
+**The boards (#113, #331).** The catalogue's `boards` list holds more boards, each a `uid`, a `title` and `rows` of `panels`; the same generator
+makes them (`agents/dashboard boards` lists the uids, `agents/dashboard json UID` prints one; no uid prints the first board). A panel names a catalogue
+`metric` and what to `show` of it (as for a summary: `show`, `by`, `where`, `in_flow`, `of`) and may add `type` (`timeseries`, `stat`, `bargauge`),
+`unit`, `red_from` (the number where it turns red: red is only for what someone must act on, every other value is one neutral colour),
+`last_week` (the same 24 h a week earlier beside it, for figures over 24 h), `per_metric` and `per_where` (divide by that figure of another metric:
+tokens for each landed ticket) and `priced_by` (a metric with `prices`: the tokens of each kind times the model's price, by model). The generator refuses
+a board that names a metric the catalogue lacks. A board says "nothing yet" where there is no data; the first board keeps "no data".
+The shared choices are the catalogue's `dashboard.choices` (project, team, person, role, model): every board has them as Grafana variables, each
+"all" or any number, and every metric with the label is filtered by them. Every board carries the tag `dashboard.tag` and one link to all boards with that tag
+that keeps the choices and the time, so what is chosen stays chosen between boards. The boards are "The company today" (`worca-today`: are we moving,
+is something stuck, what needs the owner) and "Tokens" (`worca-tokens`: in, out and cached by project, team, person, kind of job and model, today
+against the same day last week, and tokens out and in for each landed ticket).
+A metric may carry `link`: the page a click on its number opens. No metric has one yet: the Worca pages come with #62, and its contract gives the
+addresses. `from_setting` marks a metric that is read from a setting instead of emitted (`agents/dashboard series setting` lists them; the dispatcher's
+series do not include them). `worca_model_price` is one: the Tokens board prices the tokens by model where it has data and says nothing yet until the price
+setting of #111 supplies it.
+The boards reach Grafana as files: the site's Grafana builds each from the Worca package at start (it runs `agents/dashboard json UID` for each uid of `agents/dashboard boards` into its `Worca` folder),
+so the boards change with each Worca release and the dispatcher holds no Grafana token. `agents/dashboard json` prints that JSON.
 `agents/dashboard docs-into docs/design.md` makes the list below. To add or rename a metric, change the catalogue and run that command;
 `agents/tests/run` fails when the list, a panel or what the code emits no longer matches the catalogue.
 The `project` label of `worca_owner_touch` is the same label every other metric uses, so the dashboard's project variable filters it.
@@ -895,6 +911,7 @@ Jobs:
 - `agent_tokens_cache_read{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_tokens_cache_read_total`): input tokens the jobs read from the cache
 - `agent_tokens_cache_write{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_tokens_cache_write_total`): input tokens the jobs wrote to the cache
 - `agent_tokens_out{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_tokens_out_total`): output tokens the jobs reported
+- `worca_model_price{model,token}` (gauge; series `worca_model_price`): the price in US dollars of a million tokens of a model, by kind of token (in, out, cache_read, cache_write), as the price setting names it; the dispatcher does not emit it, and the Tokens board prices the tokens of a model (tokens of each kind times this price) only where the setting names a price for all four, and says nothing yet where it names none
 - `agent_busy_seconds{member,runner}` (counter; series `agent_busy_seconds_total`): the seconds a job was held, from taken to handed in or handed back, counted when the take ends, for the member the job is for and the runner (the token's role and name) that held it; its rate over agent_capacity is the utilization (busy / capacity, 1 when every slot is held all the time)
 - `agent_rounds_capped{project}` (counter; series `agent_rounds_capped_total`): a ticket stopped because it used up its review rounds (docs/delegation.md)
 - `agent_releases{project}` (counter; series `agent_releases_total`): each package recipe the dispatcher committed to main after a landing (docs/design.md, "Releasing Worca")

@@ -1,7 +1,8 @@
 #!/usr/bin/hibr
 # agents/dashboard: the Grafana dashboard and the metric list of docs/design.md, made from the one metric catalogue, agents/metrics.json (see agents/dashboard.lib)
-#   agents/dashboard json              the Grafana dashboard (JSON) on stdout (the site's Grafana builds its board from this at start)
-#   agents/dashboard series            the names of the series Worca must emit, one per line (what the tests compare with what is pushed)
+#   agents/dashboard boards            the uid of each board, one per line (the first is the catalogue's "dashboard")
+#   agents/dashboard json [UID]        the Grafana board UID (JSON) on stdout, the first board when none (the site's Grafana builds each board from this at start)
+#   agents/dashboard series [setting]  the names of the series Worca must emit, one per line (what the tests compare with what is pushed); "setting": those of metrics read from a setting
 #   agents/dashboard docs              the generated metric list (markdown) on stdout
 #   agents/dashboard docs-into FILE    put that list into FILE, between its two "metrics:" marker lines
 # env: WORCA_METRICS (another catalogue, for tests; default agents/metrics.json beside this file)
@@ -11,8 +12,9 @@ declare -g mode=${1:-} f txt b e out
 . "${0%/*}/dashboard.lib"
 db_load || exit 1
 case $mode in
-	json) db_json ;;
-	series) db_series ;;
+	json) db_json "${2-}" ;;
+	boards) db_boards ;;
+	series) db_series "${2-}" ;;
 	docs) db_docs ;;
 	docs-into)
 		f=${2:?usage: agents/dashboard docs-into FILE}
@@ -23,5 +25,5 @@ case $mode in
 		out=$(db_docs)
 		printf '%s\n' "${txt%%"$b"*}${out}${txt#*"$e"}" > "$f.new" && mv "$f.new" "$f"
 		;;
-	*) echo "usage: agents/dashboard json|series|docs|docs-into FILE" >&2; exit 1 ;;
+	*) echo "usage: agents/dashboard json [UID]|boards|series [setting]|docs|docs-into FILE" >&2; exit 1 ;;
 esac

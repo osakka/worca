@@ -1,5 +1,55 @@
 {
-  "dashboard": {"uid": "worca-agents", "title": "Worca agents", "project_from": "agent_tickets", "headline_row": "Now", "summaries_row": "Summaries"},
+  "dashboard": {"uid": "worca-agents", "title": "Worca agents", "tag": "worca", "headline_row": "Now", "summaries_row": "Summaries",
+    "choices": [
+      {"var": "project", "label": "project", "title": "Project", "from": "agent_tickets"},
+      {"var": "team", "label": "team", "title": "Team", "from": "agent_job_outcome"},
+      {"var": "person", "label": "member", "title": "Person", "from": "agent_job_outcome"},
+      {"var": "role", "label": "role", "title": "Role", "from": "agent_job_outcome"},
+      {"var": "model", "label": "model", "title": "Model", "from": "agent_job_outcome"}]},
+  "boards": [
+    {"uid": "worca-today", "title": "The company today", "rows": [
+      {"title": "Are we moving?", "panels": [
+        {"title": "Tickets in the flow now, by project", "metric": "agent_tickets", "show": "now", "by": "project", "in_flow": true, "type": "bargauge"},
+        {"title": "Tickets landed per hour, by project", "metric": "agent_job_outcome", "show": "per hour", "by": "project", "where": "kind=land,outcome=landed"}]},
+      {"title": "Today", "panels": [
+        {"title": "Tickets landed, last 24 h", "metric": "agent_job_outcome", "show": "increase 24h", "where": "kind=land,outcome=landed", "type": "stat", "last_week": true},
+        {"title": "Jobs running now, and the most that may run", "metric": "agent_running", "show": "now", "type": "stat", "of": "agent_capacity"},
+        {"title": "Reviews that asked for changes, last 24 h", "metric": "agent_job_outcome", "show": "increase 24h", "where": "kind=review,outcome=changes", "type": "stat", "last_week": true}]},
+      {"title": "Is something stuck?", "panels": [
+        {"title": "Time since the dispatcher last ran, in seconds", "metric": "agent_dispatcher_last_pass_seconds", "show": "now", "type": "stat", "red_from": 300},
+        {"title": "Tickets stopped (blocked or asked a question), now", "metric": "agent_tickets", "show": "now", "where": "state=other", "type": "stat", "red_from": 1},
+        {"title": "Jobs lost, last 24 h", "metric": "worca_job_lost", "show": "increase 24h", "type": "stat", "red_from": 1}]},
+      {"title": "What needs you?", "panels": [
+        {"title": "Tickets waiting on you now, by project", "metric": "agent_tickets", "show": "now", "by": "project", "where": "state=owner", "type": "bargauge", "red_from": 1},
+        {"title": "Asks of you, last 24 h, by reason", "metric": "worca_owner_touch", "show": "increase 24h", "by": "reason", "type": "bargauge"},
+        {"title": "Longest wait for you, in seconds", "metric": "agent_owner_waiting_oldest_seconds", "show": "max now", "type": "stat"}]}]},
+    {"uid": "worca-tokens", "title": "Tokens", "rows": [
+      {"title": "Tokens today (last 24 h) against the same day last week", "panels": [
+        {"title": "Tokens out, by project", "metric": "agent_tokens_out", "show": "increase 24h", "by": "project", "type": "bargauge", "last_week": true, "unit": "short"},
+        {"title": "Tokens in (not cached), by project", "metric": "agent_tokens_in", "show": "increase 24h", "by": "project", "type": "bargauge", "last_week": true, "unit": "short"},
+        {"title": "Tokens read from the cache, by project", "metric": "agent_tokens_cache_read", "show": "increase 24h", "by": "project", "type": "bargauge", "last_week": true, "unit": "short"},
+        {"title": "Tokens written to the cache, by project", "metric": "agent_tokens_cache_write", "show": "increase 24h", "by": "project", "type": "bargauge", "last_week": true, "unit": "short"}]},
+      {"title": "Tokens out, by team, person, kind of job and model", "panels": [
+        {"title": "Tokens out, by team", "metric": "agent_tokens_out", "show": "increase 24h", "by": "team", "type": "bargauge", "last_week": true, "unit": "short"},
+        {"title": "Tokens out, by person", "metric": "agent_tokens_out", "show": "increase 24h", "by": "member", "type": "bargauge", "last_week": true, "unit": "short"},
+        {"title": "Tokens out, by kind of job", "metric": "agent_tokens_out", "show": "increase 24h", "by": "kind", "type": "bargauge", "last_week": true, "unit": "short"},
+        {"title": "Tokens out, by model", "metric": "agent_tokens_out", "show": "increase 24h", "by": "model", "type": "bargauge", "last_week": true, "unit": "short"}]},
+      {"title": "Tokens in (not cached), by team, person, kind of job and model", "panels": [
+        {"title": "Tokens in, by team", "metric": "agent_tokens_in", "show": "increase 24h", "by": "team", "type": "bargauge", "last_week": true, "unit": "short"},
+        {"title": "Tokens in, by person", "metric": "agent_tokens_in", "show": "increase 24h", "by": "member", "type": "bargauge", "last_week": true, "unit": "short"},
+        {"title": "Tokens in, by kind of job", "metric": "agent_tokens_in", "show": "increase 24h", "by": "kind", "type": "bargauge", "last_week": true, "unit": "short"},
+        {"title": "Tokens in, by model", "metric": "agent_tokens_in", "show": "increase 24h", "by": "model", "type": "bargauge", "last_week": true, "unit": "short"}]},
+      {"title": "Tokens read from the cache, by team, person, kind of job and model", "panels": [
+        {"title": "Tokens read from the cache, by team", "metric": "agent_tokens_cache_read", "show": "increase 24h", "by": "team", "type": "bargauge", "last_week": true, "unit": "short"},
+        {"title": "Tokens read from the cache, by person", "metric": "agent_tokens_cache_read", "show": "increase 24h", "by": "member", "type": "bargauge", "last_week": true, "unit": "short"},
+        {"title": "Tokens read from the cache, by kind of job", "metric": "agent_tokens_cache_read", "show": "increase 24h", "by": "kind", "type": "bargauge", "last_week": true, "unit": "short"},
+        {"title": "Tokens read from the cache, by model", "metric": "agent_tokens_cache_read", "show": "increase 24h", "by": "model", "type": "bargauge", "last_week": true, "unit": "short"}]},
+      {"title": "Tokens for each landed ticket, last 24 h", "panels": [
+        {"title": "Tokens out for each landed ticket, by project", "metric": "agent_tokens_out", "show": "increase 24h", "by": "project", "per_metric": "agent_job_outcome", "per_where": "kind=land,outcome=landed", "type": "bargauge", "last_week": true, "unit": "short"},
+        {"title": "Tokens in (not cached) for each landed ticket, by project", "metric": "agent_tokens_in", "show": "increase 24h", "by": "project", "per_metric": "agent_job_outcome", "per_where": "kind=land,outcome=landed", "type": "bargauge", "last_week": true, "unit": "short"}]},
+      {"title": "Price, last 24 h, in US dollars", "panels": [
+        {"title": "Price of the tokens, by model", "priced_by": "worca_model_price", "metric": "worca_model_price", "show": "increase 24h", "by": "model", "type": "bargauge", "last_week": true}]}]}
+  ],
   "states": [
     {"name": "backlog", "flow": false, "meaning": "no agent label: not yet in the flow"},
     {"name": "ready", "flow": true, "meaning": "marked agent:ready, waiting for a job"},
@@ -79,6 +129,14 @@
        "summaries": [
          {"title": "Tokens out per hour, by project", "show": "per hour", "by": "project"},
          {"title": "Tokens out in all, by project", "show": "total", "by": "project"}]},
+      {"name": "worca_model_price", "type": "gauge", "labels": ["model", "token"], "unit": "currencyUSD",
+       "from_setting": "the price setting of #111 (cost per engine and model, docs/design.md)",
+       "meaning": "the price in US dollars of a million tokens of a model, by kind of token (in, out, cache_read, cache_write), as the price setting names it; the dispatcher does not emit it, and the Tokens board prices the tokens of a model (tokens of each kind times this price) only where the setting names a price for all four, and says nothing yet where it names none",
+       "prices": [
+         {"token": "in", "metric": "agent_tokens_in"},
+         {"token": "out", "metric": "agent_tokens_out"},
+         {"token": "cache_read", "metric": "agent_tokens_cache_read"},
+         {"token": "cache_write", "metric": "agent_tokens_cache_write"}]},
       {"name": "agent_busy_seconds", "type": "counter", "labels": ["member", "runner"], "unit": "s",
        "meaning": "the seconds a job was held, from taken to handed in or handed back, counted when the take ends, so a job lost and queued again by the dispatcher is not counted (nobody ended its take, and the time it sat taken includes the wait for the time limit plus 10 minutes: utilization is understated by the lost jobs, which worca_job_lost counts), for the member the job is for and the runner (the token's role and name) that held it; its rate over agent_capacity is the utilization (busy / capacity, 1 when every slot is held all the time)"},
       {"name": "agent_rounds_capped", "type": "counter", "labels": ["project"],
