@@ -564,8 +564,7 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   (`jb_heard`), with what was written quoted after a bar line by line. Nothing about it is the owner's: no `chat-wait` file, no alert for a missing answer. Bounds, each counted
   as `worca_chat_member_stops{reason}` (a stop is also a log line):
   - **A member's message never addresses itself,** and an answer starts a member only if it names someone who has not taken part in the chain yet (`no-new-name`). That stop is counted and
-    never said in the room (#315, decided): it is how a chain ends well (a "thanks" or "done" that names only who asked), and saying it every time would put a line in the room after every chain.
-    The depth and rate stops are the ones that cut work off, so those are said. The chain is the
+    never said in the room (#315, decided): it is how a chain ends well (a "thanks" or "done" that names only who asked); the depth and rate stops cut work off, so those are said. The chain is the
     first message (the owner's, a member's or IT's) and the answers it started. Its place for each member is kept per room, member and asking message in `$SITE_JOBS/chat-chain` for one hour
     (`chain_get`, `chain_put`): depth, the chain (the event of its first message) and the participants. A member asked in two chains keeps its place in each (#315).
   - **Depth** (`chat.member_depth`, default 3): the jobs of a chain are at most this deep, the first message's jobs being depth 1. A message that would start a deeper job starts nothing and the
