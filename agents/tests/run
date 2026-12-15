@@ -4114,6 +4114,10 @@ check "202 a warning line of the landed org/check is said on the ticket, its ok 
 rc279=0
 out279=$("$HIBR" "$T/seed/agents/release-check" "$T/site-org.json" "$T/web-config.json" 0 2>&1) || rc279=$?
 check "279 the gate called with three arguments takes the recipes from the landed commit and passes" '[[ $rc279 == 0 && $out279 == *"ok" && $out279 != *"refused"* ]]' "$rc279 $out279"
+check "279 the gate called with three arguments prints no warning about a missing recipe" '[[ $out279 != *"warning: "*"no recipe"* ]]' "$out279"
+rc279e=0
+out279e=$("$HIBR" "$T/seed/agents/release-check" "$T/site-org.json" "$T/web-config.json" 0 "" "" 2>&1) || rc279e=$?
+check "279 the gate called with empty arguments 4 and 5 takes the recipes from the landed commit and passes" '[[ $rc279e == 0 && $out279e == *"ok" && $out279e != *"refused"* && $out279e != *"warning: "*"no recipe"* ]]' "$rc279e $out279e"
 # (f) #257: the landed org/check makes a new key required (the stand-in refuses a file with no "newkey"), and the site file lacks it: refused, and the ticket says the rule
 git -C "$T/seed" fetch -q origin main
 git -C "$T/seed" reset -q --hard FETCH_HEAD

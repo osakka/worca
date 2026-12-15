@@ -5,8 +5,9 @@
 #     ORG-FILE    the site's organisation file (organization_file in projects.json); empty when the site gives none
 #     WEB-CONFIG  the portal's config (web_config in projects.json); empty when the site gives none
 #     GUIDES      1 to also run org/guides (projects.json names no "organization"), 0 to skip it
-#     RECIPES, PACKAGE  the folder of the package recipes in the landed commit and their package (projects.json release). Empty or missing: this repository's own,
-#                   recipes/package and worca. The released dispatcher passes only the first three arguments (#279), so a gate change never needs a caller that is not live
+#     RECIPES, PACKAGE  the folder of the package recipes in the landed commit and their package (projects.json release)
+#                   Empty or missing: this repository's own (the defaults are on the declare line below)
+#                   The released dispatcher passes only the first three arguments (#279), so a gate change never needs a caller that is not live
 #     PLATFORM-API  the platform's REST API (projects.json platform_api); the read-only login is the file SITE_PLATFORM_TOKEN_FILE (user:app-password, sent as Basic), never printed.
 #                   With either missing, the package check is skipped with a warning
 # Exit 0: the release may go on; a line "warning: TEXT" on stdout is said on the ticket. Exit 1: the release is refused; the output says why.
