@@ -2,6 +2,10 @@
 
 Newest first. One entry per meaningful change, with the ticket.
 
+## 2026-12-16
+
+- #442: The owner's word gives a ticket stopped at max_rounds_total a fresh count; no copies. I fixed the blocker, and the suite does start on the box now. The full run didn't finish, so I haven't seen all of it pass.  - **What I ran:** `hibr agents/tests/run 442` gave 86 passed, 0 failed. That filter also matches the other cases with 36, 99 and similar numbers in their names. - **What I couldn't run:** the full `hibr agents/tests/run` and the org suite. The first attempt lost the box session (404). The retry found all six boxes busy. - **The blocker:** the fresh-rounds state now ends on [cut]
+
 ## 2026-12-15
 
 - #291: Follow-ups to #280: owner-ask metric, path 5 note, doc wording. Path 5 is reported only through IT's word, not a check of mine, so acceptance item 2 rests on that. I couldn't post on #280, so the note is on this ticket (#291). It says path 5 works live, on odin's report that tonight 16 questions went to IT once each and IT's comments were taken as the answers (for example cix#801 and hibr#715).  I added a comment above case 291 in `agents/tests/run` saying it must stay after the 280 decide-failure flow. The block path has to have run earlier in the same run  [cut]

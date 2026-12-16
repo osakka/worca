@@ -15,6 +15,7 @@ flowchart TD
     changes -->|round 1 or 2| work
     changes -->|more than 2 rounds| blocked["agent:blocked<br/>to the project manager / owner"]
     changes -->|max_rounds_total reached, over all pickups| capped["agent:owner"]
+    capped -->|the owner writes "fresh rounds" or "more rounds": count 0| work
     review -->|APPROVE| owner["agent:owner<br/>products that publish or deploy wait for the owner"]
     owner -->|the owner sets agent:approved| land
     owner -->|the owner sets agent:changes| work

@@ -101,7 +101,10 @@ asks the member who knows, by name, on the ticket (`ticket_comment`), then decid
   total of CHANGES reviews over every pickup is also capped: `max_rounds_total` in projects.json, default 8. At the cap the ticket goes
   to the owner (`agent:owner`) with the count, the tokens of all patches and reviews and the last review's blocking points, and
   it is counted (Metrics in docs/design.md). A manager cannot extend or reset it; it can propose a split. Marking the ticket
-  ready again does not reset it either: the owner raises `max_rounds_total` to give the ticket more rounds.
+  ready again does not reset it either. Only the owner can: a word of the owner on the stopped ticket with "fresh rounds" or "more rounds"
+  (`fresh_rounds_words` in `agents/routing.json`) starts the count again from that word (the dispatcher's `CTOTAL` and `CBASE`, `scan_comments`),
+  and the work goes on in the same ticket, with the owner's word as feedback. The stop note (`<!-- agent-capped -->`) says so. The owner can also
+  raise `max_rounds_total`.
 - **It is measured.** Every time the owner is needed, and why, is counted (Metrics in docs/design.md), so the dashboard shows
   whether the owner is still the bottleneck.
 

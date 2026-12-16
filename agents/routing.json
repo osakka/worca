@@ -7,6 +7,7 @@
   },
   "max_decide_failures": 3,
   "owner_reasons": ["access", "money", "publishing", "irreversible", "organisation", "milestone", "manager_limit"],
+  "fresh_rounds_words": ["fresh rounds", "more rounds"],
   "goal": {
     "word": "goal:",
     "approve_words": ["approve", "approved", "go"],

@@ -1796,7 +1796,8 @@ $text"
 			elif (( ${ST_JOB["rounds_total"]-0} + 1 >= ${JB_CFG["max_rounds_total"]-8} )); then
 				# the hard cap over every pickup (a manager's answer does not reset it): the owner decides, with the count, the tokens and the blocking points
 				total=$((${ST_JOB["rounds_total"]-0} + 1))
-				jb_comment "$repo" "$num" "Stopped: the reviewer asked for changes $total times in all, the most a ticket gets (projects.json max_rounds_total). Tokens over all patches and reviews: $((${ST_JOB["tokens_in"]-0} + ${MCP_ARGS["input_tokens"]})) in, $((${ST_JOB["tokens_out"]-0} + ${MCP_ARGS["output_tokens"]})) out. The project manager cannot extend this, only propose a split. Marking this for the owner.
+				jb_comment "$repo" "$num" "<!-- agent-capped -->
+Stopped: the reviewer asked for changes $total times in all, the most a ticket gets (projects.json max_rounds_total). Tokens over all patches and reviews: $((${ST_JOB["tokens_in"]-0} + ${MCP_ARGS["input_tokens"]})) in, $((${ST_JOB["tokens_out"]-0} + ${MCP_ARGS["output_tokens"]})) out. The project manager cannot extend this, only propose a split. Marking this for the owner. The owner can give this ticket fresh rounds by writing \"fresh rounds\" (or \"more rounds\") on it: the count starts again at 0 and the work goes on here.
 
 The last review:
 

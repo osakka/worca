@@ -1956,6 +1956,25 @@ check "36 at the total cap the ticket goes to the owner, not back to the project
 check "36 the cap note lists the count, the tokens and the last blocking points" '[[ $(comments 363) == *"asked for changes 3 times in all"*"Tokens over all patches and reviews: 6 in, 12 out"*"The change needs a test."* ]]' "$(comments 363)"
 check "36 the capped round is counted" 'contains "$T/jobs/metrics.log" "agent_rounds_capped{project=\"sandbox\"}"'
 check "54 the owner touch carries the project label, from the label change" 'contains "$T/jobs/metrics.log" "worca_owner_touch{project=\"sandbox\",reason=\"manager_limit\"}"'
+check "442 the cap note tells the owner they can give fresh rounds" '[[ $(comments 363) == *"<!-- agent-capped -->"*"The owner can give this ticket fresh rounds by writing"*"fresh rounds"*"more rounds"* ]]' "$(comments 363)"
+dispatch
+check "442 without the owner word the stopped ticket stays stopped" 'has_label 363 agent:owner && ! has_label 363 agent:changes && ! djob 363 > /dev/null' "$(labels 363)"
+owner_says 363 "Fine, but keep it small."
+dispatch
+check "442 an owner word without the rounds words leaves it stopped" 'has_label 363 agent:owner && ! has_label 363 agent:changes' "$(labels 363)"
+owner_says 363 "Fresh rounds, please."
+dispatch
+check "442 the owner word gives it fresh rounds: back to the engineer, in the same ticket" 'has_label 363 agent:changes && ! has_label 363 agent:owner && [[ $(comments 363) == *"The owner gave this ticket fresh rounds"* ]]' "$(labels 363)"
+dispatch
+json parse I < "$(qfile 363)"
+check "442 the work job after fresh rounds counts 0, in the round and in total, with the owner word and the prior patch" '[[ ${I["kind"]} == work && ${I["rounds"]} == 0 && ${I["rounds_total"]} == 0 && ${I["feedback"]} == *"Fresh rounds, please."* && -n ${I["prev_patch"]-} ]]' "${I["rounds"]-} ${I["rounds_total"]-} ${I["feedback"]-}"
+# the fresh rounds are used up: after them the ticket ends at the owner again (approved, waiting to land, no needs:owner) and is not sent back again
+rm -f "$T"/jobs/queued/*.sandbox.363.json
+v=$(< "$T/forge/issue-363.json"); s=${v#*\"labels\":}; s=${s%%]*}
+printf '%s\n' "${v/"\"labels\":$s]"/"\"labels\":[{\"name\":\"agent:owner\"}]"}" > "$T/forge/issue-363.json"
+dispatch
+c363=$(comments 363); c363=${c363#*"The owner gave this ticket fresh rounds"}
+check "442 after the fresh rounds the ticket stays at the owner: no second send-back, no second note" 'has_label 363 agent:owner && ! has_label 363 agent:changes && [[ $c363 != *"The owner gave this ticket fresh rounds"* ]]' "$(labels 363)"
 printf '%s\n' "$PROJECTS_BEFORE_CAP" > "$T/projects.json"
 done_with 363
 

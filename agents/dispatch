@@ -365,7 +365,7 @@ setter() {
 	echo "$who"
 }
 # comments: the last patch, the review count since the ticket was last picked up (marking it ready again gives it fresh rounds), the total review
-# count over every pickup (CTOTAL: never reset, so a manager's answer cannot extend it: projects.json max_rounds_total), the engineer's tokens over
+# count over every pickup (CTOTAL: a manager's answer cannot extend it, only the owner's "fresh rounds" after the stop resets it: projects.json max_rounds_total), the engineer's tokens over
 # every patch and review (CTIN, CTOUT), and everything
 # said to the worker since it last spoke (review text, owner's words)
 # CSPEC: every word of the owner and of the project's project manager on the ticket, oldest first; build and review are both given it with the
@@ -373,8 +373,20 @@ setter() {
 # CUNF: 1 when CPATCH is UNFINISHED work (a job stopped at its limit): it goes to the next work job as prev_patch like any earlier patch, but it is never reviewed or landed;
 # CUNFN: how many such stops in a row (a new patch, a pick-up note or a manager's answer starts the count again)
 # CDONE: the worker's reason when its last word was "the work is already on main" (<!-- agent-already-done -->, job_done already-done): the ticket has no patch, QA confirms it, and an approval closes it
-declare -g CDONE CUNF CUNFN CSTALE CTOTAL CBASE CTIN CTOUT CPATCH CREDONE CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CESCREASON CDFAIL
+# CCAP: 0 the ticket never stopped at the total cap (<!-- agent-capped -->), or its fresh rounds are used, 1 its last stop has no owner word since, 2 the owner gave it fresh rounds
+# ("fresh rounds" or "more rounds", routing.json fresh_rounds_words) after its last stop and nothing has used them yet: CTOTAL and CBASE start again from that word.
+# The dispatcher's note that it sent the ticket back, a later patch or a later review uses them up (CCAP back to 0): a ticket that ends at the owner again is not sent back again
+declare -g CCAP CDONE CUNF CUNFN CSTALE CTOTAL CBASE CTIN CTOUT CPATCH CREDONE CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CESCREASON CDFAIL
 # add_tokens COMMENT: the tokens a patch note or a review comment reports ("Tokens: N in, R cache read, W cache write, M out") join CTIN and CTOUT
+# fresh_rounds_word BODY: the text starts with one of the fresh_rounds_words of agents/routing.json, in any case ("no more rounds" does not)
+fresh_rounds_word() {
+	local n i b=${1,,}
+	b=${b#"${b%%[![:space:]]*}"}
+	SR=(); json parse SR < "$SITE_ROUTING" 2> /dev/null || return 1
+	n=$(json len SR .fresh_rounds_words 2> /dev/null) || return 1
+	for ((i = 0; i < n; i++)); do [[ $b == "${SR["fresh_rounds_words"][$i]}"* ]] && return 0; done
+	return 1
+}
 add_tokens() {
 	local tk tin tout
 	[[ $1 == *"Tokens: "* ]] || return 0
@@ -446,7 +458,7 @@ scan_comments() {
 	jb_api GET "/repos/$repo/issues/$num/comments?limit=100"
 	json parse CM "$JB_RB"
 	n := json len CM .
-	CDONE="" CUNF=0 CUNFN=0 CSTALE=0 CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CREDONE=0 CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CESCREASON="" CDFAIL=0
+	CDONE="" CUNF=0 CUNFN=0 CSTALE=0 CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CREDONE=0 CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CESCREASON="" CDFAIL=0 CCAP=0
 	for ((i = 0; i < n; i++)); do
 		cb=${CM[$i]["body"]}
 		login=${CM[$i]["user"]["login"]-}
@@ -457,6 +469,8 @@ scan_comments() {
 		if [[ $login == "$worker" && $cb == "<!-- agent-asked:"* ]]; then cb=${cb#<!-- agent-asked:}; CASKED+="${cb%% *} "; continue; fi
 		# a decide job that ended with no decision (its tooling died) did not ask anyone: the manager is asked again, at most max_decide_failures times (agents/routing.json)
 		if [[ $login == "$worker" && $cb == "<!-- agent-decide-failed:"* ]]; then cb=${cb#<!-- agent-decide-failed:}; k=${cb%% *}; CASKED=${CASKED/" $k "/" "}; CDFAIL=$((CDFAIL + 1)); continue; fi
+		if [[ $login == "$worker" && $cb == "<!-- agent-capped -->"* ]]; then CCAP=1; continue; fi
+		if [[ $login == "$worker" && $cb == "The owner gave this ticket fresh rounds"* ]]; then CCAP=0; continue; fi
 		if [[ $login == "$worker" && $cb == "<!-- agent-stuck -->"* ]]; then CANSWERED=0 CQABOUT=stuck_review CQTEXT=${cb#<!-- agent-stuck -->} CESC="" CESCTEXT="" CASKED=" "; continue; fi
 		if [[ $cb == "<!-- agent-answer -->"* ]] && jb_may "$login" question_answer && jb_works_on "$login" "$repo"; then
 			CANSWERED=1 CBASE=$CTOTAL CUNFN=0
@@ -494,7 +508,7 @@ $cb
 		# a marker counts only at the very start of a comment and only from a member whose role writes it, on this repo (site-tools writes it there, as that
 		# member; its note tool and job_done refuse text carrying one): anywhere else, or from anyone else, it is plain text
 		if [[ $cb == "<!-- agent-patch -->"* || $cb == "<!-- agent-unfinished -->"* ]] && jb_works_on "$login" "$repo" "$(jb_worker "$repo")"; then
-			CPATCH=$(jb_patch_of "$cb"); CFEED=""; CANSWERED=0 CDONE=""
+			CPATCH=$(jb_patch_of "$cb"); CFEED=""; CANSWERED=0 CDONE=""; if (( CCAP == 2 )); then CCAP=0; fi
 			# a patch the engineer redid from main because the one before no longer applied (site-tools writes the line before the diff)
 			# (only the text before the diff counts: a diff carrying the line is not the marker)
 			cbhead=${cb%%\`\`\`\`diff*}
@@ -527,6 +541,7 @@ $cb
 		fi
 		if [[ $cb == "<!-- agent-review -->"* ]] && jb_works_on "$login" "$repo" qa; then
 			[[ $cb == *"VERDICT: CHANGES"* ]] && CTOTAL=$((CTOTAL + 1))
+			if (( CCAP == 2 )); then CCAP=0; fi
 			add_tokens "$cb"
 			CFEED="$CFEED
 --- the reviewer wrote:
@@ -534,7 +549,10 @@ ${cb#*<!-- agent-review -->}
 "
 			continue
 		fi
-		if is_owner_word "$login" "$cb"; then cb=${cb#"<!-- agent-owner-word -->"}; CANSWERED=1; CFEED="$CFEED
+		if is_owner_word "$login" "$cb"; then cb=${cb#"<!-- agent-owner-word -->"}; CANSWERED=1
+			# the owner's word after the stop at the total cap gives the ticket fresh rounds: both counts start again from here (the one reset of CTOTAL)
+			if (( CCAP == 1 )) && fresh_rounds_word "$cb"; then CTOTAL=0 CBASE=0 CCAP=2; fi
+			CFEED="$CFEED
 --- the owner wrote:
 $cb
 "; CSPEC="$CSPEC
@@ -1953,6 +1971,18 @@ pass() {
 				if [[ $live == 0 ]]; then last_block_is_tooling "$repo" "$num" && echo "  $proj #$num \"$title\": blocked only by tooling -> WOULD release"; continue; fi
 				release_tooling_block "$repo" "$num" && echo "  $proj #$num: blocked only by tooling: released"
 				continue
+			fi
+			# stopped at the total cap (agent:owner, no needs:owner; the note carries <!-- agent-capped -->) and the owner then wrote "fresh rounds" or "more rounds":
+			# the ticket goes back to the engineer in place, its counts at 0 (scan_comments, CCAP)
+			if [[ -z $act && $lbls == *" agent:owner "* && $lbls != *" needs:owner "* && -z ${JB_BUSY["$proj.$num"]-} ]]; then
+				scan_comments "$repo" "$num"
+				if (( CCAP == 2 )); then
+					if [[ $live == 0 ]]; then echo "  $proj #$num \"$title\": the owner gave fresh rounds -> WOULD go back to the engineer"; continue; fi
+					jb_setlabel "$repo" "$num" agent:owner agent:changes
+					jb_comment "$repo" "$num" "The owner gave this ticket fresh rounds. The review count starts again at 0 and the work goes on here."
+					echo "  $proj #$num: the owner gave fresh rounds: back to the engineer"
+					continue
+				fi
 			fi
 			[[ -n $act ]] || continue
 			who=$(setter "$repo" "$num" "$act")
