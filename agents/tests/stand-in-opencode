@@ -11,18 +11,20 @@ declare -gA E
 for a in "$@"; do
 	all+="|$a"
 	if [[ -n $want ]]; then
-		[[ $want == model ]] && model=$a
+		[[ $want == model ]] && { model=${a%%#*}; [[ $a == *"#"* ]] && variant=${a#*#}; }
 		[[ $want == variant ]] && variant=$a
 		[[ $want == session ]] && session=$a
 		[[ $want == format && $a != json ]] && { echo "error: format must be json" >&2; exit 1; }
 		want=""
 		continue
 	fi
+	# OpenCode 2.5.1 has no --variant: it prints its help and fails (measured 2026-12-16)
+	[[ $a == --variant ]] && { echo "ERROR Unrecognized flag: --variant in command opencode run"; exit 1; }
 	case $a in
 		run) sub=run ;;
 		--format) want=format ;;
 		--model) want=model ;;
-		--variant) want=variant ;;
+		--standalone) ;;
 		--session) want=session ;;
 		*) echo "error: unknown option '$a'" >&2; exit 1 ;;
 	esac

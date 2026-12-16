@@ -94,9 +94,12 @@ openrouter_config() {
 }
 
 engine_argv() {
-	ENG_ARGV=("${ENG_START:-opencode}" run --format json)
-	[[ -z $ENG_MODEL ]] || ENG_ARGV+=(--model "openrouter/$ENG_MODEL")
-	[[ -z $ENG_EFFORT ]] || ENG_ARGV+=(--variant "$ENG_EFFORT")
+	# --standalone: a private server for this run, not OpenCode's background service, which the runners would share (one HOME).
+	# The effort is the model's variant, written after # (OpenCode 2.5.1 has no --variant; a model offers only some variants)
+	ENG_ARGV=("${ENG_START:-opencode}" run --format json --standalone)
+	if [[ -n $ENG_MODEL ]]; then
+		if [[ -n $ENG_EFFORT ]]; then ENG_ARGV+=(--model "openrouter/$ENG_MODEL#$ENG_EFFORT"); else ENG_ARGV+=(--model "openrouter/$ENG_MODEL"); fi
+	fi
 	[[ -z $ENG_RESUME ]] || ENG_ARGV+=(--session "$ENG_RESUME")
 	# the config goes in through the environment; the prompt is read from standard input
 	openrouter_config
