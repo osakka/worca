@@ -8,8 +8,8 @@ need sys
 need bytes
 declare -g PORT=$1 ST=${FORGE_STATE:?}
 declare -gA I L T Q M
-LABELS='[{"id":1,"name":"agent:ready"},{"id":2,"name":"agent:working"},{"id":3,"name":"agent:review"},{"id":4,"name":"agent:approved"},{"id":5,"name":"agent:changes"},{"id":6,"name":"agent:blocked"},{"id":7,"name":"agent:question"},{"id":8,"name":"agent:owner"},{"id":9,"name":"needs:owner"}]'
-labelname() { case $1 in 1) echo agent:ready ;; 2) echo agent:working ;; 3) echo agent:review ;; 4) echo agent:approved ;; 5) echo agent:changes ;; 6) echo agent:blocked ;; 7) echo agent:question ;; 8) echo agent:owner ;; 9) echo needs:owner ;; esac; }
+LABELS='[{"id":1,"name":"agent:ready"},{"id":2,"name":"agent:working"},{"id":3,"name":"agent:review"},{"id":4,"name":"agent:approved"},{"id":5,"name":"agent:changes"},{"id":6,"name":"agent:blocked"},{"id":7,"name":"agent:question"},{"id":8,"name":"agent:owner"},{"id":9,"name":"needs:owner"},{"id":10,"name":"serial"},{"id":11,"name":"release:now"}]'
+labelname() { case $1 in 1) echo agent:ready ;; 2) echo agent:working ;; 3) echo agent:review ;; 4) echo agent:approved ;; 5) echo agent:changes ;; 6) echo agent:blocked ;; 7) echo agent:question ;; 8) echo agent:owner ;; 9) echo needs:owner ;; 10) echo serial ;; 11) echo release:now ;; esac; }
 who() { case $1 in *owner-token*) echo owner ;; *worker-token*) echo claude-worker ;; *member-token-*) echo "${1##*member-token-}" ;; *) echo mallory ;; esac; }
 reply() {
 	# reply STATUS BODY [TYPE]
