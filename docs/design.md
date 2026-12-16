@@ -886,7 +886,8 @@ The shared choices are the catalogue's `dashboard.choices` (project, team, perso
 "all" or any number, and every metric with the label is filtered by them. Every board carries the tag `dashboard.tag` and one link to all boards with that tag
 that keeps the choices and the time, so what is chosen stays chosen between boards. The boards are "The company today" (`worca-today`: are we moving,
 is something stuck, what needs the owner) and "Tokens" (`worca-tokens`: in, out and cached by project, team, person, kind of job and model, today
-against the same day last week, and tokens out and in for each landed ticket).
+against the same day last week, and tokens out and in for each landed ticket) and "The machine room" (`worca-machine-room`, #470: the queue and what
+runs, the runners' busy time and hand-backs, the test box's runs, errors, waits and free memory, and chat's events, waits and probe; only series Worca already emits).
 A metric may carry `link`: the page a click on its number opens. No metric has one yet: the Worca pages come with #62, and its contract gives the
 addresses. `from_setting` marks a metric that is read from a setting instead of emitted (`agents/dashboard series setting` lists them; the dispatcher's
 series do not include them). `worca_model_price` is one: the Tokens board prices the tokens by model where it has data and says nothing yet until the price

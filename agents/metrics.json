@@ -48,7 +48,29 @@
         {"title": "Tokens out for each landed ticket, by project", "metric": "agent_tokens_out", "show": "increase 24h", "by": "project", "per_metric": "agent_job_outcome", "per_where": "kind=land,outcome=landed", "type": "bargauge", "last_week": true, "unit": "short"},
         {"title": "Tokens in (not cached) for each landed ticket, by project", "metric": "agent_tokens_in", "show": "increase 24h", "by": "project", "per_metric": "agent_job_outcome", "per_where": "kind=land,outcome=landed", "type": "bargauge", "last_week": true, "unit": "short"}]},
       {"title": "Price, last 24 h, in US dollars", "panels": [
-        {"title": "Price of the tokens, by model", "priced_by": "worca_model_price", "metric": "worca_model_price", "show": "increase 24h", "by": "model", "type": "bargauge", "last_week": true}]}]}
+        {"title": "Price of the tokens, by model", "priced_by": "worca_model_price", "metric": "worca_model_price", "show": "increase 24h", "by": "model", "type": "bargauge", "last_week": true}]}]},
+    {"uid": "worca-machine-room", "title": "The machine room", "rows": [
+      {"title": "The queue", "panels": [
+        {"title": "Jobs waiting for a runner, now", "metric": "agent_queue_depth", "show": "now", "type": "stat"},
+        {"title": "Jobs running now, and the most that may run", "metric": "agent_running", "show": "now", "type": "stat", "of": "agent_capacity"},
+        {"title": "Jobs taken per hour, by kind", "metric": "worca_job_taken", "show": "per hour", "by": "kind"},
+        {"title": "Jobs lost, last 24 h", "metric": "worca_job_lost", "show": "increase 24h", "type": "stat", "red_from": 1}]},
+      {"title": "The runners", "panels": [
+        {"title": "Seconds each runner held a job, last 24 h", "metric": "agent_busy_seconds", "show": "increase 24h", "by": "runner", "type": "bargauge"},
+        {"title": "Jobs handed back to the queue, last 24 h, by reason", "metric": "worca_job_handback", "show": "increase 24h", "by": "reason", "type": "bargauge"},
+        {"title": "Tickets stopped by their review rounds, last 24 h", "metric": "agent_rounds_capped", "show": "increase 24h", "type": "stat", "red_from": 1}]},
+      {"title": "The test box", "panels": [
+        {"title": "Test runs per hour, by pool", "metric": "agent_test_runs", "show": "per hour", "by": "pool"},
+        {"title": "Test runs that ended in the tool, last 24 h, by cause", "metric": "agent_test_errors", "show": "increase 24h", "by": "cause", "type": "bargauge", "red_from": 1},
+        {"title": "Seconds runs spent finding a box, last 24 h, by pool", "metric": "agent_test_wait_seconds", "show": "increase 24h", "by": "pool", "type": "bargauge"},
+        {"title": "Runs that found every box busy, last 24 h", "metric": "agent_test_busy", "show": "increase 24h", "type": "stat", "red_from": 1},
+        {"title": "Memory free on each box, in MiB", "metric": "agent_test_box_memory_free_mib", "show": "now", "by": "box", "type": "bargauge"}]},
+      {"title": "Chat", "panels": [
+        {"title": "Chat events per hour, by kind of room", "metric": "worca_chat_events", "show": "per hour", "by": "room_kind"},
+        {"title": "Chat that waited over 30 s, last 24 h", "metric": "worca_chat_waited", "show": "increase 24h", "type": "stat"},
+        {"title": "Seconds the last probe question took to answer", "metric": "worca_chat_probe_seconds", "show": "now", "type": "stat"},
+        {"title": "Time since the probe check last ran, in seconds", "metric": "worca_chat_probe_last_run_seconds", "show": "now", "type": "stat", "red_from": 300},
+        {"title": "Reads of a room that failed, last 24 h", "metric": "worca_chat_read_failures", "show": "increase 24h", "type": "stat", "red_from": 1}]}]}
   ],
   "states": [
     {"name": "backlog", "flow": false, "meaning": "no agent label: not yet in the flow"},

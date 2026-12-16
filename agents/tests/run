@@ -6244,6 +6244,7 @@ check "60 each summary view says no data when empty" '[[ $(bare_views) == 0 ]]'
 # ---- 331. the boards (#113 part 1): one generator, the shared choices, "The company today" and "Tokens" ----
 today331=$(dashc "$here/metrics.json" json worca-today)
 tokens331=$(dashc "$here/metrics.json" json worca-tokens)
+machine470=$(dashc "$here/metrics.json" json worca-machine-room)
 boards331=$(dashc "$here/metrics.json" boards)
 nl331=$'\n'
 vars331=1; link331=1; novalue331=1
@@ -6263,7 +6264,8 @@ linked331=$(dashc "$T/metrics-linked.json" json worca-tokens)
 nometric331=${cat54/'"metric": "agent_tokens_out", "show": "increase 24h", "by": "team"'/'"metric": "agent_tokens_nope", "show": "increase 24h", "by": "team"'}
 printf '%s\n' "$nometric331" > "$T/metrics-nometric.json"
 price331='worca_model_price{token=\"in\"}'
-check "331 the catalogue lists the boards: the first board and the two new ones, each made by the one generator" '[[ $boards331 == "worca-agents${nl331}worca-today${nl331}worca-tokens" && -n $today331 && -n $tokens331 ]]' "$boards331"
+check "331 the catalogue lists the boards: the first board and the three new ones, each made by the one generator" '[[ $boards331 == "worca-agents${nl331}worca-today${nl331}worca-tokens${nl331}worca-machine-room" && -n $today331 && -n $tokens331 && -n $machine470 ]]' "$boards331"
+check "470 the machine room board shows the queue, the runners, the test box and chat, from series Worca emits, and has no red but for what someone must act on" '[[ $machine470 == *"The machine room"* && $machine470 == *"agent_queue_depth"* && $machine470 == *"agent_busy_seconds_total"* && $machine470 == *"agent_test_errors_total"* && $machine470 == *"agent_test_box_memory_free_mib"* && $machine470 == *"worca_chat_waited_total"* && $machine470 == *"\"noValue\":\"nothing yet\""* && $machine470 == *"\"color\":\"red\",\"value\":1"* ]]'
 check "331 every board has the five shared choices (project, team, person, role, model), each all or any number, from the one catalogue list" '[[ $vars331 == 1 ]]'
 check "331 every board links to the others, keeping the choices and the time" '[[ $link331 == 1 ]]'
 check "331 the new boards say nothing yet when there is no data, and the tokens board has no red" '[[ $novalue331 == 1 && $red331 == 1 ]]'
