@@ -10,6 +10,7 @@
     { "name": "product-manager", "may": ["question_answer", "question_escalate"], "tier": "product" },
     { "name": "architect", "may": ["repo_view"], "tier": "product" },
     { "name": "project-manager", "may": ["repo_view", "ticket_ready", "milestone_create", "ticket_milestone", "question_answer", "question_escalate"], "tier": "product", "title": "project manager", "aliases": ["PM"] },
+    { "name": "designer", "may": [], "tier": "product", "aliases": ["UX designer"] },
     { "name": "engineer", "may": [], "tier": "product" },
     { "name": "qa", "may": [], "tier": "product", "aliases": ["tester"] }
   ],

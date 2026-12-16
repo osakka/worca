@@ -220,6 +220,7 @@ The wiki's guidance levels come from one list, `WC_LEVELS` in `web/core.lib`, wi
 | product manager | product | owns the backlog and PRODUCT.md: what and why; writes acceptance criteria on every ticket |
 | architect | product | owns the architecture doc; shapes how; removes what is not needed |
 | project manager | product | leads the team (see Reporting lines); orders the backlog, marks tickets ready and assigns the engineer, splits what is too big, chases blockers |
+| designer | product | owns the look and the flow of what people see (web, UX); writes the brief a visible change is built against (#134) |
 | engineer | skill | builds a ready ticket in any product that needs its skill |
 | QA | product | checks a change against the ticket's criteria; never QA of a change it wrote or specified |
 | maintainer | site / platform | operates the running systems, and changes the site's own repository (a product with `"worked_by": "maintainer"`). Product teams change code. |

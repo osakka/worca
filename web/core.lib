@@ -28,10 +28,10 @@ declare -g WC_ERR="" WC_NT="" WC_NH="" WC_NW=""
 # waits; web/tests/run compares this list with the file);
 # and the roles of a product's team on its card, in the order it shows them (the assistant serves everyone and is not on a team)
 declare -ga WC_STATES=(ready working review changes question owner blocked)
-declare -ga WC_TEAM_ROLES=(project-manager product-manager architect qa engineer)
+declare -ga WC_TEAM_ROLES=(project-manager product-manager architect designer qa engineer)
 # the role titles, in the legend's order: the one table for the chart's boxes (wc_person) and its legend (wc_chart).
 # org/check holds which roles exist; a role missing here shows under its own name.
-declare -ga WC_ROLE_TITLES=("project-manager:Project Manager" "product-manager:Product Manager" "architect:Architect" "engineer:Engineer"
+declare -ga WC_ROLE_TITLES=("project-manager:Project Manager" "product-manager:Product Manager" "architect:Architect" "designer:Designer" "engineer:Engineer"
 	"qa:QA Engineer" "assistant:Assistant" "maintainer:Maintainer")
 declare -gA WC_TITLE=()
 for _rt in "${WC_ROLE_TITLES[@]}"; do WC_TITLE[${_rt%%:*}]=${_rt#*:}; done

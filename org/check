@@ -40,7 +40,7 @@ strict
 need sys
 declare -g file=${1:?usage: org/check FILE} HAVE_ENGINES heren i j k v t r p h want cov problems=0 line e m f pre ch xtra
 declare -gA D TOOL GITTOOL TALKED DEFAULT HELD SEEN EMOD EEFF ROLE PROD REPO HANDLE COVER SHORT MROLE MGR MPROD PMN WORKER PORG SP POOLS PROOM
-declare -ga ROLES=(assistant product-manager architect project-manager engineer qa maintainer) TIERS=(product maintainer assistant)
+declare -ga ROLES=(assistant product-manager architect project-manager designer engineer qa maintainer) TIERS=(product maintainer assistant)
 declare -ga kk=() PP=() ENGINES=() WITH=() NEEDED=(product-manager architect project-manager qa engineer)
 MARKUP='[<>&`]'
 ENV_NAME='^[A-Z][A-Z0-9_]{0,63}$'

@@ -55,7 +55,7 @@ a.box:hover{border-color:var(--rc);outline:1px solid var(--rc)}
 h1 .pic{display:inline-flex;vertical-align:middle}
 pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .txt{display:flex;flex-direction:column;min-width:0;line-height:1.25;font-size:.8rem}.txt b{font-size:.9rem;overflow-wrap:anywhere}.txt span{color:var(--mute);overflow-wrap:anywhere}
-.r-owner{--rc:#1b1f23}.r-project-manager{--rc:#1f6f5c}.r-product-manager{--rc:#7c3aed}.r-architect{--rc:#b45309}.r-engineer{--rc:#1d4ed8}.r-qa{--rc:#be185d}.r-assistant{--rc:#0e7490}.r-maintainer{--rc:#4d7c0f}
+.r-owner{--rc:#1b1f23}.r-project-manager{--rc:#1f6f5c}.r-product-manager{--rc:#7c3aed}.r-architect{--rc:#b45309}.r-designer{--rc:#c2410c}.r-engineer{--rc:#1d4ed8}.r-qa{--rc:#be185d}.r-assistant{--rc:#0e7490}.r-maintainer{--rc:#4d7c0f}
 .r-owner{--rc:light-dark(#1b1f23,#9aa3ab);--on-rc:light-dark(#fff,#15181b)}
 /* the home page (docs/portal-brief.md): three counts, then a ticket line per ticket; one column at 360 px */
 h2{font-size:1rem;margin:var(--space-4) 0 var(--space-2)}

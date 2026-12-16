@@ -24,7 +24,7 @@ with() { [[ $ex == *"$1"* ]] || { echo "test bug: '$1' is not in the example" >&
 
 echo "org tests in $T"
 run "$ex"
-if [[ $rc == 0 && $out == "ok: 2 products, 6 roles, 6 members" ]]; then ok "the example passes"; else bad "the example passes" "$out"; fi
+if [[ $rc == 0 && $out == "ok: 2 products, 7 roles, 6 members" ]]; then ok "the example passes"; else bad "the example passes" "$out"; fi
 
 # the file
 refuses "not JSON" '{"owner": ' "is not JSON"
@@ -70,7 +70,7 @@ run "$(with "$W" "$W, \"test_with\": {\"TREE\": \"acme/recipes\"}")"
 if [[ $rc == 0 ]]; then ok "a test_with repo that another product has passes"; else bad "a test_with passes" "rc=$rc $out"; fi
 
 # roles
-refuses "a role without a name" "$(with '{ "name": "qa", ' '{ ')" "role 6: no name"
+refuses "a role without a name" "$(with '{ "name": "qa", ' '{ ')" "role 7: no name"
 refuses "a tier that does not match the role" "$(with '{ "name": "engineer", "may": [], "tier": "product" }' '{ "name": "engineer", "may": [], "tier": "assistant" }')" "role engineer: its tier is product, not assistant"
 refuses "a role Worca does not have" "$(with '"name": "qa"' '"name": "tester"')" "role tester: not one of Worca's roles"
 refuses "a role defined twice" "$(with '"name": "qa"' '"name": "engineer"')" "role engineer: defined twice"
@@ -157,7 +157,7 @@ cut=$',\n  "engines": ['
 noeng=${ex%%"$cut"*}$'\n}'
 [[ $noeng != "$ex" && $noeng != *engines* ]] || { echo "test bug: the engines setting is not cut from the example"; exit 2; }
 run "$noeng"
-if [[ $rc == 0 && $out == "ok: 2 products, 6 roles, 6 members" ]]; then ok "a file without engines passes, as before engines existed"; else bad "a file without engines passes" "rc=$rc $out"; fi
+if [[ $rc == 0 && $out == "ok: 2 products, 7 roles, 6 members" ]]; then ok "a file without engines passes, as before engines existed"; else bad "a file without engines passes" "rc=$rc $out"; fi
 from='"effort": "high", "job_description": "Checks' to='"effort": "anything-at-all", "job_description": "Checks'
 [[ $noeng == *"$from"* ]] || { echo "test bug: the effort is not in the example"; exit 2; }
 run "${noeng/"$from"/"$to"}"
