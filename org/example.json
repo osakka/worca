@@ -4,7 +4,7 @@
     { "name": "shell", "repos": ["acme/shell", "acme/shell-apps"], "room": "#shell", "deploys": false },
     { "name": "recipes", "repos": ["acme/recipes"], "room": "#shell", "deploys": true }
   ],
-  "may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "ticket_close", "room_say", "milestone_list"],
+  "may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "ticket_close", "room_say", "milestone_list", "git_log", "git_show", "git_branches", "git_file"],
   "roles": [
     { "name": "assistant", "may": ["owner_word", "org_get"], "tier": "assistant" },
     { "name": "product-manager", "may": ["question_answer", "question_escalate"], "tier": "product" },

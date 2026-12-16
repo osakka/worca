@@ -47,8 +47,9 @@ it is reachable through MCP, and all of it is configurable in the organisation f
   - the wiki: read and write (`wiki_read`, `wiki_write`), the forge's wiki beside the code.
   - the vault: own secrets and a team vault per product (`secret_list`, `secret_get`, `secret_put`), filled by IT from Vaultwarden.
   - file management: an own folder and a shared one (`file_list`, `file_read`, `file_write`, `file_remove`).
-  - git: read only, history, diffs, branches, files (`git_log`, `git_show`, `git_branches`, `git_file`); changes go in through a
-    ticket and land after QA.
+  - git: read only, history, a commit's diff, branches, files (`git_log`, `git_show`, `git_branches`, `git_file`), granted to every
+    member in the organisation file's default `may` and checked by `org/check` (#441); changes go in through a ticket and land after
+    QA. More than read (`document_commit`, `release_tag`, a diff of two refs): **ticket** #441, waiting for the architect's note.
   - labels: `serial`, `needs:owner`, `release:now` (`ticket_label`), for managers and IT.
 - IT grants and revokes any tool per identity through MCP (`tool_grant`, `tool_revoke`, `tool_grants`), effective at the member's
   next call. Never by a tool: the job machinery, the platform's tools, the grant tools, or one's own tools (2026-12-15).
