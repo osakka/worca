@@ -42,7 +42,10 @@ esac
 emit() { json parse E "$1"; [[ -z ${2-} ]] || json set E "$2" "$3" -s; json emit E; }
 emit '{"type":"step_start","sessionID":"oc-session-1","part":{"type":"step-start"}}'
 if [[ $prompt == *"VERDICT: APPROVE"* && $prompt == *"or"*"VERDICT: CHANGES"* ]]; then res=$'Checked.\n\nVERDICT: APPROVE'; fi
-if [[ $prompt == *"[[iserror]]"* ]]; then
+if [[ $prompt == *"[[refused]]"* ]]; then
+	# OpenCode when OpenRouter refuses the call (no money left): a step starts, none finishes, no error event; the reason only on standard error
+	printf 'AI_APICallError: This request requires more credits. key sk-or-v1-standinkey0123456789\nstatus 402 Payment Required\n' >&2
+elif [[ $prompt == *"[[iserror]]"* ]]; then
 	emit '{"type":"error","sessionID":"oc-session-1","error":{"name":"APIError","data":{}}}' .error.data.message "STANDIN-ERROR-TEXT"
 else
 	emit '{"type":"text","sessionID":"oc-session-1","part":{"type":"text"}}' .part.text "$res"

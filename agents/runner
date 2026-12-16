@@ -228,6 +228,9 @@ run_engine() {
 	wait "$pid" 2> /dev/null
 	crc=$?
 	engine_read "$(< "$work/$id.out")" || return 2
+	# a run that finished no step and sent no error text (OpenCode when OpenRouter refuses the call, such as an account out of money, 2026-12-16,
+	# worca#483): the reason is only in its error output, so its end goes into the result
+	[[ ${J["failed"]-false} != true || ${J["result"]-} != "the engine gave no answer" || ! -s $work/$id.err ]] || { why; J["result"]="the engine gave no answer; its error output ends: $(err_tail)"; }
 	# the engine said its own limit is reached (the adapter's limit_reset): the job is handed back to wait for the reset, and nothing of this run is used
 	[[ -z ${J["limit_reset"]-} ]] || { limit_stop; return 3; }
 	return 0
@@ -293,7 +296,13 @@ tooling_release() {
 	echo "runner: $id $kind -> the platform could not give the repository: ${TOOLING_WHY:0:200}"
 }
 # the job's answer was not readable: what the engine said into the log, the job failed with one plain sentence
-unreadable() { why; J=(); hand_back failed "the engine gave no readable answer (exit $crc); its error output is in the runner container log (runner lines for job $id)"; }
+unreadable() {
+	local t
+	why
+	t=$(err_tail)
+	J=()
+	hand_back failed "the engine gave no readable answer (exit $crc)${t:+; its error output ends: $t}; all of it is in the runner container log (runner lines for job $id)"
+}
 # ---- the test box (agents/testbox.hibr via site-tools test_run): the job's run tool (agents/run-tool.hibr, no key, no shell) leaves a
 # request in $work/$id.run; the runner, which holds the key and the job's base, builds the change from the job's folder as it is now and
 # sends both, then leaves the answer beside the request. The git data for the change is made outside $dir and removed after.
@@ -353,9 +362,23 @@ box_serve() {
 	done
 }
 # when Claude gave no readable answer: what it said, into the container log (the job folder is removed after the job)
+# no_keys TEXT: the text with anything shaped like an API key (sk-...) cut out, for the log and the ticket
+no_keys() {
+	local e=$1
+	while match "$e" "(sk-[A-Za-z0-9_-]{8,})"; do e=${e//"${M[1]}"/[key]}; done
+	printf '%s' "$e"
+}
+# err_tail: the last 400 characters of the engine's error output on one line, keys cut out
+err_tail() {
+	local e
+	[[ -s $work/$id.err ]] || return 0
+	e=$(< "$work/$id.err")
+	e=${e//$'\n'/ }
+	no_keys "${e: -400}"
+}
 why() {
 	local e o
-	e=$(< "$work/$id.err") o=$(< "$work/$id.out")
+	e=$(no_keys "$(< "$work/$id.err")") o=$(no_keys "$(< "$work/$id.out")")
 	echo "runner: $id: the engine exited $crc; stderr: ${e:0:1500}"
 	echo "runner: $id: stdout: ${o:0:500}"
 }

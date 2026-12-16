@@ -6178,6 +6178,11 @@ if [[ $quick == 0 ]]; then
 	check "253 the time limit stops an openrouter job: the files are kept as an unfinished patch, the ticket still working" '[[ $(comments 2531) == *"agent-unfinished"*"stopped at the time limit of 1 minutes"*"+partial"* ]] && has_label 2531 agent:working && ! has_label 2531 agent:blocked' "$(comments 2531)"
 	done_with 2531
 fi
+# a refused call (the OpenRouter account out of money, worca#483): the ticket gets the end of the engine's error output, with no key in it
+issue 2531 '[[refused]]' agent:ready owner
+dispatch; runner work openrouter; dispatch
+check "253 a run that finished no step gives the end of the engine's error output on the ticket, and no key" '[[ $(comments 2531) == *"its error output ends:"*"402 Payment Required"* && $(comments 2531) == *"[key]"* && $(comments 2531) != *standinkey* ]]' "$(comments 2531)"
+check "253 the runner log has the engine's error output with the key cut out" 'contains "$T/runner.log" "This request requires more credits. key [key]" && ! contains "$T/runner.log" standinkey'
 copy "$T/table.keep253" "$T/table.json"
 fi # sect 253
 
