@@ -19,7 +19,12 @@ declare -gA WC WC_O WC_T WC_R WC_L WC_P WC_Q
 # the queue and Grafana count the same tickets the same way. JB_CFG is the dispatcher's config; here it is empty (agent:ready is the ready label).
 # The dispatcher's config is kept when a caller has it (site-tools loads this file too). The path is this file's own, so any caller finds it.
 declare -p JB_CFG > /dev/null 2>&1 || declare -gA JB_CFG=()
-declare -g WC_AGENTS=${BASH_SOURCE[0]%/*}/../agents
+# agents/ beside web/: by this file's own path; else beside the path site-tools loaded it from (SITE_WEB_LIB); else the checkout it runs
+# in. The test boxes' hibr (0.99.582) gave this file no path of its own here, so the suite stopped at start with "/../agents/dashboard.lib"
+# (worca#292, #366, #391, #452)
+WC_AGENTS=${WC_AGENTS:-${BASH_SOURCE[0]%/*}/../agents}
+[[ -r $WC_AGENTS/dashboard.lib || -z ${SITE_WEB_LIB-} ]] || WC_AGENTS=${SITE_WEB_LIB%/*}/../agents
+[[ -r $WC_AGENTS/dashboard.lib ]] || WC_AGENTS=$PWD/agents
 declare -F board_state > /dev/null || . "$WC_AGENTS/dashboard.lib"
 [[ ${#RL_STATE[@]} -gt 0 ]] || { WORCA_METRICS=${WORCA_METRICS:-$WC_AGENTS/metrics.json} db_load && db_rules; } || { echo "web: cannot read $WC_AGENTS/metrics.json" >&2; exit 1; }
 declare -g WC_ERR="" WC_NT="" WC_NH="" WC_NW=""
