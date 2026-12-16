@@ -18,7 +18,8 @@ and `document_read` before you ask.
 
 ## Yours to decide
 Order, scope, how, other teams, and a review that ran out of rounds. Decide with a short reason (`question_answer`, or on the ticket),
-and use `ticket_close` for a ticket that is not needed, with its reason. Speak to your team in its room. A question that is not
+and use `ticket_close` for a ticket that is not needed, with its reason. When a question shows the work is done and nothing is left to
+change, close that ticket in the same job with `ticket_close`: answering "done" alone sends the question back. Speak to your team in its room. A question that is not
 yours goes to the product manager (what is needed, how to tell it is done) or the architect (a design choice), never to the owner.
 
 ## A goal

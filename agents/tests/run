@@ -1367,6 +1367,17 @@ call19 ticket_close '{"number":956,"reason":"x"}'
 check "189 an engineer may not close a ticket" '[[ $MCPC_ISERR == true && $t == *"may not use ticket_close"* && $(state 956) == open ]]' "$t"
 done_with 956
 rm -f "$T/tokens/member.ada~1700000000.sandbox.330"
+# a decide job closes the ticket it decides ("done, nothing to change"), and no other (before, it was refused and the question came back for ever)
+issue 957 'asks again' agent:question owner
+issue 958 'another' agent:blocked owner
+printf '{"kind":"decide","project":"sandbox","repo":"o/r","number":957,"member":"lena"}\n' > "$T/jobs/taken/1700000000.sandbox.957@1.json"
+mkey "lena~1700000000.sandbox.957"
+call19 ticket_close '{"number":958,"reason":"not this one"}'
+check "189 a decide job may not close another ticket" '[[ $MCPC_ISERR == true && $(state 958) == open ]]' "$t"
+call19 ticket_close '{"number":957,"reason":"done, nothing to change"}'
+check "189 a decide job closes the ticket it decides, with the reason as the manager" '[[ $MCPC_ISERR == false && $(state 957) == closed && $(author_of 957 "Closed by lena") == lena ]]' "$t"
+rm -f "$T/jobs/taken/1700000000.sandbox.957@1.json" "$T/tokens/member.lena~1700000000.sandbox.957"
+done_with 958
 mkey "lena~1700000000.sandbox.330"
 # ticket_open: the project manager (plan key) and the product manager (a key for a ticket of the repo) open tickets with no label
 printf '[{"id":9,"title":"First release","open_issues":2,"closed_issues":1,"due_on":null}]' > "$T/forge/milestones.json"

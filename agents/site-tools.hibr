@@ -856,7 +856,13 @@ mcp_arg ticket_close number integer --required --min 1 --description "The ticket
 mcp_arg ticket_close reason string --required --description "Why it is closed, Markdown (the ticket it duplicates, or what the worker found)"
 fn st_ticket_close() {
 	local num=${MCP_ARGS["number"]} reason=${MCP_ARGS["reason"]} lb nl k
-	st_pm ticket_close || { mcp_error "$ST_ERR"; return 0; }
+	# a plan job closes any ticket of its project; a decide job closes the one ticket it decides, so "done, nothing to change" ends there
+	# (before 2026-12-16 it was refused, and the engineer asked the same question again and again: worca#39, #113, #124, #348, #352, #359, #371)
+	if ! st_pm ticket_close; then
+		local perr=$ST_ERR
+		st_is_decide && [[ $num == "$ST_NUM" ]] && st_own ticket_close || { mcp_error "$perr"; return 0; }
+		ST_BL=$(jb_pm "$ST_PROJ") || ST_BL=""
+	fi
 	[[ $num != "$ST_BL" ]] || { mcp_error "the backlog ticket is never closed"; return 0; }
 	[[ -n ${reason//[[:space:]]/} ]] || { mcp_error "the reason is empty: say why the ticket is closed"; return 0; }
 	jb_api GET "/repos/$ST_REPO/issues/$num"
