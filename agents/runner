@@ -443,6 +443,8 @@ ${JOB["body"]-}"
 		(( er == 3 )) && return
 		(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
 		(( er == 2 )) && { unreadable; return; }
+		# an engine that failed (a refused model, an error before any answer) gave no outcome: the job fails with the error, never "done" (worca #332)
+		[[ ${J["failed"]-false} != true ]] || { hand_back failed "${J["result"]:-the engine failed}"; return; }
 		hand_back planned "${J["result"]-}"
 		return
 	fi
@@ -456,6 +458,8 @@ ${JOB["body"]-}"
 	(( er == 3 )) && return
 	(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
 	(( er == 2 )) && { unreadable; return; }
+	# an engine that failed (a refused model, an error before any answer) gave no outcome: the job fails with the error, never "done" (worca #332)
+	[[ ${J["failed"]-false} != true ]] || { hand_back failed "${J["result"]:-the engine failed}"; return; }
 	hand_back planned "${J["result"]-}"
 }
 # a manager decides an engineer's question (docs/delegation.md): its handbook, the question (and what was passed up), the ticket; the repository to read
@@ -475,6 +479,8 @@ ${JOB["feedback"]-}"
 	(( er == 3 )) && return
 	(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
 	(( er == 2 )) && { unreadable; return; }
+	# an engine that failed (a refused model, an error before any answer) gave no outcome: the job fails with the error, never "done" (worca #332)
+	[[ ${J["failed"]-false} != true ]] || { hand_back failed "${J["result"]:-the engine failed}"; return; }
 	hand_back decided "${J["result"]-}"
 }
 # the apply job (docs/design.md, "The apply job"): queued once by the dispatcher when a maintainer's change landed. The maintainer puts the landed commit's change on the site with
@@ -491,6 +497,8 @@ ${JOB["body"]-}"
 	(( er == 3 )) && return
 	(( er == 1 )) && { hand_back failed "stopped at the time limit of $mins minutes"; return; }
 	(( er == 2 )) && { unreadable; return; }
+	# an engine that failed (a refused model, an error before any answer) gave no outcome: the job fails with the error, never "done" (worca #332)
+	[[ ${J["failed"]-false} != true ]] || { hand_back failed "${J["result"]:-the engine failed}"; return; }
 	hand_back applied "${J["result"]-}"
 }
 # a member answers the owner in chat (docs/design.md, "Talking with a member in chat"): its role's handbook, what Worca sees (built by the dispatcher, data), and the
@@ -667,6 +675,8 @@ ${JOB["body"]-}$tb"
 	(( er == 3 )) && return
 	(( er == 1 )) && { stopped "stopped at the time limit of $mins minutes"; return; }
 	(( er == 2 )) && { unreadable; return; }
+	# an engine that failed (a refused model, an error before any answer) gave no outcome: the job fails with the error, never "done" (worca #332)
+	[[ ${J["failed"]-false} != true ]] || { hand_back failed "${J["result"]:-the engine failed}"; return; }
 	[[ ${J["stop"]-} == turns ]] && { stopped "stopped at the turn limit of ${JOB["max_turns"]-30} turns"; return; }
 	if [[ ${J["result"]-} == *"QUESTION: "* ]]; then
 		q=${J["result"]#*QUESTION: }; q=${q%%$'\n'*}; ABOUT=other

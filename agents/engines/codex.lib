@@ -36,6 +36,9 @@ codex_mcp() {
 		[[ -n $list ]] || continue
 		p=mcp_servers.$s
 		ENG_ARGV+=(-c "$p.enabled_tools=[$list]")
+		# Codex drops a server that does not start within 10 s, silently (the job then runs with no tools: worca #332, a busy site-tools):
+		# the same patience as the other engines, and the runner's own tool-call limit
+		ENG_ARGV+=(-c "$p.startup_timeout_sec=120" -c "$p.tool_timeout_sec=$(( ${MCP_TOOL_TIMEOUT:-600000} / 1000 ))")
 		v=$(json get ENG_MC ".mcpServers.$s.url" 2> /dev/null) || v=""
 		if [[ -n $v ]]; then
 			toml_s "$v"; ENG_ARGV+=(-c "$p.url=$TOML_S")
