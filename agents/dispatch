@@ -1976,7 +1976,9 @@ pass() {
 				agent:owner) owner_step "$proj" "$repo" "$num" "$title" ;;
 				agent:review) scan_comments "$repo" "$num"; [[ $CUNF == 0 ]] || { echo "  $proj #$num: the last patch is unfinished work: not reviewed"; continue; }; jb_project_busy "$proj" "$PARALLEL" && continue; queue_job review "$proj" "$repo" "$num" "$title" "$(spec "$body")" "" "" "$CPATCH" "$CROUNDS" ;;
 				agent:changes) scan_comments "$repo" "$num"; jb_project_busy "$proj" "$PARALLEL" && continue; jb_setlabel "$repo" "$num" agent:changes agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
-				agent:question) scan_comments "$repo" "$num"; [[ $CANSWERED == 1 ]] || { jb_delegates "$proj" && route_question "$proj" "$repo" "$num" "$title" "$body"; continue; }; jb_project_busy "$proj" "$PARALLEL" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
+				# a question on a ticket marked needs:owner waits for the owner: no manager is asked to decide it (worca#108 asked leif every
+				# 15 minutes, and he rightly gave no decision)
+				agent:question) scan_comments "$repo" "$num"; [[ $CANSWERED == 1 ]] || { [[ $lbls == *" needs:owner "* ]] && continue; jb_delegates "$proj" && route_question "$proj" "$repo" "$num" "$title" "$body"; continue; }; jb_project_busy "$proj" "$PARALLEL" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				# working but no job queued or taken (a restart lost it): rebuild the work job from the ticket
 				# (the first stop of a job at its limit starts the next job by itself, from the unfinished patch; the second in a row goes to the project manager, as a stuck review does)
 				agent:working) scan_comments "$repo" "$num"; jb_project_busy "$proj" "$PARALLEL" && continue
