@@ -769,7 +769,8 @@ session per member and room, so the handbook and the room are cached and not sen
 
 ## Memory
 The owner's direction (docs/direction.md, Identities) is that every member has a memory of its own, kept by Worca, reached through MCP and
-never hidden from the owner. It is not built yet. Today what a role knows is written down: PRODUCT.md, the architecture doc, the backlog, the repo. Every job
+never hidden from the owner (#436). A member reads it with `memory_read` and writes it with `memory_write` (agents/mcp-tools.md): one file per member, `$SITE_JOBS/memory/HANDLE.md`,
+at most 65536 characters. Every write is an organisation alert with the text written, which the dispatcher says in #it, so the owner reads every change. The approved notes file stays beside it. What a role knows is also written down: PRODUCT.md, the architecture doc, the backlog, the repo. Every job
 starts fresh from them, so any member, or any model, can pick it up. (Chat is the one exception: a member goes on in one Claude session per room, which holds only what was said in the room, see "One Claude session per member and room".)
 
 Lessons from talks with the owner are written down the same way. Who a member is (its personality and skills) lives in its entry in

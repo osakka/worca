@@ -6616,6 +6616,10 @@ check "436 memory: an empty memory says so" '[[ $t == *"your memory is empty"* ]
 c436 ada $((port + 1)) memory_write '{"text":"the box pool is hibr"}'
 c436 ada $((port + 1)) memory_read '{}'
 check "436 memory: what a member keeps it reads back in a later call, dated" '[[ $t == *"- 20"*": the box pool is hibr"* ]]' "$e $t"
+MA436=("$T"/jobs/org/alerts/memory.ada.*); ma436=""
+[[ ! -e ${MA436[0]} ]] || ma436=$(< "${MA436[0]}")
+check "436 memory_write is one alert for the owner room, with the member and the text" '[[ ${#MA436[@]} == 1 && $ma436 == "Memory of ada changed"*"the box pool is hibr"* ]]' "${MA436[*]} $ma436"
+rm -f "${MA436[@]}"
 c436 eve $((port + 1)) memory_read '{}'
 check "436 memory: a member without the tool is refused" '[[ $t == *"may not use memory_read"* ]]' "$e $t"
 c436 ada $((port + 1)) org_view '{}'
