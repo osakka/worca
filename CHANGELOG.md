@@ -4,6 +4,7 @@ Newest first. One entry per meaningful change, with the ticket.
 
 ## 2026-12-16
 
+- #403: Notes from the review of #390 (org/tests/run cases). I changed no files. The four review notes were checks, and all of them hold.  - **Null case (note 2):** `json get` prints `null` for a JSON null. The case at `org/tests/run:448` already expects `must be OWNER/NAME, not 'null'` and passes. - **Defect reintroduced (note 3):** I loosened `REPO_NAME` in `org/check` to allow a leading `.`. Four cases then failed: the product repos `./..` and `a/..`, and the `wiki.guidance_repo` values `./..` and `a/..`. The run read 215 passed and 4 failed. I put `RE [cut]
 - #442: The owner's word gives a ticket stopped at max_rounds_total a fresh count; no copies. I fixed the blocker, and the suite does start on the box now. The full run didn't finish, so I haven't seen all of it pass.  - **What I ran:** `hibr agents/tests/run 442` gave 86 passed, 0 failed. That filter also matches the other cases with 36, 99 and similar numbers in their names. - **What I couldn't run:** the full `hibr agents/tests/run` and the org suite. The first attempt lost the box session (404). The retry found all six boxes busy. - **The blocker:** the fresh-rounds state now ends on [cut]
 
 ## 2026-12-15

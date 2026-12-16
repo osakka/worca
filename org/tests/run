@@ -445,7 +445,7 @@ printf '{"wiki":{"guidance_repo":"recipes"}}\n' > "$T/projects.json"; refuses "a
 printf '{"wiki":{"guidance_repo":"a/b/c"}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo with two slashes" "$ex" "wiki.guidance_repo must be OWNER/NAME, not 'a/b/c'"
 printf '{"wiki":{"guidance_repo":7}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo that is not a string" "$ex" "wiki.guidance_repo must be OWNER/NAME"
 # #374: null, empty, and . or .. as a part are refused
-printf '{"wiki":{"guidance_repo":null}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo that is null" "$ex" "wiki.guidance_repo must be OWNER/NAME, not ''"
+printf '{"wiki":{"guidance_repo":null}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo that is null" "$ex" "wiki.guidance_repo must be OWNER/NAME, not 'null'"
 printf '{"wiki":{"guidance_repo":""}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo that is empty" "$ex" "wiki.guidance_repo must be OWNER/NAME, not ''"
 printf '{"wiki":{"guidance_repo":"./.."}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo of ./.." "$ex" "wiki.guidance_repo must be OWNER/NAME, not './..'"
 printf '{"wiki":{"guidance_repo":"a/.."}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo of a/.." "$ex" "wiki.guidance_repo must be OWNER/NAME, not 'a/..'"
