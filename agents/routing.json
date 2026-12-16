@@ -1,6 +1,7 @@
 {
   "questions": {
     "what": "product-manager",
+    "design": "architect",
     "other": "project-manager",
     "site": "feedback_from",
     "stuck_review": "project-manager"

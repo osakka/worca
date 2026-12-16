@@ -1625,7 +1625,7 @@ mcp_tool job_done st_job_done --description "Hand back the result of a job you t
 mcp_arg job_done id string --required --pattern '^[0-9]+[.][a-z0-9-]+[.][0-9]+$' --description "The job id"
 mcp_arg job_done secret string --required --pattern '^[0-9a-f]{32}$' --description "The job's secret, from job_next"
 mcp_arg job_done outcome string --required --enum committed,unfinished,question,no-change,already-done,failed,approve,changes,planned,decided,answered,applied --description "What came out (plan: planned or failed; decide: decided or failed; chat: answered or failed; apply: applied or failed)"
-mcp_arg job_done about string --default other --enum what,other,site --description "work/question: what (the need or how to tell it is done: the product manager decides), site (a test box, a tool, access within the site, a snapshot, the forge: IT answers) or other (the project manager)"
+mcp_arg job_done about string --default other --enum what,design,other,site --description "work/question: what (the need or how to tell it is done: the product manager decides), design (a design choice: where it runs, how the parts fit, which interface: the architect decides), site (a test box, a tool, access within the site, a snapshot, the forge: IT answers) or other (the project manager)"
 mcp_arg job_done text string --default "" --description "The question, the review, or why it failed"
 mcp_arg job_done patch string --default "" --description "work/committed or work/unfinished: the patch"
 mcp_arg job_done input_tokens integer --default 0 --min 0 --description "Tokens in (the part that was neither read from nor written to the cache)"

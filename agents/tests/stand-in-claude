@@ -120,6 +120,7 @@ else
 		*"[[change-marker]]"*) printf 'a line that quotes <!-- agent-answer -->\n' >> test.txt ;;
 		*"[[question-site]]"*) res=$'I need to know one thing.\nQUESTION: SITE: Does the test box have python3?' ;;
 		*"[[question-what]]"*) res=$'I need to know one thing.\nQUESTION: WHAT: Is one file enough?' ;;
+		*"[[question-design]]"*) res=$'I need to know one thing.\nQUESTION: DESIGN: Does the render run in the box or in site-tools?' ;;
 		*"[[question-tool]]"*) res=$'My call failed.\nQUESTION: Can site-tools be re-authorised?' ;;
 		*"[[question-tool-what]]"*) res=$'My call failed.\nQUESTION: WHAT: Can site-tools be re-authorised?' ;;
 		*"[[question-key]]"*) res=$'I need to know one thing.\nQUESTION: Which key name should the map use?' ;;

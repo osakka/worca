@@ -1907,6 +1907,15 @@ check "398 the review job has no patch and carries the worker's reason" '[[ ${I[
 runner review; dispatch
 check "398 QA approves: nothing lands, the ticket closes with a note" '[[ $(state 3980) == closed && $(comments 3980) == *"QA confirmed that the work is already on main"* && $(git -C "$T/forge/o/r.git" log --oneline main) != *"#3980"* ]]' "$(comments 3980)"
 
+# a design question goes to the architect of the repo (before 2026-12-16 no question reached an architect: worca#317, #108 waited for days)
+copy "$T/table.json" "$T/table.keep36d"
+v=$(< "$T/table.json"); v=${v/'{"members":{'/'{"members":{"arda":{"role":"architect","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","question_answer","question_escalate"]},'}
+printf '%s\n' "$v" > "$T/table.json"
+issue 365 '[[question-design]]' agent:ready owner
+dispatch; runner work; dispatch
+check "36 a design question goes to the architect, as a decide job, with the question on the ticket" '[[ $(djob 365) == arda && $(comments 365) == *"Does the render run in the box or in site-tools?"* ]]' "$(comments 365)"
+done_with 365
+copy "$T/table.keep36d" "$T/table.json"
 # a question about what goes to the product manager; she passes it up to lena; lena passes it up to the owner: each once
 issue 361 '[[question-what]]' agent:ready owner
 dispatch; runner work; dispatch
