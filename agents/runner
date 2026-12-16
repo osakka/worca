@@ -19,7 +19,7 @@
 strict
 need sys
 need bytes
-declare -g engine ad hbwait=120 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind branch proj num title dir gd secret mins rc crc=0 out snap held="" cpid="" kf stopping=0 deadline=0 LASTTEST="" PATCH="" calln=0 callpid="" rdy=0 ok
+declare -g engine ad hbwait=120 TESTS_RAN=0 BOX_FAILED=0 jt rt ABOUT=other REDONE=0 once=0 url keyf work here id kind branch proj num title dir gd secret mins rc crc=0 out snap held="" cpid="" kf stopping=0 deadline=0 LASTTEST="" PATCH="" calln=0 callpid="" rdy=0 ok
 # the MCP servers file of the job (with the job's key), or empty
 declare -g MCPF="" er=0 TOOLING_WHY=""
 declare -gA JOB J A G GN GT RA SA
@@ -314,7 +314,7 @@ box_patch() {
 # site_tools_outage_seconds OUTAGE_OVER is 1 and the call fails: run_engine then hands the job back for tooling. Returns 0 with the answer in out.
 box_call() { call_through test_run BA $(( ${BQ["timeout"]-600} + 180 )) $SEND_OUTAGE $BOUND_BY_OUTAGE; }
 box_serve() {
-	local q n ans
+	local q n ans tx
 	for q in "$work/$id.run"/*.req; do
 		[[ -f $q ]] || continue
 		n=${q%.req}
@@ -336,6 +336,13 @@ box_serve() {
 		if box_call; then ans=$out; deadline=$((deadline + WAITED))
 		elif (( OUTAGE_OVER )); then ans="error: site-tools restarting, call again"
 		else ans="error: $out"; fi
+		# the one count of a review's test runs (docs/design.md, "Running tests"): a run that ended with an exit code is a test run; an error, or a box that could not set the run
+		# up (exit 125 or 126 with a line "testbox: ..."; the same test as site-tools' agent_test_errors), is a box failure. job_done carries the first as tests_ran.
+		tx=$ans
+		[[ $tx != "workspace: "* ]] || tx=${tx#*$'\n'}
+		if [[ $tx != "exit: "* ]]; then BOX_FAILED=$((BOX_FAILED + 1))
+		elif [[ $tx == "exit: 12"[56]$'\n'* && $tx == *$'\n'"testbox: "* ]]; then BOX_FAILED=$((BOX_FAILED + 1))
+		else TESTS_RAN=$((TESTS_RAN + 1)); fi
 		# what the tests last said (the command and the end of the answer), kept for an unfinished patch (stopped)
 		LASTTEST=${BQ["command"]:0:200}$'\n'$ans
 		(( ${#LASTTEST} > 1500 )) && LASTTEST=${LASTTEST: -1500}
@@ -368,6 +375,7 @@ build_done() {
 	# the model that really ran, as the adapter read it (none when the engine said none)
 	json set A .model "${J["model"]-}" -s
 	[[ $1 == question ]] && json set A .about "$ABOUT" -s
+	[[ $1 == approve ]] && json set A .tests_ran "$TESTS_RAN" -n
 	[[ ($1 == committed || $1 == unfinished) && $REDONE == 1 ]] && json set A .redone 1 -n
 	# a work job handed in by a stopping runner (on_term): not a stop at the limit
 	[[ $1 == unfinished && $stopping == 1 ]] && json set A .restarted 1 -n
@@ -385,6 +393,7 @@ hand_back() {
 }
 review() {
 	local prompt text verdict
+	TESTS_RAN=0 BOX_FAILED=0
 	printf '%s\n' "${JOB["patch"]-}" > "$work/$id.patch"
 	# no patch: the worker says the work is already on main (already_done holds its reason); the files are main as it is, and the review confirms it or asks for the work
 	if [[ -z ${JOB["already_done"]-} ]]; then
@@ -424,6 +433,13 @@ $(< "$work/$id.patch")"; fi
 	text=${J["result"]-}
 	verdict=changes
 	[[ $text == *$'\n'"VERDICT: APPROVE" || $text == "VERDICT: APPROVE" ]] && verdict=approve
+	# the box failed and no test ran: the platform failed, not the change. The reviewer says so (VERDICT: TOOLING), and an approval with a failed box and no run is the same (roles/qa.md, "Run the tests")
+	local tooling=0
+	[[ $text == *$'\n'"VERDICT: TOOLING" || $text == "VERDICT: TOOLING" ]] && tooling=1
+	[[ $verdict == approve ]] && (( BOX_FAILED > 0 )) && tooling=1
+	if [[ ${JOB["test_box"]-} == true ]] && (( TESTS_RAN == 0 && tooling )); then
+		hand_back failed "the test box failed and no test ran: ${text:0:1500}"; return
+	fi
 	hand_back "$verdict" "$text"
 }
 # the project manager: its handbook (roles/project-manager.md), why it was started, the engineers it may choose; ticket tools only. Its summary goes on the backlog ticket.

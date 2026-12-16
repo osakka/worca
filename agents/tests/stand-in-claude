@@ -83,6 +83,8 @@ if [[ $prompt == *"VERDICT: APPROVE"* && $prompt == *"or"*"VERDICT: CHANGES"* ]]
 		# a suite that fails with the change and on the base too: the review says so and does not ask for changes
 		ra=$(box_run '[[ $(< test.txt) == *stand-in* ]] && echo patched || echo plain; exit 1'); rb=$(box_run '[[ $(< test.txt) == *stand-in* ]] && echo patched || echo plain; exit 1' 1)
 		if [[ $ra == *"exit: 1"*patched* && $rb == *"exit: 1"*plain* ]]; then res=$'The suite fails with the change and on the base too: already failing on main.\n\nVERDICT: APPROVE'; else res=$'The suite fails.\n\nVERDICT: CHANGES'; fi
+	elif [[ $prompt == *"[[box-read]]"* ]]; then res=$'I read the patch; it looks right.\n\nVERDICT: APPROVE'
+	elif [[ $prompt == *"[[box-down]]"* ]]; then res=$'The test box failed; no test could run.\n\nVERDICT: TOOLING'
 	elif [[ $prompt == *"[[box]]"* ]]; then res="Ran in the box: $(box_run 'echo "$(< test.txt)"')"$'\n\nVERDICT: APPROVE'
 	elif [[ $prompt == *"[[review-changes]]"* ]]; then res=$'The change needs a test.\n\nVERDICT: CHANGES'; else res=$'Checked.\n\nVERDICT: APPROVE'; fi
 else

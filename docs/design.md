@@ -838,6 +838,13 @@ a box of a pool with no `agent_test_box_memory_free_mib` for over an hour is dow
 tested for real, in a folder of the suite's own (`TESTBOX_TMP`); only the kill of nobody's processes is not (the suite is not root). A reviewer that could not run the tests saying "cannot review" is a follow-up ticket.
 The rule for its `base` argument is in the handbooks (roles/qa.md, roles/engineer.md).
 
+**An approval needs a test run (#428, the owner's rule).** A change that QA approved without running its tests never reaches the owner and never lands. The runner counts, in one place
+(`box_serve` in `agents/runner`), the review job's `test_run` answers that ended with an exit code, and sends the count as `tests_ran` on `job_done`. An answer that is an error, or a box that could not set the
+run up (exit 125 or 126 with a `testbox:` line), is a box failure, not a test run. In `st_job_done` (`agents/site-tools.hibr`), a review/approve for a job with the test box and `tests_ran` 0 is changed to
+review/changes with the note "approved by reading only; run the tests" (`JB_READ_ONLY_APPROVAL`, `agents/jobs.lib`): rework, no `agent:owner`, no landing. A review that ends `VERDICT: TOOLING`, or approves
+after a box failure with no test run, is handed in as `failed`; site-tools blocks the ticket with the tooling mark (IT releases it) and asks nobody. A project without the test box has no run tool, so its reviews are not held to this.
+The rule the reviewer follows is in roles/qa.md ("Run the tests").
+
 **Pools (#30).** Boxes are declared in pools, one pool per test image (the toolchain a product's tests need), each with the number of
 boxes the owner sets. The site writes them in projects.json: `"test_pools": {"hibr": {"boxes": ["192.0.2.2:8080", "192.0.2.4:8080"]},
 "c-python": {"boxes": ["..."]}}`. Worca never assumes a count and never makes a box: starting boxes is IT's, and no automated service

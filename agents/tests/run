@@ -3638,6 +3638,16 @@ check "70 a work job got the delete and replace tools and their server, with its
 check "39 the review quotes what the box returned" '[[ $(comments 391) == *"Ran in the box: exit: 0"* ]]'
 check "39 the box holds nothing after a run, and site-tools counted the runs" '[[ -z $(ls -A "$T/box" 2> /dev/null) ]] && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"}"'
 check "39 a finished job counted its busy seconds for its member and runner, and the review wait carries member, role and team (#341)" 'contains "$T/jobs/metrics.log" "agent_busy_seconds{member=\"ada\",runner=\"runner." && contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\",member=\"greta\",role=\"qa\",team=\"\"}"'
+# (#428) the owner's rule: a review that ran no test is no landing approval. An approval with a passing run (391 above) landed; one on a read only goes back as rework; a box failure is a tooling block
+check "428 an approval with a test run landed and carries no read-only note" '[[ $(state 391) == closed && $(comments 391) != *"approved by reading only"* ]]'
+issue 481 '[[box-read]] [[change]]' agent:ready owner
+rounds 1
+check "428 an approval with zero test runs went back as rework: the note, still open, no owner label, nothing approved" '[[ $(comments 481) == *"approved by reading only; run the tests"* && $(state 481) == open && $(labels 481) != *"agent:owner"* && $(labels 481) != *"agent:approved"* ]]' "$(comments 481) $(labels 481)"
+done_with 481
+issue 482 '[[box-down]] [[change]]' agent:ready owner
+rounds 2
+check "428 a box failure with no test run became a tooling block (marked; the dispatcher releases it for IT): no question, no owner, nothing approved" '[[ $(comments 482) == *"<!-- agent-tooling -->"*"the test box failed"* && $(labels 482) != *"agent:question"* && $(labels 482) != *"agent:owner"* && $(labels 482) != *"agent:approved"* ]]' "$(comments 482) $(labels 482)"
+done_with 482
 # a suite that fails on the base too (#50): the review ran it with the change and on the base (an empty patch), said "already failing on main" and gave no CHANGES
 issue 392 '[[box-base]] [[change]]' agent:ready owner
 rounds 2

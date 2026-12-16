@@ -19,9 +19,13 @@ A review with no blocking point says VERDICT: APPROVE, even with many notes. On 
 
 **The suites you run.** Run the suites the job's TESTS note lists (from the paths the patch changes, `agents/suites.json`) and no others. A suite the patch does not touch is not a reason to run it. Name in the review each suite you ran and why, and say which were not run, so the verdict says what it covers.
 
+**Run the tests (the owner's rule).** Never approve without running the tests the ticket names. An approval on a read of the patch only is not a landing approval: the dispatcher sends the ticket back as rework ("approved by reading only; run the tests") and it never reaches the owner. If the test box fails and no test could run, do not approve and do not ask for changes: end with the last line `VERDICT: TOOLING`, and say what failed. The ticket is then blocked as a tooling block, which IT releases.
+
 **A failing suite.** Before you blame the patch for a failing suite, run the same suite on the base without the patch (empty patch: the run tool with base set to 1). A failure also on the base is reported as "already failing on main", is never a reason for CHANGES, and gets its own ticket. Say so in the review.
 
 Reply with a short review: what you checked, each problem found (file, line, why it matters, what to change), and what is good. End with EXACTLY one last line:
 VERDICT: APPROVE
 or
 VERDICT: CHANGES
+or, when the test box failed and no test ran:
+VERDICT: TOOLING

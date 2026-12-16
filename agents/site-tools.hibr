@@ -1631,6 +1631,7 @@ mcp_arg job_done restarted integer --default 0 --min 0 --max 1 --description "wo
 mcp_arg job_done model string --default "" --pattern '^[A-Za-z0-9._-]*$' --description "The model the run reported it used (empty when it reported none)"
 mcp_arg job_done kept integer --default 0 --min 0 --max 1 --description "work/unfinished: 1 when a restarted runner hands in the files it kept (#117) for a job it already gave back: they go on the ticket by the same path, unless the ticket was closed or is no longer agent:working"
 mcp_arg job_done turns integer --default 0 --min 0 --description "Turns"
+mcp_arg job_done tests_ran integer --default 0 --min 0 --description "review/approve: how many test_run calls of the review ended with an exit code (the runner counts them). An approval of a job with the test box and 0 here goes back as rework"
 mcp_arg job_done outage integer --default 0 --min 0 --description "The runner only: the seconds it waited for site-tools to come back (a restart) before this call got through; the job's lost-job clock does not count them"
 # a comment by the job's member, with its own token (the forge shows it as the author); the dispatcher's own notes and every label stay with its token
 st_say() { jb_as "${ST_JOB["member"]-}" || { jb_as_none; JB_RS=0; JB_RB=""; return 1; }; jb_comment "$@"; jb_as_none; }
@@ -1714,6 +1715,11 @@ fn st_job_done() {
 	# (the patch is not touched: it sits in a code block after the marker line, and it must read back exactly)
 	# (not for chat: a chat answer is shown to the owner as written)
 	[[ $kind == chat ]] || text=$(st_defang "$text")
+	# an approval that ran no test (the runner counted none: tests_ran 0) on a job that had the test box is not a landing approval: it goes back as rework, and never reaches the owner or lands
+	if [[ $kind:$out == review:approve && ${ST_JOB["test_box"]-} == true && ${MCP_ARGS["tests_ran"]-0} == 0 ]]; then
+		out=changes
+		text+=$'\n\n'"$JB_READ_ONLY_APPROVAL"$'\n\nVERDICT: CHANGES'
+	fi
 	case "$kind:$out" in
 		work:committed|work:unfinished)
 			[[ -n $patch ]] || { mcp_error "$out needs the patch"; return 0; }
@@ -1791,6 +1797,11 @@ To say yes, write \`${JB_CFG["projects"][$proj]["product"]-$proj}#$num go\` in c
 				jb_setlabel "$repo" "$num" agent:review agent:owner publishing
 				jb_comment "$repo" "$num" "$JB_WAITS_LAND"
 			else jb_setlabel "$repo" "$num" agent:review agent:approved; fi ;;
+		review:failed)
+			# the review could not run its tests because the box failed: the platform's, never the ticket's and never a question for anyone. Blocked as a tooling block, which IT releases.
+			jb_comment "$repo" "$num" "$JB_TOOLING_MARK
+The review could not run the tests (the test box failed${text:+: $text}). Marking this blocked: the platform failed, not the change. Nothing is approved and nothing lands."
+			jb_setlabel "$repo" "$num" agent:review agent:blocked ;;
 		review:changes)
 			st_say "$repo" "$num" "<!-- agent-review -->
 Tokens: $tokens.
