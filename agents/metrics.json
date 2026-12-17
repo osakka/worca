@@ -1,100 +1,105 @@
 {
   "dashboard": {"uid": "worca-agents", "title": "Worca agents", "tag": "worca", "headline_row": "Now", "summaries_row": "Summaries",
+    "colours": {"claude": "#f47230", "codex": "#257de0", "openrouter": "#6a4ce2", "hibr": "#00b894", "other": "#8a9199", "tile": "#257de0"},
     "choices": [
       {"var": "project", "label": "project", "title": "Project", "from": "agent_tickets"},
       {"var": "team", "label": "team", "title": "Team", "from": "agent_job_outcome"},
       {"var": "person", "label": "member", "title": "Person", "from": "agent_job_outcome"},
-      {"var": "role", "label": "role", "title": "Role", "from": "agent_job_outcome"},
+      {"var": "engine", "label": "engine", "title": "Engine", "from": "agent_job_outcome"},
       {"var": "model", "label": "model", "title": "Model", "from": "agent_job_outcome"}]},
   "boards": [
-    {"uid": "worca-today", "title": "The company today", "rows": [
-      {"title": "Are we moving?", "panels": [
-        {"title": "Tickets in the flow now, by project", "metric": "agent_tickets", "show": "now", "by": "project", "in_flow": true, "type": "bargauge"},
-        {"title": "Tickets landed per hour, by project", "metric": "agent_job_outcome", "show": "per hour", "by": "project", "where": "kind=land,outcome=landed"}]},
-      {"title": "Today", "panels": [
-        {"title": "Tickets landed, last 24 h", "metric": "agent_job_outcome", "show": "increase 24h", "where": "kind=land,outcome=landed", "type": "stat", "last_week": true},
-        {"title": "Jobs running now, and the most that may run", "metric": "agent_running", "show": "now", "type": "stat", "of": "agent_capacity"},
-        {"title": "Reviews that asked for changes, last 24 h", "metric": "agent_job_outcome", "show": "increase 24h", "where": "kind=review,outcome=changes", "type": "stat", "last_week": true}]},
-      {"title": "Is something stuck?", "panels": [
-        {"title": "Time since the dispatcher last ran, in seconds", "metric": "agent_dispatcher_last_pass_seconds", "show": "now", "type": "stat", "red_from": 300},
-        {"title": "Tickets stopped (blocked or asked a question), now", "metric": "agent_tickets", "show": "now", "where": "state=other", "type": "stat", "red_from": 1},
-        {"title": "Jobs lost, last 24 h", "metric": "worca_job_lost", "show": "increase 24h", "type": "stat", "red_from": 1}]},
-      {"title": "What needs you?", "panels": [
-        {"title": "Tickets waiting on you now, by project", "metric": "agent_tickets", "show": "now", "by": "project", "where": "state=owner", "type": "bargauge", "red_from": 1},
-        {"title": "Asks of you, last 24 h, by reason", "metric": "worca_owner_touch", "show": "increase 24h", "by": "reason", "type": "bargauge"},
-        {"title": "Longest wait for you, in seconds", "metric": "agent_owner_waiting_oldest_seconds", "show": "max now", "type": "stat"}]}]},
-    {"uid": "worca-tokens", "title": "Tokens", "rows": [
-      {"title": "Tokens today (last 24 h) against the same day last week", "panels": [
-        {"title": "Tokens out, by project", "metric": "agent_tokens_out", "show": "increase 24h", "by": "project", "type": "bargauge", "last_week": true, "unit": "short"},
-        {"title": "Tokens in (not cached), by project", "metric": "agent_tokens_in", "show": "increase 24h", "by": "project", "type": "bargauge", "last_week": true, "unit": "short"},
-        {"title": "Tokens read from the cache, by project", "metric": "agent_tokens_cache_read", "show": "increase 24h", "by": "project", "type": "bargauge", "last_week": true, "unit": "short"},
-        {"title": "Tokens written to the cache, by project", "metric": "agent_tokens_cache_write", "show": "increase 24h", "by": "project", "type": "bargauge", "last_week": true, "unit": "short"}]},
-      {"title": "Tokens out, by team, person, kind of job and model", "panels": [
-        {"title": "Tokens out, by team", "metric": "agent_tokens_out", "show": "increase 24h", "by": "team", "type": "bargauge", "last_week": true, "unit": "short"},
-        {"title": "Tokens out, by person", "metric": "agent_tokens_out", "show": "increase 24h", "by": "member", "type": "bargauge", "last_week": true, "unit": "short"},
-        {"title": "Tokens out, by kind of job", "metric": "agent_tokens_out", "show": "increase 24h", "by": "kind", "type": "bargauge", "last_week": true, "unit": "short"},
-        {"title": "Tokens out, by model", "metric": "agent_tokens_out", "show": "increase 24h", "by": "model", "type": "bargauge", "last_week": true, "unit": "short"}]},
-      {"title": "Tokens in (not cached), by team, person, kind of job and model", "panels": [
-        {"title": "Tokens in, by team", "metric": "agent_tokens_in", "show": "increase 24h", "by": "team", "type": "bargauge", "last_week": true, "unit": "short"},
-        {"title": "Tokens in, by person", "metric": "agent_tokens_in", "show": "increase 24h", "by": "member", "type": "bargauge", "last_week": true, "unit": "short"},
-        {"title": "Tokens in, by kind of job", "metric": "agent_tokens_in", "show": "increase 24h", "by": "kind", "type": "bargauge", "last_week": true, "unit": "short"},
-        {"title": "Tokens in, by model", "metric": "agent_tokens_in", "show": "increase 24h", "by": "model", "type": "bargauge", "last_week": true, "unit": "short"}]},
-      {"title": "Tokens read from the cache, by team, person, kind of job and model", "panels": [
-        {"title": "Tokens read from the cache, by team", "metric": "agent_tokens_cache_read", "show": "increase 24h", "by": "team", "type": "bargauge", "last_week": true, "unit": "short"},
-        {"title": "Tokens read from the cache, by person", "metric": "agent_tokens_cache_read", "show": "increase 24h", "by": "member", "type": "bargauge", "last_week": true, "unit": "short"},
-        {"title": "Tokens read from the cache, by kind of job", "metric": "agent_tokens_cache_read", "show": "increase 24h", "by": "kind", "type": "bargauge", "last_week": true, "unit": "short"},
-        {"title": "Tokens read from the cache, by model", "metric": "agent_tokens_cache_read", "show": "increase 24h", "by": "model", "type": "bargauge", "last_week": true, "unit": "short"}]},
-      {"title": "Tokens for each landed ticket, last 24 h", "panels": [
-        {"title": "Tokens out for each landed ticket, by project", "metric": "agent_tokens_out", "show": "increase 24h", "by": "project", "per_metric": "agent_job_outcome", "per_where": "kind=land,outcome=landed", "type": "bargauge", "last_week": true, "unit": "short"},
-        {"title": "Tokens in (not cached) for each landed ticket, by project", "metric": "agent_tokens_in", "show": "increase 24h", "by": "project", "per_metric": "agent_job_outcome", "per_where": "kind=land,outcome=landed", "type": "bargauge", "last_week": true, "unit": "short"}]},
-      {"title": "Price, last 24 h, in US dollars", "panels": [
-        {"title": "Price of the tokens, by model", "priced_by": "worca_model_price", "metric": "worca_model_price", "show": "increase 24h", "by": "model", "type": "bargauge", "last_week": true}]}]},
-    {"uid": "worca-machine-room", "title": "The machine room", "rows": [
-      {"title": "The queue", "panels": [
-        {"title": "Jobs waiting for a runner, now", "metric": "agent_queue_depth", "show": "now", "type": "stat"},
-        {"title": "Jobs running now, and the most that may run", "metric": "agent_running", "show": "now", "type": "stat", "of": "agent_capacity"},
-        {"title": "Jobs taken per hour, by kind", "metric": "worca_job_taken", "show": "per hour", "by": "kind"},
-        {"title": "Jobs lost, last 24 h", "metric": "worca_job_lost", "show": "increase 24h", "type": "stat", "red_from": 1}]},
-      {"title": "The runners", "panels": [
-        {"title": "Seconds each runner held a job, last 24 h", "metric": "agent_busy_seconds", "show": "increase 24h", "by": "runner", "type": "bargauge"},
-        {"title": "Jobs handed back to the queue, last 24 h, by reason", "metric": "worca_job_handback", "show": "increase 24h", "by": "reason", "type": "bargauge"},
-        {"title": "Tickets stopped by their review rounds, last 24 h", "metric": "agent_rounds_capped", "show": "increase 24h", "type": "stat", "red_from": 1}]},
-      {"title": "The test box", "panels": [
-        {"title": "Test runs per hour, by pool", "metric": "agent_test_runs", "show": "per hour", "by": "pool"},
-        {"title": "Test runs that ended in the tool, last 24 h, by cause", "metric": "agent_test_errors", "show": "increase 24h", "by": "cause", "type": "bargauge", "red_from": 1},
-        {"title": "Seconds runs spent finding a box, last 24 h, by pool", "metric": "agent_test_wait_seconds", "show": "increase 24h", "by": "pool", "type": "bargauge"},
-        {"title": "Runs that found every box busy, last 24 h", "metric": "agent_test_busy", "show": "increase 24h", "type": "stat", "red_from": 1},
-        {"title": "Memory free on each box, in MiB", "metric": "agent_test_box_memory_free_mib", "show": "now", "by": "box", "type": "bargauge"}]},
+    {"uid": "worca-today", "title": "The company today",
+     "headline": [
+        {"title": "Landed, 24 h", "metric": "agent_job_outcome", "show": "increase 24h", "where": "kind=land,outcome=landed", "type": "stat", "about": "Tickets landed on main in the last 24 hours"},
+        {"title": "Jobs running", "metric": "agent_running", "show": "now", "type": "stat", "of": "agent_capacity", "about": "Jobs a runner holds now, beside the most that may run at once"},
+        {"title": "Waiting on you", "metric": "agent_tickets", "show": "now", "where": "state=owner", "type": "stat", "red_from": 1, "about": "Tickets that wait for the owner now"},
+        {"title": "Longest wait for you", "metric": "agent_owner_waiting_oldest_seconds", "show": "max now", "type": "stat", "red_from": 86400, "about": "How long the oldest ticket has waited for the owner"}],
+     "rows": [
+      {"title": "Flow", "panels": [
+        {"title": "Tickets landed per hour by project", "metric": "agent_job_outcome", "show": "per hour", "by": "project", "where": "kind=land,outcome=landed", "about": "Tickets landed on main each hour"},
+        {"title": "Tickets by state", "metric": "agent_tickets", "show": "now", "by": "state", "stack": true, "about": "Every ticket Worca tracks, by its state on the board"}]},
+      {"title": "Needs you", "panels": [
+        {"title": "Waiting on you by project", "metric": "agent_tickets", "show": "now", "by": "project", "where": "state=owner", "type": "table", "about": "Tickets that wait for the owner now"},
+        {"title": "Stopped by project", "metric": "agent_tickets", "show": "now", "by": "project", "where": "state=other", "type": "table", "about": "Tickets blocked or with a question, now"},
+        {"title": "Asks of you by reason", "metric": "worca_owner_touch", "show": "in range", "by": "reason", "type": "table", "about": "Times Worca asked the owner for something, over the time picked"}]},
+      {"title": "Health", "panels": [
+        {"title": "Reviews asking for changes per hour", "metric": "agent_job_outcome", "show": "per hour", "by": "project", "where": "kind=review,outcome=changes", "about": "Reviews that sent a change back, each hour"},
+        {"title": "Jobs lost per hour", "metric": "worca_job_lost", "show": "per hour", "by": "kind", "about": "Jobs whose runner vanished, each hour"},
+        {"title": "Time since the last dispatcher pass", "metric": "agent_dispatcher_last_pass_seconds", "show": "now", "about": "Seconds since the dispatcher last ran; it runs every few seconds"}]}]},
+    {"uid": "worca-tokens", "title": "Tokens",
+     "headline": [
+        {"title": "Tokens out, 24 h", "metric": "agent_tokens_out", "show": "increase 24h", "type": "stat", "unit": "short", "about": "Tokens the models wrote in the last 24 hours"},
+        {"title": "Tokens in, 24 h", "metric": "agent_tokens_in", "show": "increase 24h", "type": "stat", "unit": "short", "about": "Tokens sent to the models, not from the cache, in the last 24 hours"},
+        {"title": "Cache reads, 24 h", "metric": "agent_tokens_cache_read", "show": "increase 24h", "type": "stat", "unit": "short", "about": "Tokens read from the cache in the last 24 hours"},
+        {"title": "Cache writes, 24 h", "metric": "agent_tokens_cache_write", "show": "increase 24h", "type": "stat", "unit": "short", "about": "Tokens written to the cache in the last 24 hours"}],
+     "rows": [
+      {"title": "Trend", "panels": [
+        {"title": "Tokens out per hour by engine", "metric": "agent_tokens_out", "show": "per hour", "by": "engine", "stack": true, "unit": "short", "about": "Tokens the models wrote each hour; the engines add up to the whole"},
+        {"title": "Tokens in per hour by engine", "metric": "agent_tokens_in", "show": "per hour", "by": "engine", "stack": true, "unit": "short", "about": "Tokens sent to the models each hour, not from the cache"}]},
+      {"title": "Cache", "panels": [
+        {"title": "Cache reads per hour by engine", "metric": "agent_tokens_cache_read", "show": "per hour", "by": "engine", "stack": true, "unit": "short", "about": "Tokens read from the cache each hour"},
+        {"title": "Cache writes per hour by engine", "metric": "agent_tokens_cache_write", "show": "per hour", "by": "engine", "stack": true, "unit": "short", "about": "Tokens written to the cache each hour"}]},
+      {"title": "Who uses them", "panels": [
+        {"title": "Tokens out by project", "metric": "agent_tokens_out", "show": "in range", "by": "project", "type": "table", "unit": "short", "about": "Tokens out over the time picked, and each project's share"},
+        {"title": "Tokens out by person", "metric": "agent_tokens_out", "show": "in range", "by": "member", "type": "table", "unit": "short", "about": "Tokens out over the time picked, and each person's share"},
+        {"title": "Tokens out by model", "metric": "agent_tokens_out", "show": "in range", "by": "model", "type": "table", "unit": "short", "about": "Tokens out over the time picked, and each model's share"}]},
+      {"title": "Work", "panels": [
+        {"title": "Tokens out per hour by kind of job", "metric": "agent_tokens_out", "show": "per hour", "by": "kind", "stack": true, "unit": "short", "about": "Tokens the models wrote each hour, by kind of job"},
+        {"title": "Tokens out per landed ticket by project", "metric": "agent_tokens_out", "show": "in range", "by": "project", "per_metric": "agent_job_outcome", "per_where": "kind=land,outcome=landed", "type": "table", "unit": "short", "about": "Tokens out over the time picked, divided by the tickets landed"}]}]},
+    {"uid": "worca-machine-room", "title": "The machine room",
+     "headline": [
+        {"title": "Jobs waiting", "metric": "agent_queue_depth", "show": "now", "type": "stat", "about": "Jobs in the queue that wait for a runner"},
+        {"title": "Jobs running", "metric": "agent_running", "show": "now", "type": "stat", "of": "agent_capacity", "about": "Jobs a runner holds now, beside the most that may run at once"},
+        {"title": "Dispatcher pass age", "metric": "agent_dispatcher_last_pass_seconds", "show": "now", "type": "stat", "red_from": 300, "about": "Seconds since the dispatcher last ran"},
+        {"title": "Jobs lost, 24 h", "metric": "worca_job_lost", "show": "increase 24h", "type": "stat", "red_from": 1, "about": "Jobs whose runner vanished in the last 24 hours"}],
+     "rows": [
+      {"title": "Queue", "panels": [
+        {"title": "Jobs waiting", "metric": "agent_queue_depth", "show": "now", "about": "Jobs in the queue that wait for a runner"},
+        {"title": "Jobs taken per hour by kind", "metric": "worca_job_taken", "show": "per hour", "by": "kind", "stack": true, "about": "Jobs runners took each hour"},
+        {"title": "Jobs handed back per hour by reason", "metric": "worca_job_handback", "show": "per hour", "by": "reason", "about": "Jobs a runner gave back to the queue each hour"}]},
+      {"title": "Runners", "panels": [
+        {"title": "Busy time by runner", "metric": "agent_busy_seconds", "show": "in range", "by": "runner", "type": "table", "about": "Seconds each runner held a job over the time picked"},
+        {"title": "Review rounds capped per hour", "metric": "agent_rounds_capped", "show": "per hour", "by": "project", "about": "Tickets stopped by their review rounds each hour"}]},
+      {"title": "Test box", "panels": [
+        {"title": "Test runs per hour by pool", "metric": "agent_test_runs", "show": "per hour", "by": "pool", "stack": true, "about": "Test runs each hour"},
+        {"title": "Test errors per hour by cause", "metric": "agent_test_errors", "show": "per hour", "by": "cause", "about": "Test runs that ended in the tool each hour"},
+        {"title": "Box wait per hour by pool", "metric": "agent_test_wait_seconds", "show": "per hour", "by": "pool", "about": "Seconds runs spent finding a box each hour"},
+        {"title": "All boxes busy per hour", "metric": "agent_test_busy", "show": "per hour", "by": "pool", "about": "Runs that found every box busy each hour"}]},
+      {"title": "Test box memory", "panels": [
+        {"title": "Memory free by box", "metric": "agent_test_box_memory_free_mib", "show": "now", "by": "box", "about": "Memory free on each test box"},
+        {"title": "Memory limit by box", "metric": "agent_test_box_memory_limit_mib", "show": "now", "by": "box", "about": "The memory limit of each test box"}]},
       {"title": "Chat", "panels": [
-        {"title": "Chat events per hour, by kind of room", "metric": "worca_chat_events", "show": "per hour", "by": "room_kind"},
-        {"title": "Chat that waited over 30 s, last 24 h", "metric": "worca_chat_waited", "show": "increase 24h", "type": "stat"},
-        {"title": "Seconds the last probe question took to answer", "metric": "worca_chat_probe_seconds", "show": "now", "type": "stat"},
-        {"title": "Time since the probe check last ran, in seconds", "metric": "worca_chat_probe_last_run_seconds", "show": "now", "type": "stat", "red_from": 300},
-        {"title": "Reads of a room that failed, last 24 h", "metric": "worca_chat_read_failures", "show": "increase 24h", "type": "stat", "red_from": 1}]}]},
-    {"uid": "worca-money", "title": "Money and quota", "rows": [
-      {"title": "OpenRouter: what is left (as OpenRouter says, every 10 minutes)", "panels": [
-        {"title": "Days left at the 7-day rate", "metric": "worca_engine_days_left", "show": "now", "by": "engine", "type": "stat", "unit": "d"},
-        {"title": "Headroom: the smaller of the key's remaining limit and the balance", "metric": "worca_engine_money_usd", "show": "now", "by": "engine", "where": "figure=headroom", "type": "stat"},
-        {"title": "Balance (credits less what was used)", "metric": "worca_engine_money_usd", "show": "now", "by": "engine", "where": "figure=balance", "type": "stat"},
-        {"title": "Key: what remains of its limit", "metric": "worca_engine_money_usd", "show": "now", "by": "engine", "where": "figure=remaining", "type": "stat"},
-        {"title": "Spent today", "metric": "worca_engine_money_usd", "show": "now", "by": "engine", "where": "figure=usage_daily", "type": "stat"},
-        {"title": "Spent in the last 7 days", "metric": "worca_engine_money_usd", "show": "now", "by": "engine", "where": "figure=spend_7d", "type": "stat"}]},
-      {"title": "Plans: each window's use against its quota, and the time to a reset", "panels": [
-        {"title": "Tokens used in each window, by engine and window", "metric": "worca_engine_window_used", "show": "now", "by": "engine,window", "type": "bargauge"},
-        {"title": "Quota of each window, by engine and window", "metric": "worca_engine_quota", "show": "now", "by": "engine,window", "type": "bargauge"},
-        {"title": "Time to the reset of an engine at its limit", "metric": "worca_engine_limit", "show": "until", "by": "engine,window", "type": "stat"},
-        {"title": "Limits hit, last 24 h", "metric": "worca_engine_limit_hit", "show": "increase 24h", "by": "engine", "type": "stat", "red_from": 1}]},
-      {"title": "Spend today against the same day last week (each run's cost)", "panels": [
-        {"title": "Spend, by model", "metric": "agent_cost_micro_usd", "show": "increase 24h", "by": "model", "scale": 1000000, "type": "bargauge", "last_week": true},
-        {"title": "Spend, by person", "metric": "agent_cost_micro_usd", "show": "increase 24h", "by": "member", "scale": 1000000, "type": "bargauge", "last_week": true},
-        {"title": "Spend, by team", "metric": "agent_cost_micro_usd", "show": "increase 24h", "by": "team", "scale": 1000000, "type": "bargauge", "last_week": true},
-        {"title": "Spend, by project", "metric": "agent_cost_micro_usd", "show": "increase 24h", "by": "project", "scale": 1000000, "type": "bargauge", "last_week": true},
-        {"title": "Spend, by kind of job", "metric": "agent_cost_micro_usd", "show": "increase 24h", "by": "kind", "scale": 1000000, "type": "bargauge", "last_week": true},
-        {"title": "Spend per hour, by engine", "metric": "agent_cost_micro_usd", "show": "per hour", "by": "engine", "scale": 1000000}]},
-      {"title": "The mix: each engine's share of the tokens against the owner's target", "panels": [
-        {"title": "Share of the tokens out, last 7 days, percent, by engine", "metric": "agent_tokens_out", "show": "share 7d", "by": "engine", "type": "bargauge", "unit": "percent"},
-        {"title": "The owner's target, percent, by engine", "metric": "worca_engine_target_share", "show": "now", "by": "engine", "type": "bargauge", "unit": "percent"},
-        {"title": "Tokens out, last 24 h, by engine", "metric": "agent_tokens_out", "show": "increase 24h", "by": "engine", "type": "bargauge", "last_week": true}]}]}
+        {"title": "Chat events per hour by room", "metric": "worca_chat_events", "show": "per hour", "by": "room_kind", "stack": true, "about": "Messages the chat loop handled each hour, by kind of room"},
+        {"title": "Slow answers per hour", "metric": "worca_chat_waited", "show": "per hour", "by": "member", "about": "Chat messages that waited over 30 s each hour"},
+        {"title": "Failed room reads per hour", "metric": "worca_chat_read_failures", "show": "per hour", "by": "part", "about": "Reads of a room that failed each hour"},
+        {"title": "Probe answer time", "metric": "worca_chat_probe_seconds", "show": "now", "about": "Seconds the last probe question took to answer"}]}]},
+    {"uid": "worca-money", "title": "Money and quota",
+     "headline": [
+        {"title": "Days left", "metric": "worca_engine_days_left", "show": "now", "by": "engine", "type": "stat", "unit": "d", "red_below": 7, "about": "Days the money lasts at the 7-day rate (as the engine says, every 10 minutes)"},
+        {"title": "Headroom", "metric": "worca_engine_money_usd", "show": "now", "by": "engine", "where": "figure=headroom", "type": "stat", "red_below": 5, "about": "The smaller of the key's remaining limit and the balance, in US dollars"},
+        {"title": "Spend, 24 h", "metric": "agent_cost_micro_usd", "show": "increase 24h", "scale": 1000000, "type": "stat", "about": "What the runs cost in the last 24 hours, in US dollars"},
+        {"title": "Limits hit, 24 h", "metric": "worca_engine_limit_hit", "show": "increase 24h", "type": "stat", "red_from": 1, "about": "Times an engine said it hit its limit in the last 24 hours"}],
+     "rows": [
+      {"title": "Spend", "panels": [
+        {"title": "Spend per hour by engine", "metric": "agent_cost_micro_usd", "show": "per hour", "by": "engine", "scale": 1000000, "stack": true, "about": "What the runs cost each hour, in US dollars"},
+        {"title": "Spend per hour by kind of job", "metric": "agent_cost_micro_usd", "show": "per hour", "by": "kind", "scale": 1000000, "stack": true, "about": "What the runs cost each hour, by kind of job"}]},
+      {"title": "Who spends", "panels": [
+        {"title": "Spend by project", "metric": "agent_cost_micro_usd", "show": "in range", "by": "project", "scale": 1000000, "type": "table", "about": "What the runs cost over the time picked, and each project's share"},
+        {"title": "Spend by person", "metric": "agent_cost_micro_usd", "show": "in range", "by": "member", "scale": 1000000, "type": "table", "about": "What the runs cost over the time picked, and each person's share"},
+        {"title": "Spend by model", "metric": "agent_cost_micro_usd", "show": "in range", "by": "model", "scale": 1000000, "type": "table", "about": "What the runs cost over the time picked, and each model's share"}]},
+      {"title": "The mix", "panels": [
+        {"title": "Tokens out by engine", "metric": "agent_tokens_out", "show": "in range", "by": "engine", "type": "piechart", "unit": "short", "about": "Each engine's share of the tokens out over the time picked"},
+        {"title": "Target mix", "metric": "worca_engine_target_share", "show": "now", "by": "engine", "type": "piechart", "unit": "percent", "about": "The owner's target share of each engine"},
+        {"title": "Tokens out per hour by engine", "metric": "agent_tokens_out", "show": "per hour", "by": "engine", "stack": true, "unit": "short", "about": "Tokens the models wrote each hour, by engine"}]},
+      {"title": "Quota", "panels": [
+        {"title": "Window use by engine", "metric": "worca_engine_window_used", "show": "now", "by": "engine,window", "unit": "short", "about": "Tokens used in each quota window of a plan"},
+        {"title": "Quota by window", "metric": "worca_engine_quota", "show": "now", "by": "engine,window", "type": "table", "unit": "short", "about": "The tokens each window of a plan allows"},
+        {"title": "Time to reset", "metric": "worca_engine_limit", "show": "until", "by": "engine,window", "type": "table", "about": "Time until an engine at its limit resets"}]},
+      {"title": "OpenRouter money", "panels": [
+        {"title": "Balance", "metric": "worca_engine_money_usd", "show": "now", "by": "engine", "where": "figure=balance", "about": "Credits less what was used, in US dollars"},
+        {"title": "Key limit left", "metric": "worca_engine_money_usd", "show": "now", "by": "engine", "where": "figure=remaining", "about": "What remains of the key's limit, in US dollars"},
+        {"title": "Spent today", "metric": "worca_engine_money_usd", "show": "now", "by": "engine", "where": "figure=usage_daily", "about": "What the engine says was spent today, in US dollars"},
+        {"title": "Spent, 7 days", "metric": "worca_engine_money_usd", "show": "now", "by": "engine", "where": "figure=spend_7d", "about": "What the engine says was spent in the last 7 days, in US dollars"}]}]}
   ],
   "states": [
     {"name": "backlog", "flow": false, "meaning": "no agent label: not yet in the flow"},

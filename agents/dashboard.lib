@@ -159,22 +159,27 @@ db_selector() {
 #   ratio 48h (a counter): the increase over 48 h of the series WHERE, divided by the increase of the series PER (both label=value,label=value); it needs PER
 #   BY: a label to split by; WHERE: label=value,label=value; INFLOW: not empty to keep only the states in the flow (of STATE_LABEL)
 db_view_expr() {
-	local name=$1 by="" sel perSel
+	local name=$1 by="" sel perSel g t
 	[[ -n $3 ]] && by="by ($3) "
 	db_selector "$4" "$5" "$6"; sel=$DB_SEL
+	# on the boards (DB_FRESH) a gauge is its last value of the last 15 minutes and a time the latest of a day: the dispatcher pushes once a pass, and a pass
+	# longer than the store's 5 minutes of look-back left the tiles empty (and the time since the last pass empty exactly when it mattered)
+	g=$name$sel t=$name
+	[[ -n ${DB_FRESH-} ]] && g="last_over_time($name$sel[15m])" t="max_over_time($name[1d])"
 	case "$2:$DB_type" in
 		"ratio 48h:counter")
 			[[ -n ${7-} ]] || { echo "agents/dashboard: $name shows \"ratio 48h\" and needs \"per\" (the series it is divided by)" >&2; return 1; }
 			db_selector "$7" "" ""; perSel=$DB_SEL
 			DB_EXPR="sum $by(increase(${name}_total$sel[48h])) / sum $by(increase(${name}_total$perSel[48h]))" DB_unit="" ;;
-		"now:gauge") DB_EXPR="sum $by($name$sel)" ;;
-		"max now:gauge") DB_EXPR="max $by($name$sel)" ;;
-		"now:timestamp") DB_EXPR="time() - $name" DB_unit=s ;;
+		"now:gauge") DB_EXPR="sum $by($g)" ;;
+		"max now:gauge") DB_EXPR="max $by($g)" ;;
+		"now:timestamp") DB_EXPR="time() - $t" DB_unit=s ;;
 		"increase 24h:counter") DB_EXPR="sum $by(increase(${name}_total$sel[24h]))" ;;
 		"increase 7d:counter") DB_EXPR="sum $by(increase(${name}_total$sel[7d]))" ;;
 		"share 7d:counter") DB_EXPR="100 * sum $by(increase(${name}_total$sel[7d])) / scalar(sum(increase(${name}_total$sel[7d])))" DB_unit=percent ;;
-		"until:gauge") DB_EXPR="max $by($name$sel) - time()" DB_unit=s ;;
+		"until:gauge") DB_EXPR="max $by($g) - time()" DB_unit=s ;;
 		"per hour:counter") DB_EXPR="sum $by(increase(${name}_total$sel[1h]))" ;;
+		"in range:counter") DB_EXPR="sum $by(increase(${name}_total$sel[\$__range]))" ;;
 		"total:counter") DB_EXPR="sum $by(${name}_total$sel)" ;;
 		"average 24h:summary") DB_EXPR="sum $by(increase(${name}_sum$sel[24h])) / sum $by(increase(${name}_count$sel[24h]))" ;;
 		*) echo "agents/dashboard: $name cannot show \"$2\" (it is a $DB_type)" >&2; return 1 ;;
@@ -247,20 +252,63 @@ db_find_board() {
 	echo "agents/dashboard: the catalogue has no board $1 (agents/dashboard boards lists them)" >&2
 	return 1
 }
-# db_board_panel B R P: one panel of a board of the catalogue: a catalogue metric (metric), what to show of it (show, by, where, in_flow as for a summary)
-#   and optionally: type (timeseries, stat or bargauge), unit, of, red_from (the number where it turns red: for what someone must act on),
-#   last_week (true: the same figure for the same 24 h a week earlier beside it), per_metric and per_where (divide by that figure of another metric:
-#   a figure per landed ticket), priced_by (a catalogue metric with "prices": the tokens times the price of the model, by model), scale (divide the figure by this whole number)
+# ---- the boards (docs/design.md, "The boards"): one headline row of stat tiles at the top, then sections, each a row title and 1 to 4 panels.
+# Every panel of a line is as wide as the others (24 divided by their number: 24, 12, 8 or 6, so columns line up from section to section) and as high
+# (4 for a tile, 9 for the rest). A trend is a time series, a comparison of totals a table (name, value, share), a share of a whole of a few parts a donut.
+# db_lay_width N WHAT: DB_W, the width of each of N panels of a line; fails for any other number than 1 to 4
+db_lay_width() {
+	case $1 in 1) DB_W=24 ;; 2) DB_W=12 ;; 3) DB_W=8 ;; 4) DB_W=6 ;;
+		*) echo "agents/dashboard: $2 has $1 panels; a line holds 1 to 4 (widths 24, 12, 8 or 6)" >&2; return 1 ;;
+	esac
+}
+# db_colours: DB_COLS, the colour overrides of every series panel: each name of the catalogue's dashboard.colours (an engine, "other") keeps its one colour
+# on every board, matched at the start of a series name (so "claude 5h" is Claude's colour too)
+db_colours() {
+	local k
+	local -a K
+	DB_COLS=""
+	[[ $(json type DB_M .dashboard.colours 2> /dev/null) == object ]] || return 0
+	read -r -a K <<< "$(json keys DB_M .dashboard.colours)"
+	for k in "${K[@]}"; do
+		DB_COLS+="${DB_COLS:+,}{\"matcher\":{\"id\":\"byRegexp\",\"options\":\"^$k( .*)?\$\"},\"properties\":[{\"id\":\"color\",\"value\":{\"mode\":\"fixed\",\"fixedColor\":\"${DB_M[dashboard][colours][$k]}\"}}]}"
+	done
+}
+# db_tg REF EXPR LEGEND [instant [table]]: one query of a panel
+db_tg() {
+	local x=""
+	[[ ${4-} == instant ]] && x=',"instant":true,"range":false'
+	[[ ${5-} == table ]] && x+=',"format":"table"'
+	printf '{"refId":"%s","expr":"%s","legendFormat":"%s"%s}' "$1" "$(db_esc "$2")" "$(db_esc "$3")" "$x"
+}
+# db_emit TYPE TITLE DESCRIPTION FIELDCONFIG OPTIONS TARGETS [EXTRA]: one panel at the next place of the line (DB_px, DB_py, DB_W, DB_H)
+db_emit() {
+	local lk=""
+	[[ -n $DB_LINK ]] && lk=",\"links\":[{\"title\":\"Open in Worca\",\"url\":\"$(db_esc "$DB_LINK")\"}]"
+	DB_PID=$((DB_PID + 1))
+	DB_GP="{\"h\":$DB_H,\"w\":$DB_W,\"x\":$DB_px,\"y\":$DB_py}"
+	DB_px=$((DB_px + DB_W))
+	db_add "{\"id\":$DB_PID,\"type\":\"$1\",\"title\":\"$(db_esc "$2")\",\"description\":\"$(db_esc "$3")\",\"datasource\":{\"type\":\"prometheus\",\"uid\":\"\${datasource}\"},\"gridPos\":$DB_GP,\"fieldConfig\":$4,\"options\":$5,\"targets\":[$6]${7-}$lk}"
+}
+# db_bp FIELD: the field of the panel at DB_PP (a catalogue path) or nothing
+db_bp() { json get DB_M "$DB_PP.$1" 2> /dev/null || true; }
+# db_board_panel PATH WHERE: one panel of a board (PATH: its place in the catalogue; WHERE: headline or row). A panel names a catalogue metric (metric),
+#   what to show of it (show, by, where, in_flow as for a summary) and its type: stat (only in the headline), timeseries, table or piechart; and optionally
+#   unit, about (its one-line description; default the metric's meaning), stack (true: the parts add up to a whole, drawn as stacked areas), of (a gauge
+#   beside a tile), red_from / red_below (where a tile turns red: only for what someone must act on), last_week (a tile: the same 24 h a week earlier beside it),
+#   per_metric and per_where (divide by that figure of another metric), priced_by (a catalogue metric with "prices"), scale (divide by this whole number).
+#   A time series shows "per hour" of a counter (one point an hour, so the legend's sum is the total) or a gauge as it moves; a table or a donut shows
+#   "in range" of a counter (the total over the time picked) or a gauge now.
 db_board_panel() {
-	local t m show by where infl pm pw pr uo ty of red wk expr="" e2="" l1 l2 i n tk tm fr fm sc
-	t=${DB_M[boards][$1][rows][$2][panels][$3][title]} m=${DB_M[boards][$1][rows][$2][panels][$3][metric]}
-	show=${DB_M[boards][$1][rows][$2][panels][$3][show]}
-	by=${DB_M[boards][$1][rows][$2][panels][$3][by]-} where=${DB_M[boards][$1][rows][$2][panels][$3][where]-} infl=${DB_M[boards][$1][rows][$2][panels][$3][in_flow]-}
-	pm=${DB_M[boards][$1][rows][$2][panels][$3][per_metric]-} pw=${DB_M[boards][$1][rows][$2][panels][$3][per_where]-}
-	pr=${DB_M[boards][$1][rows][$2][panels][$3][priced_by]-} uo=${DB_M[boards][$1][rows][$2][panels][$3][unit]-}
-	ty=${DB_M[boards][$1][rows][$2][panels][$3][type]-timeseries} of=${DB_M[boards][$1][rows][$2][panels][$3][of]-}
-	red=${DB_M[boards][$1][rows][$2][panels][$3][red_from]-} wk=${DB_M[boards][$1][rows][$2][panels][$3][last_week]-}
-	sc=${DB_M[boards][$1][rows][$2][panels][$3][scale]-}
+	local t m show by where infl pm pw pr uo ty of red rb wk sc st ab expr="" e2="" l1 l2="" i n tk tm fr fm fc op tg unit kind calcs fill stk place vt th sh=""
+	DB_PP=$1
+	t=$(db_bp title) m=$(db_bp metric) show=$(db_bp show) by=$(db_bp by) where=$(db_bp where) infl=$(db_bp in_flow)
+	pm=$(db_bp per_metric) pw=$(db_bp per_where) pr=$(db_bp priced_by) uo=$(db_bp unit) ty=$(db_bp type) of=$(db_bp of)
+	red=$(db_bp red_from) rb=$(db_bp red_below) wk=$(db_bp last_week) sc=$(db_bp scale) st=$(db_bp stack) ab=$(db_bp about)
+	[[ -n $ty ]] || ty=timeseries
+	if [[ $2 == headline ]]; then [[ $ty == stat ]] || { echo "agents/dashboard: \"$t\" is in the headline and is not a stat" >&2; return 1; }
+	else
+		case $ty in timeseries|table|piechart) ;; *) echo "agents/dashboard: \"$t\" is a $ty; a section holds timeseries, table or piechart (tiles go in the headline)" >&2; return 1 ;; esac
+	fi
 	[[ -z $sc || $sc =~ ^[1-9][0-9]*$ ]] || { echo "agents/dashboard: \"$t\" has a scale that is not a whole number above 0" >&2; return 1; }
 	if [[ -n $pr ]]; then
 		[[ $by == model ]] || { echo "agents/dashboard: \"$t\" is priced and must be split by model" >&2; return 1; }
@@ -285,41 +333,112 @@ db_board_panel() {
 		db_view_expr "$m" "$show" "$by" "$where" "$infl" "$DB_SLAB" || return 1
 		expr=$DB_EXPR
 		[[ -n $e2 ]] && expr="($expr) / ($e2)" e2=""
-		# scale: the figure divided by this (a counter in millionths of a dollar shown in dollars)
 		[[ -n $sc ]] && expr="($expr) / $sc"
 	fi
-	l1=$(db_legend "$by") l2=""
+	unit=${uo:-$DB_unit}
+	[[ -n $unit ]] || unit=short
+	kind=gauge
+	[[ $DB_type == counter || $DB_type == summary ]] && kind=count
+	case $ty in
+		timeseries)
+			[[ $show == "per hour" || $kind == gauge ]] || { echo "agents/dashboard: \"$t\" is a trend of a counter and shows \"$show\"; a trend shows \"per hour\"" >&2; return 1; } ;;
+		table|piechart)
+			[[ $show == "in range" || ( $kind == gauge && $show != "per hour" ) ]] || { echo "agents/dashboard: \"$t\" compares totals and shows \"$show\"; it shows \"in range\" (a counter) or a gauge now" >&2; return 1; }
+			[[ -n $by ]] || { echo "agents/dashboard: \"$t\" compares totals and is split by nothing" >&2; return 1; } ;;
+	esac
+	l1=$(db_legend "$by")
+	[[ -n $l1 ]] || l1=$t
 	if [[ $wk == true ]]; then
+		[[ $ty == stat ]] || { echo "agents/dashboard: \"$t\" asks for last week and is not a tile" >&2; return 1; }
 		e2=${expr//'[24h]'/'[24h] offset 7d'}
 		[[ $e2 != "$expr" ]] || { echo "agents/dashboard: \"$t\" asks for last week and shows a figure that is not over 24 h" >&2; return 1; }
-		l2="${l1:+$l1 }last week" l1="${l1:+$l1 }today"
+		l2="last week" l1="today"
 	elif [[ -n $of ]]; then
-		e2="sum($of)" l2=$of
+		e2="sum(last_over_time($of[15m]))" l2=$of
 	fi
-	[[ $show == "per hour" ]] && ty=timeseries
-	db_panel "$t" "$DB_meaning" "${uo:-$DB_unit}" "$expr" "$l1" "$ty" "$e2" "$l2" "$red"
+	ab=${ab:-$DB_meaning}
+	case $ty in
+		stat)
+			if [[ -n $red ]]; then
+				ab+=" (red from $red)"
+				th="\"thresholds\":{\"mode\":\"absolute\",\"steps\":[{\"color\":\"green\",\"value\":null},{\"color\":\"red\",\"value\":$red}]},\"color\":{\"mode\":\"thresholds\"}"
+			elif [[ -n $rb ]]; then
+				ab+=" (red below $rb)"
+				th="\"thresholds\":{\"mode\":\"absolute\",\"steps\":[{\"color\":\"red\",\"value\":null},{\"color\":\"green\",\"value\":$rb}]},\"color\":{\"mode\":\"thresholds\"}"
+			else
+				th="\"color\":{\"mode\":\"fixed\",\"fixedColor\":\"${DB_M[dashboard][colours][tile]-#257de0}\"}" # one neutral colour: red is only for what someone must act on
+			fi
+			fc="{\"defaults\":{\"noValue\":\"$DB_NOVAL\",\"unit\":\"$unit\",$th},\"overrides\":[]}"
+			op='{"reduceOptions":{"calcs":["lastNotNull"],"fields":"","values":false},"graphMode":"area","colorMode":"value","justifyMode":"center","textMode":"auto","orientation":"auto","wideLayout":true}'
+			tg=$(db_tg A "$expr" "$l1")
+			[[ -n $e2 ]] && tg+=,$(db_tg B "$e2" "$l2")
+			db_emit stat "$t" "$ab" "$fc" "$op" "$tg" ;;
+		timeseries)
+			fill=0 stk=none
+			[[ -z $by ]] && fill=20
+			[[ $st == true ]] && fill=35 stk=normal
+			calcs='"lastNotNull","max","mean"'
+			[[ $show == "per hour" ]] && calcs='"lastNotNull","max","sum"'
+			place=bottom
+			(( DB_W >= 12 )) && place=right
+			fc="{\"defaults\":{\"noValue\":\"$DB_NOVAL\",\"unit\":\"$unit\",\"min\":0,\"color\":{\"mode\":\"palette-classic\"},\"custom\":{\"drawStyle\":\"line\",\"lineInterpolation\":\"smooth\",\"lineWidth\":2,\"fillOpacity\":$fill,\"gradientMode\":\"opacity\",\"showPoints\":\"never\",\"spanNulls\":true,\"axisSoftMin\":0,\"stacking\":{\"mode\":\"$stk\",\"group\":\"A\"}}},\"overrides\":[$DB_COLS]}"
+			op="{\"legend\":{\"showLegend\":true,\"displayMode\":\"table\",\"placement\":\"$place\",\"calcs\":[$calcs]},\"tooltip\":{\"mode\":\"multi\",\"sort\":\"desc\"}}"
+			tg=$(db_tg A "$expr" "$l1")
+			[[ -n $e2 ]] && tg+=,$(db_tg B "$e2" "$l2")
+			# one point an hour for a count per hour, so each point is that hour and the sum in the legend is the total
+			db_emit timeseries "$t" "$ab" "$fc" "$op" "$tg" "$([[ $show == "per hour" ]] && printf ',"interval":"1h"')" ;;
+		table)
+			vt="Total"
+			[[ $kind == gauge ]] && vt="Now"
+			tg=$(db_tg A "$expr" "$l1" instant table)
+			# the share of each part in the whole, unless the figure is a ratio (a share of ratios means nothing)
+			[[ -z $pm ]] && { tg+=,$(db_tg B "100 * ($expr) / scalar(sum($expr))" "$l1" instant table); sh=1; }
+			fc="{\"defaults\":{\"noValue\":\"$DB_NOVAL\",\"unit\":\"$unit\",\"custom\":{\"align\":\"auto\",\"cellOptions\":{\"type\":\"auto\"}}},\"overrides\":[{\"matcher\":{\"id\":\"byName\",\"options\":\"Share\"},\"properties\":[{\"id\":\"unit\",\"value\":\"percent\"},{\"id\":\"decimals\",\"value\":1},{\"id\":\"min\",\"value\":0},{\"id\":\"max\",\"value\":100},{\"id\":\"color\",\"value\":{\"mode\":\"fixed\",\"fixedColor\":\"${DB_M[dashboard][colours][tile]-#257de0}\"}},{\"id\":\"custom.cellOptions\",\"value\":{\"type\":\"gauge\",\"mode\":\"basic\"}}]}]}"
+			op="{\"showHeader\":true,\"cellHeight\":\"sm\",\"footer\":{\"show\":false},\"sortBy\":[{\"displayName\":\"$vt\",\"desc\":true}]}"
+			db_emit table "$t" "$ab" "$fc" "$op" "$tg" ",\"transformations\":[{\"id\":\"merge\",\"options\":{}},{\"id\":\"organize\",\"options\":{\"excludeByName\":{\"Time\":true},\"renameByName\":{\"Value\":\"$vt\",\"Value #A\":\"$vt\"${sh:+,\"Value #B\":\"Share\"}}}},{\"id\":\"sortBy\",\"options\":{\"sort\":[{\"field\":\"$vt\",\"desc\":true}]}}]" ;;
+		piechart)
+			fc="{\"defaults\":{\"noValue\":\"$DB_NOVAL\",\"unit\":\"$unit\",\"color\":{\"mode\":\"palette-classic\"}},\"overrides\":[$DB_COLS]}"
+			op='{"pieType":"donut","reduceOptions":{"calcs":["lastNotNull"],"fields":"","values":false},"legend":{"showLegend":true,"displayMode":"table","placement":"right","values":["value","percent"]},"tooltip":{"mode":"single"},"displayLabels":[]}'
+			db_emit piechart "$t" "$ab" "$fc" "$op" "$(db_tg A "$expr" "$l1" instant)" ;;
+	esac
 }
-# db_board UID: the panels of the board UID: its rows, and the panels of each row, in the order the catalogue gives (the largest first: top left)
+# db_board UID: the panels of the board UID: its headline (1 to 4 tiles, one line at the top), then each section: a row title and 1 to 4 panels
 db_board() {
-	local b r p nr np
+	local b r p nr np nh
 	db_find_board "$1" || return 1
 	b=$DB_BI
-	DB_TITLE=${DB_M[boards][$b][title]} DB_NOVAL="nothing yet"
+	DB_TITLE=${DB_M[boards][$b][title]} DB_NOVAL="nothing yet" DB_FRESH=1
+	db_colours
+	nh=$(json len DB_M ".boards[$b].headline" 2> /dev/null) || nh=0
+	if (( nh )); then
+		db_lay_width "$nh" "the headline of $1" || return 1
+		DB_H=4 DB_px=0
+		for ((p = 0; p < nh; p++)); do db_board_panel ".boards[$b].headline[$p]" headline || return 1; done
+		DB_py=$((DB_py + DB_H))
+	fi
 	nr=$(json len DB_M ".boards[$b].rows")
 	for ((r = 0; r < nr; r++)); do
-		db_row "${DB_M[boards][$b][rows][$r][title]}"
+		DB_PID=$((DB_PID + 1))
+		db_add "{\"id\":$DB_PID,\"type\":\"row\",\"title\":\"$(db_esc "${DB_M[boards][$b][rows][$r][title]}")\",\"collapsed\":false,\"gridPos\":{\"h\":1,\"w\":24,\"x\":0,\"y\":$DB_py},\"panels\":[]}"
+		DB_py=$((DB_py + 1))
 		np=$(json len DB_M ".boards[$b].rows[$r].panels")
-		for ((p = 0; p < np; p++)); do db_board_panel "$b" "$r" "$p" || return 1; done
+		db_lay_width "$np" "the section \"${DB_M[boards][$b][rows][$r][title]}\" of $1" || return 1
+		DB_H=9 DB_px=0
+		for ((p = 0; p < np; p++)); do db_board_panel ".boards[$b].rows[$r].panels[$p]" row || return 1; done
+		DB_py=$((DB_py + DB_H))
 	done
 }
 # db_choices: the shared choices of every board (the catalogue's dashboard.choices) as Grafana variables: each "all" or any number, the same on every board
 db_choices() {
-	local c n v=""
+	local c n v="" s
 	n=$(json len DB_M .dashboard.choices)
 	for ((c = 0; c < n; c++)); do
+		# the series the values are read from: the exposed name (a counter's ends in _total: label_values of the bare name found nothing, so the lists were empty)
+		db_find "${DB_M[dashboard][choices][$c][from]}" || return 1
+		s=${DB_EXPOSED%% *}
 		# "All" is ".*" and chosen at first: Grafana makes "All" the list of the values it found, and a series with no such label (a chat job has no
 		# project, many have no team or model) then matched none, so most panels were empty for the owner (2026-12-17)
-		v+=",{\"name\":\"${DB_M[dashboard][choices][$c][var]}\",\"type\":\"query\",\"label\":\"$(db_esc "${DB_M[dashboard][choices][$c][title]}")\",\"datasource\":{\"type\":\"prometheus\",\"uid\":\"\${datasource}\"},\"query\":\"label_values(${DB_M[dashboard][choices][$c][from]}, ${DB_M[dashboard][choices][$c][label]})\",\"definition\":\"label_values(${DB_M[dashboard][choices][$c][from]}, ${DB_M[dashboard][choices][$c][label]})\",\"refresh\":2,\"multi\":true,\"includeAll\":true,\"allValue\":\".*\",\"current\":{\"selected\":true,\"text\":[\"All\"],\"value\":[\"\$__all\"]},\"allValue\":\".*\"}"
+		v+=",{\"name\":\"${DB_M[dashboard][choices][$c][var]}\",\"type\":\"query\",\"label\":\"$(db_esc "${DB_M[dashboard][choices][$c][title]}")\",\"datasource\":{\"type\":\"prometheus\",\"uid\":\"\${datasource}\"},\"query\":\"label_values($s, ${DB_M[dashboard][choices][$c][label]})\",\"definition\":\"label_values($s, ${DB_M[dashboard][choices][$c][label]})\",\"refresh\":2,\"multi\":true,\"includeAll\":true,\"allValue\":\".*\",\"current\":{\"selected\":true,\"text\":[\"All\"],\"value\":[\"\$__all\"]}}"
 	done
 	printf '%s' "$v"
 }
@@ -336,7 +455,7 @@ db_json() {
 	local uid=${1:-${DB_M[dashboard][uid]}}
 	DB_PID=0 DB_px=0 DB_sx=0 DB_py=0 DB_PANELS=""
 	if [[ $uid == "${DB_M[dashboard][uid]}" ]]; then db_main || return 1; else db_board "$uid" || return 1; fi
-	printf '{"uid":"%s","title":"%s","tags":["%s"],"links":[{"title":"Worca boards","type":"dashboards","tags":["%s"],"asDropdown":true,"includeVars":true,"keepTime":true}],"schemaVersion":39,"refresh":"30s","time":{"from":"now-24h","to":"now"},"templating":{"list":[{"name":"datasource","type":"datasource","query":"prometheus","label":"Data source"}%s]},"panels":[\n%s\n]}\n' \
+	printf '{"uid":"%s","title":"%s","tags":["%s"],"links":[{"title":"Worca boards","type":"dashboards","tags":["%s"],"asDropdown":true,"includeVars":true,"keepTime":true}],"schemaVersion":39,"refresh":"1m","time":{"from":"now-24h","to":"now"},"templating":{"list":[{"name":"datasource","type":"datasource","query":"prometheus","label":"Data source"}%s]},"panels":[\n%s\n]}\n' \
 		"$(db_esc "$uid")" "$(db_esc "$DB_TITLE")" "${DB_M[dashboard][tag]}" "${DB_M[dashboard][tag]}" "$(db_choices)" "$DB_PANELS"
 }
 # db_docs: the generated metric list (markdown) on stdout
@@ -370,4 +489,126 @@ db_series() {
 			for s in "${DB_SER[@]}"; do echo "$s"; done
 		done
 	done
+}
+# db_lint UID: the rules of docs/design.md "The boards", checked on the board as generated; one line per fault on stdout, return 1 when any.
+#   every panel inside the 24 columns with a width of 6, 8, 12 or 24; each line (one y) full, of one height, with no overlap; the lines stacked with no gap;
+#   tiles (stat) only in the first line, all 4 high; no bargauge with more than 8 series (it must be a topk(8, ...)) and at most 3 on a board; every time
+#   series with a unit, a legend shown as a table, and a tooltip of all series; every panel with a title and a description
+db_lint() {
+	local j i n x y w h t e ok=0 ys yn c nb=0 k
+	local -A LW=() LH=() CELL=()
+	local -a YS=()
+	j=$(db_json "$1") || { echo "$1: the generator made no board"; return 1; }
+	declare -gA DL=()
+	json parse DL "$j" 2> /dev/null || { echo "$1: the board is not JSON"; return 1; }
+	n=$(json len DL .panels)
+	for ((i = 0; i < n; i++)); do
+		x=${DL[panels][$i][gridPos][x]} y=${DL[panels][$i][gridPos][y]} w=${DL[panels][$i][gridPos][w]} h=${DL[panels][$i][gridPos][h]} t=${DL[panels][$i][type]}
+		k="$1 panel $((i + 1)) (${DL[panels][$i][title]-})"
+		[[ $t == row ]] || [[ $w == 6 || $w == 8 || $w == 12 || $w == 24 ]] || { echo "$k: width $w is not 6, 8, 12 or 24"; ok=1; }
+		(( x >= 0 && x + w <= 24 )) || { echo "$k: outside the 24 columns (x $x, w $w)"; ok=1; }
+		if [[ -n ${LH[$y]-} ]]; then [[ ${LH[$y]} == "$h" ]] || { echo "$k: height $h in a line of height ${LH[$y]}"; ok=1; }
+		else LH[$y]=$h; YS+=("$y"); fi
+		LW[$y]=$(( ${LW[$y]-0} + w ))
+		for ((c = x; c < x + w; c++)); do [[ -z ${CELL["$y:$c"]-} ]] || { echo "$k: overlaps another panel at column $c"; ok=1; break; }; CELL["$y:$c"]=1; done
+		[[ -n ${DL[panels][$i][title]-} ]] || { echo "$k: no title"; ok=1; }
+		[[ $t == row || -n ${DL[panels][$i][description]-} ]] || { echo "$k: no description"; ok=1; }
+		if [[ $t == stat ]]; then [[ $y == 0 && $h == 4 ]] || { echo "$k: a tile outside the one headline line at the top, or not 4 high"; ok=1; }; fi
+		if [[ $t == bargauge ]]; then
+			nb=$((nb + 1))
+			e=${DL[panels][$i][targets][0][expr]-}
+			[[ $e == "topk(8, "* ]] || { echo "$k: a bargauge that is not limited to 8 series (topk(8, ...))"; ok=1; }
+		fi
+		if [[ $t == timeseries ]]; then
+			[[ -n ${DL[panels][$i][fieldConfig][defaults][unit]-} ]] || { echo "$k: a time series with no unit"; ok=1; }
+			[[ ${DL[panels][$i][options][legend][showLegend]-} == true && ${DL[panels][$i][options][legend][displayMode]-} == table ]] || { echo "$k: a time series with no table legend"; ok=1; }
+			[[ ${DL[panels][$i][options][tooltip][mode]-} == multi ]] || { echo "$k: a time series whose tooltip is not all series"; ok=1; }
+		fi
+	done
+	(( nb <= 3 )) || { echo "$1: $nb bargauges (at most 3)"; ok=1; }
+	yn=0
+	for y in "${YS[@]}"; do
+		[[ $y == "$yn" ]] || { echo "$1: the line at y $y does not start where the one above ends (y $yn)"; ok=1; }
+		[[ ${LW[$y]} == 24 ]] || { echo "$1: the line at y $y is ${LW[$y]} columns wide, not 24"; ok=1; }
+		yn=$(( y + ${LH[$y]} ))
+	done
+	return $ok
+}
+# db_enc TEXT: TEXT for a URL query (DB_ENC)
+db_enc() {
+	local s=$1 c i LC_ALL=C
+	DB_ENC=""
+	for ((i = 0; i < ${#s}; i++)); do
+		c=${s:i:1}
+		case $c in [A-Za-z0-9._~-]) DB_ENC+=$c ;; *) DB_ENC+=$(printf '%%%02X' "'$c") ;; esac
+	done
+}
+# db_ask URL PATH ARGS: a read of the metrics store (Prometheus API), the answer in DB_A; return 1 when it gives none
+db_ask() {
+	DB_R=() DB_A=()
+	DB_R := fetch get "$1$2?$3" -t 20 2> /dev/null
+	[[ ${DB_R[status]-0} == 200 ]] && json parse DB_A "${DB_R[body]}" 2> /dev/null && [[ ${DB_A[status]-} == success ]]
+}
+# db_why URL EXPR: why EXPR gives no series: a series it names that Worca has not emitted in 14 days, a label a selector or split names that the series lacks
+# (a bug), a value no series has yet, or none of these (the series exist but had nothing in the last 24 h)
+db_why() {
+	local e=$1 w n s l v r="" now st p
+	local -a W P
+	now=${EPOCHREALTIME%.*} st=$(( ${EPOCHREALTIME%.*} - 14 * 86400 ))
+	IFS=$' (){}[],|*/+-' read -r -a W <<< "$e"
+	for n in "${W[@]}"; do
+		[[ $n =~ ^(agent|worca)_[a-z0-9_]+$ ]] || continue
+		db_enc "$n"
+		db_ask "$2" /api/v1/series "match[]=$DB_ENC&start=$st&end=$now" || { echo "the store gave no answer for $n"; return; }
+		(( $(json len DB_A .data) > 0 )) || { r+="${r:+; }$n is not emitted yet (no series in 14 days)"; continue; }
+		db_ask "$2" /api/v1/labels "match[]=$DB_ENC&start=$st&end=$now" || continue
+		db_words; s=$DB_WORDS
+		# the labels a split or a selector of this series names
+		p=${e#*"$n"}
+		[[ $p == '{'* ]] && { p=${p#\{}; p=${p%%\}*}; IFS=, read -r -a P <<< "$p"; for l in "${P[@]}"; do
+			v=${l#*=}; v=${v#\~}; v=${v//\"/}; l=${l%%[=!]*}
+			[[ $s == *" $l "* ]] || { r+="${r:+; }BUG: $n has no label $l"; continue; }
+			[[ $v == ".*" || $v == *"|"* ]] && continue
+			db_enc "$n"; db_ask "$2" "/api/v1/label/$l/values" "match[]=$DB_ENC&start=$st&end=$now" || continue
+			db_words; [[ $DB_WORDS == *" $v "* ]] || r+="${r:+; }no $n with $l=$v yet"
+		done; }
+	done
+	printf '%s' "${r:-the series exist but had nothing in the last 24 h}"
+}
+# db_probe URL UID...: every query of each board run against the metrics store at URL (read only), the choices at All (.*): one line per panel that
+# gives no series, and why; the count of panels and of empty ones at the end
+db_probe() {
+	local url=$1 u i n q nq e t now ty v np=0 ne=0
+	shift
+	now=${EPOCHREALTIME%.*}
+	for u in "$@"; do
+		declare -gA DP=()
+		json parse DP "$(db_json "$u")" 2> /dev/null || { echo "$u: no board"; continue; }
+		n=$(json len DP .panels)
+		for ((i = 0; i < n; i++)); do
+			ty=${DP[panels][$i][type]}
+			[[ $ty == row ]] && continue
+			np=$((np + 1))
+			nq=$(json len DP ".panels[$i].targets")
+			for ((q = 0; q < nq; q++)); do
+				e=${DP[panels][$i][targets][$q][expr]}
+				for v in project team person engine model role; do e=${e//\$$v/.*}; done
+				e=${e//'$__range'/24h}; e=${e//'$__rate_interval'/5m}
+				db_enc "$e"
+				if [[ $ty == timeseries || $ty == stat ]]; then db_ask "$url" /api/v1/query_range "query=$DB_ENC&start=$((now - 86400))&end=$now&step=3600"
+				else db_ask "$url" /api/v1/query "query=$DB_ENC&time=$now"; fi || { echo "$u: \"${DP[panels][$i][title]}\": the store refused the query: ${DB_R[body]:0:200}"; ne=$((ne + 1)); continue; }
+				if (( $(json len DB_A .data.result) == 0 )); then
+					t="$u: \"${DP[panels][$i][title]}\"$( (( nq > 1 )) && printf ' (query %s)' "${DP[panels][$i][targets][$q][refId]}"): no series: $(db_why "$e" "$url")"
+					echo "$t"; ne=$((ne + 1))
+				fi
+			done
+		done
+	done
+	echo "probe: $np panels, $ne empty queries"
+}
+# db_words: the list the store answered (DB_A .data) as " a b c " in DB_WORDS
+db_words() {
+	local i
+	DB_WORDS=" "
+	for ((i = 0; i < $(json len DB_A .data); i++)); do DB_WORDS+="${DB_A[data][$i]} "; done
 }

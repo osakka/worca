@@ -972,24 +972,49 @@ Each entry has a `title` and a `show`: `now`, `max now`, `increase 24h`, `per ho
 `ratio 48h` (a counter) is the increase over 48 h of the series `where` selects, divided by that of the series `per` selects (same form as `where`);
 it needs `per` and a numeric `limit`, which the tile shows in its description and as the value where it turns red. The generator refuses a ratio without them.
 `show` must fit the metric's type; the generator refuses one that does not, and `agents/tests/run` checks that each `of` is a catalogue metric.
-**The boards (#113, #331).** The catalogue's `boards` list holds more boards, each a `uid`, a `title` and `rows` of `panels`; the same generator
-makes them (`agents/dashboard boards` lists the uids, `agents/dashboard json UID` prints one; no uid prints the first board). A panel names a catalogue
-`metric` and what to `show` of it (as for a summary: `show`, `by`, `where`, `in_flow`, `of`) and may add `type` (`timeseries`, `stat`, `bargauge`),
-`unit`, `red_from` (the number where it turns red: red is only for what someone must act on, every other value is one neutral colour),
-`last_week` (the same 24 h a week earlier beside it, for figures over 24 h), `per_metric` and `per_where` (divide by that figure of another metric:
-tokens for each landed ticket) and `priced_by` (a metric with `prices`: the tokens of each kind times the model's price, by model). The generator refuses
-a board that names a metric the catalogue lacks. A board says "nothing yet" where there is no data; the first board keeps "no data".
-The shared choices are the catalogue's `dashboard.choices` (project, team, person, role, model): every board has them as Grafana variables, each
-"all" or any number, and every metric with the label is filtered by them. Every board carries the tag `dashboard.tag` and one link to all boards with that tag
-that keeps the choices and the time, so what is chosen stays chosen between boards. The boards are "The company today" (`worca-today`: are we moving,
-is something stuck, what needs the owner) and "Tokens" (`worca-tokens`: in, out and cached by project, team, person, kind of job and model, today
-against the same day last week, and tokens out and in for each landed ticket) and "The machine room" (`worca-machine-room`, #470: the queue and what
-runs, the runners' busy time and hand-backs, the test box's runs, errors, waits and free memory, and chat's events, waits and probe; only series Worca already emits).
-A metric may carry `link`: the page a click on its number opens. No metric has one yet: the Worca pages come with #62, and its contract gives the
-addresses. `from_setting` marks a metric that is read from a setting instead of emitted (`agents/dashboard series setting` lists them; the dispatcher's
-series do not include them). `worca_model_price` is one: the Tokens board prices the tokens by model where it has data and says nothing yet until the price
-setting of #111 supplies it.
-The boards reach Grafana as files: the site's Grafana builds each from the Worca package at start (it runs `agents/dashboard json UID` for each uid of `agents/dashboard boards` into its `Worca` folder),
+**The boards (#113, #331; redesigned 2026-12-17).** The catalogue's `boards` list holds more boards, each a `uid`, a `title`, a `headline` and `rows`
+(sections) of `panels`; the same generator makes them (`agents/dashboard boards` lists the uids, `agents/dashboard json UID` prints one; no uid prints the
+first board). A panel names a catalogue `metric`, what to `show` of it (`show`, `by`, `where`, `in_flow`, `of`), its `type` and an `about` (its one-line
+description; the metric's meaning when none), and may add `unit`, `stack`, `red_from` / `red_below`, `last_week` (a tile only), `per_metric` and
+`per_where` (divide by that figure of another metric: tokens for each landed ticket), `priced_by` and `scale` (divide by a whole number: millionths of a
+dollar shown in dollars). The generator refuses a board that names a metric the catalogue lacks, or breaks a rule below. A board says "nothing yet" where
+there is no data. Every board Grafana gets keeps these rules:
+
+1. **Trends are time series.** Anything per hour or over time (tokens, spend, jobs, landings, a gauge as it moves) is a `timeseries`: smooth lines, an
+   opacity fill for a single series, stacked areas only when the parts add up to a whole (`stack: true`), the legend a table (right when the panel is half
+   the width or more, else at the bottom) with Last, Max and Sum (Mean for a gauge), the tooltip all series, a unit, the axis from 0. A counter shows
+   `per hour` with one point an hour (the panel's interval is 1h), so each point is that hour and the legend's Sum is the total; any other show of a
+   counter on a time series is refused.
+2. **Comparisons of totals are tables.** A total by project, person, model or runner over the time picked (`show: in range`, the increase over
+   `$__range`; or a gauge now) is a `table`: the name, the value and its share of the whole (a bar in the cell), sorted down; never a wall of bars.
+   A `piechart` (a donut) only for a share of a whole of at most six parts: the tokens by engine beside the owner's target mix. A `bargauge` stays allowed
+   only for a ranking, at most 3 on a board and each limited to 8 series (`topk(8, ...)`); no board uses one now.
+3. **Headline numbers are tiles in one top line.** The board's `headline` holds 1 to 4 `stat` panels, each 4 high and as wide as the others, with a
+   sparkline (a range query, the last value shown); red only where a threshold means something (`red_from`: the owner waiting, a job lost, the dispatcher
+   late; `red_below`: the money's days left and headroom), every other tile one neutral colour. A section holds no tile.
+4. **Layout on Grafana's 24 columns.** A section is a row title across the width and one line of 1 to 4 panels, all 9 high and as wide as each other
+   (24, 12, 8 or 6), so columns line up from section to section and no half line is left; the catalogue holds no coordinates. Titles are short and
+   alike ("Tokens out per hour by engine").
+5. **Every board** has the same choices (`dashboard.choices`: project, team, person, engine, model), each "All" (`.*`, chosen at first) or any number,
+   their values read from the series as stored (a counter's `_total`); the time 24 h and a refresh of 1 minute; the tag `dashboard.tag` and one link to all
+   boards with it that keeps the choices and the time; and one colour per engine everywhere (`dashboard.colours`: Claude, Codex, OpenRouter, hibr, other,
+   matched at the start of a series name), the rest Grafana's classic palette. A gauge is its last value in 15 minutes and a time the latest of a day,
+   because the dispatcher pushes once a pass and a pass longer than the store's 5 minutes of look-back left the tiles empty.
+6. **Proof.** `agents/dashboard lint UID...` checks each board as generated (every panel within the 24 columns and of a width above; each line full, of
+   one height, with no overlap, the lines stacked with no gap; tiles only in the top line; the bargauge limits; every time series with a unit, a table
+   legend and an all-series tooltip; a title and a description everywhere), and `agents/tests/run` runs it on every board Grafana gets and on faults it
+   must see. `agents/dashboard probe URL UID...` runs every query of the boards against a metrics store (read only, the choices at All) and lists each
+   query with no series and why: a series not emitted in 14 days, a label the series lacks (a bug), a value no series has yet, or nothing in the last 24 h.
+
+The boards are "The company today" (`worca-today`: landed, running, waiting on the owner and the longest wait; flow, what needs the owner, health),
+"Tokens" (`worca-tokens`: in, out and cache per hour by engine, the totals by project, person and model, tokens per landed ticket), "The machine room"
+(`worca-machine-room`, #470: the queue, the runners, the test box and chat) and "Money and quota" (`worca-money`, #485: days left, headroom, spend,
+limits hit; spend per hour and by who, the mix against the target, the plans' windows, OpenRouter's money). The first board (`worca-agents`, a panel for
+every metric) is the generator's reference and is not served: it predates these rules.
+A metric may carry `link`: the page a click on its number opens. No metric has one yet. `from_setting` marks a metric that is read from a setting
+instead of emitted (`agents/dashboard series setting` lists them; the dispatcher's series do not include them). `worca_model_price` is one; nothing
+supplies it yet, so no served board draws it: spend comes from each run's own cost (`agent_cost_micro_usd`).
+The boards reach Grafana as files: the site's Grafana builds each from the Worca package at start (it runs `agents/dashboard json UID` for each uid of `agents/dashboard boards` but the first into its `Worca` folder),
 so the boards change with each Worca release and the dispatcher holds no Grafana token. `agents/dashboard json` prints that JSON.
 `agents/dashboard docs-into docs/design.md` makes the list below. To add or rename a metric, change the catalogue and run that command;
 `agents/tests/run` fails when the list, a panel or what the code emits no longer matches the catalogue.

@@ -6325,7 +6325,7 @@ nolim60=${nolim60/'"per": "kind=work,outcome=committed", '/}
 printf '%s\n' "$nolim60" > "$T/metrics-nolimit.json"
 check "60 the test sees a ratio with no per and no numeric limit" '! headlines_match "$T/metrics-nolimit.json" > /dev/null'
 check "60 the generator refuses a ratio with no limit" '! dashc "$T/metrics-nolimit.json" json > /dev/null 2>&1'
-ch60='project=~\"$project\",team=~\"$team\",member=~\"$person\",role=~\"$role\",model=~\"$model\"'
+ch60='project=~\"$project\",team=~\"$team\",member=~\"$person\",engine=~\"$engine\",model=~\"$model\"'
 r1='sum (increase(agent_job_outcome_total{'$ch60',kind=\"plan\"}[48h])) / sum (increase(agent_job_outcome_total{'$ch60',kind=\"work\",outcome=\"committed\"}[48h]))'
 r2='(limit 1)'
 r3='{"color":"red","value":1}'
@@ -6346,7 +6346,7 @@ machine470=$(dashc "$here/metrics.json" json worca-machine-room)
 boards331=$(dashc "$here/metrics.json" boards)
 nl331=$'\n'
 vars331=1; link331=1; novalue331=1
-for v in project team person role model; do
+for v in project team person engine model; do
 	for b in "$dash54" "$today331" "$tokens331"; do
 		[[ $b == *"\"name\":\"$v\",\"type\":\"query\""*"\"multi\":true,\"includeAll\":true"* ]] || vars331=0
 	done
@@ -6359,26 +6359,39 @@ red331=0; [[ $tokens331 != *'"color":"red"'* ]] && red331=1
 o='{"name": "agent_tokens_out", "type": "counter",' n='{"name": "agent_tokens_out", "link": "https://example.org/worca/tokens", "type": "counter",'
 printf '%s\n' "${cat54/"$o"/"$n"}" > "$T/metrics-linked.json"
 linked331=$(dashc "$T/metrics-linked.json" json worca-tokens)
-nometric331=${cat54/'"metric": "agent_tokens_out", "show": "increase 24h", "by": "team"'/'"metric": "agent_tokens_nope", "show": "increase 24h", "by": "team"'}
+nometric331=${cat54/'"metric": "agent_tokens_out", "show": "in range", "by": "member"'/'"metric": "agent_tokens_nope", "show": "in range", "by": "member"'}
 printf '%s\n' "$nometric331" > "$T/metrics-nometric.json"
-price331='worca_model_price{token=\"in\"}'
 check "331 the catalogue lists the boards: the first board and the four new ones, each made by the one generator" '[[ $boards331 == "worca-agents${nl331}worca-today${nl331}worca-tokens${nl331}worca-machine-room${nl331}worca-money" && -n $today331 && -n $tokens331 && -n $machine470 ]]' "$boards331"
 check "470 the machine room board shows the queue, the runners, the test box and chat, from series Worca emits, and has no red but for what someone must act on" '[[ $machine470 == *"The machine room"* && $machine470 == *"agent_queue_depth"* && $machine470 == *"agent_busy_seconds_total"* && $machine470 == *"agent_test_errors_total"* && $machine470 == *"agent_test_box_memory_free_mib"* && $machine470 == *"worca_chat_waited_total"* && $machine470 == *"\"noValue\":\"nothing yet\""* && $machine470 == *"\"color\":\"red\",\"value\":1"* ]]'
-check "331 every board has the five shared choices (project, team, person, role, model), each all or any number, from the one catalogue list" '[[ $vars331 == 1 ]]'
-check "331 every board links to the others, keeping the choices and the time" '[[ $link331 == 1 ]]'
+check "331 every board has the five shared choices (project, team, person, engine, model), each all or any number, from the one catalogue list" '[[ $vars331 == 1 ]]'
+check "331 a choice reads its values from the series as stored (a counter's _total), so the lists are not empty" '[[ $today331 == *"label_values(agent_job_outcome_total, team)"* && $today331 == *"label_values(agent_tickets, project)"* ]]'
+check "331 every board links to the others, keeping the choices and the time, and refreshes every minute over 24 h" '[[ $link331 == 1 && $today331 == *"\"refresh\":\"1m\",\"time\":{\"from\":\"now-24h\",\"to\":\"now\"}"* ]]'
 check "331 the new boards say nothing yet when there is no data, and the tokens board has no red" '[[ $novalue331 == 1 && $red331 == 1 ]]'
-check "331 red is only on what someone must act on: the company board turns red from a limit, with the limit shown" '[[ $today331 == *"\"color\":\"red\",\"value\":300"* && $today331 == *"\"color\":\"red\",\"value\":1"* && $today331 == *"(limit 1)"* ]]'
-check "331 the company board answers moving, stuck and needs me, from the catalogue" '[[ $today331 == *"Are we moving?"* && $today331 == *"Is something stuck?"* && $today331 == *"What needs you?"* && $today331 == *"agent_owner_waiting_oldest_seconds"* && $today331 == *"state=\\\"owner\\\""* && $today331 == *"worca_job_lost_total"* ]]'
-check "331 the tokens board shows in, out and cache, today against the same day last week, split by project, team, person, kind of job and model" '[[ $tokens331 == *"agent_tokens_in_total"* && $tokens331 == *"agent_tokens_out_total"* && $tokens331 == *"agent_tokens_cache_read_total"* && $tokens331 == *"[24h] offset 7d"* && $tokens331 == *"by (project)"* && $tokens331 == *"by (team)"* && $tokens331 == *"by (member)"* && $tokens331 == *"by (kind)"* && $tokens331 == *"by (model)"* ]]'
-check "331 the tokens board has a figure for each landed ticket: tokens divided by the tickets landed" '[[ $tokens331 == *"/ (sum by (project) (increase(agent_job_outcome_total{"*"kind=\\\"land\\\",outcome=\\\"landed\\\"}[24h])))"* ]]'
-check "331 the price panel prices each kind of token by the model price metric" '[[ $tokens331 == *"$price331"* && $tokens331 == *"worca_model_price{token=\\\"cache_write\\\"}"* && $tokens331 == *"Price of the tokens, by model"* && $tokens331 == *"/ 1000000"* ]]'
+check "331 red is only on what someone must act on: the company board turns red from a limit, with the limit said" '[[ $today331 == *"{\"color\":\"red\",\"value\":86400}"* && $today331 == *"{\"color\":\"red\",\"value\":1}"* && $today331 == *"(red from 1)"* ]]'
+check "331 the company board answers flow, needs you and health, from the catalogue" '[[ $today331 == *"\"title\":\"Flow\""* && $today331 == *"\"title\":\"Needs you\""* && $today331 == *"\"title\":\"Health\""* && $today331 == *"agent_owner_waiting_oldest_seconds"* && $today331 == *"state=\\\"owner\\\""* && $today331 == *"worca_job_lost_total"* ]]'
+check "331 the tokens board: in, out and cache per hour by engine, and the totals of the time picked by project, person and model" '[[ $tokens331 == *"agent_tokens_in_total"* && $tokens331 == *"agent_tokens_out_total"* && $tokens331 == *"agent_tokens_cache_read_total"* && $tokens331 == *"sum by (engine) (increase(agent_tokens_out_total{"*"[1h]))"* && $tokens331 == *"sum by (member) (increase(agent_tokens_out_total{"*"[\$__range]))"* && $tokens331 == *"by (model)"* ]]'
+check "331 the tokens board has a figure for each landed ticket: tokens divided by the tickets landed" '[[ $tokens331 == *"/ (sum by (project) (increase(agent_job_outcome_total{"*"kind=\\\"land\\\",outcome=\\\"landed\\\"}[\$__range])))"* ]]'
 check "331 the price metric is read from a setting, not emitted: it is not among the series the dispatcher must push" '[[ $(dashc "$here/metrics.json" series) != *worca_model_price* && $(dashc "$here/metrics.json" series setting) == worca_model_price ]]'
 check "331 a board that names a metric the catalogue lacks is refused" '! dashc "$T/metrics-nometric.json" json worca-tokens > /dev/null 2>&1'
 check "331 a board that is not in the catalogue is refused" '! dashc "$here/metrics.json" json worca-nope > /dev/null 2>&1'
 money485=$(dashc "$here/metrics.json" json worca-money)
-check "485 the money board: OpenRouter's days left, headroom, balance and spend; the plans' window use against the quota and the time to a reset" '[[ $money485 == *"Money and quota"* && $money485 == *"worca_engine_days_left"* && $money485 == *"figure=\\\"headroom\\\""* && $money485 == *"figure=\\\"spend_7d\\\""* && $money485 == *"worca_engine_window_used"* && $money485 == *"worca_engine_quota"* && $money485 == *"max by (engine,window) (worca_engine_limit) - time()"* ]]' "$money485"
-check "485 the spend panels: each run's cost in dollars (divided by a million), today against the same day last week, by model, person, team, project and kind" '[[ $money485 == *"agent_cost_micro_usd_total"* && $money485 == *"[24h] offset 7d))) / 1000000"* && $money485 == *"sum by (member)"* && $money485 == *"sum by (kind)"* ]]' "$money485"
-check "485 the mix: each engine's share of the tokens over 7 days against the owner's target" '[[ $money485 == *"100 * sum by (engine) (increase(agent_tokens_out_total"*"[7d])) / scalar(sum(increase(agent_tokens_out_total"* && $money485 == *"worca_engine_target_share"* ]]' "$money485"
+check "485 the money board: days left and headroom tiles, OpenRouter's balance and spend, the plans' window use, quota and the time to a reset" '[[ $money485 == *"Money and quota"* && $money485 == *"worca_engine_days_left"* && $money485 == *"figure=\\\"headroom\\\""* && $money485 == *"figure=\\\"spend_7d\\\""* && $money485 == *"worca_engine_window_used"* && $money485 == *"worca_engine_quota"* && $money485 == *"max by (engine,window) (last_over_time(worca_engine_limit"*") - time()"* ]]' "$money485"
+check "485 the spend panels: each run's cost in dollars (divided by a million), per hour by engine and kind, and the totals by project, person and model" '[[ $money485 == *"agent_cost_micro_usd_total"* && $money485 == *"[1h]))) / 1000000"* && $money485 == *"[\$__range]))) / 1000000"* && $money485 == *"sum by (member)"* && $money485 == *"sum by (kind)"* ]]' "$money485"
+check "485 the mix: each engine's share of the tokens beside the owner's target, as two donuts" '[[ $money485 == *"\"type\":\"piechart\",\"title\":\"Tokens out by engine\""* && $money485 == *"\"type\":\"piechart\",\"title\":\"Target mix\""* && $money485 == *"worca_engine_target_share"* ]]' "$money485"
+# ---- the board rules (docs/design.md, "The boards"): the generator's lint on every board Grafana gets, and the faults it must see ----
+lint_r8=$(dashc "$here/metrics.json" lint worca-today worca-tokens worca-machine-room worca-money 2>&1); lintrc_r8=$?
+check "331 every board Grafana gets keeps the rules: 24 columns, widths 6/8/12/24, full lines of one height with no gap or overlap, tiles only in the one top line, at most 3 bargauges of at most 8 series, every time series with a unit, a table legend and all series in the tooltip" '[[ $lintrc_r8 == 0 && -z $lint_r8 ]]' "$lint_r8"
+check "331 the lint sees the old first board break the rules (tiles 4 wide on two lines)" '! dashc "$here/metrics.json" lint worca-agents > /dev/null 2>&1'
+five_r8=${cat54/'{"title": "Spend by model", "metric"'/'{"title": "Five", "metric": "agent_cost_micro_usd", "show": "in range", "by": "kind", "scale": 1000000, "type": "table"}, {"title": "Spend by model", "metric"'}
+five_r8=${five_r8/'{"title": "Spend by person", "metric"'/'{"title": "Six", "metric": "agent_cost_micro_usd", "show": "in range", "by": "kind", "type": "table"}, {"title": "Spend by person", "metric"'}
+printf '%s\n' "$five_r8" > "$T/metrics-five.json"
+check "331 a section of more than 4 panels is refused (no orphan half lines)" '! dashc "$T/metrics-five.json" json worca-money > /dev/null 2>&1'
+trend_r8=${cat54/'"show": "per hour", "by": "engine", "scale": 1000000'/'"show": "increase 24h", "by": "engine", "scale": 1000000'}
+printf '%s\n' "$trend_r8" > "$T/metrics-trend.json"
+check "331 a time series of a counter that is not per hour is refused (a trend is a time series of each hour)" '! dashc "$T/metrics-trend.json" json worca-money > /dev/null 2>&1'
+fresh_r8=1; [[ $today331 == *"last_over_time(agent_tickets{"*"[15m])"* && $today331 == *"time() - max_over_time(agent_dispatcher_last_pass_seconds[1d])"* && $today331 == *"sum(last_over_time(agent_capacity[15m]))"* ]] || fresh_r8=0
+check "331 a gauge on the boards is its last value of 15 minutes, a time the latest of a day: a slow pass leaves no tile empty" '[[ $fresh_r8 == 1 ]]'
+check "331 a series panel keeps one colour per engine on every board" '[[ $money485 == *"{\"matcher\":{\"id\":\"byRegexp\",\"options\":\"^claude( .*)?$\"},\"properties\":[{\"id\":\"color\",\"value\":{\"mode\":\"fixed\",\"fixedColor\":\"#f47230\"}}]}"* && $tokens331 == *"\"fixedColor\":\"#6a4ce2\""* ]]'
 badscale485=${cat54/'"by": "model", "scale": 1000000'/'"by": "model", "scale": 0.5'}; printf '%s\n' "$badscale485" > "$T/metrics-badscale.json"
 check "485 a scale that is not a whole number above 0 is refused" '! dashc "$T/metrics-badscale.json" json worca-money > /dev/null 2>&1'
 check "331 a click on a number goes where the metric field link says; no metric has one before #62 gives the pages" '[[ $linked331 == *"\"links\":[{\"title\":\"Open in Worca\",\"url\":\"https://example.org/worca/tokens\"}]"* && $tokens331 != *"Open in Worca"* && $cat54 != *"\"link\""* ]]'
