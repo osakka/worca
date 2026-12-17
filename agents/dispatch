@@ -1083,7 +1083,7 @@ declare -gr CHAT_BATCH_MAX=50   # the owner's messages one job takes together (t
 declare -gr CHAT_QUIET=5   # seconds a member's newest message must be old before talk takes any of them: messages sent one after the other are one request (projects.json chat.quiet overrides)
 declare -gr CHAT_HISTORY_MAX=30 CHAT_CONTEXT_CHARS=24000 CHAT_CUT_MIN=200 CHAT_BODY_MAX=65536   # (CHAT_BODY_MAX: the most a chat event can hold, so chat_cut never cuts before the total does) the room's last messages given to the job (the runner uses them once, for a new session): how many; the characters the room's history, an older message looked up and a new one in "since" hold in all (whole messages: only what passes the total is cut, #197, #283); the least space worth giving a message that is cut
 declare -gr CHAT_NAME_MAX=100 CHAT_TOPIC_MAX=300 CHAT_PEOPLE_MAX=20   # the room's name and topic (characters) and people listed, so the room cannot push the tickets out
-declare -gr CHAT_FETCH_MAX=100 CHAT_REPLY_LEN=80 CHAT_KEY_LEN=40 CHAT_LOOKUP_MAX=10   # events read from the room (reactions and joins share them with the messages); characters of the message a reply or a reaction names, and of the key a reaction shows; older messages looked up one by one
+declare -gr CHAT_FETCH_MAX=100 CHAT_REPLY_LEN=1500 CHAT_KEY_LEN=40 CHAT_LOOKUP_MAX=10   # events read from the room (reactions and joins share them with the messages); characters of the message a reply or a reaction names, and of the key a reaction shows; older messages looked up one by one
 declare -gr CHAT_DEEP_PAGES=5 CHAT_OLDER_MAX=10 CHAT_WORD_MIN=5 CHAT_WORDS_MAX=8   # looking further back: pages of CHAT_FETCH_MAX events read, messages given, the shortest word of the question that counts, and how many words
 declare -gA CF CR CE RS_DISP
 declare -g CR_TXT=""
@@ -1167,7 +1167,9 @@ chat_event_text() {
 	b=${CE["content"]["body"]-}
 	[[ -n $b ]] || return 0
 	s=${CE["sender"]-}; s=${s#@}; s=${s%%:*}
-	CR_TXT="$s: $(chat_cut "$b" "$CHAT_REPLY_LEN")"
+	# the message a reply names, with its start and every question in it (chat_fit): at 80 characters a member lost the question that
+	# ended its own offer, and the owner's "I think so?" answered nothing it could see (2026-12-17)
+	CR_TXT="$s: $(chat_fit "$(chat_cut "$b" "$CHAT_BODY_MAX")" "$CHAT_REPLY_LEN")"
 }
 # chat_room_head ROOMID MEMBER: CR_HEAD (name, topic, private or group, who is in it) and CR_PROJS (every project whose room it is), read as the member. Reads the globals pa and PI (projects()), declared at the top.
 chat_room_head() {
@@ -1288,7 +1290,7 @@ chat_room() {
 		# the texts of the messages read, to say which message a reply or a reaction is for; an older one is read by itself (CHAT_LOOKUP_MAX at most)
 		for ((j = 0; j < ${#xk[@]}; j++)); do
 			[[ ${xk[$j]} == m ]] || continue
-			tx["${xi[$j]}"]="${xs[$j]}: $(chat_cut "${xb[$j]}" "$CHAT_REPLY_LEN")"
+			tx["${xi[$j]}"]="${xs[$j]}: $(chat_fit "$(chat_cut "${xb[$j]}" "$CHAT_BODY_MAX")" "$CHAT_REPLY_LEN")"
 			nw["${xi[$j]}"]=${xn[$j]}
 			ids+="${xi[$j]} "
 		done

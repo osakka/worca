@@ -750,8 +750,8 @@ session per member and room, so the handbook and the room are cached and not sen
   The user turn holds only what is new: the time; the owner's messages (the job's message); what happened in the room since the member's last answer (`since`, read by the dispatcher
   from the room: the messages after the member's own last one, not the owner's and not the member's, with the reactions and who joined or left); and what Worca sees (`body`: the tickets, the milestones and the queue).
 - **What the room text holds (items 10 to 12 of #68, #90).** `chat_room` writes it the same way every time, so the cache holds. Everyone in the room is listed with display name, role, team
-  and "the owner", a member, or "not a member". Each message line is `SENDER [TIME]: text` (time in UTC, one fixed form). A reply shows `(reply to SENDER: start of the text)` (80 characters,
-  `CHAT_REPLY_LEN`); an older message is read by itself (`CHAT_LOOKUP_MAX` at most), and a thread's fallback reply names none. A reaction is a line `SENDER [TIME] reacted KEY to SENDER: text`; it is
+  and "the owner", a member, or "not a member". Each message line is `SENDER [TIME]: text` (time in UTC, one fixed form). A reply shows `(reply to SENDER: text)`: the message whole up to 1500 characters
+  (`CHAT_REPLY_LEN`), a longer one as its start and every question in it (`chat_fit`), so a reply to an offer keeps the offer's question); an older message is read by itself (`CHAT_LOOKUP_MAX` at most), and a thread's fallback reply names none. A reaction is a line `SENDER [TIME] reacted KEY to SENDER: text`; it is
   information, **never an approval**: it starts no job (only messages do), and the chat rules say only the owner's words approve, through `owner_word`. Joins and leaves are `NAME joined the room` and
   `NAME left the room`, in `since`. The room is read as the member, up to `CHAT_FETCH_MAX` events (messages, reactions and joins share them); at most 30 messages are kept.
 - **Items 13 to 16 of #68 (#90).**
