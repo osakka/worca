@@ -11,7 +11,7 @@ need fetch
 need bytes
 declare -g nofilter nofilter_rc broken same i here T port quick=0 fails=0 passes=0 forge mcp_pid forge_pid A FETCH_STATUS r filter="" id="" l n out162 rs162 rest162 more162 body162 err162 u162
 declare -gA R I SEL SEL2
-declare -ga PIDS
+declare -ga PIDS FAILED=()
 for a in "$@"; do if [[ $a == --quick ]]; then quick=1; else filter=$a; fi; done
 # the filter: read this script once and mark the cases it selects
 if [[ -n $filter ]]; then
@@ -61,7 +61,7 @@ fn_text() { local f=$1 l n in=0; shift; declare -g FN_TEXT=""; while IFS= read -
 # bad DESCRIPTION [EXPRESSION [COMPARED]]: a failed check shows what it tested, the value it compared, and the end of the logs that belong to it
 bad() {
 	local f
-	fails=$((fails + 1)); echo "  FAIL $1"
+	fails=$((fails + 1)); FAILED+=("$1"); echo "  FAIL $1"
 	[[ -n ${2-} ]] && echo "       expression: $2"
 	[[ -n ${3-} ]] && echo "       compared:   $3"
 	for f in dispatch runner mcp; do if [[ -s $T/$f.log ]]; then echo "       $f.log (last lines):"; tail_of "$T/$f.log"; fi; done
@@ -3659,7 +3659,7 @@ v=$(< "$T/projects.keep") f='{"forge":' r='{"test_box":["sandbox"],"test_pools":
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 issue 391 '[[box]]' agent:ready owner
 rounds 2
-check "39 a work job ran a command in the box on its own change: the box read the file the job had just written" '[[ $(git -C "$T/forge/o/r.git" show main:test.txt) == *"box: exit: 0"*"boxed-391"* ]]' "$(tail -5 "$T/runner.log")"
+check "39 a work job ran a command in the box on its own change: the box read the file the job had just written" '[[ $(git -C "$T/forge/o/r.git" show main:test.txt) == *"box: exit: 0"*"boxed-391"* ]]' "$(tail_of "$T/runner.log")"
 check "39 the work and review jobs had the run tool and the box server; the runner logged each command" 'contains "$T/calls.log" "mcp__box__run" && contains "$T/calls.log" "run-tool.hibr" && contains "$T/runner.log" "test box: echo"'
 check "70 a work job got the delete and replace tools and their server, with its own folder (case 70 below tests the tools themselves)" 'contains "$T/calls.log" "mcp__files__file_delete" && contains "$T/calls.log" "mcp__files__file_replace" && contains "$T/calls.log" "file-tool.hibr" && contains "$T/calls.log" "FILES_DIR"'
 check "39 the review quotes what the box returned" '[[ $(comments 391) == *"Ran in the box: exit: 0"* ]]'
@@ -6774,5 +6774,7 @@ broken=$(bad "broken on purpose" "[[ 1 == 2 ]]" "compared-value-100")
 check "100 a broken check shows its expression, its compared value and the end of its logs" '[[ $broken == *"FAIL broken on purpose"*"expression: [[ 1 == 2 ]]"*"compared:   compared-value-100"*"dispatch.log (last lines)"*"LOG-MARK-100"* ]]' "$broken"
 fi
 
+# the failed names last, so a cut of the first part of the output (the box keeps ~500 KB) cannot hide them
+if (( fails > 0 )); then echo "failed cases:"; for f in "${FAILED[@]}"; do echo "  FAIL $f"; done; fi
 echo "$passes passed, $fails failed (logs in $T)"
 (( fails == 0 ))

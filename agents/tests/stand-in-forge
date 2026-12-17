@@ -138,7 +138,7 @@ handle() {
 			# another team's repo (o/other): only issues are opened there, by whoever the token is (requests.log says who)
 			"POST /api/v1/repos/o/other/issues") printf '%s' "$body" > "$ST/ticket-posted-other.json"; reply 201 '{"number":77}' ;;
 			"POST /milestones") printf '%s' "$body" > "$ST/milestone-posted.json"; reply 201 '{"id":10}' ;;
-		"GET /issues/"*"/timeline"*) n=${p#/issues/}; n=${n%%/*}; reply 200 "$(< "$ST/timeline-$n.json")" ;;
+			"GET /issues/"*"/timeline"*) n=${p#/issues/}; n=${n%%/*}; reply 200 "$(< "$ST/timeline-$n.json")" ;;
 		"GET /issues/"*"/comments"*) n=${p#/issues/}; n=${n%%/*}; reply 200 "$(< "$ST/comments-$n.json")" ;;
 		"POST /issues/"*"/comments")
 			n=${p#/issues/}; n=${n%%/*}
