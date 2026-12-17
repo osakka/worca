@@ -1,7 +1,7 @@
 #!/usr/bin/hibr
 # web/tests/stand-in-metrics: the metrics store (VictoriaMetrics' Prometheus API) for the web tests. Every query is appended, decoded, to $METRICS_LOG.
 #   GET /api/v1/query_range?query=Q&start=S&end=E&step=N : one series, the value 25 at every step from S to E (labelled member ada when Q is split by member; split by another label L: ten series L-1 .. L-10 of 10 .. 1)
-#   GET /api/v1/query?query=Q : two series: {member ada, outcome approve, kind work} 50 and {member greta, outcome changes, kind review} 20
+#   GET /api/v1/query?query=Q : two series: {member ada, outcome approve, kind work, engine openrouter} 50 and {member greta, outcome changes, kind review} 20
 # A query that holds BROKEN gets 500.
 #   stand-in-metrics PORT   (serves until killed)
 strict
@@ -46,7 +46,7 @@ answer() {
 			b="{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"metric\":$m,\"values\":[$vals]}]}}"
 		fi
 	elif [[ $p == /api/v1/query ]]; then
-		b='{"status":"success","data":{"resultType":"vector","result":[{"metric":{"member":"ada","outcome":"approve","kind":"work"},"value":[1,"50"]},{"metric":{"member":"greta","outcome":"changes","kind":"review"},"value":[1,"20"]}]}}'
+		b='{"status":"success","data":{"resultType":"vector","result":[{"metric":{"member":"ada","outcome":"approve","kind":"work","engine":"openrouter"},"value":[1,"50"]},{"metric":{"member":"greta","outcome":"changes","kind":"review"},"value":[1,"20"]}]}}'
 	else b='{"status":"error"}' n=404; fi
 	local len; len := bytes len "$b"
 	printf 'HTTP/1.1 %s X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "$n" "$len" "$b"

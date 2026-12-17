@@ -118,6 +118,21 @@ The organisation file's `engines` list is the only place that says which engines
   the team's people × 24 h per day), the review verdicts = `agent_job_outcome_total{kind="review"}` by outcome. The store is the web config's optional
   `"metrics": {"url": ...}` (VictoriaMetrics' Prometheus API, `wc_metrics` the one reader); without it, or when it cannot answer, a chart says why it has no
   drawing, never zero. Charts and meters are inline SVG drawn by the page from the numbers (`wc_bars`, `wc_line`, `wc_meter`): no script, no `style=`.
+  **Who may look.** The portal's config `viewers` names the directory group whose members may look, or several separated by commas (`"staff, it"`, the owner
+  2026-12-17, so IT logs in without joining the owner's group). One group is webserve's route option; several are checked on every page, API route and `/mcp`
+  (`viewer_ok` in `web/serve`), which answer 403 with the groups that may look. A token for `/mcp` keeps the groups its maker had, and `/mcp` checks those.
+  **Now (round 5, 2026-12-17).** The home page (`/`, `/api/now`, `wc_now`) answers "what is happening now" on one screen, refreshing itself: what waits on the owner
+  (the owner state of the queue, each with its one action), every job running now grouped by project (site-tools' `member_jobs` of every member: who, role, engine
+  and model, the ticket, for how long; which test box a job uses is not recorded anywhere the portal can read), what happened in the last 2 hours (the jobs that
+  ended, from `member_jobs`; the tickets closed, from the forge; Worca's release commits), what is stuck (blocked, a question, or in the flow with no change for
+  24 hours), a health strip (runners busy against each engine box's runners in projects.json `engine_boxes`, the last release and its age, an engine's money left
+  and the queue depth from the metrics store) and the tickets closed per day. It is made ahead by the warmer (`wc_warm`) like the other pages.
+  **The portal's MCP (round 5).** `/mcp` answers MCP clients (JSON-RPC over HTTP: `initialize`, `tools/list`, `tools/call`, `ping`), read only, with the tools
+  `now`, `waiting_on_me`, `projects`, `project(name)`, `team(name)`, `insights(measure, by, range, project, member, engine, model)`, `queue`, `ticket(repo, number)`
+  and `search(q)`. Each answers with a short summary, then exactly the JSON of its page or `/api` route (the same `wc_*` function, kept the same way;
+  `/api/ticket?repo=&number=` was added for `ticket`). A person logs in to the portal and makes a token at `/mcp/token`: it is shown once, and only its sha256 is
+  kept (`WC[keep]/mcp-tokens`), with who it is for and their groups; the client sends `Authorization: Bearer TOKEN`. Who the token is for decides what the
+  site's own documents show (`wc_viewer_site`), as on the wiki and search. It is the people's MCP, separate from site-tools (the agents'; agents/mcp-tools.md).
   **Insights and the one chart (round 4, 2026-12-17).** `/insights` and `/api/insights?measure=&by=&range=&project=&member=&engine=&model=` (`wc_insights`) read the
   metrics store with one query: the increase of the catalogue's series per step (`increase(SERIES{filters}[STEP])`, summed, or split `by` the label; 30 minutes over 24 h,
   3 hours over 7 days, 12 hours over 30 days: 48 to 60 points that add up to the range's total). The measures are the catalogue's series (`WC_MEASURES` in

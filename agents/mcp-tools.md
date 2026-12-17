@@ -1,5 +1,7 @@
 # site-tools: the agents' MCP tools (site-tools.hibr 1.22.0, served by hibr's `mcp`)
 
+(For people, not agents: the portal's own read-only MCP at `/mcp`, with a token made at `/mcp/token`, is described in docs/design.md, "The portal's MCP".)
+
 One hibr tool file in the `site-tools` container, served over Streamable HTTP with TLS on the private network `agent-tools`. It holds the forge tokens (the dispatcher's, and each member's own, made by the
 generator; the only copies); **the agents hold none**. Every call carries a key (bearer token, one 0600 file per key named ROLE.NAME); a role sees only its own tools, and `mcp` logs one audit line per
 call (role, key name, tool, time, result). The whole design is in docs/agents/agent-design.md.

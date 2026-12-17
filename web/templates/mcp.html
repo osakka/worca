@@ -1,0 +1,8 @@
+<main id="main">
+<h1>Worca for MCP clients</h1>
+<p>Worca's portal answers an MCP client at <code>/mcp</code>, read only: <b>now</b>, <b>waiting_on_me</b>, <b>projects</b>, <b>project</b>, <b>team</b>, <b>insights</b>, <b>queue</b>, <b>ticket</b> and <b>search</b>. Each answers with a summary line, then the JSON of its page.</p>
+{{#token}}<p>Your token, for {{user}}. It is shown <b>once</b>; only its fingerprint is kept:</p>
+<p><code class="tok">{{token}}</code></p>
+<p>In your MCP client: the server's address is this portal's <code>/mcp</code>, and the header is <code>Authorization: Bearer</code> followed by the token.</p>{{/token}}
+{{^token}}<form method="post" action="/mcp/token"><input type="hidden" name="csrf" value="{{csrf}}"><button>Make a token{{#user}} for {{user}}{{/user}}</button></form>{{/token}}
+</main>

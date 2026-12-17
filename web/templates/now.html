@@ -1,0 +1,41 @@
+<main id="main" data-refresh="{{refresh}}">
+<h1>Now</h1>
+<div data-live="now">
+<p class="age" data-at="{{at}}">Updated {{checked}} · <span class="ago">0 s</span> ago · refreshes every {{refresh}} s</p>
+{{#errors}}<p class="err" role="alert">Cannot read: {{.}} (checked {{checked_hm}}). What depends on it is left out.</p>{{/errors}}
+<ul class="health" aria-label="Health">{{#health}}<li class="hchip{{#kind}} {{kind}}{{/kind}}">{{#link}}<a href="{{link}}">{{/link}}<span class="hl">{{label}}</span> <b>{{value}}</b>{{#link}}</a>{{/link}}</li>{{/health}}</ul>
+{{^failed}}<section class="tally" aria-label="Counts">
+<a class="count wait" href="#waiting"><b>{{n_wait}}</b><span>waiting on you</span></a>
+<a class="count" href="#working"><b>{{n_working}}</b><span>jobs running now</span></a>
+<a class="count stuck" href="#stuck"><b>{{n_stuck}}</b><span>stuck</span></a>
+</section>{{/failed}}
+<h2 id="waiting">Waiting on you</h2>
+{{^wait}}<p class="empty">Nothing waits for you. Checked {{checked_hm}}.</p>{{/wait}}
+<ul class="lines">
+{{#wait}}<li class="line"><a href="{{url}}">#{{number}}</a><span>{{title}}<span class="act">{{action}}</span></span><span class="proj">{{project}}</span><span class="tag {{kind}}">{{tag}}</span><span class="person">{{who}}</span><span class="when">{{when}}</span></li>
+{{/wait}}</ul>
+<h2 id="working">Working now</h2>
+{{^groups}}<p class="empty">Nobody is working on a job now. Checked {{checked_hm}}.</p>{{/groups}}
+{{#groups}}<h3 class="grp">{{project}}</h3>
+<ul class="lines">{{#jobs}}<li class="line"><a href="{{url}}">{{ticket}}</a><span><a href="/members/{{handle}}">{{who}}</a> <span class="n">{{role}}</span> <span class="chip">{{engine}}{{#model}} · {{model}}{{/model}}</span></span><span class="proj">{{kind}}</span><span class="tag work">working</span><span class="person"></span><span class="when">for {{for}}</span></li>{{/jobs}}</ul>
+{{/groups}}
+<h2 id="happened">Just happened <span class="n">(the last {{feed_hours}} hours)</span></h2>
+{{^feed}}<p class="empty">Nothing ended, landed or was released in the last {{feed_hours}} hours.</p>{{/feed}}
+<ol class="feed">{{#feed}}<li><time>{{at}}</time><span class="tag {{kind}}">{{ago}}</span><span>{{what}}{{#text}}: {{#url}}<a href="{{url}}">{{/url}}{{text}}{{#url}}</a>{{/url}}{{/text}}</span></li>{{/feed}}</ol>
+<h2 id="stuck">Stuck</h2>
+{{^stuck}}<p class="empty">Nothing is stuck: nothing blocked, no question waits, nothing in the flow unchanged for 24 hours. Checked {{checked_hm}}.</p>{{/stuck}}
+<ul class="lines">
+{{#stuck}}<li class="line"><a href="{{url}}">#{{number}}</a><span>{{title}}</span><span class="proj">{{project}}</span><span class="tag {{kind}}">{{tag}}</span><span class="person">{{who}}</span><span class="when">for {{when}}</span></li>
+{{/stuck}}</ul>
+<h2 id="closed">Tickets closed per day, last {{cd_days}} days</h2>
+<table>
+<thead><tr><th>Product</th>{{#cd_head}}<th>{{d}}</th>{{/cd_head}}<th>Total</th></tr></thead>
+<tbody>
+{{#cd_rows}}<tr><th>{{name}}</th>{{#cells}}<td>{{n}}</td>{{/cells}}<td>{{total}}</td></tr>
+{{/cd_rows}}</tbody>
+<tbody>
+{{#cd_site}}<tr><th>{{name}}</th>{{#cells}}<td>{{n}}</td>{{/cells}}<td>{{total}}</td></tr>
+{{/cd_site}}</tbody>
+</table>
+</div>
+</main>

@@ -144,3 +144,12 @@ footer{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-4);padding:var
 .ipick select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:.25rem .4rem}
 .ichart-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,34rem),1fr));gap:var(--space-3)}
 @media (max-width:40rem){.ibody{grid-template-columns:1fr}}
+/* round 5 (2026-12-17): Now, the home page: the health strip, the project groups of the running jobs, the feed of what just happened */
+.health{list-style:none;margin:0 0 var(--space-3);padding:0;display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.hchip{border:1px solid var(--line);border-radius:999px;padding:.15rem .7rem;font-size:var(--small)}.hchip a{color:inherit;text-decoration:none}.hchip a:hover{color:var(--acc)}
+.hchip .hl{color:var(--mute)}.hchip.fail{border-color:var(--err)}.hchip.fail b{color:var(--err)}
+.grp{font-size:var(--small);color:var(--mute);margin:var(--space-3) 0 0;text-transform:none}
+.line .act{display:block;color:var(--mute);font-size:var(--small)}
+.feed{list-style:none;margin:0;padding:0}.feed li{display:grid;grid-template-columns:3.2rem 6rem 1fr;gap:var(--space-3);align-items:baseline;padding:var(--space-1) 0;border-bottom:1px solid var(--line)}
+.feed time{color:var(--mute);font-variant-numeric:tabular-nums;font-size:var(--small)}
+@media (max-width:40rem){.feed li{grid-template-columns:3rem 1fr}.feed li .tag{display:none}}

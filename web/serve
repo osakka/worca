@@ -14,6 +14,7 @@ need fetch
 need bytes
 need webserve
 declare -gA WS
+declare -ga VIEWERS=()
 declare -g conf=${1:?usage: web/serve CONFIG [--test]} test=0 here d o
 here=${0%/*}
 [[ $here == /* ]] || here=$PWD/$here
@@ -60,7 +61,14 @@ else
 	fi
 	webserve login /login /
 	webserve logout /logout
-	[[ -n ${WC[viewers]-} ]] && RO=(-g "${WC[viewers]}")
+fi
+# viewers: one group, or several separated by commas ("staff, it", 2026-12-17: IT looks without joining the owner's group). One group is the
+# route option (webserve -g); several are checked in loaded(), where every page and API route passes, with the same 403. In --test (no login) every
+# count is checked in loaded(), and ?in=GROUP,GROUP stands in for the login's groups, as ?as= stands in for its user
+VIEWERS=()
+if [[ -n ${WC[viewers]-} ]]; then
+	IFS=, read -r -a VIEWERS <<< "${WC[viewers]// /}"
+	(( ${#VIEWERS[@]} == 1 && ! test )) && RO=(-g "${VIEWERS[0]}")
 fi
 webserve static /static "$here/static"
 
@@ -93,11 +101,28 @@ show() {
 	json set M .user "${WS["user"]-}" -s; json set M .csrf "${WS["csrf"]-}" -s; json set M .refresh "$refresh" -s; webserve page "$(page_file "$1")" M
 }
 api() { M=(); json parse M "$1"; webserve json M; }
-loaded() { wc_load || { webserve error 503 "$WC_ERR"; return 1; }; }
+# viewer_groups: the groups of who is looking, space separated: the login's (WS["groups"]), or in --test the query's ?in=
+viewer_groups() {
+	local i out=""
+	if (( test )); then printf '%s' "${WS["query"]["in"]//,/ }"; return 0; fi
+	for ((i = 0; i < 64; i++)); do [[ -n ${WS["groups"][$i]-} ]] || break; out+="${out:+ }${WS["groups"][$i]}"; done
+	printf '%s' "$out"
+}
+viewer_ok() {
+	local g v
+	(( ${#VIEWERS[@]} > 1 || (test && ${#VIEWERS[@]} > 0) )) || return 0
+	local -a G=()
+	read -r -a G <<< "$(viewer_groups)"
+	for g in "${G[@]}"; do for v in "${VIEWERS[@]}"; do [[ $g == "$v" ]] && return 0; done; done
+	return 1
+}
+loaded() { viewer_ok || { webserve error 403 "only the groups ${WC[viewers]} may look"; return 1; }; wc_load || { webserve error 503 "$WC_ERR"; return 1; }; }
 # a product name in a path: letters, digits, dot, dash and underscore only (it names a kept page file); anything else is no product
 okname() { [[ ${WS["param"]["name"]-} =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { webserve error 404 "no such project or team"; return 1; }; }
 
-page_home() { loaded || return 0; show home "$(wc_cached home wc_home)"; }
+# the home page is Now (round 5): what waits on the owner, what runs, what just happened, what is stuck, and the health strip
+page_home() { loaded || return 0; show now "$(wc_cached now wc_now)"; }
+api_now() { loaded || return 0; api "$(wc_cached now wc_now)"; }
 page_members() { loaded || return 0; show members "$(wc_members)"; }
 page_member() {
 	loaded || return 0
@@ -168,7 +193,120 @@ api_doc() {
 page_search() { loaded || return 0; show search "$(wc_search "$(who)" "${WS["query"]["q"]-}")"; }
 api_search() { loaded || return 0; api "$(wc_search "$(who)" "${WS["query"]["q"]-}")"; }
 
+# ---- the people's MCP (round 5): /mcp, read only. Each tool answers with a short summary, then exactly the JSON its page or /api route makes (the same wc_*
+# function, kept the same way). A person logs in to the portal and makes a token at /mcp/token (shown once; only its sha256 is kept, WC[keep]/mcp-tokens);
+# an MCP client sends it as "Authorization: Bearer TOKEN". Who the token is for decides what the site's own documents show, as the wiki and search (wc_viewer_site).
+# a reader's refusal comes back through its output ("ERR:why"): WC_ERR set in a subshell does not reach this one
+api_ticket() { loaded || return 0; o=$(wc_ticket "${WS["query"]["repo"]-}" "${WS["query"]["number"]-}" || printf 'ERR:%s' "$WC_ERR") ; [[ $o != ERR:* ]] || { webserve error 404 "${o#ERR:}"; return 0; }; api "$o"; }
+declare -g MCP_WHO="" MCP_PROTO="2025-06-18"
+mcp_who() {
+	local a=${WS["header"]["authorization"]-} t f
+	MCP_WHO=""
+	[[ $a == "Bearer "* ]] || return 1
+	t=${a#Bearer }; [[ $t =~ ^[0-9a-f]{32,64}$ ]] || return 1
+	f=${WC[keep]}/mcp-tokens/$(bytes sha256 "$t")
+	[[ -s $f ]] || return 1
+	read -r MCP_WHO _ MCP_GROUPS < "$f"
+	[[ -n $MCP_WHO ]]
+}
+# mcp_viewer: the token's holder is one of the viewers (the portal config's "viewers", one group or several): the groups kept with the token at its making, as
+# viewer_ok checks a page's login. No viewers set: any holder.
+declare -g MCP_GROUPS=""
+mcp_viewer() {
+	local v
+	(( ${#VIEWERS[@]} )) || return 0
+	for v in "${VIEWERS[@]}"; do [[ " $MCP_GROUPS " == *" $v "* ]] && return 0; done
+	return 1
+}
+# the tools: NAME|description|input schema (JSON)
+declare -ga MCP_PTOOLS=(
+	'now|What is happening now: what waits on the owner, every job running (who, on what, for how long), what ended, landed or was released in the last 2 hours, what is stuck, and the health strip. The home page.|{"type":"object","properties":{}}'
+	'waiting_on_me|The tickets that wait on the owner, each with its one action and link (the first part of now).|{"type":"object","properties":{}}'
+	'projects|Every project: its team size, the milestone in progress, tickets in the flow and closed in 7 days.|{"type":"object","properties":{}}'
+	'project|One project: the tally, its milestones (in progress, next, done) with their stories and who holds them, the forecast and the pace charts.|{"type":"object","properties":{"name":{"type":"string","description":"The project (a product of the organisation)"}},"required":["name"]}'
+	'team|One team: each person with what they work on now, engine and model, hours and utilisation over 7 days, and the charts.|{"type":"object","properties":{"name":{"type":"string","description":"The team (a product of the organisation)"}},"required":["name"]}'
+	'insights|A measure over a range, split by a label, with filters, as the Insights page draws it (series, totals, shares).|{"type":"object","properties":{"measure":{"type":"string","enum":["tokens_out","tokens_in","cost","hours","jobs","landed"]},"by":{"type":"string","enum":["none","project","member","model","engine","team","kind"]},"range":{"type":"string","enum":["24h","7d","30d"]},"project":{"type":"string"},"member":{"type":"string"},"engine":{"type":"string"},"model":{"type":"string"}}}'
+	'queue|Every ticket an agent holds or waits on, with its state, the counts and the sources that are down.|{"type":"object","properties":{}}'
+	'ticket|One ticket of a product repository: title, state, labels, assignee, link, and its text.|{"type":"object","properties":{"repo":{"type":"string","description":"OWNER/NAME"},"number":{"type":"integer","minimum":1}},"required":["repo","number"]}'
+	'search|Search documents, tickets, members and decisions, as the search box.|{"type":"object","properties":{"q":{"type":"string","description":"The words"}},"required":["q"]}')
+# mcp_run TOOL: the tool's JSON in MO and a one-line summary in MS, from MCP_A (its arguments); return 1 with MS the reason (the call is an error)
+declare -gA MCP_A MO2
+declare -g MO="" MS=""
+mcp_run() {
+	local nm=$1 x rc=0
+	MO="" MS=""
+	case $nm in
+		now|waiting_on_me)
+			MO=$(wc_cached now wc_now); MO2=(); json parse MO2 "$MO" 2> /dev/null
+			MS="$(json get MO2 .n_wait 2> /dev/null) wait on you, $(json get MO2 .n_working 2> /dev/null) jobs are running, $(json get MO2 .n_stuck 2> /dev/null) are stuck; $(json len MO2 .feed 2> /dev/null) things happened in the last 2 hours."
+			if [[ $nm == waiting_on_me ]]; then MO="{\"wait\":$(json get MO2 .wait),\"n_wait\":$(json get MO2 .n_wait)}"; MS="$(json get MO2 .n_wait) tickets wait on you."; fi ;;
+		projects) MO=$(wc_cached projects wc_projects); MO2=(); json parse MO2 "$MO" 2> /dev/null; MS="$(json len MO2 .projects 2> /dev/null) projects." ;;
+		project|team)
+			x=${MCP_A[name]-}; wc_name product "$x" || { MS="name a project"; return 1; }
+			if [[ $nm == project ]]; then MO=$(wc_cached "project.$x" wc_project "$x") || { MS="no such project: $x"; return 1; }
+			else MO=$(wc_cached "team.$x" wc_team_page "$x") || { MS="no such team: $x"; return 1; }; fi
+			MO2=(); json parse MO2 "$MO" 2> /dev/null
+			if [[ $nm == project ]]; then MS="$x: $(json get MO2 .n_flow 2> /dev/null) in the flow, $(json get MO2 .closed7 2> /dev/null) closed in 7 days, $(json len MO2 .milestones 2> /dev/null) milestones."
+			else MS="Team $x: $(json get MO2 .n_busy 2> /dev/null) of $(json get MO2 .n_people 2> /dev/null) busy now."; fi ;;
+		insights)
+			wc_ins_parse "${MCP_A[measure]:-tokens_out}" "${MCP_A[by]:-engine}" "${MCP_A[range]:-7d}" "${MCP_A[project]-}" "${MCP_A[member]-}" "${MCP_A[engine]-}" "${MCP_A[model]-}" || { MS=$WC_ERR; return 1; }
+			MO=$(WC_PAGE_STALE=30 wc_cached "insights.$(bytes sha256 "$(for x in measure by range project member engine model; do printf '%s=%s&' "$x" "${MCP_A[$x]-}"; done)")" wc_insights "${MCP_A[measure]:-tokens_out}" "${MCP_A[by]:-engine}" "${MCP_A[range]:-7d}" "${MCP_A[project]-}" "${MCP_A[member]-}" "${MCP_A[engine]-}" "${MCP_A[model]-}") || { MS=$WC_ERR; return 1; }
+			MO2=(); json parse MO2 "$MO" 2> /dev/null; MS="$(json get MO2 .charts.0.title 2> /dev/null), $(json get MO2 .charts.0.sub 2> /dev/null): $(json get MO2 .charts.0.total 2> /dev/null) in all." ;;
+		queue) MO=$(wc_queue) || { MS=$WC_ERR; return 1; }; MO2=(); json parse MO2 "$MO" 2> /dev/null; MS="$(json len MO2 .tickets 2> /dev/null) tickets: $(json get MO2 .n_owner 2> /dev/null) wait on the owner, $(json get MO2 .n_flow 2> /dev/null) in the flow, $(json get MO2 .n_other 2> /dev/null) stopped." ;;
+		ticket) MO=$(wc_ticket "${MCP_A[repo]-}" "${MCP_A[number]-}" || printf 'ERR:%s' "$WC_ERR"); [[ $MO != ERR:* ]] || { MS=${MO#ERR:}; return 1; }; MO2=(); json parse MO2 "$MO" 2> /dev/null; MS="${MCP_A[repo]}#${MCP_A[number]}: $(json get MO2 .title 2> /dev/null) ($(json get MO2 .state 2> /dev/null))." ;;
+		search) MO=$(wc_search "$MCP_WHO" "${MCP_A[q]-}"); MS="Search for: ${MCP_A[q]-}." ;;
+		*) MS="no such tool: $nm"; return 1 ;;
+	esac
+	return 0
+}
+# mcp_reply ID RESULT_JSON | mcp_fail ID CODE MESSAGE: one JSON-RPC answer
+mcp_reply() { webserve reply 200 "{\"jsonrpc\":\"2.0\",\"id\":$1,\"result\":$2}" -t application/json; }
+mcp_fail() { webserve reply 200 "{\"jsonrpc\":\"2.0\",\"id\":$1,\"error\":{\"code\":$2,\"message\":$(wc_js "$3")}}" -t application/json; }
+page_mcp() {
+	local id m e tl="" nm d sc k
+	declare -gA RQ=()
+	wc_load || { webserve reply 503 "{\"error\":$(wc_js "$WC_ERR")}" -t application/json; return 0; }
+	mcp_who || { webserve reply 401 '{"error":"log in to the portal and make a token at /mcp/token, then send it as Authorization: Bearer TOKEN"}' -t application/json; return 0; }
+	mcp_viewer || { webserve reply 403 "{\"error\":$(wc_js "only the groups ${WC[viewers]} may look")}" -t application/json; return 0; }
+	json parse RQ "${WS["body"]-}" 2> /dev/null || { webserve reply 400 '{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"not JSON"}}' -t application/json; return 0; }
+	m=${RQ[method]-} id=null
+	case $(json type RQ .id 2> /dev/null) in number) id=$(json get RQ .id) ;; string) id=$(wc_js "$(json get RQ .id)") ;; esac
+	case $m in
+		initialize) mcp_reply "$id" "{\"protocolVersion\":$(wc_js "${RQ[params][protocolVersion]:-$MCP_PROTO}"),\"capabilities\":{\"tools\":{\"listChanged\":false}},\"serverInfo\":{\"name\":\"worca\",\"version\":\"1\"},\"instructions\":$(wc_js "Worca's portal, read only: what happens now, projects, teams, insights, the queue, tickets and search. Each tool answers with a summary line, then the JSON of its page.")}" ;;
+		notifications/*) webserve reply 202 "" ;;
+		ping) mcp_reply "$id" '{}' ;;
+		tools/list)
+			for e in "${MCP_PTOOLS[@]}"; do IFS='|' read -r nm d sc <<< "$e"; tl+="${tl:+,}{\"name\":\"$nm\",\"description\":$(wc_js "$d"),\"inputSchema\":$sc,\"annotations\":{\"readOnlyHint\":true}}"; done
+			mcp_reply "$id" "{\"tools\":[$tl]}" ;;
+		tools/call)
+			MCP_A=()
+			local -a AK=()
+			[[ $(json type RQ .params.arguments 2> /dev/null) == object ]] && read -r -a AK <<< "$(json keys RQ .params.arguments)"
+			for k in "${AK[@]}"; do MCP_A[$k]=$(json get RQ ".params.arguments.$k"); done
+			if mcp_run "${RQ[params][name]-}"; then mcp_reply "$id" "{\"content\":[{\"type\":\"text\",\"text\":$(wc_js "$MS")},{\"type\":\"text\",\"text\":$(wc_js "$MO")}],\"isError\":false}"
+			else mcp_reply "$id" "{\"content\":[{\"type\":\"text\",\"text\":$(wc_js "$MS")}],\"isError\":true}"; fi ;;
+		*) mcp_fail "$id" -32601 "no such method: $m" ;;
+	esac
+}
+page_mcp_get() { webserve reply 405 '{"error":"POST JSON-RPC to /mcp"}' -t application/json; }
+# /mcp/token: the logged-in person makes a token for an MCP client; it is shown once and kept only as its sha256 with who it is for
+page_token() { loaded || return 0; M=(); json parse M "{$(wc_frame mcp "$here/.."),\"user\":$(wc_js "$(who)"),\"token\":\"\",\"csrf\":$(wc_js "${WS["csrf"]-}")}"; webserve page "$(page_file mcp)" M; }
+page_token_make() {
+	local t u
+	loaded || return 0
+	u=$(who); [[ -n $u ]] || { webserve error 403 "log in first"; return 0; }
+	t=$(bytes rand 16)
+	mkdir -p "${WC[keep]}/mcp-tokens"
+	# with the person's groups as the login gave them, so /mcp checks the viewers (several groups) as every page does
+	printf '%s %s %s\n' "$u" "${EPOCHREALTIME%.*}" "$(viewer_groups)" > "${WC[keep]}/mcp-tokens/$(bytes sha256 "$t")"
+	M=(); json parse M "{$(wc_frame mcp "$here/.."),\"user\":$(wc_js "$u"),\"token\":$(wc_js "$t"),\"csrf\":$(wc_js "${WS["csrf"]-}")}"; webserve page "$(page_file mcp)" M
+}
 webserve on GET / page_home "${RO[@]}"
+webserve on POST /mcp page_mcp -o
+webserve on GET /mcp page_mcp_get -o
+webserve on GET /mcp/token page_token "${RO[@]}"
+webserve on POST /mcp/token page_token_make "${RO[@]}"
+webserve on GET /api/ticket api_ticket -a "${RO[@]}"
 webserve on GET /search page_search "${RO[@]}"
 webserve on GET /api/search api_search -a "${RO[@]}"
 webserve on GET /wiki page_wiki "${RO[@]}"
@@ -183,6 +321,7 @@ webserve on GET /projects page_projects "${RO[@]}"
 webserve on GET /projects/{name} page_project "${RO[@]}"
 webserve on GET /teams page_teams "${RO[@]}"
 webserve on GET /insights page_insights "${RO[@]}"
+webserve on GET /api/now api_now -a "${RO[@]}"
 webserve on GET /api/insights api_insights -a "${RO[@]}"
 webserve on GET /teams/{name} page_team "${RO[@]}"
 webserve on GET /api/teams api_teams -a "${RO[@]}"

@@ -114,19 +114,20 @@ get /api/org
 declare -gA O; O=(); json parse O "$b" 2> /dev/null
 check "1 /api/org: the owner, every product with who lands (QA, the owner, nobody where landing deploys), the counts" '[[ $s == 200 && ${O[owner]} == owner && ${O[members]} == 6 && $b == *'"'"'"name":"recipes"'"'"'*'"'"'"landing":"the owner"'"'"'* && $b == *'"'"'"name":"shell"'"'"'* ]]' "$s $b"
 get /
-check "131 the home page is for the owner: no products table, no roles list, the shared header with Home marked current" '[[ $s == 200 && $b == *"What needs you"* && $b != *"acme/shell, acme/shell-apps"* && $b != *"<h2>Products"* && $b != *"<h2>Roles"* && $b == *"<a href=\"/\" aria-current=\"page\">Home</a>"* && $b == *"<a href=\"/queue\">Queue</a>"* ]]' "$b"
-check "131 the three counts come in the brief order, by the board state Grafana counts with: waiting on you 1, in the flow 4, stopped 1" '[[ $b == *"<b>1</b><span>waiting on you"*"<b>4</b><span>in the flow"*"<b>1</b><span>stopped"* ]]' "$b"
-check "131 a failed job (agent:blocked) is under Stopped with its state" '[[ $b == *"Stopped"*"/acme/shell/issues/9\""*"job failed here"*"tag fail\">blocked<"* ]]' "$b"
-check "131 a ready ticket is in the flow whatever its age, as Grafana counts it" '[[ ${b#*"<h2 id=\"moving\">"} == *"/acme/shell/issues/10\""*"ready but forgotten"*"<h2 id=\"stuck\">"* ]]' "$b"
-check "131 the owner waits on agent:owner only (Grafana's owner state): needs:owner on a ready ticket is in the flow, not waiting" '[[ $b == *"Waiting for you"*"/acme/shell/issues/7\""*"your call"*"In the flow"* && ${b%%"<h2 id=\"moving\">"*} != *"/acme/shell/issues/6\""* ]]' "$b"
+check "131 the home page is Now, for the owner: no products table, no roles list, the shared header with Now marked current" '[[ $s == 200 && $b == *"<h1>Now</h1>"* && $b != *"acme/shell, acme/shell-apps"* && $b != *"<h2>Products"* && $b != *"<h2>Roles"* && $b == *"<a href=\"/\" aria-current=\"page\">Now</a>"* && $b == *"<a href=\"/queue\">Queue</a>"* ]]' "$b"
+check "131 the three counts: waiting on you 1 (the owner state, as Grafana counts), jobs running now, stuck 4 (blocked, and three in the flow with no change for over 24 h)" '[[ $b == *"<b>1</b><span>waiting on you"*"<span>jobs running now"*"<b>4</b><span>stuck"* ]]' "$b"
+check "131 a failed job (agent:blocked) is under Stuck with its state" '[[ ${b#*"<h2 id=\"stuck\">"} == *"/acme/shell/issues/9\""*"job failed here"*"tag fail\">blocked<"* ]]' "$b"
+check "131 a ticket in the flow with no change for over 24 hours is stuck, with its state and how long" '[[ ${b#*"<h2 id=\"stuck\">"} == *"/acme/shell/issues/10\""*"ready but forgotten"*"ready, no change"*"for "* ]]' "$b"
+check "131 the owner waits on agent:owner only (Grafana's owner state), with the one action: needs:owner on a ready ticket does not wait" '[[ $b == *"<h2 id=\"waiting\">Waiting on you</h2>"*"/acme/shell/issues/7\""*"your call"*"Answer on the ticket, or say yes to land it"*"<h2 id=\"working\">"* && ${b%%"<h2 id=\"working\">"*} != *"/acme/shell/issues/6\""* ]]' "$b"
 check "131 the page says when it was read and how old that is" '[[ $b == *"<p class=\"age\" data-at=\""*"Updated "*" · <span class=\"ago\">"* && $b == *"refreshes every 30 s"* ]]' "$b"
-check "131 in the flow lists the working one (person, linked, title escaped); titles are escaped" '[[ $b == *"In the flow"*"/acme/shell/issues/8\""*"#8"*"&lt;i&gt;cooking&lt;/i&gt; now"*"Ada Lind"*"Stopped"* && $b != *"<i>cooking"* && $b != *"<script>alert"* ]]' "$b"
+check "131 nobody running a job says so; titles are escaped" '[[ $b == *"Nobody is working on a job now"* && $b == *"&lt;script&gt;alert(1)&lt;/script&gt;"* && $b != *"<i>cooking"* && $b != *"<script>alert"* ]]' "$b"
 hb=$b; get /queue; qb=$b; b=$hb
 check "131 the queue page shows the same three counts" '[[ $qb == *"1 waiting on you · 4 in the flow · 1 stopped"* ]]' "$qb"
 check "105 a source that is down is named on the home page, and the rest still shows" '[[ $b == *"Cannot read: acme/shell-apps: the forge answered 500"* && $b == *"next up"* ]]' "$b"
 rest=$(unscripted "$b")
 check "105 the home page uses the one stylesheet and has no style or script of its own (only the shared refresh, frame and chart files)" '[[ $b == *"/static/worca.css"* && $b != *"<style"* && $b != *" style="* && $rest != *"<script"* ]]' "$b"
-check "132 the home page refreshes by the shared mechanism, not a fixed meta refresh" '[[ $b == *"data-refresh=\"30\""* && $b == *"data-live=\"home\""* && $b != *"http-equiv"* ]]' "$b"
+check "132 the home page refreshes by the shared mechanism, not a fixed meta refresh" '[[ $b == *"data-refresh=\"30\""* && $b == *"data-live=\"now\""* && $b != *"http-equiv"* ]]' "$b"
+check "5n with nothing ended, landed or released in the last 2 hours, Just happened says so; the health strip is there" '[[ $b == *"Nothing ended, landed or was released in the last 2 hours."* && $b == *"<ul class=\"health\" aria-label=\"Health\">"* ]]' "$b"
 get /api/org
 check "105 /api/org stays the overview alone" '[[ $s == 200 && $b != *"\"now\""* ]]' "$b"
 
@@ -363,7 +364,7 @@ check "3e /api/teams: one team per product with its lead and size, and no hours 
 get /teams
 check "3e the teams page: a row per team linked to its page and its project, Teams current in the menu" '[[ $s == 200 && $b == *"<a href=\"/teams/shell\"><b>Team shell</b></a>"* && $b == *"href=\"/projects/recipes\">project recipes</a>"* && $b == *"href=\"/teams\" aria-current"* ]]' "$s $b"
 get /teams/recipes
-check "3e the menu: Home, Queue, Boards, Projects, Teams, Members, Wiki, and Teams is current on a team page, Projects is not" '[[ $b == *">Home<"*">Queue<"*">Boards<"*">Projects<"*">Teams<"*">Members<"*">Wiki<"* && $b == *"href=\"/teams\" aria-current"* && $b != *"href=\"/projects\" aria-current"* ]]' "$b"
+check "3e the menu: Now, Queue, Boards, Projects, Teams, Insights, Members, Wiki, and Teams is current on a team page, Projects is not" '[[ $b == *">Now<"*">Queue<"*">Boards<"*">Projects<"*">Teams<"*">Members<"*">Wiki<"* && $b == *"href=\"/teams\" aria-current"* && $b != *"href=\"/projects\" aria-current"* ]]' "$b"
 check "3e a person shows what they work on now with the engine and model chip" '[[ $b == *"working now on recipes#21 for "* && $b == *"<span class=\"chip\">claude · claude-sonnet-5-5, high</span>"* ]]' "$b"
 R=(); R := fetch get "http://127.0.0.1:$((port + 8))/api/teams/recipes" -t 20 2> /dev/null; TM=(); json parse TM "${R[body]-}" 2> /dev/null
 check "3e with a metrics store: a person with hours per day has a 14-day sparkline (agent_job_seconds by member), one without has none" '[[ ${TM[people][4][spark]} == yes && ${TM[people][4][sw]} == 140 && ${TM[people][4][spoints]} == "5,4 "* && ${TM[people][0][spark]} == "" ]]' "${R[body]-}"
@@ -405,6 +406,89 @@ R=(); R := fetch get "http://127.0.0.1:$((port + 8))/projects/recipes" -t 20 2> 
 check "3f the project page with a metrics store draws its charts with the one component, each with its link to Insights" '[[ ${R[body]-} == *"Agent hours, by kind of job"* && ${R[body]-} == *"Cost, by model"* && ${R[body]-} == *"<path class=\"line s9\""* && ${R[body]-} == *">Open in Insights</a>"* ]]' "${R[body]-}"
 R=(); R := fetch get "http://127.0.0.1:$((port + 8))/teams" -t 20 2> /dev/null
 check "3f the teams page draws agent hours by project with the same chart" '[[ ${R[body]-} == *"Agent hours, by project"* && ${R[body]-} == *"<figure class=\"ichart\""* ]]' "${R[body]-}"
+# ---- 5. Now (the home page) and the people's MCP (round 5) ----
+now5=${EPOCHREALTIME%.*}; m5=$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' $((now5 - 3600)))
+printf '{"now":{"state":"running","kind":"work","project":"recipes","repo":"acme/recipes","number":21,"since":%s},"jobs":[{"kind":"review","project":"recipes","repo":"acme/recipes","number":22,"outcome":"approve","ended":%s,"seconds":60},{"kind":"work","project":"recipes","repo":"acme/recipes","number":23,"outcome":"committed","ended":%s,"seconds":60}]}\n' $((now5 - 600)) $((now5 - 300)) $((now5 - 4 * 3600)) > "$T/mj/ada.json"
+mkdir -p "$T/forge/acme_recipes.files"; printf '[{"sha":"abc","commit":{"message":"release: worca 0.2.170-1 (ticket #475 landed as 55c385f)","committer":{"date":"%s"}}}]' "$m5" > "$T/forge/acme_recipes.files/.commits.json"
+get /api/now
+declare -gA NW; NW=(); json parse NW "$b" 2> /dev/null
+check "5 working now: each running job, grouped by project, with who, role, engine and model, the ticket and for how long" '[[ $s == 200 && ${NW[n_working]} == 1 && ${NW[groups][0][project]} == recipes && ${NW[groups][0][jobs][0][who]} == "Ada Lind" && ${NW[groups][0][jobs][0][engine]} == claude && ${NW[groups][0][jobs][0][model]} == claude-sonnet-5-5 && ${NW[groups][0][jobs][0][ticket]} == "recipes#21" && ${NW[groups][0][jobs][0][for]} == 10m ]]' "$b"
+check "5 just happened: the jobs that ended, the tickets closed and the release in the last 2 hours, newest first; older ones are not there" '[[ ${NW[feed][0][what]} == "Ada Lind approved the change" && $b == *"closed (landed) in recipes"* && $b == *"\"what\":\"released\",\"text\":\"worca 0.2.170-1\""* && $b != *"proposed a change"* ]]' "$b"
+check "5 the health strip: the last release and its age" '[[ $b == *"\"label\":\"last release\",\"value\":\"worca 0.2.170-1, 1h ago\""* ]]' "$b"
+get /
+check "5 the page: the running job under its project, the feed with times, the health chips" '[[ $b == *"<h3 class=\"grp\">recipes</h3>"*"Ada Lind"*"<span class=\"chip\">claude · claude-sonnet-5-5</span>"*"for 10m"* && $b == *"<ol class=\"feed\">"*"approved the change"* && $b == *"<li class=\"hchip\">"*"last release"* ]]' "$b"
+R=(); R := fetch get "http://127.0.0.1:$((port + 8))/api/now" -t 20 2> /dev/null
+check "5 with a metrics store, the health strip has an engine's money left, from the money series" '[[ ${R[body]-} == *"\"label\":\"openrouter money left\",\"value\":\"50 days\""* ]]' "${R[body]-}"
+printf '%s' "$(get /; printf '%s' "$b")" > "$T/sample-now.html"
+# the MCP: no token, no answer; a logged-in person makes one at /mcp/token (shown once, kept as its sha256)
+mcpcall() { R=(); R := fetch post "http://127.0.0.1:$port/mcp" -d "$1" -H "Content-Type: application/json" ${2:+-H "Authorization: Bearer $2"} -t 20 2> /dev/null; s=${R[status]-0} b=${R[body]-}; }
+mcpcall '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+check "5m without a token the MCP answers 401 and says how to get one" '[[ $s == 401 && $b == *"/mcp/token"* ]]' "$s $b"
+mcpcall '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' 0123456789abcdef0123456789abcdef
+check "5m a token that was never made is refused" '[[ $s == 401 ]]' "$s $b"
+get "/mcp/token?as=ada"
+check "5m the token page offers to make one for who is logged in" '[[ $s == 200 && $b == *"Make a token for ada"* ]]' "$s $b"
+R=(); R := fetch post "http://127.0.0.1:$port/mcp/token?as=ada" -d "csrf=x" -H "Content-Type: application/x-www-form-urlencoded" -t 20 2> /dev/null; s=${R[status]-0} b=${R[body]-}
+kept5() { local f n=0; for f in "$T"/keep/mcp-tokens/*; do [[ -f $f && $(< "$f") == *"$tok5"* ]] && n=$((n + 1)); done; echo "$n"; }
+tok5=""; [[ $b =~ \<code\ class=\"tok\"\>([0-9a-f]{32})\</code\> ]] && tok5=${BASH_REMATCH[1]}
+check "5m making a token shows it once, and only its sha256 is kept, with who it is for" '[[ -n $tok5 && -s $T/keep/mcp-tokens/$(bytes sha256 "$tok5") && $(< "$T/keep/mcp-tokens/$(bytes sha256 "$tok5")") == "ada "* && $(kept5) == 0 ]]' "$s $tok5"
+mcpcall '{"jsonrpc":"2.0","id":"a1","method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' "$tok5"
+check "5m initialize: the protocol, the tools capability and the server's name; a string id comes back as a string" '[[ $s == 200 && $b == *"\"id\":\"a1\""* && $b == *"\"protocolVersion\":\"2025-06-18\""* && $b == *"\"tools\":{"* && $b == *"\"name\":\"worca\""* ]]' "$b"
+mcpcall '{"jsonrpc":"2.0","method":"notifications/initialized"}' "$tok5"
+check "5m a notification gets 202 and no body" '[[ $s == 202 ]]' "$s $b"
+mcpcall '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' "$tok5"
+declare -gA ML; ML=(); json parse ML "$b" 2> /dev/null; tl5=""; for ((i = 0; i < $(json len ML .result.tools); i++)); do tl5+="${ML[result][tools][$i][name]} "; done
+check "5m tools/list: now, waiting_on_me, projects, project, team, insights, queue, ticket, search, each read only with an input schema" '[[ $tl5 == "now waiting_on_me projects project team insights queue ticket search " && ${ML[result][tools][3][inputSchema][required][0]} == name && ${ML[result][tools][0][annotations][readOnlyHint]} == true ]]' "$b"
+# each tool's JSON is the page's own: compared with the /api answer, without the second it was made
+declare -g mt="" ms=""
+# the same data, written the same way: the /api routes write their JSON through webserve (json emit), the tool gives the function's own text
+nomade() { local x=$1; declare -A Z=(); [[ $x =~ ^\{\"made\":[0-9]+, ]] && x="{${x#*,}"; json parse Z "$x" 2> /dev/null && json emit Z || printf '%s' "$x"; }
+mtool() { mcpcall "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$tok5"; ML=(); json parse ML "$b" 2> /dev/null; mt=${ML[result][content][1][text]-}; ms=${ML[result][content][0][text]-}; }
+mtool now '{}'; get /api/now
+check "5m now: a summary line first, then the JSON of /api/now" '[[ $ms == "1 wait on you, 1 jobs are running, "*" are stuck; "*"things happened in the last 2 hours." && $(nomade "$mt") == "$(nomade "$b")" ]]' "$ms | ${mt:0:300} | ${b:0:300}"
+mtool projects '{}'; get /api/projects
+check "5m projects: the JSON of /api/projects" '[[ $ms == "2 projects." && $(nomade "$mt") == "$(nomade "$b")" ]]' "$ms"
+mtool project '{"name":"recipes"}'; get /api/projects/recipes
+# the ages ("5m ago", "2d in working") are made at each call and may tick over between the two: they are left out of the comparison
+noage() { local x=$1; while [[ $x =~ (\"when\":\"[^\"]+\") ]]; do x=${x//"${BASH_REMATCH[1]}"/\"when\":\"\"}; done; printf '%s' "$x"; }
+check "5m project: the JSON of /api/projects/NAME (its ages aside)" '[[ $ms == "recipes: "*"in the flow"* && $(noage "$(nomade "$mt")") == "$(noage "$(nomade "$b")")" ]]' "$ms"
+mtool team '{"name":"recipes"}'; get /api/teams/recipes
+check "5m team: the JSON of /api/teams/NAME" '[[ $ms == "Team recipes: "* && $(nomade "$mt") == "$(nomade "$b")" ]]' "$ms"
+mtool queue '{}'; get /api/queue
+check "5m queue: the JSON of /api/queue" '[[ $ms == *" tickets: "* && $(nomade "$mt") == "$(nomade "$b")" ]]' "$ms"
+mtool insights '{"measure":"cost","by":"model","range":"30d"}'; get "/api/insights?measure=cost&by=model&range=30d"
+check "5m insights: the JSON of /api/insights with the same choices" '[[ $ms == "Cost, "* && $(nomade "$mt") == "$(nomade "$b")" ]]' "$ms"
+printf '{"number":21,"title":"rank results","state":"open","labels":[{"name":"agent:working"}],"assignee":{"login":"ada"},"updated_at":"%s","comments":3,"body":"Rank by recency."}' "$m5" > "$T/forge/acme_recipes.issue-21.json"
+mtool ticket '{"repo":"acme/recipes","number":21}'; get "/api/ticket?repo=acme/recipes&number=21"
+check "5m ticket: the JSON of /api/ticket, with its state word" '[[ $ms == "acme/recipes#21: rank results (open)." && $(nomade "$mt") == "$(nomade "$b")" && $b == *"\"state_word\":\"working\""* ]]' "$ms | $b"
+mtool ticket '{"repo":"acme/other","number":1}'
+check "5m a repository that is no product's is refused, as an error result" '[[ ${ML[result][isError]} == true && $ms == *"is not a repository of a product"* ]]' "$b"
+mtool search '{"q":"ada"}'; get "/api/search?q=ada&as=ada"
+check "5m search: the JSON of /api/search, for who the token is for" '[[ $ms == "Search for: ada." && $(nomade "$mt") == "$(nomade "$b")" ]]' "$ms"
+mtool nope '{}'
+check "5m an unknown tool is an error result" '[[ ${ML[result][isError]} == true && $ms == "no such tool: nope" ]]' "$b"
+mcpcall '{"jsonrpc":"2.0","id":9,"method":"resources/list"}' "$tok5"
+check "5m an unknown method is a JSON-RPC error" '[[ $b == *"\"code\":-32601"* ]]' "$b"
+# ---- viewers (2026-12-17, the owner): one group, or several separated by commas; every page, API route and /mcp checks it. In --test, ?in= is the login's groups ----
+mkdir -p "$T/keepv1" "$T/keepv2"
+c=$(< "$T/conf.json"); c=${c/"127.0.0.1:$port"/"127.0.0.1:$((port + 10))"}; c=${c/"$T/keep\""/"$T/keepv1\""}; printf '%s\n' "${c%\}}, \"viewers\": \"staff, it\"}" > "$T/conf-v2.json"
+c=$(< "$T/conf.json"); c=${c/"127.0.0.1:$port"/"127.0.0.1:$((port + 11))"}; c=${c/"$T/keep\""/"$T/keepv2\""}; printf '%s\n' "${c%\}}, \"viewers\": \"staff\"}" > "$T/conf-v1.json"
+PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-v2.json" --test >> "$T/web-v2.log" 2>&1 & PIDS+=($!)
+PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-v1.json" --test >> "$T/web-v1.log" 2>&1 & PIDS+=($!)
+up "http://127.0.0.1:$((port + 10))/static/worca.css" || echo "the viewers page (two groups) did not start: $(< "$T/web-v2.log")"
+up "http://127.0.0.1:$((port + 11))/static/worca.css" || echo "the viewers page (one group) did not start: $(< "$T/web-v1.log")"
+vg() { R=(); R := fetch get "http://127.0.0.1:$1$2" -t 20 2> /dev/null; s=${R[status]-0} b=${R[body]-}; }
+vg $((port + 10)) "/api/projects?in=it"; s1=$s; vg $((port + 10)) "/api/projects?in=web,staff"; s2=$s; vg $((port + 10)) "/api/projects?in=other"; s3=$s b3=$b; vg $((port + 10)) "/"; s4=$s
+check "viewers several groups (\"staff, it\"): a member of the second gets in, a member of the first too; a non-member and no group get 403, saying which groups may look" '[[ $s1 == 200 && $s2 == 200 && $s3 == 403 && $b3 == *"only the groups staff, it may look"* && $s4 == 403 ]]' "$s1 $s2 $s3 $s4 $b3"
+vg $((port + 11)) "/api/projects?in=staff"; s1=$s; vg $((port + 11)) "/api/projects?in=it"; s2=$s
+check "viewers one group (\"staff\") is unchanged: its member gets in, another group gets 403" '[[ $s1 == 200 && $s2 == 403 ]]' "$s1 $s2"
+# /mcp checks the same groups, as they were when the token was made (a request with a token has no login)
+R=(); R := fetch post "http://127.0.0.1:$((port + 10))/mcp/token?as=odin&in=it" -d "csrf=x" -H "Content-Type: application/x-www-form-urlencoded" -t 20 2> /dev/null
+tokv=""; [[ ${R[body]-} =~ \<code\ class=\"tok\"\>([0-9a-f]{32})\</code\> ]] && tokv=${BASH_REMATCH[1]}
+mkdir -p "$T/keepv1/mcp-tokens"; tokn=fedcba9876543210fedcba9876543210; printf 'eve 1 other\n' > "$T/keepv1/mcp-tokens/$(bytes sha256 "$tokn")"
+R=(); R := fetch post "http://127.0.0.1:$((port + 10))/mcp" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' -H "Content-Type: application/json" -H "Authorization: Bearer $tokv" -t 20 2> /dev/null; s1=${R[status]-0}
+R=(); R := fetch post "http://127.0.0.1:$((port + 10))/mcp" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' -H "Content-Type: application/json" -H "Authorization: Bearer $tokn" -t 20 2> /dev/null; s2=${R[status]-0} b2=${R[body]-}
+check "viewers the MCP: a token made by a member of a viewers group answers; one made by a non-member gets 403" '[[ -n $tokv && $s1 == 200 && $s2 == 403 && $b2 == *"only the groups staff, it may look"* ]]' "$tokv $s1 $s2 $b2"
 rm -f "$T/forge/acme_recipes.open.json" "$T/forge/acme_recipes.closed.json" "$T/mj/ada.json"; printf '[]' > "$T/forge/acme_recipes.milestones.json"
 
 # ---- 3b. the chart: built from reports_to, the owner at the top, a project manager's team under them ----
@@ -531,7 +615,7 @@ frame_page() {
 }
 for v in "${FRAME_PAGES[@]}"; do frame_page "$v"; done
 check "233 every page renders the same menu (each type of page)" '[[ -z $bad_menu && -n $menu0 ]]' "$bad_menu"
-check "233 the menu comes from one list: its entries and the Members drop-down with the org chart" '[[ $menu0 == *">Home</a>"*">Queue</a>"*">Boards</a>"*">Projects</a>"*">Members</a>"*"<ul class=\"drop\"><li><a href=\"/chart\">Org chart</a></li></ul>"*">Wiki</a>"* ]]' "$menu0"
+check "233 the menu comes from one list: its entries and the Members drop-down with the org chart" '[[ $menu0 == *">Now</a>"*">Queue</a>"*">Boards</a>"*">Projects</a>"*">Teams</a>"*">Insights</a>"*">Members</a>"*"<ul class=\"drop\"><li><a href=\"/chart\">Org chart</a></li></ul>"*">Wiki</a>"* ]]' "$menu0"
 check "233 every page has the search box and the light/dark toggle with its script" '[[ -z $bad_tog ]]' "$bad_tog"
 check "233 every page has the footer with the Worca release (one above the newest recipe), the organisation commit and the link to the WOW" '[[ -z $bad_ft ]]' "$bad_ft"
 get /queue
@@ -608,7 +692,7 @@ rm -f "$T/forge/acme_site.closed.page2.json"
 # 305 the table shows when the queue cannot be read (an open labelled ticket with no number: the queue's answer is not JSON) and the forge can
 cp_pj=$(< "$T/forge/acme_shell.open.json"); printf '[{"title":"no number","state":"open","labels":[{"name":"agent:working"}],"assignee":null}]' > "$T/forge/acme_shell.open.json"
 get /
-check "305 with the queue down the page says so and still shows the closed-per-day table, without the counts" '[[ $b == *"Cannot read: the queue cannot be read"* && $b == *"Tickets closed per day, last 14 days"* && $b == *"$want_shell"* && $b != *"Waiting for you"* ]]' "${b#*"<main"}"
+check "305 with the queue down the page says so and still shows the closed-per-day table, without the counts" '[[ $b == *"Cannot read: the queue cannot be read"* && $b == *"Tickets closed per day, last 14 days"* && $b == *"$want_shell"* && $b != *"<span>waiting on you"* ]]' "${b#*"<main"}"
 printf '%s\n' "$cp_pj" > "$T/forge/acme_shell.open.json"
 printf '[]' > "$T/forge/acme_site.closed.json"
 F=$T/forge

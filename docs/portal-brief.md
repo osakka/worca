@@ -27,7 +27,7 @@ The home page serves the owner. Staff and IT start from the queue, which has a f
 
 | Page | Its job | Left out, and why |
 |---|---|---|
-| **Home** (`/`) | Tell the owner: waiting on you, in the flow, stopped. Each count opens the list behind it. | Products table, roles list, member and project counts: not a question anyone brought. They live on Projects and Members. |
+| **Now** (`/`, round 5, 2026-12-17) | What is happening now, on one screen: waiting on you (with the one action), working now (who, on what, for how long, by project), just happened (the last 2 hours), stuck, a health strip, and the tickets closed per day. | Products table, roles list, member and project counts: not a question anyone brought. They live on Projects and Members. |
 | **Queue** (`/queue`) | Every ticket an agent holds or waits on, grouped by state, refreshing itself. | Tickets with no agent label: they are on Boards. |
 | **Projects** (`/projects`, `/projects/NAME`) | The list: one row per project with its milestone in progress, its progress and its pace. One project: what moves, its milestones and their stories, its pace (section 2b). | Repository plumbing (it is one line under the name). |
 | **Teams** (`/teams/NAME`) | One team: its people, what each works on, engine and model, utilisation and hours; the team's pace (section 2b). | A second list of all people: that is Members. |
@@ -36,7 +36,7 @@ The home page serves the owner. Staff and IT start from the queue, which has a f
 | **Boards** (`/board`) | Tickets by state, one lane per epic. | Anything the queue already says. |
 | **Search** (`/search`) | One box in the header; results grouped by kind (ticket, page, member). | A search page with its own navigation. It is a result list only. |
 
-Navigation, in this order: Home, Queue, Boards, Projects, Teams, Members, Wiki, and the search box. "Organisation" and "Chart" leave the navigation: Home takes the first, Members the second. A page that cannot be said in one line goes.
+Navigation, in this order: Now, Queue, Boards, Projects, Teams, Insights, Members, Wiki, and the search box. "Organisation" and "Chart" leave the navigation: Home takes the first, Members the second. A page that cannot be said in one line goes.
 
 ## 2b. A project page and a team page (owner, 2026-12-16)
 
