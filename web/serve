@@ -129,7 +129,7 @@ page_member() {
 	o=$(wc_member "${WS["param"]["handle"]}" "$(who)") || { webserve error 404 "no such member"; return 0; }
 	show member "$o"
 }
-page_queue() { loaded || return 0; o=$(wc_queue) || { webserve error 502 "$WC_ERR"; return 0; }; show queue "$o"; }
+page_queue() { loaded || return 0; o=$(wc_cached queue wc_queue) || { webserve error 502 "$WC_ERR"; return 0; }; show queue "$o"; }
 page_projects() { loaded || return 0; show projects "$(wc_cached projects wc_projects)"; }
 # one project and one team (docs/portal-brief.md 2b): 404 for a name that is not a product of the organisation
 page_project() { loaded || return 0; okname || return 0; o=$(wc_cached "project.${WS["param"]["name"]}" wc_project "${WS["param"]["name"]}") || { webserve error 404 "no such project"; return 0; }; show project "$o"; }
@@ -141,7 +141,7 @@ ins() {
 	# checked here first, in this shell, so the 400 says why (the kept page is made in a process of its own)
 	wc_ins_parse "$m" "$b" "$r" "${WS["query"]["project"]-}" "${WS["query"]["member"]-}" "${WS["query"]["engine"]-}" "${WS["query"]["model"]-}" || return 2
 	key=insights.$(bytes sha256 "$(ins_q)")
-	o=$(WC_PAGE_STALE=30 wc_cached "$key" wc_insights "$m" "$b" "$r" "${WS["query"]["project"]-}" "${WS["query"]["member"]-}" "${WS["query"]["engine"]-}" "${WS["query"]["model"]-}") || rc=$?
+	o=$(WC_PAGE_STALE=300 wc_cached "$key" wc_insights "$m" "$b" "$r" "${WS["query"]["project"]-}" "${WS["query"]["member"]-}" "${WS["query"]["engine"]-}" "${WS["query"]["model"]-}") || rc=$?
 	return $rc
 }
 page_insights() { loaded || return 0; ins || { webserve error 400 "$WC_ERR"; return 0; }; show insights "$o"; }
@@ -169,7 +169,7 @@ page_boards() {
 page_board() { loaded || return 0; o=$(wc_board "${WS["param"]["handle"]}" "${WS["query"]["project"]-}" "${WS["query"]["limit"]-}") || { webserve error 404 "$WC_ERR"; return 0; }; show board "$o"; }
 api_boards() { loaded || return 0; api "$(wc_boards)"; }
 api_board() { loaded || return 0; o=$(wc_board "${WS["param"]["handle"]}" "${WS["query"]["project"]-}" "${WS["query"]["limit"]-}") || { webserve error 404 "$WC_ERR"; return 0; }; api "$o"; }
-api_queue() { loaded || return 0; o=$(wc_queue) || { webserve error 502 "$WC_ERR"; return 0; }; api "$o"; }
+api_queue() { loaded || return 0; o=$(wc_cached queue wc_queue) || { webserve error 502 "$WC_ERR"; return 0; }; api "$o"; }
 
 # the wiki: who is looking decides whether the site's own documents show (wc_viewer_site); the test mode has no login, so ?as=LOGIN stands in for it
 who() { if (( test )); then printf '%s' "${WS["query"]["as"]-}"; else printf '%s' "${WS["user"]-}"; fi; }
@@ -341,7 +341,7 @@ webserve on GET /api/queue api_queue -a "${RO[@]}"
 # the warmer: every page made ahead is made again about every 30 s, in the background, so a request reads a kept page and never waits on the forge.
 # The test mode makes every page live (the tests change the forge stand-in between requests).
 if (( test )); then
-	WC_PAGE_CACHE=0 WC_FETCH_TTL=0
+	WC_PAGE_CACHE=0 WC_FETCH_TTL=0 WC_ORG_FRESH=0
 else
 	( while :; do wc_warm > /dev/null 2>&1; sleepms 30000; done ) &
 fi

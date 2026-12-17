@@ -93,9 +93,20 @@ wc_mcp() {
 # Needs mcpc (web/serve loads it) and WC[site_tools] {url, key_file}.
 declare -g WC_OTXT="" WC_TTXT="" WC_OVER=""
 declare -gA WC_G WC_O2 WC_T2
+# WC_ORG_FRESH (seconds, default 60): a kept organisation younger than this is used as it is, without asking site-tools (2026-12-17: asking at every
+# request cost about a second per click); the warmer (wc_warm, WC_ORG_FORCE=1) asks at every pass, so a new organisation shows within a minute
+declare -g WC_ORG_FRESH=${WC_ORG_FRESH:-60} WC_ORG_FORCE=0
 wc_org() {
-	local t="" why=""
+	local t="" why="" st
 	WC_OVER=""
+	if [[ $WC_ORG_FORCE != 1 ]] && (( WC_ORG_FRESH > 0 )) && [[ -n ${WC[keep]-} && -s ${WC[keep]}/organization.json && -s ${WC[keep]}/table.json && -s ${WC[keep]}/org.stamp ]]; then
+		st=$(< "${WC[keep]}/org.stamp")
+		if [[ $st =~ ^[0-9]+$ ]] && (( ${EPOCHREALTIME%.*} - st < WC_ORG_FRESH )); then
+			WC_OTXT=$(< "${WC[keep]}/organization.json") WC_TTXT=$(< "${WC[keep]}/table.json")
+			WC_O=(); WC_T=()
+			json parse WC_O "$WC_OTXT" && json parse WC_T "$WC_TTXT" && return 0
+		fi
+	fi
 	wc_mcp org_get '{"part":"web"}' && t=$WC_MT || why=$WC_MWHY
 	if [[ -z $why ]]; then
 		WC_G=(); WC_O2=(); WC_T2=()
@@ -103,6 +114,7 @@ wc_org() {
 			WC_OTXT=${WC_G[organization]} WC_TTXT=${WC_G[table]} WC_OVER=${WC_G[version]-}
 			printf '%s\n' "$WC_OTXT" > "${WC[keep]}/organization.json.$$" && mv "${WC[keep]}/organization.json.$$" "${WC[keep]}/organization.json"
 			printf '%s\n' "$WC_TTXT" > "${WC[keep]}/table.json.$$" && mv "${WC[keep]}/table.json.$$" "${WC[keep]}/table.json"
+			printf '%s\n' "${EPOCHREALTIME%.*}" > "${WC[keep]}/org.stamp.$$" && mv "${WC[keep]}/org.stamp.$$" "${WC[keep]}/org.stamp"
 		else why="site-tools: the answer is not the organisation file and its table"; fi
 	fi
 	if [[ -n $why ]]; then
@@ -633,7 +645,8 @@ wc_keep_page() {
 # wc_warm: make every kept page again: home, projects, teams, and each product's project and team page (the forge reads are shared, wc_fetch)
 wc_warm() {
 	local i n p o
-	wc_load || return 1
+	WC_ORG_FORCE=1 wc_load || return 1
+	o=$(wc_queue) && wc_keep_page queue "$o"
 	o=$(wc_home) && wc_keep_page home "$o"
 	o=$(wc_now) && wc_keep_page now "$o"
 	o=$(wc_projects) && wc_keep_page projects "$o"
