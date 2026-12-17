@@ -70,7 +70,31 @@
         {"title": "Chat that waited over 30 s, last 24 h", "metric": "worca_chat_waited", "show": "increase 24h", "type": "stat"},
         {"title": "Seconds the last probe question took to answer", "metric": "worca_chat_probe_seconds", "show": "now", "type": "stat"},
         {"title": "Time since the probe check last ran, in seconds", "metric": "worca_chat_probe_last_run_seconds", "show": "now", "type": "stat", "red_from": 300},
-        {"title": "Reads of a room that failed, last 24 h", "metric": "worca_chat_read_failures", "show": "increase 24h", "type": "stat", "red_from": 1}]}]}
+        {"title": "Reads of a room that failed, last 24 h", "metric": "worca_chat_read_failures", "show": "increase 24h", "type": "stat", "red_from": 1}]}]},
+    {"uid": "worca-money", "title": "Money and quota", "rows": [
+      {"title": "OpenRouter: what is left (as OpenRouter says, every 10 minutes)", "panels": [
+        {"title": "Days left at the 7-day rate", "metric": "worca_engine_days_left", "show": "now", "by": "engine", "type": "stat", "unit": "d"},
+        {"title": "Headroom: the smaller of the key's remaining limit and the balance", "metric": "worca_engine_money_usd", "show": "now", "by": "engine", "where": "figure=headroom", "type": "stat"},
+        {"title": "Balance (credits less what was used)", "metric": "worca_engine_money_usd", "show": "now", "by": "engine", "where": "figure=balance", "type": "stat"},
+        {"title": "Key: what remains of its limit", "metric": "worca_engine_money_usd", "show": "now", "by": "engine", "where": "figure=remaining", "type": "stat"},
+        {"title": "Spent today", "metric": "worca_engine_money_usd", "show": "now", "by": "engine", "where": "figure=usage_daily", "type": "stat"},
+        {"title": "Spent in the last 7 days", "metric": "worca_engine_money_usd", "show": "now", "by": "engine", "where": "figure=spend_7d", "type": "stat"}]},
+      {"title": "Plans: each window's use against its quota, and the time to a reset", "panels": [
+        {"title": "Tokens used in each window, by engine and window", "metric": "worca_engine_window_used", "show": "now", "by": "engine,window", "type": "bargauge"},
+        {"title": "Quota of each window, by engine and window", "metric": "worca_engine_quota", "show": "now", "by": "engine,window", "type": "bargauge"},
+        {"title": "Time to the reset of an engine at its limit", "metric": "worca_engine_limit", "show": "until", "by": "engine,window", "type": "stat"},
+        {"title": "Limits hit, last 24 h", "metric": "worca_engine_limit_hit", "show": "increase 24h", "by": "engine", "type": "stat", "red_from": 1}]},
+      {"title": "Spend today against the same day last week (each run's cost)", "panels": [
+        {"title": "Spend, by model", "metric": "agent_cost_micro_usd", "show": "increase 24h", "by": "model", "scale": 1000000, "type": "bargauge", "last_week": true},
+        {"title": "Spend, by person", "metric": "agent_cost_micro_usd", "show": "increase 24h", "by": "member", "scale": 1000000, "type": "bargauge", "last_week": true},
+        {"title": "Spend, by team", "metric": "agent_cost_micro_usd", "show": "increase 24h", "by": "team", "scale": 1000000, "type": "bargauge", "last_week": true},
+        {"title": "Spend, by project", "metric": "agent_cost_micro_usd", "show": "increase 24h", "by": "project", "scale": 1000000, "type": "bargauge", "last_week": true},
+        {"title": "Spend, by kind of job", "metric": "agent_cost_micro_usd", "show": "increase 24h", "by": "kind", "scale": 1000000, "type": "bargauge", "last_week": true},
+        {"title": "Spend per hour, by engine", "metric": "agent_cost_micro_usd", "show": "per hour", "by": "engine", "scale": 1000000}]},
+      {"title": "The mix: each engine's share of the tokens against the owner's target", "panels": [
+        {"title": "Share of the tokens out, last 7 days, percent, by engine", "metric": "agent_tokens_out", "show": "share 7d", "by": "engine", "type": "bargauge", "unit": "percent"},
+        {"title": "The owner's target, percent, by engine", "metric": "worca_engine_target_share", "show": "now", "by": "engine", "type": "bargauge", "unit": "percent"},
+        {"title": "Tokens out, last 24 h, by engine", "metric": "agent_tokens_out", "show": "increase 24h", "by": "engine", "type": "bargauge", "last_week": true}]}]}
   ],
   "states": [
     {"name": "backlog", "flow": false, "meaning": "no agent label: not yet in the flow"},
@@ -172,7 +196,17 @@
       {"name": "worca_engine_unlimited", "type": "gauge", "labels": ["engine"],
        "meaning": "1 for each engine whose quota is unlimited, as the live table's engine quota says (docs/design.md, \"Engines\")"},
       {"name": "worca_engine_limit_hit", "type": "counter", "labels": ["engine"],
-       "meaning": "each time an engine said its limit was reached and a job was queued again after the reset (docs/design.md, \"Engines\")"}
+       "meaning": "each time an engine said its limit was reached and a job was queued again after the reset (docs/design.md, \"Engines\")"},
+      {"name": "agent_cost_micro_usd", "type": "counter", "labels": ["project", "kind", "member", "role", "team", "model", "effort", "engine"], "unit": "currencyUSD",
+       "meaning": "what each run cost, in millionths of a US dollar, as the engine reported it (OpenRouter's cost of the run; an engine that reports none adds nothing); counted at job_done (docs/design.md, \"Money and quota\")"},
+      {"name": "worca_engine_money_usd", "type": "gauge", "labels": ["engine", "figure"], "unit": "currencyUSD",
+       "meaning": "a pay-as-you-go engine's money as its provider last said it (the runner of that engine reports it at most every 10 minutes, engine_money): figure limit, remaining, usage, usage_daily, credits, credits_used, and the dispatcher's balance (credits less credits_used), headroom (the smaller of remaining and balance), and spend_7d (usage over the last 7 days of daily snapshots); none when the last report is over an hour old"},
+      {"name": "worca_engine_days_left", "type": "gauge", "labels": ["engine"], "unit": "d",
+       "meaning": "how many days a pay-as-you-go engine's headroom lasts at its spend of the last 7 days (worca_engine_money_usd headroom ÷ spend_7d × 7); none while nothing was spent"},
+      {"name": "worca_engine_window_used", "type": "gauge", "labels": ["engine", "window"],
+       "meaning": "the tokens an engine used in each window of its quota (in, out and cache), from site-tools' token ledger of the last 7 days, against worca_engine_quota"},
+      {"name": "worca_engine_target_share", "type": "gauge", "labels": ["engine"],
+       "meaning": "the owner's target share of the work for each engine, in percent (projects.json engine_mix)"}
     ]},
     {"title": "The queue", "metrics": [
       {"name": "agent_queue_depth", "type": "gauge", "labels": [],

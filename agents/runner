@@ -397,6 +397,8 @@ build_done() {
 	json set A .turns "${J["turns"]-0}" -n
 	# the model that really ran, as the adapter read it (none when the engine said none)
 	json set A .model "${J["model"]-}" -s
+	# what the run cost, as the engine reported it (OpenRouter's adapter gives it; an engine that reports none sends none)
+	[[ ${J["cost_micro_usd"]-} =~ ^[0-9]+$ ]] && json set A .cost_micro_usd "${J["cost_micro_usd"]}" -n
 	[[ $1 == question ]] && json set A .about "$ABOUT" -s
 	[[ $1 == approve ]] && json set A .tests_ran "$TESTS_RAN" -n
 	[[ ($1 == committed || $1 == unfinished) && $REDONE == 1 ]] && json set A .redone 1 -n
@@ -770,7 +772,25 @@ ready_set() {
 	else rm -f "$f"; fi
 	rdy=$1
 }
+# money_report: an engine that can read its own money (its adapter has engine_quota: OpenRouter) reports it to site-tools (engine_money) at most every
+# RUNNER_MONEY_EVERY seconds (default 600): the figures only, in millionths of a dollar. The key stays in this container's environment and goes only in the
+# adapter's request header; nothing of it reaches site-tools, a series or a log.
+declare -g MONEY_AT=0
+money_report() {
+	local k
+	declare -F engine_quota > /dev/null || return 0
+	(( ${EPOCHREALTIME%.*} - MONEY_AT >= ${RUNNER_MONEY_EVERY:-600} )) || return 0
+	MONEY_AT=${EPOCHREALTIME%.*}
+	engine_quota || { echo "runner: the money of engine $engine could not be read"; return 0; }
+	json parse MA '{}'
+	json set MA .engine "$engine" -s
+	for k in limit remaining usage usage_daily credits credits_used; do
+		[[ ${ENG_Q[${k}_micro_usd]-} =~ ^[0-9]+$ ]] && json set MA ".${k}_micro_usd" "${ENG_Q[${k}_micro_usd]}" -n
+	done
+	call engine_money "$(json emit MA)" 30 || echo "runner: engine_money: $out"
+}
 while true; do
+	money_report
 	ok=1; call job_next "{\"tier\":\"${RUNNER_TIER-product}\",\"engine\":\"$engine\",\"wait\":$((once || ! rdy ? 0 : 55))}" 70 || ok=0
 	# ready only while job_next is answered without an error: site-tools not answering (as in the kept files above) and an answer of refusal (a key that may not ask, a wrong tier) both take the file away, because this runner can take no job
 	if (( ok )); then [[ $rdy == 1 ]] || ready_set 1; else [[ $rdy == 0 ]] || ready_set 0; fi

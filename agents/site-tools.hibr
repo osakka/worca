@@ -104,6 +104,7 @@ st_talks test_run none
 st_talks job_snapshot none
 st_talks job_done ticket
 st_talks job_release none
+st_talks engine_money none
 st_talks member_jobs none
 st_talks tools_list none
 st_talks org_view none
@@ -1621,6 +1622,64 @@ fn st_job_snapshot() {
 	rm -f "$SITE_JOBS/tooling"
 	mcp_text "$ST_BUNDLE"
 }
+# ---- money and quota (docs/design.md, "Money and quota") ----
+# st_ledger ENGINE TOKENS: the token ledger of an engine, $SITE_JOBS/engine-tokens/ENGINE, one line "EPOCH TOKENS" per job that ended (older than 8 days are dropped
+# when the file passes 2000 lines). For each window of the engine's quota in the table (engines.ENGINE.quota: [{window: "5h"|"7d"|..., tokens}]), a use of 80 % or
+# more alerts IT once per window (a mark per window and its start, $SITE_JOBS/engine-tokens/alerted.ENGINE.WINDOW.START). The dispatcher reads the same ledger for
+# worca_engine_window_used. jb_window_seconds is the one reading of a window's length.
+st_ledger() {
+	local e=$1 t=$2 f now i n w q sec used at tk mark
+	[[ $e =~ ^[a-z0-9-]+$ && $t =~ ^[0-9]+$ ]] || return 0
+	f=$SITE_JOBS/engine-tokens/$e now=${EPOCHREALTIME%.*}
+	mkdir -p "$SITE_JOBS/engine-tokens"
+	(( t > 0 )) && printf '%s %s
+' "$now" "$t" >> "$f"
+	[[ -e $f ]] || return 0
+	if (( $(jb_lines "$f") > 2000 )); then
+		while read -r at tk; do (( now - at <= 8 * 86400 )) && printf '%s %s
+' "$at" "$tk"; done < "$f" > "$f.tmp"; mv "$f.tmp" "$f"
+	fi
+	[[ $(json type JB_TB ".engines.$e.quota" 2> /dev/null) == array ]] || return 0
+	n=$(json len JB_TB ".engines.$e.quota")
+	for ((i = 0; i < n; i++)); do
+		w=$(json get JB_TB ".engines.$e.quota[$i].window" 2> /dev/null) q=$(json get JB_TB ".engines.$e.quota[$i].tokens" 2> /dev/null)
+		sec=$(jb_window_seconds "$w") || continue
+		[[ $q =~ ^[1-9][0-9]*$ ]] || continue
+		used=$(jb_window_used "$f" "$sec" "$now")
+		(( used * 100 >= q * 80 )) || continue
+		mark=$SITE_JOBS/engine-tokens/alerted.$e.$w.$(( now / sec ))
+		[[ -e $mark ]] && continue
+		: > "$mark"
+		mkdir -p "$SITE_JOBS/org/alerts"
+		printf 'IT alert: engine %s used %s %% of its %s window (%s of %s tokens). At the limit its jobs wait for the reset; move work to another engine or raise the plan.\n' "$e" "$(( used * 100 / q ))" "$w" "$used" "$q" > "$SITE_JOBS/org/alerts/window.$e.$w.$now"
+	done
+}
+# engine_money: a runner of a pay-as-you-go engine reports what its provider says of its money (agents/runner, money_report). The figures only, in millionths of a
+# dollar; -1 (the default) is "not said". Kept as $SITE_JOBS/engine-money/ENGINE ("EPOCH LIMIT REMAINING USAGE USAGE_DAILY CREDITS CREDITS_USED") and one line
+# "YYYY-MM-DD USAGE" per UTC day in ENGINE.days (the last 14), from which the dispatcher reads the spend of 7 days. The dispatcher makes the series and the alert.
+mcp_tool engine_money st_engine_money --description "The runner only: report the money of this runner's engine, as its provider says it (figures in millionths of a US dollar; -1 when the provider did not say)." --role runner --role reviewer
+mcp_arg engine_money engine string --required --pattern '^[a-z0-9-]+$' --description "The engine"
+mcp_arg engine_money limit_micro_usd integer --default -1 --min -1 --description "The key's spending limit"
+mcp_arg engine_money remaining_micro_usd integer --default -1 --min -1 --description "What remains of the key's limit"
+mcp_arg engine_money usage_micro_usd integer --default -1 --min -1 --description "What the key has spent in all"
+mcp_arg engine_money usage_daily_micro_usd integer --default -1 --min -1 --description "What the key has spent today (UTC)"
+mcp_arg engine_money credits_micro_usd integer --default -1 --min -1 --description "The credits bought for the account"
+mcp_arg engine_money credits_used_micro_usd integer --default -1 --min -1 --description "The credits used"
+fn st_engine_money() {
+	local e=${MCP_ARGS["engine"]} d=$SITE_JOBS/engine-money now day k line
+	local -a keep=()
+	now=${EPOCHREALTIME%.*}; TZ=UTC printf -v day '%(%Y-%m-%d)T' "$now"
+	mkdir -p "$d"
+	printf '%s %s %s %s %s %s %s\n' "$now" "${MCP_ARGS["limit_micro_usd"]}" "${MCP_ARGS["remaining_micro_usd"]}" "${MCP_ARGS["usage_micro_usd"]}" \
+		"${MCP_ARGS["usage_daily_micro_usd"]}" "${MCP_ARGS["credits_micro_usd"]}" "${MCP_ARGS["credits_used_micro_usd"]}" > "$d/$e.tmp" && mv "$d/$e.tmp" "$d/$e"
+	if (( ${MCP_ARGS["usage_micro_usd"]} >= 0 )); then
+		[[ ! -r $d/$e.days ]] || while read -r k line; do [[ $k == "$day" ]] || keep+=("$k $line"); done < "$d/$e.days"
+		keep+=("$day ${MCP_ARGS["usage_micro_usd"]}")
+		(( ${#keep[@]} > 14 )) && keep=("${keep[@]: -14}")
+		printf '%s\n' "${keep[@]}" > "$d/$e.days.tmp" && mv "$d/$e.days.tmp" "$d/$e.days"
+	fi
+	mcp_text "recorded the money of $e"
+}
 mcp_tool job_done st_job_done --description "Hand back the result of a job you took. work: outcome committed (patch = git format-patch, one commit), unfinished (the job was stopped at its limit: patch = what the files held then, text = why and what the tests last said; kept on the ticket, never reviewed or landed), question (text = one question for the owner), already-done (text = why the work is already on main: QA confirms it), no-change or failed (text = why). review: outcome approve or changes (text = the review)." --role runner --role reviewer
 mcp_arg job_done id string --required --pattern '^[0-9]+[.][a-z0-9-]+[.][0-9]+$' --description "The job id"
 mcp_arg job_done secret string --required --pattern '^[0-9a-f]{32}$' --description "The job's secret, from job_next"
@@ -1637,6 +1696,7 @@ mcp_arg job_done restarted integer --default 0 --min 0 --max 1 --description "wo
 mcp_arg job_done model string --default "" --pattern '^[A-Za-z0-9._-]*$' --description "The model the run reported it used (empty when it reported none)"
 mcp_arg job_done kept integer --default 0 --min 0 --max 1 --description "work/unfinished: 1 when a restarted runner hands in the files it kept (#117) for a job it already gave back: they go on the ticket by the same path, unless the ticket was closed or is no longer agent:working"
 mcp_arg job_done turns integer --default 0 --min 0 --description "Turns"
+mcp_arg job_done cost_micro_usd integer --default 0 --min 0 --description "What the run cost, in millionths of a US dollar, as the engine reported it (0: it reported none)"
 mcp_arg job_done tests_ran integer --default 0 --min 0 --description "review/approve: how many test_run calls of the review ended with an exit code (the runner counts them). An approval of a job with the test box and 0 here goes back as rework"
 mcp_arg job_done outage integer --default 0 --min 0 --description "The runner only: the seconds it waited for site-tools to come back (a restart) before this call got through; the job's lost-job clock does not count them"
 # a comment by the job's member, with its own token (the forge shows it as the author); the dispatcher's own notes and every label stay with its token
@@ -1866,6 +1926,8 @@ ${text:-done}"
 	jb_metric agent_tokens_out "project=$JB_JP" "kind=$kind" "${JB_JL[@]}" -- "${MCP_ARGS["output_tokens"]}"
 	jb_metric agent_job_seconds_sum "project=$JB_JP" "kind=$kind" "${JB_JL[@]}" -- "$(( ${EPOCHREALTIME%.*} - took ))"
 	jb_metric agent_job_seconds_count "project=$JB_JP" "kind=$kind" "${JB_JL[@]}"
+	(( ${MCP_ARGS["cost_micro_usd"]-0} > 0 )) && jb_metric agent_cost_micro_usd "project=$JB_JP" "kind=$kind" "${JB_JL[@]}" -- "${MCP_ARGS["cost_micro_usd"]}"
+	st_ledger "${JB_JW["engine"]:-claude}" $(( ${MCP_ARGS["input_tokens"]} + ${MCP_ARGS["output_tokens"]} + ${MCP_ARGS["cache_read_input_tokens"]} + ${MCP_ARGS["cache_creation_input_tokens"]} ))
 	st_busy "$f"
 	rm -f "$SITE_TOKENS/member.${ST_JOB["member"]-}~$id" "$SITE_JOBS/decided/${ST_JOB["member"]-}~$id"
 	# the job's own record keeps what came out, for member_jobs (st_job_numbers): outcome, end, seconds and the four token numbers

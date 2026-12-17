@@ -6054,12 +6054,47 @@ check "392 an engine whose quota is neither a list nor the string unlimited is n
 # #341: the registry as gauges, and the busy seconds of the job just handed back for the limit (held by runner r1, for ada)
 check "341 the dispatcher pushed staff by team and role, the projects and the teams, from the table (3 engineers, 1 project, no project manager: no team)" '[[ $(vmval "agent_staff{team=\"\",role=\"engineer\"}") == 3 && $(vmval agent_projects) == 1 && $(vmval agent_teams) == 0 ]]' "$(vmval "agent_staff{team=\"\",role=\"engineer\"}") $(vmval agent_projects) $(vmval agent_teams)"
 check "341 a job handed back counted its busy seconds for its member and runner" 'contains "$T/jobs/metrics.log" "agent_busy_seconds{member=\"ada\",runner=\"runner."' "$(< "$T/jobs/metrics.log")"
+# ---- #485: money and quota. A runner reports its engine's money (engine_money); the dispatcher makes the figures, the days left, and alerts under 3 days ----
+lc485() { local n=0 l; while IFS= read -r l; do n=$((n + 1)); done < "$1"; echo "$n"; }
+rm485() { local h; t=""; h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test && { t := mcpc_text "$h" engine_money "$1"; mcpc_close "$h"; }; }
+now485=${EPOCHREALTIME%.*}; d8=$(TZ=UTC printf '%(%Y-%m-%d)T' $((now485 - 8 * 86400))); d3=$(TZ=UTC printf '%(%Y-%m-%d)T' $((now485 - 3 * 86400)))
+mkdir -p "$T/jobs/engine-money"; printf '%s 10000000\n%s 20000000\n' "$d8" "$d3" > "$T/jobs/engine-money/openrouter.days"
+rm485 '{"engine":"openrouter","limit_micro_usd":100000000,"remaining_micro_usd":40000000,"usage_micro_usd":24000000,"usage_daily_micro_usd":2000000,"credits_micro_usd":75000000,"credits_used_micro_usd":60000000}'
+check "485 engine_money records the figures, and today's usage as the day's snapshot beside the older ones" '[[ $MCPC_ISERR == false && $(< "$T/jobs/engine-money/openrouter") == *" 100000000 40000000 24000000 2000000 75000000 60000000" && $(lc485 "$T/jobs/engine-money/openrouter.days") == 3 ]]' "$t"
+mkey "ada~1700000000.sandbox.330"; t=""; call19 engine_money '{"engine":"openrouter","usage_micro_usd":1}'
+check "485 a member's key may not report money, and nothing is recorded" '[[ $t != "recorded the money of openrouter" && $(< "$T/jobs/engine-money/openrouter") == *" 24000000 2000000 75000000 60000000" ]]' "$t"
+dispatch
+check "485 the dispatcher pushes the provider's figures in dollars, and the balance and the headroom (the smaller of remaining and balance)" '[[ $(vmval "worca_engine_money_usd{engine=\"openrouter\",figure=\"limit\"}") == 100.000000 && $(vmval "worca_engine_money_usd{engine=\"openrouter\",figure=\"remaining\"}") == 40.000000 && $(vmval "worca_engine_money_usd{engine=\"openrouter\",figure=\"usage_daily\"}") == 2.000000 && $(vmval "worca_engine_money_usd{engine=\"openrouter\",figure=\"balance\"}") == 15.000000 && $(vmval "worca_engine_money_usd{engine=\"openrouter\",figure=\"headroom\"}") == 15.000000 ]]' "$(< "$T/forge/vm.body")"
+check "485 the spend of 7 days is usage now less the snapshot 7 or more days back, and the days left are the headroom at that rate per day" '[[ $(vmval "worca_engine_money_usd{engine=\"openrouter\",figure=\"spend_7d\"}") == 14.000000 && $(vmval "worca_engine_days_left{engine=\"openrouter\"}") == 8.5 ]]' "$(< "$T/forge/vm.body")"
+a485=0; for f in "$T"/jobs/org/alerts/money.*; do [[ -e $f ]] && a485=$((a485 + 1)); done
+check "485 over 3 days left, no alert" '(( a485 == 0 ))' "$a485"
+rm485 '{"engine":"openrouter","limit_micro_usd":100000000,"remaining_micro_usd":40000000,"usage_micro_usd":24000000,"usage_daily_micro_usd":2000000,"credits_micro_usd":75000000,"credits_used_micro_usd":72000000}'
+dispatch; dispatch
+# the dispatcher posts IT's alerts to chat and removes the file: the text is looked for in what chat received, and in the alerts still waiting
+a485=0; for f in "$T"/jobs/org/alerts/money.* "$T/mx/messages"; do [[ -e $f ]] || continue; v=$(< "$f"); while [[ $v == *"openrouter has 1.7 days of money left"* ]]; do a485=$((a485 + 1)); v=${v#*"openrouter has 1.7 days of money left"}; done; done
+check "485 under 3 days left (3 dollars at 1.75 a day): IT is alerted once a day, with the figures" '(( a485 == 1 )) && [[ -e $T/jobs/engine-money/alerted.openrouter.$(TZ=UTC printf "%(%Y-%m-%d)T" "$now485") && $(vmval "worca_engine_days_left{engine=\"openrouter\"}") == 1.7 ]]' "$a485"
+check "485 no key, no secret and no header reaches a series" '! contains "$T/forge/vm.body" "Bearer" && ! contains "$T/forge/vm.body" "k-253"'
+printf '%s 1\n' $(( now485 - 9000 )) > "$T/jobs/engine-money/stale-probe"; printf '%s 1 1 1 1 1 1\n' $(( now485 - 7200 )) > "$T/jobs/engine-money/oldengine"
+dispatch
+check "485 a report over an hour old gives no series" '[[ $(vmval "worca_engine_money_usd{engine=\"oldengine\",figure=\"limit\"}") == none ]]'
+rm -f "$T/jobs/engine-money/stale-probe" "$T/jobs/engine-money/oldengine"
+# the owner's target mix (projects.json engine_mix) as a gauge
+cp485=$(< "$T/projects.json"); pat485='"forge":' new485='"engine_mix":{"claude":60,"codex":10,"openrouter":20,"hibr-intelligence":10,"bad":"x"},"forge":'
+printf '%s\n' "${cp485/"$pat485"/"$new485"}" > "$T/projects.json"
+dispatch
+check "485 the owner's target share of each engine is pushed from projects.json engine_mix; a value that is not a number is not" '[[ $(vmval "worca_engine_target_share{engine=\"claude\"}") == 60 && $(vmval "worca_engine_target_share{engine=\"hibr-intelligence\"}") == 10 && $(vmval "worca_engine_target_share{engine=\"bad\"}") == none ]]'
+printf '%s\n' "$cp485" > "$T/projects.json"
+# a window near its quota: the next job that ends alerts IT once for that window (80 % of 1000000 tokens in 5 h)
+mkdir -p "$T/jobs/engine-tokens"; printf '%s 900000\n' "$now485" >> "$T/jobs/engine-tokens/claude"
 # the reset has passed: the engine answers, the job runs again and the ticket goes on to landing
 : > "$T/limit-over"
 v=$(< "$lf244")
 printf '%s\n' "${v/4102444800/1}" > "$lf244"
 rounds 1
 check "244 after the reset the same job ran again, was reviewed and landed" '[[ $(state 2440) == closed && $(comments 2440) == *"Landed on main"* ]]' "$(comments 2440)"
+w485=0; for f in "$T"/jobs/org/alerts/window.claude.5h.* "$T/mx/messages"; do [[ -e $f ]] || continue; v=$(< "$f"); while [[ $v == *"of its 5h window ("*"of 1000000 tokens)"* ]]; do w485=$((w485 + 1)); v=${v#*"of 1000000 tokens)"}; done; done
+check "485 a window used to 80 % or more alerts IT once for that window, with the use and the quota" '(( w485 == 1 ))' "$w485"
+check "485 the token ledger: each job that ended adds its tokens, and the dispatcher pushes each window's use for the windows of the quota" '[[ -s $T/jobs/engine-tokens/claude && $(vmval "worca_engine_window_used{engine=\"claude\",window=\"5h\"}") != none && $(vmval "worca_engine_window_used{engine=\"claude\",window=\"7d\"}") != none ]]' "$(< "$T/forge/vm.body")"
 check "244 every usage metric carries the engine label of the member" 'contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"claude\"} 2" && contains "$T/jobs/metrics.log" "agent_tokens_in{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"\",effort=\"medium\",engine=\"claude\"} 1" && contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"claude\"} 0" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"\",effort=\"medium\",engine=\"claude\"} 0"'
 # the weekly notice is the 7d window
 rm -f "$T/limit-over"
@@ -6157,6 +6192,7 @@ rm -f "$T/opencode.log" "$T/opencode.config"
 issue 2530 '[[change]]' agent:ready owner
 dispatch; runner work openrouter; dispatch; runner review; dispatch
 check "253 an openrouter job ran the change and it landed (reviewed by Claude)" '[[ $(state 2530) == closed && $(git -C "$T/forge/o/r.git" show main:test.txt) == *"made by the stand-in"* ]]' "$(comments 2530)"
+check "485 the run's cost, as the engine reported it, is counted for the member, the project, the kind and the engine (the stand-in reports 0.000123 dollars)" 'contains "$T/jobs/metrics.log" "agent_cost_micro_usd{project=\"sandbox\",kind=\"work\",member=\"ada\"" && contains "$T/jobs/metrics.log" "engine=\"openrouter\"} 123"' "$(< "$T/jobs/metrics.log")"
 check "253 the command line: the model under openrouter, the effort as its variant after #, a private server, no session, no prompt and no key" 'contains "$T/opencode.log" "model=openrouter/acme/model-1 variant=low session=none|run|--format|json|--standalone|--model|openrouter/acme/model-1#low" && ! contains "$T/opencode.log" "Bearer" && ! contains "$T/opencode.log" "OPENROUTER"'
 check "253 the config denies the shell and the web, and allows the files only to a role that edits" 'contains "$T/opencode.config" "\"bash\":false" && contains "$T/opencode.config" "\"webfetch\":false" && contains "$T/opencode.config" "\"bash\":\"deny\""'
 check "253 the config gives each MCP server only the tools of the role" 'contains "$T/opencode.config" "\"site-tools_*\":false,\"site-tools_ticket_read\":true" && contains "$T/opencode.config" "\"files_file_delete\":true" && contains "$T/opencode.config" "\"files_file_replace\":true" && ! contains "$T/opencode.config" "\"site-tools_ticket_close\":true"'
@@ -6187,6 +6223,16 @@ printf '{"data":{"limit":10,"usage":2.5,"limit_remaining":7.5}}' > "$T/forge/or-
 eq253() { "$HIBR" -c "declare -gA ENG_Q; . \"$here/engines/openrouter.lib\"; engine_quota || { echo \"none rc=\$?\"; exit 0; }; echo \"\${ENG_Q[quota]}|\${ENG_Q[spent_micro_usd]}|\${ENG_Q[remaining_micro_usd]-}\"" 2>&1; }
 r253=$(OPENROUTER_BASE_URL=$forge/or OPENROUTER_API_KEY=$key253 eq253)
 check "253 quota fetch: the key goes in the Authorization header and the answer is read" '[[ $r253 == "10000000|2500000|7500000" ]]' "$r253"
+# #485: the money report's figures: the key's limit, remaining, usage and today's usage, and the account's credits (GET /credits, the same key)
+printf '{"data":{"limit":10,"usage":2.5,"usage_daily":0.75,"limit_remaining":7.5}}' > "$T/forge/or-key.json"
+printf '{"data":{"total_credits":75,"total_usage":24.5}}' > "$T/forge/or-credits.json"
+em485() { "$HIBR" -c "declare -gA ENG_Q; . \"$here/engines/openrouter.lib\"; engine_quota || { echo none; exit 0; }; echo \"\${ENG_Q[limit_micro_usd]-}|\${ENG_Q[remaining_micro_usd]-}|\${ENG_Q[usage_micro_usd]-}|\${ENG_Q[usage_daily_micro_usd]-}|\${ENG_Q[credits_micro_usd]-}|\${ENG_Q[credits_used_micro_usd]-}\"" 2>&1; }
+r485=$(OPENROUTER_BASE_URL=$forge/or OPENROUTER_API_KEY=$key253 em485)
+check "485 engine_quota gives the money report's figures in millionths of a dollar: limit, remaining, usage, today, credits and credits used" '[[ $r485 == "10000000|7500000|2500000|750000|75000000|24500000" ]]' "$r485"
+rm -f "$T/forge/or-credits.json"
+r485=$(OPENROUTER_BASE_URL=$forge/or OPENROUTER_API_KEY=$key253 em485)
+check "485 when the credits cannot be read the key's figures stand, with no credits" '[[ $r485 == "10000000|7500000|2500000|750000||" ]]' "$r485"
+printf '{"data":{"limit":10,"usage":2.5,"limit_remaining":7.5}}' > "$T/forge/or-key.json"
 r253=$(OPENROUTER_BASE_URL=$forge/or OPENROUTER_API_KEY=k-other eq253)
 check "253 quota fetch: a refusal by OpenRouter (status 401) is no answer" '[[ $r253 == "none rc=1" ]]' "$r253"
 : > "$T/forge/or-key-down"
@@ -6303,7 +6349,7 @@ linked331=$(dashc "$T/metrics-linked.json" json worca-tokens)
 nometric331=${cat54/'"metric": "agent_tokens_out", "show": "increase 24h", "by": "team"'/'"metric": "agent_tokens_nope", "show": "increase 24h", "by": "team"'}
 printf '%s\n' "$nometric331" > "$T/metrics-nometric.json"
 price331='worca_model_price{token=\"in\"}'
-check "331 the catalogue lists the boards: the first board and the three new ones, each made by the one generator" '[[ $boards331 == "worca-agents${nl331}worca-today${nl331}worca-tokens${nl331}worca-machine-room" && -n $today331 && -n $tokens331 && -n $machine470 ]]' "$boards331"
+check "331 the catalogue lists the boards: the first board and the four new ones, each made by the one generator" '[[ $boards331 == "worca-agents${nl331}worca-today${nl331}worca-tokens${nl331}worca-machine-room${nl331}worca-money" && -n $today331 && -n $tokens331 && -n $machine470 ]]' "$boards331"
 check "470 the machine room board shows the queue, the runners, the test box and chat, from series Worca emits, and has no red but for what someone must act on" '[[ $machine470 == *"The machine room"* && $machine470 == *"agent_queue_depth"* && $machine470 == *"agent_busy_seconds_total"* && $machine470 == *"agent_test_errors_total"* && $machine470 == *"agent_test_box_memory_free_mib"* && $machine470 == *"worca_chat_waited_total"* && $machine470 == *"\"noValue\":\"nothing yet\""* && $machine470 == *"\"color\":\"red\",\"value\":1"* ]]'
 check "331 every board has the five shared choices (project, team, person, role, model), each all or any number, from the one catalogue list" '[[ $vars331 == 1 ]]'
 check "331 every board links to the others, keeping the choices and the time" '[[ $link331 == 1 ]]'
@@ -6316,6 +6362,12 @@ check "331 the price panel prices each kind of token by the model price metric" 
 check "331 the price metric is read from a setting, not emitted: it is not among the series the dispatcher must push" '[[ $(dashc "$here/metrics.json" series) != *worca_model_price* && $(dashc "$here/metrics.json" series setting) == worca_model_price ]]'
 check "331 a board that names a metric the catalogue lacks is refused" '! dashc "$T/metrics-nometric.json" json worca-tokens > /dev/null 2>&1'
 check "331 a board that is not in the catalogue is refused" '! dashc "$here/metrics.json" json worca-nope > /dev/null 2>&1'
+money485=$(dashc "$here/metrics.json" json worca-money)
+check "485 the money board: OpenRouter's days left, headroom, balance and spend; the plans' window use against the quota and the time to a reset" '[[ $money485 == *"Money and quota"* && $money485 == *"worca_engine_days_left"* && $money485 == *"figure=\\\"headroom\\\""* && $money485 == *"figure=\\\"spend_7d\\\""* && $money485 == *"worca_engine_window_used"* && $money485 == *"worca_engine_quota"* && $money485 == *"max by (engine,window) (worca_engine_limit) - time()"* ]]' "$money485"
+check "485 the spend panels: each run's cost in dollars (divided by a million), today against the same day last week, by model, person, team, project and kind" '[[ $money485 == *"agent_cost_micro_usd_total"* && $money485 == *"[24h] offset 7d))) / 1000000"* && $money485 == *"sum by (member)"* && $money485 == *"sum by (kind)"* ]]' "$money485"
+check "485 the mix: each engine's share of the tokens over 7 days against the owner's target" '[[ $money485 == *"100 * sum by (engine) (increase(agent_tokens_out_total"*"[7d])) / scalar(sum(increase(agent_tokens_out_total"* && $money485 == *"worca_engine_target_share"* ]]' "$money485"
+badscale485=${cat54/'"by": "model", "scale": 1000000'/'"by": "model", "scale": 0.5'}; printf '%s\n' "$badscale485" > "$T/metrics-badscale.json"
+check "485 a scale that is not a whole number above 0 is refused" '! dashc "$T/metrics-badscale.json" json worca-money > /dev/null 2>&1'
 check "331 a click on a number goes where the metric field link says; no metric has one before #62 gives the pages" '[[ $linked331 == *"\"links\":[{\"title\":\"Open in Worca\",\"url\":\"https://example.org/worca/tokens\"}]"* && $tokens331 != *"Open in Worca"* && $cat54 != *"\"link\""* ]]'
 fi # sect 54
 if sect 250; then

@@ -181,6 +181,28 @@ The organisation file's `engines` list is the only place that says which engines
 - The generator talks to the forge, the directory and chat directly, not through the members' MCP server: it holds the forge
   organisation's owner token, which must never sit on the server members use.
 
+
+## Money and quota (#485, the owner 2026-12-16)
+
+The owner sees, on one board ("Money and quota", `agents/metrics.json` boards), how much is spent and how long until something runs out. Every number has one source.
+
+- **Each run's cost.** An engine that reports what a run cost (OpenRouter's adapter: `cost_micro_usd`, the sum of the steps' cost) gives it to the runner, which sends it with
+  `job_done`; site-tools counts it as `agent_cost_micro_usd` with the labels of the token counters (project, kind, member, role, team, model, effort, engine). The board
+  shows it in dollars (`scale`), today against the same day last week, by model, person, team, project and kind.
+- **A pay-as-you-go engine's money.** Only the runner of that engine holds its key (in the container's environment). At most every 10 minutes (`RUNNER_MONEY_EVERY`) it
+  asks its provider through the adapter (`engine_quota`: OpenRouter's `GET /key` and `GET /credits`, the key in the request header only) and reports the figures, never the
+  key, to site-tools (`engine_money`): $SITE_JOBS/engine-money/ENGINE holds the last report and ENGINE.days one usage snapshot per UTC day (the last 14). The dispatcher
+  makes `worca_engine_money_usd{engine,figure}` from them (the provider's limit, remaining, usage, usage_daily, credits, credits_used, and its own balance, headroom and
+  spend_7d) and `worca_engine_days_left{engine}`: the headroom at the spend per day of the last 7 days (with under a day of snapshots, at today's spend). A report over an
+  hour old gives no series. Under 3 days left, IT is alerted in chat once a day (`$SITE_JOBS/org/alerts`, the existing alert mechanism).
+- **A plan's windows.** Site-tools keeps each engine's token ledger ($SITE_JOBS/engine-tokens/ENGINE, one line per job that ended: its tokens in, out and cache, the last 8
+  days). For each window of the engine's quota in the table (`engines.ENGINE.quota`: `[{"window": "5h", "tokens": N}, ...]`, from the organisation file), the dispatcher
+  pushes `worca_engine_window_used{engine,window}` beside `worca_engine_quota`; an engine with no quota gets 5h and 7d. A window used to 80 % or more alerts IT once per
+  window. When an engine itself says it is at its limit, `worca_engine_limit` holds the reset (the board shows the time until it).
+- **The mix.** `projects.json` `"engine_mix": {"claude": 60, "codex": 10, ...}` (percent) is pushed as `worca_engine_target_share`; the board sets each engine's share of
+  the tokens over 7 days beside it.
+- Not here: a plan's own meter (Claude's and Codex's plans give no API for it), so a window's use is Worca's own count of the tokens it spent, against the quota the
+  organisation file names.
 ## One live organisation file
 One place changes the organisation: the owner's file in the site's repository on the forge. `projects.json` names it: `"organization": {"repo": "OWNER/NAME", "path": "organization.json", "branch": "main", "every": 30}`
 (`path`, `branch` and `every` are optional; those are the defaults).
@@ -949,7 +971,7 @@ The board:
 - `agent_ticket_moves{project,from,to}` (counter; series `agent_ticket_moves_total`): +1 when a ticket's state differs from its last pass; from=new when the ticket was not there before, to=closed when it is no longer open (not counted when a read was cut at the page limit). The last state of each ticket is kept in $SITE_JOBS/board-seen; the first run with no such file only records, and moves are kept only with --live
 - `agent_owner_waiting{project}` (gauge; series `agent_owner_waiting`): the tickets in state owner
 - `agent_owner_waiting_oldest_seconds{project}` (gauge; series `agent_owner_waiting_oldest_seconds`): the age of the oldest ticket in state owner, counted from the pass where the dispatcher first saw it there (0 when none)
-- `worca_owner_touch{project,reason}` (counter; series `worca_owner_touch_total`): each time the owner is needed, and why: the reason is one of owner_reasons in agents/routing.json (docs/delegation.md, "Always the owner's"); a block is not counted, because IT releases a tooling block
+- `worca_owner_touch{project,reason}` (counter; series `worca_owner_touch_total`): each time the owner is needed, and why: the reason is one of owner_reasons in agents/routing.json (docs/delegation.md, "Always the owner's"), or blocked
 - `worca_tickets_cut{project}` (counter; series `worca_tickets_cut_total`): each time a read of open tickets was cut at the page limit (40 pages of 50), so the oldest were not read
 
 Jobs:
@@ -965,13 +987,18 @@ Jobs:
 - `agent_tokens_cache_write{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_tokens_cache_write_total`): input tokens the jobs wrote to the cache
 - `agent_tokens_out{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_tokens_out_total`): output tokens the jobs reported
 - `worca_model_price{model,token}` (gauge; series `worca_model_price`): the price in US dollars of a million tokens of a model, by kind of token (in, out, cache_read, cache_write), as the price setting names it; the dispatcher does not emit it, and the Tokens board prices the tokens of a model (tokens of each kind times this price) only where the setting names a price for all four, and says nothing yet where it names none
-- `agent_busy_seconds{member,runner}` (counter; series `agent_busy_seconds_total`): the seconds a job was held, from taken to handed in or handed back, counted when the take ends, for the member the job is for and the runner (the token's role and name) that held it; its rate over agent_capacity is the utilization (busy / capacity, 1 when every slot is held all the time)
+- `agent_busy_seconds{member,runner}` (counter; series `agent_busy_seconds_total`): the seconds a job was held, from taken to handed in or handed back, counted when the take ends, so a job lost and queued again by the dispatcher is not counted (nobody ended its take, and the time it sat taken includes the wait for the time limit plus 10 minutes: utilization is understated by the lost jobs, which worca_job_lost counts), for the member the job is for and the runner (the token's role and name) that held it; its rate over agent_capacity is the utilization (busy / capacity, 1 when every slot is held all the time)
 - `agent_rounds_capped{project}` (counter; series `agent_rounds_capped_total`): a ticket stopped because it used up its review rounds (docs/delegation.md)
 - `agent_releases{project}` (counter; series `agent_releases_total`): each package recipe the dispatcher committed to main after a landing (docs/design.md, "Releasing Worca")
 - `worca_engine_limit{engine,window}` (gauge; series `worca_engine_limit`): when an engine's own limit window resets (Unix seconds), as the engine's last limit notice said; there while the reset is still ahead (docs/design.md, "Engines")
 - `worca_engine_quota{engine,window}` (gauge; series `worca_engine_quota`): the tokens the site may use of an engine in a window (5h, 7d), as the live table's engine quota says; an engine with no limit has no series here but worca_engine_unlimited (docs/design.md, "Engines")
 - `worca_engine_unlimited{engine}` (gauge; series `worca_engine_unlimited`): 1 for each engine whose quota is unlimited, as the live table's engine quota says (docs/design.md, "Engines")
 - `worca_engine_limit_hit{engine}` (counter; series `worca_engine_limit_hit_total`): each time an engine said its limit was reached and a job was queued again after the reset (docs/design.md, "Engines")
+- `agent_cost_micro_usd{project,kind,member,role,team,model,effort,engine}` (counter; series `agent_cost_micro_usd_total`): what each run cost, in millionths of a US dollar, as the engine reported it (OpenRouter's cost of the run; an engine that reports none adds nothing); counted at job_done (docs/design.md, "Money and quota")
+- `worca_engine_money_usd{engine,figure}` (gauge; series `worca_engine_money_usd`): a pay-as-you-go engine's money as its provider last said it (the runner of that engine reports it at most every 10 minutes, engine_money): figure limit, remaining, usage, usage_daily, credits, credits_used, and the dispatcher's balance (credits less credits_used), headroom (the smaller of remaining and balance), and spend_7d (usage over the last 7 days of daily snapshots); none when the last report is over an hour old
+- `worca_engine_days_left{engine}` (gauge; series `worca_engine_days_left`): how many days a pay-as-you-go engine's headroom lasts at its spend of the last 7 days (worca_engine_money_usd headroom ÷ spend_7d × 7); none while nothing was spent
+- `worca_engine_window_used{engine,window}` (gauge; series `worca_engine_window_used`): the tokens an engine used in each window of its quota (in, out and cache), from site-tools' token ledger of the last 7 days, against worca_engine_quota
+- `worca_engine_target_share{engine}` (gauge; series `worca_engine_target_share`): the owner's target share of the work for each engine, in percent (projects.json engine_mix)
 
 The queue:
 

@@ -5,7 +5,8 @@
 #
 # More than the contract, for the usage and limits of #244:
 #  - engine_read gives J.cost_micro_usd: the spend OpenRouter reported for the run, in millionths of a US dollar (a whole number; a cost it wrote in another form than 0.000123 is not counted).
-#  - engine_quota reads OpenRouter's key endpoint (GET /key, the same key): ENG_Q gets quota ("unlimited" when OpenRouter reports no limit, else the limit), spent_micro_usd and,
+#  - engine_quota reads OpenRouter's key endpoint (GET /key) and its credits endpoint (GET /credits), the same key in the header only: ENG_Q gets the money report's figures
+#    (limit, remaining, usage, usage_daily, credits, credits_used, each in millionths of a dollar, *_micro_usd), and quota ("unlimited" when OpenRouter reports no limit, else the limit), spent_micro_usd and,
 #    with a limit, remaining_micro_usd, all in millionths of a US dollar. It returns 1 when OpenRouter does not answer or the answer is not a key's. A quota in dollars is not the
 #    organisation file's quota in tokens: what the owner does with the two is #244's.
 #
@@ -148,10 +149,14 @@ engine_quota_read() {
 	json parse ENG_KEY "$1" 2> /dev/null || return 1
 	[[ $(json type ENG_KEY .data 2> /dev/null) == object ]] || return 1
 	usd_micro "$(json get ENG_KEY .data.usage 2> /dev/null)"; ENG_Q[spent_micro_usd]=$USD_MICRO
+	# for the money report (engine_money): the key's usage, today's usage, and its limit and what remains of it, each only when OpenRouter gave a number
+	ENG_Q[usage_micro_usd]=$USD_MICRO
+	if [[ $(json type ENG_KEY .data.usage_daily 2> /dev/null) == number ]]; then usd_micro "$(json get ENG_KEY .data.usage_daily)"; ENG_Q[usage_daily_micro_usd]=$USD_MICRO; fi
 	if [[ $(json type ENG_KEY .data.limit 2> /dev/null) == number ]]; then
 		usd_micro "$(json get ENG_KEY .data.limit)"; ENG_Q[quota]=$USD_MICRO
 		v=$(json get ENG_KEY .data.limit_remaining 2> /dev/null) || v=0
 		usd_micro "$v"; ENG_Q[remaining_micro_usd]=$USD_MICRO
+		ENG_Q[limit_micro_usd]=${ENG_Q[quota]}
 	else
 		ENG_Q[quota]=unlimited
 	fi
@@ -164,5 +169,18 @@ engine_quota() {
 	[[ -n ${OPENROUTER_API_KEY-} ]] || return 1
 	R=(); R := fetch get "${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}/key" -t 20 -H "Authorization: Bearer $OPENROUTER_API_KEY" 2> /dev/null || return 1
 	[[ ${R["status"]-0} == 200 ]] || return 1
-	engine_quota_read "${R["body"]-}"
+	engine_quota_read "${R["body"]-}" || return 1
+	# the account's credits (GET /credits, the same key): what was bought and what was used of it; the key's answer stands when this one cannot be read
+	R=(); R := fetch get "${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}/credits" -t 20 -H "Authorization: Bearer $OPENROUTER_API_KEY" 2> /dev/null || return 0
+	[[ ${R["status"]-0} == 200 ]] || return 0
+	engine_credits_read "${R["body"]-}"
+	return 0
+}
+# engine_credits_read BODY: ENG_Q[credits_micro_usd] and ENG_Q[credits_used_micro_usd] from the answer of OpenRouter's credits endpoint
+# ({"data":{"total_credits":USD,"total_usage":USD}}); returns 1 and sets neither when it is not that
+engine_credits_read() {
+	json parse ENG_CR "$1" 2> /dev/null || return 1
+	[[ $(json type ENG_CR .data.total_credits 2> /dev/null) == number && $(json type ENG_CR .data.total_usage 2> /dev/null) == number ]] || return 1
+	usd_micro "$(json get ENG_CR .data.total_credits)"; ENG_Q[credits_micro_usd]=$USD_MICRO
+	usd_micro "$(json get ENG_CR .data.total_usage)"; ENG_Q[credits_used_micro_usd]=$USD_MICRO
 }

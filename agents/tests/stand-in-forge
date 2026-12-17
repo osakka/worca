@@ -217,6 +217,11 @@ handle() {
 			if [[ ! -e $ST/or-key-token || $auth != "Authorization: Bearer $(< "$ST/or-key-token")" ]]; then reply 401 '{"error":{"message":"no key"}}'
 			elif [[ -e $ST/or-key-down ]]; then reply 500 '{"error":{"message":"down"}}'
 			else reply 200 "$(< "$ST/or-key.json")"; fi ;;
+		# OpenRouter's credits endpoint (case 485, engine_quota): the file $ST/or-credits.json for the same key, 401 for any other header, 404 when there is no such file
+		"GET /or/credits")
+			if [[ ! -e $ST/or-key-token || $auth != "Authorization: Bearer $(< "$ST/or-key-token")" ]]; then reply 401 '{"error":{"message":"no key"}}'
+			elif [[ ! -e $ST/or-credits.json ]]; then reply 404 '{"error":{"message":"none"}}'
+			else reply 200 "$(< "$ST/or-credits.json")"; fi ;;
 		"GET /api/v1/repos/"*)
 			# the reads of web/core.lib (the wiki and the search; case 128) for the repositories of an organisation file, as web/tests/stand-in-forge answers them:
 			# state in $ST/wiki/ORG_REPO.repo.json (the repository), .tree.json, .files/PATH (a document), .files/PATH.commits.json, .all.json (issues), .comments.json and .tags.json (the tags, release_list case 42) and .tags.status (an HTTP status the tags answer with instead)

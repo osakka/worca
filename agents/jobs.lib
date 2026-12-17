@@ -683,6 +683,20 @@ jb_metric() {
 	done
 	printf '%s{%s} %s\n' "$name" "$lab" "$v" >> "$SITE_JOBS/metrics.log"
 }
+# jb_window_seconds WINDOW: the seconds of a quota window written as a number and a unit (m, h, d: "5h", "7d"); return 1 for anything else
+jb_window_seconds() {
+	[[ $1 =~ ^([1-9][0-9]*)([mhd])$ ]] || return 1
+	case ${BASH_REMATCH[2]} in m) echo $(( BASH_REMATCH[1] * 60 )) ;; h) echo $(( BASH_REMATCH[1] * 3600 )) ;; d) echo $(( BASH_REMATCH[1] * 86400 )) ;; esac
+}
+# jb_window_used LEDGER SECONDS NOW: the tokens of an engine's token ledger (lines "EPOCH TOKENS") in the last SECONDS before NOW
+jb_window_used() {
+	local at tk sum=0
+	[[ -r $1 ]] || { echo 0; return 0; }
+	while read -r at tk; do [[ $at =~ ^[0-9]+$ && $tk =~ ^[0-9]+$ ]] && (( $3 - at <= $2 )) && sum=$(( sum + tk )); done < "$1"
+	echo "$sum"
+}
+# jb_lines FILE: its number of lines
+jb_lines() { local n=0 l; while IFS= read -r l || [[ -n $l ]]; do n=$((n + 1)); done < "$1"; echo "$n"; }
 # jb_jl JOBFILE [MODEL]: who a job's numbers are for, from its file: JB_JP is the project label, JB_JL the labels member, role, team, model, effort and engine.
 # The model is the one the run reported (job_done), the effort and the engine the member's own, written into the job file when it is queued (queue_job, queue_chat); each is empty when there is none. Every number of a job takes them, so no board is cut by a label some numbers lack:
 #   jb_jl "$f"; jb_metric NAME "project=$JB_JP" kind=K "${JB_JL[@]}" -- V

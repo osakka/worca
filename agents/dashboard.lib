@@ -154,7 +154,8 @@ db_selector() {
 	return 0
 }
 # db_view_expr NAME SHOW BY WHERE INFLOW STATE_LABEL [PER]: sets DB_EXPR (and DB_unit) for one summary of the metric db_metric just read.
-#   SHOW (the catalogue's "headline" or "summaries" entry): now, max now, increase 24h, per hour (increase over 1h), total (all time), average 24h (a summary)
+#   SHOW (the catalogue's "headline" or "summaries" entry): now, max now, increase 24h, increase 7d, per hour (increase over 1h), total (all time), average 24h (a summary),
+#   share 7d (a counter: each part's percent of the whole over 7 days), until (a gauge that holds a time: the seconds until it)
 #   ratio 48h (a counter): the increase over 48 h of the series WHERE, divided by the increase of the series PER (both label=value,label=value); it needs PER
 #   BY: a label to split by; WHERE: label=value,label=value; INFLOW: not empty to keep only the states in the flow (of STATE_LABEL)
 db_view_expr() {
@@ -170,6 +171,9 @@ db_view_expr() {
 		"max now:gauge") DB_EXPR="max $by($name$sel)" ;;
 		"now:timestamp") DB_EXPR="time() - $name" DB_unit=s ;;
 		"increase 24h:counter") DB_EXPR="sum $by(increase(${name}_total$sel[24h]))" ;;
+		"increase 7d:counter") DB_EXPR="sum $by(increase(${name}_total$sel[7d]))" ;;
+		"share 7d:counter") DB_EXPR="100 * sum $by(increase(${name}_total$sel[7d])) / scalar(sum(increase(${name}_total$sel[7d])))" DB_unit=percent ;;
+		"until:gauge") DB_EXPR="max $by($name$sel) - time()" DB_unit=s ;;
 		"per hour:counter") DB_EXPR="sum $by(increase(${name}_total$sel[1h]))" ;;
 		"total:counter") DB_EXPR="sum $by(${name}_total$sel)" ;;
 		"average 24h:summary") DB_EXPR="sum $by(increase(${name}_sum$sel[24h])) / sum $by(increase(${name}_count$sel[24h]))" ;;
@@ -246,9 +250,9 @@ db_find_board() {
 # db_board_panel B R P: one panel of a board of the catalogue: a catalogue metric (metric), what to show of it (show, by, where, in_flow as for a summary)
 #   and optionally: type (timeseries, stat or bargauge), unit, of, red_from (the number where it turns red: for what someone must act on),
 #   last_week (true: the same figure for the same 24 h a week earlier beside it), per_metric and per_where (divide by that figure of another metric:
-#   a figure per landed ticket), priced_by (a catalogue metric with "prices": the tokens times the price of the model, by model)
+#   a figure per landed ticket), priced_by (a catalogue metric with "prices": the tokens times the price of the model, by model), scale (divide the figure by this whole number)
 db_board_panel() {
-	local t m show by where infl pm pw pr uo ty of red wk expr="" e2="" l1 l2 i n tk tm fr fm
+	local t m show by where infl pm pw pr uo ty of red wk expr="" e2="" l1 l2 i n tk tm fr fm sc
 	t=${DB_M[boards][$1][rows][$2][panels][$3][title]} m=${DB_M[boards][$1][rows][$2][panels][$3][metric]}
 	show=${DB_M[boards][$1][rows][$2][panels][$3][show]}
 	by=${DB_M[boards][$1][rows][$2][panels][$3][by]-} where=${DB_M[boards][$1][rows][$2][panels][$3][where]-} infl=${DB_M[boards][$1][rows][$2][panels][$3][in_flow]-}
@@ -256,6 +260,8 @@ db_board_panel() {
 	pr=${DB_M[boards][$1][rows][$2][panels][$3][priced_by]-} uo=${DB_M[boards][$1][rows][$2][panels][$3][unit]-}
 	ty=${DB_M[boards][$1][rows][$2][panels][$3][type]-timeseries} of=${DB_M[boards][$1][rows][$2][panels][$3][of]-}
 	red=${DB_M[boards][$1][rows][$2][panels][$3][red_from]-} wk=${DB_M[boards][$1][rows][$2][panels][$3][last_week]-}
+	sc=${DB_M[boards][$1][rows][$2][panels][$3][scale]-}
+	[[ -z $sc || $sc =~ ^[1-9][0-9]*$ ]] || { echo "agents/dashboard: \"$t\" has a scale that is not a whole number above 0" >&2; return 1; }
 	if [[ -n $pr ]]; then
 		[[ $by == model ]] || { echo "agents/dashboard: \"$t\" is priced and must be split by model" >&2; return 1; }
 		db_find "$pr" || return 1
@@ -279,6 +285,8 @@ db_board_panel() {
 		db_view_expr "$m" "$show" "$by" "$where" "$infl" "$DB_SLAB" || return 1
 		expr=$DB_EXPR
 		[[ -n $e2 ]] && expr="($expr) / ($e2)" e2=""
+		# scale: the figure divided by this (a counter in millionths of a dollar shown in dollars)
+		[[ -n $sc ]] && expr="($expr) / $sc"
 	fi
 	l1=$(db_legend "$by") l2=""
 	if [[ $wk == true ]]; then

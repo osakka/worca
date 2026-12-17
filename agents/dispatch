@@ -2142,6 +2142,88 @@ engine_quota_gauges() {
 		fi
 	done
 }
+# ---- money and quota (docs/design.md, "Money and quota") ----
+# usd MICRO: millionths of a dollar as dollars ("12.345678")
+usd() { local m=$1 sg=""; (( m < 0 )) && { sg=-; m=$(( -m )); }; printf '%s%d.%06d' "$sg" $(( m / 1000000 )) $(( m % 1000000 )); }
+# engine_money_gauges: for each engine that reported its money in the last hour (site-tools engine_money, $SITE_JOBS/engine-money/ENGINE), worca_engine_money_usd{engine,figure}
+# for each figure its provider said (limit, remaining, usage, usage_daily, credits, credits_used) and the ones made here: balance (credits less credits_used), headroom (the
+# smaller of remaining and balance, of those said), spend_7d (usage now less the usage of the daily snapshot 7 days back, or the oldest one), and worca_engine_days_left{engine}
+# (headroom at that spend per day; with under a day of snapshots, at today's usage). Days left under 3 alerts IT once a day (alerted.ENGINE.DAY).
+engine_money_gauges() {
+	local f e at lim rem use ud cr cu bal="" hr="" now day k u0="" d0="" span sp="" rate dl x mark tgt ou od
+	now=${EPOCHREALTIME%.*}; TZ=UTC printf -v day '%(%Y-%m-%d)T' "$now"
+	for f in "$SITE_JOBS"/engine-money/*; do
+		e=${f##*/}
+		[[ -f $f && $e =~ ^[a-z0-9-]+$ ]] || continue
+		read -r at lim rem use ud cr cu < "$f" || true
+		[[ $at =~ ^[0-9]+$ ]] && (( now - at <= 3600 )) || continue
+		bal="" hr="" sp="" u0="" d0=""
+		for k in limit:$lim remaining:$rem usage:$use usage_daily:$ud credits:$cr credits_used:$cu; do
+			x=${k#*:}; [[ $x =~ ^[0-9]+$ ]] && printf 'worca_engine_money_usd{engine="%s",figure="%s"} %s\n' "$e" "${k%%:*}" "$(usd "$x")"
+		done
+		[[ $cr =~ ^[0-9]+$ && $cu =~ ^[0-9]+$ ]] && bal=$(( cr - cu ))
+		[[ $rem =~ ^[0-9]+$ && $lim =~ ^[0-9]+$ ]] && hr=$rem
+		[[ -n $bal ]] && { [[ -z $hr ]] || (( bal < hr )); } && hr=$bal
+		[[ -z $bal ]] || printf 'worca_engine_money_usd{engine="%s",figure="balance"} %s\n' "$e" "$(usd "$bal")"
+		[[ -z $hr ]] || printf 'worca_engine_money_usd{engine="%s",figure="headroom"} %s\n' "$e" "$(usd "$hr")"
+		# the spend of 7 days: from the latest daily snapshot that is 7 or more days old, else from the oldest one kept (the file is in day order)
+		if [[ -r $f.days && $use =~ ^[0-9]+$ ]]; then
+			TZ=UTC printf -v tgt '%(%Y-%m-%d)T' $(( now - 7 * 86400 ))
+			ou="" od=""
+			while read -r k x; do
+				[[ $x =~ ^[0-9]+$ && $k =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || continue
+				[[ -n $od ]] || { od=$k ou=$x; }
+				[[ $k > $tgt ]] || { d0=$k u0=$x; }
+			done < "$f.days"
+			[[ -n $d0 ]] || { d0=$od u0=$ou; }
+		fi
+		rate=""
+		if [[ -n $u0 && $d0 != "$day" ]]; then
+			span=$(( (now - $(date_epoch "$d0")) / 86400 )); (( span >= 1 )) || span=1
+			sp=$(( use - u0 )); (( sp >= 0 )) || sp=0
+			printf 'worca_engine_money_usd{engine="%s",figure="spend_7d"} %s\n' "$e" "$(usd "$sp")"
+			rate=$(( sp / span ))
+		elif [[ $ud =~ ^[0-9]+$ ]]; then rate=$ud; fi
+		[[ -n $hr && -n $rate ]] && (( rate > 0 )) || continue
+		dl=$(( hr * 10 / rate ))
+		printf 'worca_engine_days_left{engine="%s"} %d.%d\n' "$e" $(( dl / 10 )) $(( dl % 10 ))
+		if (( dl < 30 )); then
+			mark=$SITE_JOBS/engine-money/alerted.$e.$day
+			[[ -e $mark ]] && continue
+			: > "$mark"; mkdir -p "$SITE_JOBS/org/alerts"
+			printf 'IT alert: engine %s has %d.%d days of money left at its spend of the last days (headroom $%s, about $%s a day). Top up the account or raise the key limit, or move its members to another engine.\n' \
+				"$e" $(( dl / 10 )) $(( dl % 10 )) "$(usd "$hr")" "$(usd "$rate")" > "$SITE_JOBS/org/alerts/money.$e.$now"
+		fi
+	done
+}
+# date_epoch YYYY-MM-DD: the seconds of that day's start (UTC), through web/time.lib's one reading of a time
+date_epoch() { wc_epoch "${1}T00:00:00Z" && echo "$WC_EP"; }
+# window_gauges: worca_engine_window_used{engine,window} for each engine with a token ledger (site-tools st_ledger): for each window of its quota in the table, else 5h and 7d
+window_gauges() {
+	local f e i n w sec now
+	local -a W
+	now=${EPOCHREALTIME%.*}
+	for f in "$SITE_JOBS"/engine-tokens/*; do
+		e=${f##*/}
+		[[ -f $f && $e =~ ^[a-z0-9-]+$ ]] || continue
+		W=()
+		if [[ $(json type JB_TB ".engines.$e.quota" 2> /dev/null) == array ]]; then
+			n=$(json len JB_TB ".engines.$e.quota"); for ((i = 0; i < n; i++)); do W+=("$(json get JB_TB ".engines.$e.quota[$i].window" 2> /dev/null)"); done
+		else W=(5h 7d); fi
+		for w in "${W[@]}"; do
+			sec=$(jb_window_seconds "$w") || continue
+			printf 'worca_engine_window_used{engine="%s",window="%s"} %s\n' "$e" "$w" "$(jb_window_used "$f" "$sec" "$now")"
+		done
+	done
+}
+# mix_gauges: worca_engine_target_share{engine} for each engine of projects.json engine_mix (the owner's target, in percent; a value that is not a whole number gives none)
+mix_gauges() {
+	local e v
+	local -a E
+	[[ $(json type JB_CFG .engine_mix 2> /dev/null) == object ]] || return 0
+	read -r -a E <<< "$(json keys JB_CFG .engine_mix)"
+	for e in "${E[@]}"; do v=$(json get JB_CFG ".engine_mix.$e" 2> /dev/null); [[ $e =~ ^[a-z0-9-]+$ && $v =~ ^[0-9]+$ ]] && printf 'worca_engine_target_share{engine="%s"} %s\n' "$e" "$v"; done
+}
 pushmetrics() {
 	local body="" key line series val now f n q=0 t=0
 	declare -A SUM=()
@@ -2167,6 +2249,12 @@ pushmetrics() {
 	n=$(engine_limit_gauges)
 	[[ -z $n ]] || body+="$n"$'\n'
 	n=$(engine_quota_gauges)
+	[[ -z $n ]] || body+="$n"$'\n'
+	n=$(engine_money_gauges)
+	[[ -z $n ]] || body+="$n"$'\n'
+	n=$(window_gauges)
+	[[ -z $n ]] || body+="$n"$'\n'
+	n=$(mix_gauges)
 	[[ -z $n ]] || body+="$n"$'\n'
 	body+=$(registry_gauges)$'\n'
 	[[ $live == 1 && -n ${VM_URL-} ]] || return 0
