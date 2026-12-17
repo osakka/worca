@@ -956,7 +956,21 @@ release() {
 	if ! blob=$(lg hash-object -w "$LD.recipe" 2> "$LD.err") || ! lg update-index --add --cacheinfo "100644,$blob,$path" 2>> "$LD.err"; then rel_fail "$repo" "$num" "the recipe could not be written to git: $(< "$LD.err")"; return 0; fi
 	tree=$(lg write-tree)
 	rc=$(lg commit-tree "$tree" -p "$commit" -m "release: $pkg $ver-1 (ticket #$num landed as ${commit:0:7})" -m "Written by the dispatcher after the landing. The recipe is the last one with the new version, commit and sha256 of the archive.")
-	if ! lg push -q origin "$rc:refs/heads/$LBR" 2> "$LD.err"; then rel_fail "$repo" "$num" "the recipe commit was refused ($LBR moved, or protection): $(< "$LD.err")"; return 0; fi
+	# main may have moved since the landing (IT and others push to main too: on 2026-12-17 #456 landed and its recipe was refused, and no release
+	# followed for an hour): the recipe goes again on top of the new main, up to three tries, unless another release has taken its version meanwhile
+	local try head
+	for ((try = 1; ; try++)); do
+		lg push -q origin "$rc:refs/heads/$LBR" 2> "$LD.err" && break
+		if (( try >= 3 )) || ! lg fetch -q origin "+refs/heads/$LBR:refs/heads/$LBR" 2>> "$LD.err" || ! head=$(lg rev-parse "refs/heads/$LBR" 2>> "$LD.err"); then
+			rel_fail "$repo" "$num" "the recipe commit was refused ($LBR moved, or protection), $try time(s): $(< "$LD.err")"; return 0
+		fi
+		if lg cat-file -e "$head:$path" 2> /dev/null; then rel_fail "$repo" "$num" "$path is already on $LBR (another release took $ver)"; return 0; fi
+		lg read-tree "$head"
+		lg update-index --add --cacheinfo "100644,$blob,$path" 2>> "$LD.err" || { rel_fail "$repo" "$num" "the recipe could not be put on the new $LBR: $(< "$LD.err")"; return 0; }
+		tree=$(lg write-tree)
+		rc=$(lg commit-tree "$tree" -p "$head" -m "release: $pkg $ver-1 (ticket #$num landed as ${commit:0:7})" -m "Written by the dispatcher after the landing, on top of $LBR as it moved since (try $((try + 1))). The recipe is the last one with the new version, commit and sha256 of the landed commit's archive.")
+		echo "  #$num: $LBR moved since the landing: the recipe goes again on ${head:0:7}"
+	done
 	jb_comment "$repo" "$num" "Released as $pkg $ver-1: the recipe $path is on $LBR as ${rc:0:7}, for the archive of ${commit:0:7} (sha256 $sha)."
 	jb_metric agent_releases "project=$proj"
 	echo "  #$num: released $pkg $ver-1 as ${rc:0:7}"
