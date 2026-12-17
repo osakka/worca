@@ -317,7 +317,9 @@ db_choices() {
 	local c n v=""
 	n=$(json len DB_M .dashboard.choices)
 	for ((c = 0; c < n; c++)); do
-		v+=",{\"name\":\"${DB_M[dashboard][choices][$c][var]}\",\"type\":\"query\",\"label\":\"$(db_esc "${DB_M[dashboard][choices][$c][title]}")\",\"datasource\":{\"type\":\"prometheus\",\"uid\":\"\${datasource}\"},\"query\":\"label_values(${DB_M[dashboard][choices][$c][from]}, ${DB_M[dashboard][choices][$c][label]})\",\"definition\":\"label_values(${DB_M[dashboard][choices][$c][from]}, ${DB_M[dashboard][choices][$c][label]})\",\"refresh\":2,\"multi\":true,\"includeAll\":true,\"allValue\":\".*\"}"
+		# "All" is ".*" and chosen at first: Grafana makes "All" the list of the values it found, and a series with no such label (a chat job has no
+		# project, many have no team or model) then matched none, so most panels were empty for the owner (2026-12-17)
+		v+=",{\"name\":\"${DB_M[dashboard][choices][$c][var]}\",\"type\":\"query\",\"label\":\"$(db_esc "${DB_M[dashboard][choices][$c][title]}")\",\"datasource\":{\"type\":\"prometheus\",\"uid\":\"\${datasource}\"},\"query\":\"label_values(${DB_M[dashboard][choices][$c][from]}, ${DB_M[dashboard][choices][$c][label]})\",\"definition\":\"label_values(${DB_M[dashboard][choices][$c][from]}, ${DB_M[dashboard][choices][$c][label]})\",\"refresh\":2,\"multi\":true,\"includeAll\":true,\"allValue\":\".*\",\"current\":{\"selected\":true,\"text\":[\"All\"],\"value\":[\"\$__all\"]},\"allValue\":\".*\"}"
 	done
 	printf '%s' "$v"
 }
