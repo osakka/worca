@@ -604,8 +604,64 @@ wc_read() {
 	wc_fetch "$1" "$2" || return 1
 	WC_L=(); json parse WC_L "{\"l\":${WC_R[body]}}" 2> /dev/null || { WC_ERR="$1: not JSON"; return 1; }
 }
-# wc_fetch REPO [QUERY]: the one forge read of REPO (or of a path under it), the answer in WC_R (status, body); return 1 with WC_ERR unless it is 200
+# ---- pages made ahead (2026-12-17: the projects page took a minute; the owner: "very snazzy and fast") ----
+# wc_cached KEY CMD ARGS...: the JSON of CMD ARGS as the warmer (wc_warm) last made it, from WC[keep]/pages/KEY.json, with "made" (the second
+# it was made) first; made now (and kept) when there is none, or when it is older than WC_PAGE_STALE (the warmer has stopped). WC_PAGE_CACHE=0
+# (the test mode) makes it live every time. A request never waits on the forge while the warmer runs.
+declare -g WC_PAGE_CACHE=${WC_PAGE_CACHE:-1} WC_PAGE_STALE=${WC_PAGE_STALE:-600}
+wc_cached() {
+	local key=$1 f b m o
+	shift
+	if [[ $WC_PAGE_CACHE != 1 || -z ${WC[keep]-} ]]; then o=$("$@") || return $?; printf '{"made":%s,%s' "${EPOCHREALTIME%.*}" "${o#\{}"; return 0; fi
+	f=${WC[keep]}/pages/$key.json
+	if [[ -s $f ]]; then
+		b=$(< "$f"); m=${b#\{\"made\":}; m=${m%%,*}
+		[[ $m =~ ^[0-9]+$ ]] && (( ${EPOCHREALTIME%.*} - m < WC_PAGE_STALE )) && { printf '%s' "$b"; return 0; }
+	fi
+	o=$("$@") || return $?
+	wc_keep_page "$key" "$o"
+	printf '%s' "$(< "$f")"
+}
+# wc_keep_page KEY JSON: keep JSON as page KEY, with the second it was made
+wc_keep_page() {
+	local f=${WC[keep]}/pages/$1.json
+	mkdir -p "${WC[keep]}/pages"
+	printf '{"made":%s,%s' "${EPOCHREALTIME%.*}" "${2#\{}" > "$f.$$" && mv "$f.$$" "$f"
+}
+# wc_warm: make every kept page again: home, projects, teams, and each product's project and team page (the forge reads are shared, wc_fetch)
+wc_warm() {
+	local i n p o
+	wc_load || return 1
+	o=$(wc_home) && wc_keep_page home "$o"
+	o=$(wc_projects) && wc_keep_page projects "$o"
+	o=$(wc_teams) && wc_keep_page teams "$o"
+	n=$(json len WC_O .products)
+	for ((i = 0; i < n; i++)); do
+		p=${WC_O[products][$i][name]}
+		o=$(wc_project "$p") && wc_keep_page "project.$p" "$o"
+		o=$(wc_team_page "$p") && wc_keep_page "team.$p" "$o"
+	done
+}
+# wc_fetch REPO [QUERY]: the one forge read of REPO (or of a path under it), the answer in WC_R (status, body); return 1 with WC_ERR unless it is 200.
+# A 200 answer is kept for WC_FETCH_TTL seconds in WC[keep]/fetch (a request runs in its own process), so the pages made in one pass of the
+# warmer (wc_warm) and the requests between passes share one read of each forge address, and no page waits on the same read twice.
+declare -g WC_FETCH_TTL=${WC_FETCH_TTL:-25}
 wc_fetch() {
+	local k kf
+	if [[ -n ${WC[keep]-} ]] && (( WC_FETCH_TTL > 0 )); then
+		k=$(bytes sha256 "$1|${2-}") kf=${WC[keep]}/fetch/$k
+		# the file: the second it was read, a newline, the answer
+		if [[ -s $kf ]]; then
+			local kt kb
+			kb=$(< "$kf"); kt=${kb%%$'\n'*}
+			if [[ $kt =~ ^[0-9]+$ ]] && (( ${EPOCHREALTIME%.*} - kt < WC_FETCH_TTL )); then WC_R=(); WC_R[status]=200; WC_R[body]=${kb#*$'\n'}; return 0; fi
+		fi
+	fi
+	wc_fetch_live "$@" || return 1
+	[[ -z ${kf-} ]] || { mkdir -p "${WC[keep]}/fetch"; printf '%s\n%s' "${EPOCHREALTIME%.*}" "${WC_R[body]}" > "$kf.$$" && mv "$kf.$$" "$kf"; }
+	return 0
+}
+wc_fetch_live() {
 	local tok
 	tok=$(< "${WC[forge][token_file]}") || { WC_ERR="$1: cannot read the forge token"; return 1; }
 	WC_R=(); WC_R := fetch get "${WC[forge][url]}/api/v1/repos/$1${2:+/$2}" -t 20 -H "Authorization: token $tok" 2> /dev/null

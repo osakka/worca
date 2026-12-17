@@ -80,7 +80,9 @@ for d in "$here"/templates/*.html; do
 done
 page_file() { printf '%s' "$comp/$1.html"; }
 show() {
-	local t=${EPOCHREALTIME%.*} j=$2
+	local t=${EPOCHREALTIME%.*} j=$2 m
+	# a page made ahead (wc_cached) carries "made": the age line counts from then, not from the click
+	if [[ $j == '{"made":'* ]]; then m=${j#\{\"made\":}; m=${m%%,*}; [[ $m =~ ^[0-9]+$ ]] && t=$m; fi
 	[[ $j == '{"'* ]] || { webserve error 500 "page $1: no JSON object to show"; return 0; }
 	M=(); json parse M "{$(wc_frame "$1" "$here/.."),${j#\{}"
 	# when the page was read, for the age line (docs/portal-brief.md): the clock time, the time without seconds, and the second it counts from
@@ -89,8 +91,10 @@ show() {
 }
 api() { M=(); json parse M "$1"; webserve json M; }
 loaded() { wc_load || { webserve error 503 "$WC_ERR"; return 1; }; }
+# a product name in a path: letters, digits, dot, dash and underscore only (it names a kept page file); anything else is no product
+okname() { [[ ${WS["param"]["name"]-} =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { webserve error 404 "no such project or team"; return 1; }; }
 
-page_home() { loaded || return 0; show home "$(wc_home)"; }
+page_home() { loaded || return 0; show home "$(wc_cached home wc_home)"; }
 page_members() { loaded || return 0; show members "$(wc_members)"; }
 page_member() {
 	loaded || return 0
@@ -98,17 +102,17 @@ page_member() {
 	show member "$o"
 }
 page_queue() { loaded || return 0; o=$(wc_queue) || { webserve error 502 "$WC_ERR"; return 0; }; show queue "$o"; }
-page_projects() { loaded || return 0; show projects "$(wc_projects)"; }
+page_projects() { loaded || return 0; show projects "$(wc_cached projects wc_projects)"; }
 # one project and one team (docs/portal-brief.md 2b): 404 for a name that is not a product of the organisation
-page_project() { loaded || return 0; o=$(wc_project "${WS["param"]["name"]}") || { webserve error 404 "no such project"; return 0; }; show project "$o"; }
-api_project() { loaded || return 0; o=$(wc_project "${WS["param"]["name"]}") || { webserve error 404 "no such project"; return 0; }; api "$o"; }
-page_teams() { loaded || return 0; show teams "$(wc_teams)"; }
-api_teams() { loaded || return 0; api "$(wc_teams)"; }
-page_team() { loaded || return 0; o=$(wc_team_page "${WS["param"]["name"]}") || { webserve error 404 "no such team"; return 0; }; show team "$o"; }
-api_team() { loaded || return 0; o=$(wc_team_page "${WS["param"]["name"]}") || { webserve error 404 "no such team"; return 0; }; api "$o"; }
+page_project() { loaded || return 0; okname || return 0; o=$(wc_cached "project.${WS["param"]["name"]}" wc_project "${WS["param"]["name"]}") || { webserve error 404 "no such project"; return 0; }; show project "$o"; }
+api_project() { loaded || return 0; okname || return 0; o=$(wc_cached "project.${WS["param"]["name"]}" wc_project "${WS["param"]["name"]}") || { webserve error 404 "no such project"; return 0; }; api "$o"; }
+page_teams() { loaded || return 0; show teams "$(wc_cached teams wc_teams)"; }
+api_teams() { loaded || return 0; api "$(wc_cached teams wc_teams)"; }
+page_team() { loaded || return 0; okname || return 0; o=$(wc_cached "team.${WS["param"]["name"]}" wc_team_page "${WS["param"]["name"]}") || { webserve error 404 "no such team"; return 0; }; show team "$o"; }
+api_team() { loaded || return 0; okname || return 0; o=$(wc_cached "team.${WS["param"]["name"]}" wc_team_page "${WS["param"]["name"]}") || { webserve error 404 "no such team"; return 0; }; api "$o"; }
 page_chart() { loaded || return 0; show chart "$(wc_chart)"; }
 api_chart() { loaded || return 0; api "$(wc_chart)"; }
-api_projects() { loaded || return 0; api "$(wc_projects)"; }
+api_projects() { loaded || return 0; api "$(wc_cached projects wc_projects)"; }
 api_org() { loaded || return 0; api "$(wc_overview)"; }
 api_members() { loaded || return 0; api "$(wc_members)"; }
 api_member() { loaded || return 0; o=$(wc_member "${WS["param"]["handle"]}" "$(who)") || { webserve error 404 "no such member"; return 0; }; api "$o"; }
@@ -178,6 +182,13 @@ webserve on GET /api/members api_members -a "${RO[@]}"
 webserve on GET /api/members/{handle} api_member -a "${RO[@]}"
 webserve on GET /api/queue api_queue -a "${RO[@]}"
 
+# the warmer: every page made ahead is made again about every 30 s, in the background, so a request reads a kept page and never waits on the forge.
+# The test mode makes every page live (the tests change the forge stand-in between requests).
+if (( test )); then
+	WC_PAGE_CACHE=0 WC_FETCH_TTL=0
+else
+	( while :; do wc_warm > /dev/null 2>&1; sleepms 30000; done ) &
+fi
 if (( test )); then
 	listen -f "${WC[listen]}" 'webserve serve'
 else
