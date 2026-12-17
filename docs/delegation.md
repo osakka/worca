@@ -14,6 +14,15 @@ so the dispatcher, the handbooks and the workflow page (#8) all read the same ru
 
 A ticket outside any approved milestone is not made ready by anyone but the owner.
 
+## Products first
+Worca's own backlog serves the products. A Worca ticket is started only if it is one of these:
+- an outage;
+- the owner's own decision;
+- a fix for a stall measured on a product and named on the ticket.
+
+Everything else on Worca's backlog waits. Product project managers order their own milestones, features and improvements as before.
+The project manager's handbook (`roles/project-manager.md`) links here.
+
 ## A goal is shaped before it is built
 This is the first step of `refine` in docs/workflows.md, built in the dispatcher; there is no second design.
 1. The owner writes a goal on the team's backlog ticket: a comment with a line that starts with the goal word (`goal:`, in
