@@ -524,7 +524,9 @@ printf '%s\n' "$v" > "$T/org.json"
 
 # ---- 3d. the board: Worca states as columns, milestones as lanes, dates relative to now ----
 now=$EPOCHREALTIME; now=${now%.*}
-ago() { TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' $((now - $1 * 86400)); }
+# utc EPOCH: an epoch second as the forge's UTC text; ago N: N days before now, the same text (one format, so the day boundary test reads like the fixtures)
+utc() { TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' "$1"; }
+ago() { utc $((now - $1 * 86400)); }
 # acme/shell: #4 review in v1 (hostile title), #5 no label and no milestone, #6 ready in v1, #3 closed 3 days ago in v1, #2 closed 20 days ago in v1
 printf '[{"number":4,"title":"<script>alert(1)</script> & \\"quotes\\"","state":"open","updated_at":"%s","labels":[{"name":"bug"},{"name":"agent:review"}],"assignee":{"login":"ada"},"milestone":{"title":"v1"}},{"number":5,"title":"plain backlog","state":"open","updated_at":"%s","labels":[],"assignee":null,"milestone":null},{"number":6,"title":"next up","state":"open","updated_at":"%s","labels":[{"name":"needs:owner"},{"name":"agent:ready"}],"assignee":null,"milestone":{"title":"v1"}}]' "$(ago 2)" "$(ago 1)" "$(ago 0)" > "$T/forge/acme_shell.open.json"
 printf '[{"number":3,"title":"landed","state":"closed","closed_at":"%s","updated_at":"%s","labels":[],"milestone":{"title":"v1"}},{"number":2,"title":"landed long ago","state":"closed","closed_at":"%s","labels":[],"milestone":{"title":"v1"}}]' "$(ago 3)" "$(ago 3)" "$(ago 20)" > "$T/forge/acme_shell.closed.json"
@@ -689,6 +691,13 @@ get /
 want_site="<tr><th>Worca</th>${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}<td>55</td>${z}<td>55</td></tr>"
 check "305 more than 50 tickets closed in the window are all counted (55 over two pages)" '[[ $b == *"$want_site"* ]]' "$b"
 rm -f "$T/forge/acme_site.closed.page2.json"
+# 451 the UTC day boundary: the first day of the window starts at 00:00:00 UTC thirteen days ago. A ticket closed one second before it is outside,
+# one closed at that second is in the first cell, and one closed at the last second of today is in the last cell.
+t0=$((now - now % 86400))
+printf '[{"number":31,"title":"a","state":"closed","closed_at":"%s","labels":[]},{"number":32,"title":"b","state":"closed","closed_at":"%s","labels":[]},{"number":33,"title":"c","state":"closed","closed_at":"%s","labels":[]}]' "$(utc $((t0 - 13 * 86400 - 1)))" "$(utc $((t0 - 13 * 86400)))" "$(utc $((t0 + 86399)))" > "$T/forge/acme_site.closed.json"
+get /
+want_site="<tr><th>Worca</th><td>1</td>${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}${z}<td>1</td><td>2</td></tr>"
+check "451 a ticket closed one second before the first UTC day is left out; the first and the last second of the window are counted; a product with no close says nothing yet" '[[ $b == *"$want_site"* && $b == *"$want_recipes"* ]]' "$b"
 # 305 the table shows when the queue cannot be read (an open labelled ticket with no number: the queue's answer is not JSON) and the forge can
 cp_pj=$(< "$T/forge/acme_shell.open.json"); printf '[{"title":"no number","state":"open","labels":[{"name":"agent:working"}],"assignee":null}]' > "$T/forge/acme_shell.open.json"
 get /
