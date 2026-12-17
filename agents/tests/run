@@ -1582,7 +1582,7 @@ check "103 247 the handbook leaves the free places to ticket_ready, which refuse
 v=$(< "$T/table.json") f='"ticket_open"]},"pia"' r='"ticket_open","question_answer"]},"pia"'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 mkey "lena~1700000000.sandbox.330"
-# per_project is 1: one ticket that waits on a question, one on the owner and one blocked (331 too) hold no place
+# per_project is 1: waiting tickets (a question, the owner, blocked) hold no place
 issue 931 'x' agent:question owner
 issue 932 'x' agent:blocked owner
 issue 933 'x' agent:owner owner
@@ -1594,6 +1594,9 @@ call19 ticket_ready '{"number":935,"engineer":"ada","note":"next"}'
 check "93 a ticket in the flow still counts, and the waiting ones are not named" '[[ $MCPC_ISERR == true && $t == *"in the flow"*"#934"* && $t != *"#931"* && $t != *"#932"* && $t != *"#933"* ]] && ! has_label 935 agent:ready' "$t"
 for v in 931 932 933 934 935; do done_with $v; done
 # a ticket that carries only agent:blocked is released, with the note; blocked is taken off
+# case 203 above leaves 331 with agent:owner and needs:owner, so this case sets the state it needs: 331 carries only agent:blocked
+ticket 331 '[[change]]' owner
+v=$(< "$T/forge/issue-331.json") f='"labels":[]' r='"labels":[{"name":"agent:blocked"}]'; printf '%s\n' "${v/"$f"/"$r"}" > "$T/forge/issue-331.json"
 call19 ticket_ready '{"number":331,"engineer":"ada","note":"It was blocked for no engineer. Ada works here now."}'
 check "93 a blocked ticket is released: ready, no longer blocked, and the comment says it was released" '[[ $MCPC_ISERR == false ]] && has_label 331 agent:ready && ! has_label 331 agent:blocked && [[ $(author_of 331 "Ready for ada") == lena && $(comments 331) == *"Released from agent:blocked"*"Ada works here now"* ]]' "$t"
 done_with 331
