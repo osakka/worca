@@ -482,7 +482,8 @@ if [[ $(json type SP .chat.probe 2> /dev/null) == object ]]; then
 fi
 
 # the wiki's guidance repository (wiki.guidance_repo in the site's projects.json, optional): OWNER/NAME, as a product's repo is.
-# A missing key and a JSON null both mean no guidance; any other value must be OWNER/NAME.
+# For this key a missing key and a JSON null both mean no guidance; any other value must be OWNER/NAME.
+# (.may and .engines of the organisation file are different: there a JSON null is refused.)
 t=$(json type SP .wiki.guidance_repo 2> /dev/null)
 if [[ -n $t && $t != null ]]; then
 	v=$(json get SP .wiki.guidance_repo 2> /dev/null)
