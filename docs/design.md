@@ -1154,12 +1154,23 @@ job; changes only in an apply step after QA approves and it lands). site-tools n
 each runner refuses a job of the other tier as well.
 
 **The maintainer's read-only platform tools (#38).** site-tools holds the maintainer's platform-gateway login (a separate read-only identity, never the owner's) in
-a 0600 file, `SITE_PLATFORM_TOKEN_FILE`, like the forge token. It is the key of site-tools' own connection to the gateway (`projects.json "platform_gateway"`); it is never
+a 0600 file, `SITE_PLATFORM_TOKEN_FILE`, like the forge token. It is sent as HTTP Basic on site-tools' own MCP connection to the gateway (`projects.json "platform_gateway"`; the gateway refuses a Bearer key with 401, so site-tools speaks
+MCP over HTTP to it itself in `st_gw_call`: initialize, one `tools/call`, the session closed). The file holds the base64 of `user:app-password` on one line (sent as it is) or
+`user:app-password` (encoded at each call); the release gate reads it the same way. It is never
 printed, logged, counted, put in a prompt or given to a job, and an answer that holds it is scrubbed. A maintainer's work job or chat job (#87) calls the `platform_call` tool of site-tools
 (its role's `may` must list it): site-tools passes the call on only when the key is a maintainer's work job on a product worked by a maintainer (no other member, no plan,
 decide, review or chat job), the tool is on the site's allow-list (`projects.json "platform_tools"`, read tools only), and its name is a read (`get…` or `list…`), so a change tool
 is refused even if listed. Tools that render secrets (such as getContainer, platform issue #748) are left off the list. Each passed call is logged (job, tool, arguments) and
 counted as `agent_platform_calls{project,tool}`. Changes to the site stay in the apply job (#39, below). What a maintainer must still leave to the owner is in `roles/maintainer.md`.
+
+**The site's logs and metrics, read only (2026-12-17).** The owner retired his terminal ("deprecate terminal usage now"): what IT found there it now finds through
+site-tools. `logs_query` reads the logs store (`projects.json "logs_url"`, LogsQL) and `metrics_query` the metrics store (`"metrics_url"`, PromQL), for a maintainer's or a
+project manager's job the key holds (any kind: work, chat, plan, decide), when the role's `may` lists the tool; any other role is refused. Each has a cap that the job cannot
+widen: logs over at most 24 h (a `_time` filter put around the query) and at most 500 lines; metrics now or over at most 30 days, at most 1000 points and 50 series; every
+answer at most 64 KiB. Every line and series is scrubbed before it leaves site-tools (`st_scrub_secrets`: the forge token and the platform login it holds, and anything shaped
+like a secret: a value after password, secret, token or api key, after Bearer or Basic, a provider key, a user:password in an address). Nothing is written to either store.
+Each call is logged (job, window, the query scrubbed) and counted as `agent_platform_calls{project,tool}` with the tool `logs_query` or `metrics_query`. The runner offers
+both tools to a maintainer's work and chat jobs and to a project manager's plan and chat jobs (`agents/runner`).
 
 **The apply job (#39, part A).** When a change of a product a maintainer works has been approved by QA and has landed, `land()` in `agents/dispatch` queues exactly one job of kind `apply` for a maintainer
 (`apply_queue`), naming the landed commit. Only a landing queues it: a retry (a push refused, a patch that no longer applies), a rework and a held-back landing queue none, and a mark file

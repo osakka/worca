@@ -140,9 +140,12 @@ for i in 2 3; do
 done
 # the platform gateway's stand-in (agents/tests/stand-in-gateway) on port+16: site-tools' login to it is the key file platform.login (case 56)
 mkdir -p "$T/gwtok" "$T/gw"
-umask 077; printf 'platform-login-s3cret\n' > "$T/platform.login"; printf 'platform-login-s3cret\n' > "$T/gwtok/site-tools.st"; umask 022
+umask 077; printf 'odin:platform-login-s3cret\n' > "$T/platform.login"; printf 'platform-login-s3cret\n' > "$T/gwtok/site-tools.st"; umask 022
 GW_STATE=$T/gw GW_LOGIN_FILE=$T/platform.login PATH=$T/bin "$MCPBIN" serve http --tools "$here/tests/stand-in-gateway" --listen 127.0.0.1:$((port + 16)) --tokens "$T/gwtok" --call-timeout 30 --state "${XDG_RUNTIME_DIR:-/tmp}/gw$$" > "$T/gateway.log" 2>&1 &
 PIDS+=($!)
+# like the platform's gateway the front of the forge stand-in (/gw/mcp) takes HTTP Basic only (a Bearer key gets 401): the base64 of the login file, and it passes the MCP
+# request on to the gateway stand-in with that one's own key (round 9, 2026-12-17)
+printf '%s' "$(bytes b64 "$(< "$T/platform.login")")" > "$T/forge/gw-basic"; printf 'platform-login-s3cret' > "$T/forge/gw-key"; printf 'http://127.0.0.1:%s/mcp' $((port + 16)) > "$T/forge/gw-url"
 # site-tools served by mcp on port+1
 SITE_PLATFORM_TOKEN_FILE=$T/platform.login SITE_TESTBOX_KEY_FILE=$T/tbtok/site-tools.st SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TOKENS=$T/tokens SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_MATRIX_LIB=$here/../chat/matrix.lib \
 	PATH=$T/bin "$MCPBIN" serve http --tools "$here/site-tools.hibr" --listen 127.0.0.1:$((port + 1)) --tokens "$T/tokens" --call-timeout 120 --state "${XDG_RUNTIME_DIR:-/tmp}/at$$" > "$T/mcp.log" 2>&1 &
@@ -2623,7 +2626,7 @@ check "45 the owner asking leif makes one chat job for leif with the owner's wor
 : > "$T/calls.log"; : > "$T/prompts.log"
 runner work
 dispatch
-check "45 the job had the ticket tools and a key, and its prompt says: quote the owner, no label, say the result with the link, or say it failed" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__room_say mcp__site-tools__org_get mcp__site-tools__tell_member mcp__site-tools__search mcp__site-tools__document_read mcp__site-tools__release_list | "*"\"Authorization\":\"Bearer "* && $(< "$T/system.log") == *"WHEN THE OWNER ASKS YOU TO DO SOMETHING ON THE TICKETS"*"Quote the owner"*"Never set a label"*"with the link the tool gave"*"say plainly that it failed"* && $(< "$T/prompts.log") == *"propose as a comment in #7"* ]]' "$(< "$T/calls.log")"
+check "45 the job had the ticket tools (a project manager also the site's logs and metrics, read only) and a key, and its prompt says: quote the owner, no label, say the result with the link, or say it failed" '[[ $(< "$T/calls.log") == " mcp__site-tools__ticket_open mcp__site-tools__ticket_comment mcp__site-tools__owner_word mcp__site-tools__ticket_view mcp__site-tools__room_say mcp__site-tools__org_get mcp__site-tools__tell_member mcp__site-tools__logs_query mcp__site-tools__metrics_query mcp__site-tools__search mcp__site-tools__document_read mcp__site-tools__release_list | "*"\"Authorization\":\"Bearer "* && $(< "$T/system.log") == *"WHEN THE OWNER ASKS YOU TO DO SOMETHING ON THE TICKETS"*"Quote the owner"*"Never set a label"*"with the link the tool gave"*"say plainly that it failed"* && $(< "$T/prompts.log") == *"propose as a comment in #7"* ]]' "$(< "$T/calls.log")"
 ks=""; for f in "$T"/tokens/member.leif~*; do [[ -e $f ]] && ks=$f; done
 sy=$(< "$T/system.log") lk=${sy#*"LOOK IT UP FIRST"}
 check "191 a role refused a ticket tool is told to name the member who can open the ticket and offer tell_member, so the owner is not left with a bare refusal" '[[ $sy == *"name the member of your products whose role can open the ticket"*"offer to pass the request to that member with tell_member"* ]]' "$sy"
@@ -4000,7 +4003,7 @@ row=${post%%"$e"*} rest=${post#"$row"}
 [[ $row == *"$m"* ]] || bad "56 test bug: ada has no may list in her row of the table"
 r='"may":["platform_call",'
 printf '%s\n' "$pre$f${row/"$m"/"$r"}$rest" > "$T/table.json"
-v=$(< "$T/projects.keep") f='{"forge":' r='{"platform_gateway":"http://127.0.0.1:'$((port + 16))'/mcp","platform_tools":["listDeployments","getDeployment","getSystemLogs","deleteDeployment"],"forge":'
+v=$(< "$T/projects.keep") f='{"forge":' r='{"platform_gateway":"'$forge'/gw/mcp","platform_tools":["listDeployments","getDeployment","getSystemLogs","deleteDeployment"],"forge":'
 v=${v/"$f"/"$r"} f='"owner_lands":false}' r='"owner_lands":false,"worker":"maintainer"}'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 # job files as job_next writes them: a taken work job for max and for ada, a taken plan job for max
@@ -4053,6 +4056,67 @@ rl=""
 for f in "$T/mcp.log" "$T/jobs/metrics.log" "$T/dispatch.log" "$T/runner.log" "$T/gateway.log"; do [[ -e $f ]] && contains "$f" "platform-login-s3cret" && rl="$rl $f"; done
 check "56 the login is in no log or metric file" '[[ -z $rl ]]' "$rl"
 check "56 each call is logged with its job, tool and arguments, and counted by project and tool; a refused one is not counted" 'contains "$T/mcp.log" "platform_call 1700000000.sandbox.56 getDeployment " && contains "$T/jobs/metrics.log" "agent_platform_calls{project=\"sandbox\",tool=\"listDeployments\"} 1" && ! contains "$T/jobs/metrics.log" "tool=\"getContainer\"" && ! contains "$T/jobs/metrics.log" "tool=\"deleteDeployment\""'
+# ---- round 9 (2026-12-17): the gateway takes HTTP Basic only, as the platform's does; the site's logs and metrics, read only, for a maintainer and a project manager ----
+check "r9 site-tools called the gateway with HTTP Basic only, and the calls went through" '[[ $(wc_lines "$T/forge/gw-front.log") -gt 0 ]] && ! contains "$T/forge/gw-front.log" "POST other"' "$(< "$T/forge/gw-front.log")"
+R9=(); R9 := fetch post "$forge/gw/mcp" -t 10 -H "Authorization: Bearer platform-login-s3cret" -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' 2> /dev/null || :
+check "r9 the gateway (its stand-in front) refuses a Bearer key with 401, as the platform's does" '[[ ${R9["status"]-0} == 401 ]]' "${R9["status"]-}"
+copy "$T/platform.login" "$T/platform.login.r9"
+umask 077; printf '%s\n' "$(< "$T/forge/gw-basic")" > "$T/platform.login"; umask 022
+pc56 "max~1700000000.sandbox.56" '{"tool":"listDeployments"}'
+check "r9 a login file that holds the base64 itself (one line, no colon) is sent as it is, and the call goes through" '[[ $MCPC_ISERR == false && $t == "deployments: web, chat" ]]' "$t"
+umask 077; printf 'odin:wrong-password-9\n' > "$T/platform.login"; umask 022
+g9=$(gw56)
+pc56 "max~1700000000.sandbox.56" '{"tool":"listDeployments"}'
+check "r9 a wrong login is refused by the gateway: the job is told so, without the login, and the tool is not called" '[[ $MCPC_ISERR == true && $t == *"refused the login (HTTP 401)"* && $t != *wrong-password* && $(gw56) == "$g9" ]]' "$t"
+copy "$T/platform.login.r9" "$T/platform.login"; rm -f "$T/platform.login.r9"
+# logs_query and metrics_query: max (maintainer, work job 56), pmx (project manager, plan job 57), ada (engineer, may lists them, work job 56)
+tc56() { t=""; mk56 "$1"; w := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/k56.$1" -n test && { t := mcpc_text "$w" "$2" "$3"; mcpc_close "$w"; }; rm -f "$T/tokens/member.$1"; }
+v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"max":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","platform_call","logs_query","metrics_query"]},"pmx":{"role":"project-manager","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","logs_query","metrics_query"]},"nox":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read"]},'
+v=${v/"$f"/"$r"} f='"ada":{' 
+pre=${v%%"$f"*} post=${v#*"$f"} e='}'
+row=${post%%"$e"*} rest=${post#"$row"}
+m='"may":[' r='"may":["logs_query","metrics_query",'
+printf '%s\n' "$pre$f${row/"$m"/"$r"}$rest" > "$T/table.json"
+v=$(< "$T/projects.json") f='{"platform_gateway":' r='{"logs_url":"'$forge'","metrics_url":"'$forge'","platform_gateway":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+fk9=$(< "$T/forge.token")
+{
+	printf '{"_time":"2026-12-17T20:00:01Z","hostname":"site-tools","app_name":"cixd","_msg":"call failed Authorization: Bearer abcdef123456 and password=hunter2"}\n'
+	printf '{"_time":"2026-12-17T20:00:02Z","hostname":"forge","app_name":"gitea","_msg":"login odin:platform-login-s3cret and key sk-or-v1-0123456789abcdef0123"}\n'
+	printf '{"_time":"2026-12-17T20:00:03Z","hostname":"forge","app_name":"gitea","_msg":"the forge token %s was used at https://bob:pw1234@x.test/y"}\n' "$fk9"
+	printf '{"_time":"2026-12-17T20:00:04Z","hostname":"runners","app_name":"cixd","_msg":"runner-3: job done"}\n'
+} > "$T/forge/logs.jsonl"
+: > "$T/forge/logs.q"; : > "$T/forge/vm.q"
+tc56 "max~1700000000.sandbox.56" logs_query '{"query":"error","since":"2h"}'
+check "r9 logs_query gives a maintainer the lines, each time, host, app and message" '[[ $MCPC_ISERR == false && $t == *"2026-12-17T20:00:04Z runners cixd runner-3: job done"* && $t == *"site-tools cixd call failed"* ]]' "$t"
+check "r9 logs_query scrubs secrets: a Bearer key, a password, the platform login, a provider key, the forge token, a user:password in an address" '[[ $t == *"Bearer [secret]"* && $t == *"password=[secret]"* && $t != *abcdef123456* && $t != *hunter2* && $t != *platform-login-s3cret* && $t != *sk-or-v1* && $t != *"$fk9"* && $t != *pw1234* ]]' "$t"
+check "r9 logs_query asks the store for the time window as a filter around the query" '[[ $(< "$T/forge/logs.q") == *"query=_time%3A2h%20%28error%29&limit=100"* ]]' "$(< "$T/forge/logs.q")"
+tc56 "max~1700000000.sandbox.56" logs_query '{"query":"error","since":"48h"}'
+check "r9 logs_query refuses a window over 24 h and does not ask the store" '[[ $MCPC_ISERR == true && $t == *"at most 24h"* && $(wc_lines "$T/forge/logs.q") == 1 ]]' "$t"
+tc56 "max~1700000000.sandbox.56" logs_query '{"query":"*","limit":2}'
+check "r9 logs_query gives at most limit lines" '[[ $MCPC_ISERR == false && $(printf "%s\n" "$t" | wc_lines /dev/stdin) == 2 && $(< "$T/forge/logs.q") == *"&limit=2"* ]]' "$t"
+tc56 "pmx~1700000000.sandbox.57" logs_query '{"query":"runner"}'
+check "r9 a project manager's job (a plan job) reads the logs too" '[[ $MCPC_ISERR == false && $t == *"runner-3: job done"* ]]' "$t"
+tc56 "ada~1700000000.sandbox.56" logs_query '{"query":"runner"}'
+check "r9 an engineer is refused the logs, even when its role may list the tool" '[[ $MCPC_ISERR == true && $t == *"maintainer or a project manager only"* ]]' "$t"
+tc56 "nox~1700000000.sandbox.56" logs_query '{"query":"runner"}'
+check "r9 a maintainer whose role does not list the tool is refused" '[[ $MCPC_ISERR == true && $t == *"may not use logs_query"* ]]' "$t"
+tc56 "max~1700000000.sandbox.58" logs_query '{"query":"runner"}'
+check "r9 a key for a job that is not held is refused" '[[ $MCPC_ISERR == true && $t == *"a job you hold"* ]]' "$t"
+printf '%s\n' '{"status":"success","data":{"resultType":"vector","result":[{"metric":{"engine":"claude"},"value":[1797500000,"42"]},{"metric":{"engine":"codex","note":"token=zzzsecret99"},"value":[1797500000,"7"]}]}}' > "$T/forge/vm-answer.json"
+tc56 "max~1700000000.sandbox.56" metrics_query '{"query":"sum by (engine) (agent_running)"}'
+check "r9 metrics_query gives each series as its labels and the value now, scrubbed" '[[ $MCPC_ISERR == false && $t == *"{engine=\"claude\"} 42"* && $t == *"engine=\"codex\""*" 7"* && $t != *zzzsecret99* && $(< "$T/forge/vm.q") == "/api/v1/query?query=sum%20by%20%28engine%29%20%28agent_running%29&time="* ]]' "$t"
+printf '%s\n' '{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"engine":"claude"},"values":[[1797500000,"1"],[1797503600,"3"]]}]}}' > "$T/forge/vm-answer.json"
+tc56 "pmx~1700000000.sandbox.57" metrics_query '{"query":"agent_running","range":"7d"}'
+check "r9 metrics_query over a range gives the points, asked with a step of the range in 60 points" '[[ $MCPC_ISERR == false && $t == "{engine=\"claude\"} 1797500000=1 1797503600=3" && $(< "$T/forge/vm.q") == *"/api/v1/query_range?query=agent_running&start="*"&step=10080"* ]]' "$t"
+n9=$(wc_lines "$T/forge/vm.q")
+tc56 "max~1700000000.sandbox.56" metrics_query '{"query":"agent_running","range":"40d"}'
+check "r9 metrics_query refuses a range over 30 days and does not ask the store" '[[ $MCPC_ISERR == true && $t == *"at most 30d"* && $(wc_lines "$T/forge/vm.q") == "$n9" ]]' "$t"
+check "r9 each read is counted as a platform call of its tool, and logged without a secret" 'contains "$T/jobs/metrics.log" "agent_platform_calls{project=\"sandbox\",tool=\"logs_query\"} 1" && contains "$T/jobs/metrics.log" "agent_platform_calls{project=\"sandbox\",tool=\"metrics_query\"} 1" && contains "$T/mcp.log" "logs_query 1700000000.sandbox.56 since=2h" && ! contains "$T/mcp.log" "hunter2"'
+v=$(< "$T/projects.json") m='"logs_url":"'$forge'",'; printf '%s\n' "${v/"$m"/}" > "$T/projects.json"
+tc56 "max~1700000000.sandbox.56" logs_query '{"query":"x"}'
+check "r9 with no logs store set the tool says so" '[[ $MCPC_ISERR == true && $t == *"no logs store"* ]]' "$t"
+rm -f "$T/forge/logs.jsonl"
 rm -f "$T/jobs/taken/1700000000.sandbox.56@1.json" "$T/jobs/taken/1700000000.sandbox.57@1.json" "$T"/k56.*
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
@@ -4063,7 +4127,7 @@ if sect 312; then
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
 v=$(< "$T/table.keep") f='{"members":{' r='{"members":{"max":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","platform_call","platform_change"]},"mia":{"role":"maintainer","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","platform_call"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
-v=$(< "$T/projects.keep") f='{"forge":' r='{"platform_gateway":"http://127.0.0.1:'$((port + 16))'/mcp","platform_tools":["listDeployments"],"platform_change_tools":["updateDeployment"],"platform_ready_seconds":2,"forge":'
+v=$(< "$T/projects.keep") f='{"forge":' r='{"platform_gateway":"'$forge'/gw/mcp","platform_tools":["listDeployments"],"platform_change_tools":["updateDeployment"],"platform_ready_seconds":2,"forge":'
 v=${v/"$f"/"$r"} f='"owner_lands":false}' r='"owner_lands":false,"worker":"maintainer"}'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 mkdir -p "$T/forge/raw/abc1234"
@@ -4503,17 +4567,17 @@ check "238 once the recipe lists the package and the platform knows it, the rele
 check "269 the login is sent as Basic and never said: the stand-in answers 401 to anything else, and neither the login nor its base64 is on the ticket or in the log" '[[ $(comments 628) != *"platform-login-s3cret"* && $(comments 628) != *"$b64login"* && $(comments 626) != *"401"* ]] && ! contains "$T/dispatch.log" "platform-login-s3cret" && ! contains "$T/dispatch.log" "$b64login"' "$(comments 626)"
 # #278: a login file that ends in CRLF and a blank line is still the login: the stand-in answers 401 to a wrong base64, so a release that goes on proves it was trimmed
 r0=$(rcount); n0=$(released)
-umask 077; printf 'platform-login-s3cret\r\n\n' > "$T/platform.login"; umask 022
+umask 077; printf 'odin:platform-login-s3cret\r\n\n' > "$T/platform.login"; umask 022
 issue 631 '[[change]]' agent:ready owner
 rounds 1
-umask 077; printf 'platform-login-s3cret\n' > "$T/platform.login"; umask 022
+umask 077; printf 'odin:platform-login-s3cret\n' > "$T/platform.login"; umask 022
 check "278 a login file with CRLF and a blank line at its end is trimmed whole: the platform accepts it and the release goes on" '[[ $(state 631) == closed && $(comments 631) == *"Released as worca"* && $(comments 631) != *"nothing is published"* && $(comments 631) != *"401"* && $(released) == $((n0 + 1)) ]]' "$(comments 631)"
 # #362: a login file with trailing spaces and tabs is trimmed whole too
 r0=$(rcount); n0=$(released)
-umask 077; printf 'platform-login-s3cret  \t \n' > "$T/platform.login"; umask 022
+umask 077; printf 'odin:platform-login-s3cret  \t \n' > "$T/platform.login"; umask 022
 issue 691 '[[change]]' agent:ready owner
 rounds 1
-umask 077; printf 'platform-login-s3cret\n' > "$T/platform.login"; umask 022
+umask 077; printf 'odin:platform-login-s3cret\n' > "$T/platform.login"; umask 022
 check "362 a login file with trailing spaces and a tab is trimmed whole: the platform accepts it and the release goes on" '[[ $(state 691) == closed && $(comments 691) == *"Released as worca"* && $(comments 691) != *"nothing is published"* && $(comments 691) != *"401"* && $(released) == $((n0 + 1)) ]]' "$(comments 691)"
 # #382: a login file of only whitespace is an empty login, not the whole file sent as the password: the stand-in answers 401, so the release is refused and nothing is published
 r0=$(rcount); n0=$(released)
@@ -4522,7 +4586,7 @@ umask 077; printf '  \t \r\n\n' > "$T/platform.login"; umask 022
 printf '%s' "$(bytes b64 "$(< "$T/platform.login")")" > "$T/forge/pkg-basic"
 issue 692 '[[change]]' agent:ready owner
 rounds 1
-umask 077; printf 'platform-login-s3cret\n' > "$T/platform.login"; umask 022
+umask 077; printf 'odin:platform-login-s3cret\n' > "$T/platform.login"; umask 022
 printf '%s' "$b64login" > "$T/forge/pkg-basic"
 check "382 a login file of only whitespace is an empty login: the platform answers 401, the release is refused and nothing is published" '[[ $(state 692) == closed && $(comments 692) == *"401"* && $(comments 692) != *"Released as worca"* && $(rcount) == "$r0" && $(released) == "$n0" ]]' "$(comments 692)"
 # #278: with no platform_api (the login is set) the warning names platform_api and not the login

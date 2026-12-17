@@ -84,11 +84,12 @@ elif [[ -z $api || ! -r ${SITE_PLATFORM_TOKEN_FILE-} ]]; then
 	[[ -n $api ]] || echo "warning: projects.json names no platform_api, so the packages of the recipes were not checked against the platform for this release. The release goes on. Set platform_api to have them checked."
 	[[ -r ${SITE_PLATFORM_TOKEN_FILE-} ]] || echo "warning: the platform login (SITE_PLATFORM_TOKEN_FILE) is not set or cannot be read, so the packages of the recipes were not checked against the platform for this release. The release goes on. Set it to have them checked."
 else
-	# the platform's REST API takes HTTP Basic only (#269): the login file holds user:app-password, the gate sends its base64 and never prints it.
+	# the platform's REST API takes HTTP Basic only (#269): the login file holds user:app-password (the gate sends its base64) or that base64 itself
+	# (one line with no colon, as site-tools reads it too: st_gw_login); it is never printed.
 	# All trailing whitespace (a newline, a CRLF) is cut: it is not part of the password
 	login=$(< "$SITE_PLATFORM_TOKEN_FILE")
 	login=${login%"${login##*[![:space:]]}"}
-	login=$(bytes b64 "$login")
+	if [[ $login == *:* ]]; then login=$(bytes b64 "$login"); fi
 	for name in "${!seen[@]}"; do
 		R=(); R := fetch get "$api/v1/pkg/$name" -t 20 -H "Authorization: Basic $login"
 		case ${R["status"]-0} in

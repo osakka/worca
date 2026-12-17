@@ -6,8 +6,9 @@
 strict
 need sys
 need bytes
+need fetch
 declare -g PORT=$1 ST=${FORGE_STATE:?}
-declare -gA I L T Q M
+declare -gA I L T Q M GR
 LABELS='[{"id":1,"name":"agent:ready"},{"id":2,"name":"agent:working"},{"id":3,"name":"agent:review"},{"id":4,"name":"agent:approved"},{"id":5,"name":"agent:changes"},{"id":6,"name":"agent:blocked"},{"id":7,"name":"agent:question"},{"id":8,"name":"agent:owner"},{"id":9,"name":"needs:owner"},{"id":10,"name":"serial"},{"id":11,"name":"release:now"}]'
 labelname() { case $1 in 1) echo agent:ready ;; 2) echo agent:working ;; 3) echo agent:review ;; 4) echo agent:approved ;; 5) echo agent:changes ;; 6) echo agent:blocked ;; 7) echo agent:question ;; 8) echo agent:owner ;; 9) echo needs:owner ;; 10) echo serial ;; 11) echo release:now ;; esac; }
 who() { case $1 in *owner-token*) echo owner ;; *worker-token*) echo claude-worker ;; *member-token-*) echo "${1##*member-token-}" ;; *) echo mallory ;; esac; }
@@ -40,14 +41,15 @@ setlabel() {
 	fi
 }
 handle() {
-	local line hdr cl=0 body="" m p auth="" n user r k cnt f id b q rest lim pg lf cb kv i j down wst
+	local line hdr cl=0 body="" m p auth="" n user r k cnt f id b q rest lim pg lf cb kv i j down wst gsid="" gpv=""
+	local -a GH
 	local -a nums want
 	read -r line
 	m=${line%% *}; p=${line#* }; p=${p%% *}
 	while read -r hdr; do
 		hdr=${hdr%$'\r'}
 		[[ -z $hdr ]] && break
-		case ${hdr,,} in content-length:*) cl=${hdr#*: } ;; authorization:*) auth=$hdr ;; esac
+		case ${hdr,,} in content-length:*) cl=${hdr#*: } ;; authorization:*) auth=$hdr ;; mcp-session-id:*) gsid=${hdr#*: } ;; mcp-protocol-version:*) gpv=${hdr#*: } ;; esac
 	done
 	# by bytes, as Content-Length counts them (read -N counts characters)
 	(( cl > 0 )) && recv -n "$cl" 0 body
@@ -117,6 +119,15 @@ handle() {
 		"GET /milestones?"*) if [[ -e $ST/milestones-broken ]]; then reply 500 "{}"
 			elif [[ -e $ST/milestones.json ]]; then reply 200 "$(< "$ST/milestones.json")"; else reply 200 "[]"; fi ;;
 		"POST /api/v1/import/prometheus") printf '%s' "$body" > "$ST/vm.body"; reply 204 "" ;;
+		# the site's logs store (round 9, logs_query): the lines of $ST/logs.jsonl, at most limit of them; each query string asked is kept in $ST/logs.q
+		"GET /select/logsql/query?"*)
+			q=${p#*\?}; printf '%s\n' "$q" >> "$ST/logs.q"
+			lim=1000; [[ "&$q&" =~ \&limit=([0-9]+)\& ]] && lim=${BASH_REMATCH[1]}
+			b="" n=0
+			if [[ -e $ST/logs.jsonl ]]; then while IFS= read -r line; do (( n < lim )) || break; b+="$line"$'\n'; n=$((n + 1)); done < "$ST/logs.jsonl"; fi
+			reply 200 "$b" application/stream+json ;;
+		# the metrics store's reads (metrics_query): the answer $ST/vm-answer.json; each path asked is kept in $ST/vm.q
+		"GET /api/v1/query?"*|"GET /api/v1/query_range?"*) printf '%s\n' "$p" >> "$ST/vm.q"; reply 200 "$(< "$ST/vm-answer.json")" ;;
 		"POST /issues") printf '%s' "$body" > "$ST/ticket-posted.json"; reply 201 '{"number":900}' ;;
 			# the site's repository (o/site) with the owner's organisation file: its branch head is $ST/site-commit, the file at it $ST/site-file; the file site-down makes the forge fail (case 90)
 			"GET /api/v1/repos/o/site/branches/main") if [[ -e $ST/site-down ]]; then reply 503 '{"message":"down on purpose"}'; else reply 200 "{\"commit\":{\"id\":\"$(< "$ST/site-commit")\"}}"; fi ;;
@@ -211,6 +222,22 @@ handle() {
 				else reply 404 '{"message":"no such commit"}'; fi
 			fi ;;
 		# the platform's package catalogue (GET /v1/pkg/NAME, as the release gate asks it): 200, or 404 when the file $ST/nopkg-NAME exists
+		# the platform gateway's front (round 9): like the platform's gateway it takes HTTP Basic only, the text of $ST/gw-basic (a Bearer key, or any other, gets 401
+		# "authentication required"); it passes the MCP request on to the gateway stand-in ($ST/gw-url) with that one's own key ($ST/gw-key) and answers with its reply
+		"POST /gw/mcp"|"DELETE /gw/mcp")
+			if [[ $auth == "Authorization: Basic "* ]]; then echo "gw $m basic" >> "$ST/gw-front.log"; else echo "gw $m other" >> "$ST/gw-front.log"; fi
+			if [[ ! -e $ST/gw-basic || $auth != "Authorization: Basic $(< "$ST/gw-basic")" ]]; then reply 401 '{"error":"authentication required"}'
+			else
+				GH=(-H "Authorization: Bearer $(< "$ST/gw-key")" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream")
+				[[ -n $gsid ]] && GH+=(-H "Mcp-Session-Id: $gsid")
+				[[ -n $gpv ]] && GH+=(-H "MCP-Protocol-Version: $gpv")
+				GR=()
+				if [[ $m == POST ]]; then GR := fetch post "$(< "$ST/gw-url")" -i -t 30 "${GH[@]}" -d "$body" 2> /dev/null || :
+				else GR := fetch delete "$(< "$ST/gw-url")" -i -t 30 "${GH[@]}" 2> /dev/null || :; fi
+				n := bytes len "${GR["body"]-}"
+				b=""; [[ -n ${GR["headers"]["mcp-session-id"]-} ]] && b="Mcp-Session-Id: ${GR["headers"]["mcp-session-id"]}"$'\r\n'
+				printf 'HTTP/1.1 %s X\r\nContent-Type: %s\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n%s' "${GR["status"]:-502}" "${GR["type"]:-application/json}" "$b" "$n" "${GR["body"]-}"
+			fi ;;
 		# like the platform's REST API it takes HTTP Basic only (#269): when the file $ST/pkg-basic exists, any header but "Authorization: Basic " plus its text gets 401
 		"GET /v1/pkg/"*) n=${p##*/}; if [[ -e $ST/pkg-basic && $auth != "Authorization: Basic $(< "$ST/pkg-basic")" ]]; then reply 401 '{"error":"basic only"}'
 		elif [[ -e $ST/nopkg-$n ]]; then reply 404 '{"error":"no such package"}'; else reply 200 "{\"name\":\"$n\",\"versions\":[\"1.0.0\"]}"; fi ;;
