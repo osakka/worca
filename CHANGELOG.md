@@ -2,6 +2,10 @@
 
 Newest first. One entry per meaningful change, with the ticket.
 
+## 2026-12-17
+
+- #492: Already failing on main: agents case 42 release_list and wake-up checks (from the #456 review). The 10 case-42 checks now pass, and every other check in the filtered run behaves as it does on base. The two remaining failures are case 93 (#456) and case 110 (#457), and both fail identically on base. I'm closing out with a line for the ticket.  I fixed all 10 case-42 checks in `agents/tests/run` and `agents/tests/stand-in-forge`, and changed no product code. `hibr agents/tests/run 42` on my change gives 162 passed, 2 failed; on base it gave 152 passed, 12 failed. The two left are case 93 "a  [cut]
+
 ## 2026-12-16
 
 - #428: The owner's rule: a change approved without its tests run never reaches the owner; it goes back for a test run. Approvals that ran no test now go back as rework, but I could not get a clean agents-suite run. This was a check-only pass: I changed no files, and the earlier patch stands.  - **Agents suite (full run, `hibr agents/tests/run`):** 3 failures, 298, 272 and 54.   - **298 and 272:** both pass when run alone on my change, and they pass on the base too. I read them as full-run flakes but did not run the suite again to confirm.   - **54:** "the metric list in docs/design.md is the one the catalogue ge [cut]

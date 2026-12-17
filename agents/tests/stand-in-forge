@@ -236,6 +236,10 @@ handle() {
 				fi
 			fi
 			reply "$n" "$b" ;;
+		# the tags of o/r (case 42): the prefix of o/r is stripped above, so the generic read never sees them; the same files as for any other repository
+		"GET /tags"*)
+			b='[]' n=200; [[ -e $ST/wiki/o_r.tags.json ]] && b=$(< "$ST/wiki/o_r.tags.json"); [[ -e $ST/wiki/o_r.tags.status ]] && { n=$(< "$ST/wiki/o_r.tags.status"); b='{}'; }
+			reply "$n" "$b" ;;
 		*) reply 404 '{"message":"not in the stand-in"}' ;;
 	esac
 }

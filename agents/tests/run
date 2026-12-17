@@ -1131,7 +1131,7 @@ if sect 33; then
 for v in "$T"/forge/issue-*.json; do v=${v##*issue-}; done_with "${v%.json}"; done
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
-v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","effort":"low","products":["sandbox","web"],"repos":["o/r","o/web"],"may":["ticket_read","ticket_comment","backlog_list","ticket_view","repo_view","org_get","ticket_ready","ticket_close","milestone_list","milestone_create","ticket_milestone","ticket_open"]},"pia":{"role":"product-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","ticket_open"]},"quin":{"role":"product-manager","products":["other"],"repos":["o/other"],"may":["ticket_read","ticket_comment","ticket_open"]},'
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","effort":"low","products":["sandbox","web"],"repos":["o/r","o/web"],"may":["ticket_read","ticket_comment","backlog_list","ticket_view","repo_view","org_get","ticket_ready","ticket_close","milestone_list","milestone_create","ticket_milestone","release_list","ticket_open"]},"pia":{"role":"product-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","ticket_open"]},"quin":{"role":"product-manager","products":["other"],"repos":["o/other"],"may":["ticket_read","ticket_comment","ticket_open"]},'
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 (umask 077; printf 'member-token-lena\n' > "$T/members/lena.forge.token"; printf 'member-token-pia\n' > "$T/members/pia.forge.token"; printf 'member-token-quin\n' > "$T/members/quin.forge.token")
 ticket 330 'The backlog: 332 first.' owner
@@ -1149,7 +1149,7 @@ check "33 idle passes start nothing" '[[ $(plans) == 0 ]]'
 ticket 332 '[[change]]' owner
 ticket 333 '[[change]]' mallory
 dispatch
-plan42=$(< "$T"/jobs/queued/*.sandbox.330.json)
+plan42=$(< "$(echo "$T"/jobs/queued/*.sandbox.330.json)")
 check "33 the owner opens a ticket: one plan job, for lena, on the backlog ticket" '[[ $(plans) == 1 ]] && contains "$(echo "$T"/jobs/queued/*.sandbox.330.json)" "\"member\":\"lena\""' "$(< "$T/dispatch.log")"
 dispatch
 check "33 the next pass adds no second plan job" '[[ $(plans) == 1 ]]'
@@ -1165,16 +1165,17 @@ check "33 someone else opening a ticket (333) did not start it" '[[ $(< "$T/disp
 # 42: the wake-up of the project manager says the newest tag of the backlog repository and its age, that it has none, or what the forge answered
 # (o/r had no tags file when the plan job above was queued: the first check is on that job, kept in $plan42)
 check "42 the wake-up of a repository with no tags says no tags, and the forge was asked for the tags" '[[ $plan42 == *"Releases of o/r: no tags."* ]] && contains "$T/forge/requests.log" "GET /api/v1/repos/o/r/tags"' "$plan42"
+mkdir -p "$T/forge/wiki"
 printf '[{"name":"v0.99.600","commit":{"sha":"aaaaaaaaaaaa1111","created":"2020-01-01T00:00:00Z"}}]\n' > "$T/forge/wiki/o_r.tags.json"
 ticket 3320 '[[change]]' owner
 dispatch
-plan42=$(< "$T"/jobs/queued/*.sandbox.330.json)
+plan42=$(< "$(echo "$T"/jobs/queued/*.sandbox.330.json)")
 check "42 the wake-up gives the newest tag, its date and the time since it" '[[ $plan42 == *"Last release of o/r: v0.99.600, 2020-01-01T00:00:00Z, aaaaaaaaaaaa, "*"d ago"* ]]' "$plan42"
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
 printf '503\n' > "$T/forge/wiki/o_r.tags.status"
 ticket 3321 '[[change]]' owner
 dispatch
-plan42=$(< "$T"/jobs/queued/*.sandbox.330.json)
+plan42=$(< "$(echo "$T"/jobs/queued/*.sandbox.330.json)")
 check "42 the wake-up says what the forge answered when the tags cannot be read" '[[ $plan42 == *"Releases of o/r: the forge answered 503 for its tags."* ]]' "$plan42"
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json "$T/forge/wiki/o_r.tags.json" "$T/forge/wiki/o_r.tags.status"
 done_with 3320; done_with 3321
