@@ -2153,18 +2153,18 @@ printf '[{"id":9402,"body":"The worker finished without a change (no-change: not
 dispatch
 check "300 IT releases a block written by the old no-change note: the work goes on" '[[ -n $(qfile 3001) ]] && has_label 3001 agent:working && ! has_label 3001 agent:blocked' "$(labels 3001) $(< "$T/dispatch.log")"
 done_with 3001
-# a block that is not tooling (the review cap here) stays blocked when IT sets agent:ready; so does a tooling block that also waits on the owner
+# IT's agent:ready counts like the project manager's (2026-12-16): any block, a marked ticket, a ticket that was not blocked
 printf '{"number":371,"title":"case 371","body":"plain","state":"open","labels":[{"name":"agent:blocked"},{"name":"agent:ready"}]}' > "$T/forge/issue-371.json"
 printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"odin"}}]' > "$T/forge/timeline-371.json"
 printf '[{"id":9411,"body":"The reviewer asked for changes 2 times. Marking this blocked for the owner.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-371.json"
 dispatch
-check "255 IT does not release a block that is not tooling" '[[ -z $(qfile 371) ]] && has_label 371 agent:blocked' "$(labels 371)"
+check "255 IT releases a block that is not tooling: the work goes on" '[[ -n $(qfile 371) ]] && ! has_label 371 agent:blocked' "$(labels 371)"
 done_with 371
 printf '{"number":372,"title":"case 372","body":"plain","state":"open","labels":[{"name":"agent:blocked"},{"name":"needs:owner"},{"name":"agent:ready"}]}' > "$T/forge/issue-372.json"
 printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"odin"}}]' > "$T/forge/timeline-372.json"
 printf '[{"id":9421,"body":"<!-- agent-tooling -->\\nThe change could not be posted.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-372.json"
 dispatch
-check "255 IT does not release a block that waits on the owner" '[[ -z $(qfile 372) ]] && has_label 372 agent:blocked' "$(labels 372)"
+check "255 IT releases a marked ticket (needs:owner stays, so its landing still waits for the owner)" '[[ -n $(qfile 372) ]] && ! has_label 372 agent:blocked && has_label 372 needs:owner' "$(labels 372)"
 done_with 372
 printf '{"number":369,"title":"case 369","body":"plain","state":"open","labels":[{"name":"agent:blocked"},{"name":"agent:ready"}]}' > "$T/forge/issue-369.json"
 printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"tomas"}}]' > "$T/forge/timeline-369.json"
@@ -2176,7 +2176,7 @@ printf '{"number":370,"title":"case 370","body":"plain","state":"open","labels":
 printf '[{"type":"label","label":{"name":"agent:ready"},"user":{"login":"odin"}}]' > "$T/forge/timeline-370.json"
 printf '[]' > "$T/forge/comments-370.json"
 dispatch
-check "255 IT sets agent:ready on a ticket that is not blocked: ignored, nothing starts" '[[ -z $(qfile 370) ]] && has_label 370 agent:ready && ! has_label 370 agent:working' "$(labels 370)"
+check "255 IT sets agent:ready on a ticket that is not blocked: the work starts" '[[ -n $(qfile 370) ]]' "$(labels 370)"
 done_with 370
 # the kind list is one list: the keys of questions in agents/routing.json; the job_done enum and the runner's prefixes hold to it both ways
 json parse RQ < "$here/routing.json"

@@ -1989,8 +1989,10 @@ pass() {
 			who=$(setter "$repo" "$num" "$act")
 			if [[ $act == "${JB_CFG["ready_label"]}" ]]; then
 				# agent:ready counts from the owner, from the dispatcher itself only right after its own stale-patch note or its release of a tooling block (the last comment), or from the project's project manager (a member whose role may call ticket_ready, on this repo)
-				# IT (feedback_from) also releases a block caused by tooling (the dispatcher's last note carries JB_TOOLING_MARK), never one that waits on the owner; it starts no other ticket
-				[[ $who == "$owner" ]] || { [[ $who == "$worker" ]] && { last_is_stale "$repo" "$num" || last_is_released "$repo" "$num"; }; } || { jb_it "$who" && [[ $lbls == *" agent:blocked "* && $lbls != *" needs:owner "* && $lbls != *" agent:owner "* ]] && last_block_is_tooling "$repo" "$num"; } || { [[ -n $bl ]] && jb_may "$who" ticket_ready && jb_works_on "$who" "$repo"; } || { echo "  $proj #$num: $act set by '${who:-unknown}' (not the owner or the project manager): ignored"; continue; }
+				# IT (feedback_from) counts like the project manager (docs/delegation.md: "the owner, or IT: either releases it"; the owner, 2026-12-16: IT fixes and
+				# unblocks directly). Before, IT counted only on a still-blocked ticket whose last block carried JB_TOOLING_MARK; a release takes agent:blocked off
+				# as it sets agent:ready, so IT's releases were ignored (about 30 tickets on 2026-12-16)
+				[[ $who == "$owner" ]] || { [[ $who == "$worker" ]] && { last_is_stale "$repo" "$num" || last_is_released "$repo" "$num"; }; } || jb_it "$who" || { [[ -n $bl ]] && jb_may "$who" ticket_ready && jb_works_on "$who" "$repo"; } || { echo "  $proj #$num: $act set by '${who:-unknown}' (not the owner or the project manager): ignored"; continue; }
 			elif [[ $act == agent:approved ]] && jb_owner_lands "$proj" && [[ $lbls != *" needs:owner "* ]]; then
 				# agent:approved on a repo where only the owner lands counts only from the owner. A marked ticket (needs:owner) skips this: owner_step lands it
 					# only on the owner's word, and only the owner or the dispatcher account is trusted to set agent:approved on it
