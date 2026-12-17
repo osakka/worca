@@ -4,6 +4,7 @@ Newest first. One entry per meaningful change, with the ticket.
 
 ## 2026-12-17
 
+- #475: org/check line 465: json get null fallback is dead code. No change: the project manager (leif) decided #475's last patch (07:50, the two independent `if` blocks plus the footer link-text check) is the one that lands and told juno to change nothing; the files already match it, and both mapped suites pass — `hibr org/tests/run` → 222 passed, 0 failed; `hibr web/tests/run` → 225 passed, 0 failed.
 - #456: agents test case 93 "a blocked ticket is released" fails on main. No file change: leif decided no more rework on #456 and the approved patch stays; it makes case 93 set ticket 331 to carry only agent:blocked before the release check (case 203 left agent:owner and needs:owner), and `hibr agents/tests/run 93` gives 153 passed/11 failed with `ok 93` (base 152/12 with case 93 failing); the full suite was not run (#292).
 - #492: Already failing on main: agents case 42 release_list and wake-up checks (from the #456 review). The 10 case-42 checks now pass, and every other check in the filtered run behaves as it does on base. The two remaining failures are case 93 (#456) and case 110 (#457), and both fail identically on base. I'm closing out with a line for the ticket.  I fixed all 10 case-42 checks in `agents/tests/run` and `agents/tests/stand-in-forge`, and changed no product code. `hibr agents/tests/run 42` on my change gives 162 passed, 2 failed; on base it gave 152 passed, 12 failed. The two left are case 93 "a  [cut]
 

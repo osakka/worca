@@ -150,10 +150,11 @@ wc_menu() {
 	printf '[%s]' "$out"
 }
 # wc_guide_repo: the repository that holds WOW.md and roles/ in WC_GREPO: the "wiki": {"guidance_repo": "OWNER/NAME"} setting of projects.json
-# (docs/design.md, "The wiki"); return 1 when it is not set. Needs wc_load first.
+# (docs/design.md, "The wiki"); return 1 when it is not set. Needs wc_load first. A JSON null is not set, like a missing key.
 declare -g WC_GREPO=""
 wc_guide_repo() {
 	WC_GREPO=${WC_P[wiki][guidance_repo]-}
+	[[ $WC_GREPO != null ]] || WC_GREPO=""
 	[[ -n $WC_GREPO ]]
 }
 # wc_frame PAGE ROOT: the frame's JSON members (no braces): the menu, and the footer's facts: the Worca release, the organisation's commit, the WOW's address.

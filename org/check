@@ -481,10 +481,12 @@ if [[ $(json type SP .chat.probe 2> /dev/null) == object ]]; then
 	[[ -z ${PROOM[$t]-} ]] || bad "probe: room $t is also a product's room (the probe room is never a working room)"
 fi
 
-# the wiki's guidance repository (wiki.guidance_repo in the site's projects.json, optional): OWNER/NAME, as a product's repo is
-if [[ -n $(json type SP .wiki.guidance_repo 2> /dev/null) ]]; then
-	t=$(json get SP .wiki.guidance_repo 2> /dev/null) || t=""
-	[[ $(json type SP .wiki.guidance_repo) == string && $t =~ $REPO_NAME ]] || bad "wiki.guidance_repo must be OWNER/NAME, not '$t'"
+# the wiki's guidance repository (wiki.guidance_repo in the site's projects.json, optional): OWNER/NAME, as a product's repo is.
+# A missing key and a JSON null both mean no guidance; any other value must be OWNER/NAME.
+t=$(json type SP .wiki.guidance_repo 2> /dev/null)
+if [[ -n $t && $t != null ]]; then
+	v=$(json get SP .wiki.guidance_repo 2> /dev/null)
+	[[ $t == string && $v =~ $REPO_NAME ]] || bad "wiki.guidance_repo must be OWNER/NAME, not '$v'"
 fi
 
 # coverage: work cannot flow in a product that lacks one of these

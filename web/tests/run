@@ -671,6 +671,10 @@ printf '{"default_branch":"main"}' > "$F/acme_recipes.repo.json"
 printf '{"pm":{"shell":{"backlog":7}},"organization":{"repo":"acme/site","notes":"notes","branch":"main"}}\n' > "$T/projects.json"
 get /wiki
 check "270 without wiki.guidance_repo in projects.json there is no guidance" '[[ $s == 200 && $b != *"<h2>Company</h2>"* && $b == *"shell"* ]]' "$s $b"
+# #475 a JSON null guidance_repo is not set, like a missing key: no guidance and no WOW link
+printf '{"pm":{"shell":{"backlog":7}},"organization":{"repo":"acme/site","notes":"notes","branch":"main"},"wiki":{"guidance_repo":null}}\n' > "$T/projects.json"
+get /wiki
+check "475 a null wiki.guidance_repo shows no guidance and no WOW link, like a missing one" '[[ $s == 200 && $b != *"<h2>Company</h2>"* && $b != *"The way of working (WOW)"* && $b == *"shell"* ]]' "$s $b"
 printf '{"pm":{"shell":{"backlog":7}},"organization":{"repo":"acme/site","notes":"notes","branch":"main"},"wiki":{"guidance_repo":"acme/recipes"}}\n' > "$T/projects.json"
 # ---- the wiki as a tree (#133): products, then categories (the first folder), then documents; the place is in the address ----
 get /wiki

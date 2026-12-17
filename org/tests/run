@@ -448,8 +448,12 @@ if [[ $rc == 0 ]]; then ok "a wiki.guidance_repo of the form OWNER/NAME passes";
 printf '{"wiki":{"guidance_repo":"recipes"}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo with no owner" "$ex" "wiki.guidance_repo must be OWNER/NAME, not 'recipes'"
 printf '{"wiki":{"guidance_repo":"a/b/c"}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo with two slashes" "$ex" "wiki.guidance_repo must be OWNER/NAME, not 'a/b/c'"
 printf '{"wiki":{"guidance_repo":7}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo that is not a string" "$ex" "wiki.guidance_repo must be OWNER/NAME"
-# #374: null, empty, and . or .. as a part are refused
-printf '{"wiki":{"guidance_repo":null}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo that is null" "$ex" "wiki.guidance_repo must be OWNER/NAME, not 'null'"
+# #475: a missing wiki.guidance_repo and a JSON null are one case, "not set": both pass (no guidance)
+printf '{"wiki":{"guidance_repo":null}}\n' > "$T/projects.json"; run "$ex"
+if [[ $rc == 0 ]]; then ok "a wiki.guidance_repo that is null passes, as not set"; else bad "a wiki.guidance_repo that is null passes, as not set" "rc=$rc $out"; fi
+printf '{"wiki":{}}\n' > "$T/projects.json"; run "$ex"
+if [[ $rc == 0 ]]; then ok "a missing wiki.guidance_repo passes, as not set"; else bad "a missing wiki.guidance_repo passes, as not set" "rc=$rc $out"; fi
+# #374: empty, and . or .. as a part are refused
 printf '{"wiki":{"guidance_repo":""}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo that is empty" "$ex" "wiki.guidance_repo must be OWNER/NAME, not ''"
 printf '{"wiki":{"guidance_repo":"./.."}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo of ./.." "$ex" "wiki.guidance_repo must be OWNER/NAME, not './..'"
 printf '{"wiki":{"guidance_repo":"a/.."}}\n' > "$T/projects.json"; refuses "a wiki.guidance_repo of a/.." "$ex" "wiki.guidance_repo must be OWNER/NAME, not 'a/..'"
