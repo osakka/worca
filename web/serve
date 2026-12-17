@@ -126,7 +126,7 @@ okname() { [[ ${WS["param"]["name"]-} =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { we
 # the home page is Now (round 5): what waits on the owner, what runs, what just happened, what is stuck, and the health strip
 page_home() { loaded || return 0; show now "$(wc_cached now wc_now)"; }
 api_now() { loaded || return 0; api "$(wc_cached now wc_now)"; }
-page_members() { loaded || return 0; show members "$(wc_members)"; }
+page_members() { loaded || return 0; show members "$(wc_cached members wc_members)"; }
 page_member() {
 	loaded || return 0
 	o=$(wc_member "${WS["param"]["handle"]}" "$(who)") || { webserve error 404 "no such member"; return 0; }
@@ -157,7 +157,7 @@ page_chart() { loaded || return 0; show chart "$(wc_chart)"; }
 api_chart() { loaded || return 0; api "$(wc_chart)"; }
 api_projects() { loaded || return 0; api "$(wc_cached projects wc_projects)"; }
 api_org() { loaded || return 0; api "$(wc_overview)"; }
-api_members() { loaded || return 0; api "$(wc_members)"; }
+api_members() { loaded || return 0; api "$(wc_cached members wc_members)"; }
 api_member() { loaded || return 0; o=$(wc_member "${WS["param"]["handle"]}" "$(who)") || { webserve error 404 "no such member"; return 0; }; api "$o"; }
 # /board?project=NAME: that product's team board, narrowed to it (the picker on the pages sends this); /board/HANDLE?project=NAME&limit=N|all
 page_boards() {
@@ -176,8 +176,15 @@ api_queue() { loaded || return 0; o=$(wc_cached queue wc_queue) || { webserve er
 
 # the wiki: who is looking decides whether the site's own documents show (wc_viewer_site); the test mode has no login, so ?as=LOGIN stands in for it
 who() { if (( test )); then printf '%s' "${WS["query"]["as"]-}"; else printf '%s' "${WS["user"]-}"; fi; }
-page_wiki() { loaded || return 0; show wiki "$(wc_wiki "$(who)" "${WS["query"]["open"]-}")"; }
-api_wiki() { loaded || return 0; api "$(wc_wiki "$(who)" "${WS["query"]["open"]-}")"; }
+# the wiki tree depends only on whether the viewer may see the site's documents (wc_viewer_site) and on ?open=: kept per both, 5 minutes;
+# the warmer makes the two default trees (2026-12-17: the wiki took 24 s a click, reading every repository's tree from the forge)
+wiki_view() {
+	local who=$(who) open=${WS["query"]["open"]-} v=nosite as=""
+	wc_viewer_site "$who" && { v=site; as=$who; }
+	WC_PAGE_STALE=300 wc_cached "wiki.$v.$(bytes sha256 "$open")" wc_wiki "$as" "$open"
+}
+page_wiki() { loaded || return 0; show wiki "$(wiki_view)"; }
+api_wiki() { loaded || return 0; api "$(wiki_view)"; }
 # a document: 404 for no such document (or no right to it), 502 when the forge cannot be read
 page_doc() {
 	local rc=0

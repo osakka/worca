@@ -669,6 +669,10 @@ wc_warm() {
 	o=$(wc_now) && wc_keep_page now "$o"
 	o=$(wc_projects) && wc_keep_page projects "$o"
 	o=$(wc_teams) && wc_keep_page teams "$o"
+	o=$(wc_members) && wc_keep_page members "$o"
+	# the two default wiki trees (web/serve wiki_view): the owner's view (site documents) and anyone else's
+	o=$(wc_wiki "${WC_O[owner]-}" "") && wc_keep_page "wiki.site.$(bytes sha256 "")" "$o"
+	o=$(wc_wiki "" "") && wc_keep_page "wiki.nosite.$(bytes sha256 "")" "$o"
 	n=$(json len WC_O .products)
 	for ((i = 0; i < n; i++)); do
 		p=${WC_O[products][$i][name]}

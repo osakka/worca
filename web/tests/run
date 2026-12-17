@@ -762,7 +762,7 @@ printf '{"tree":[{"path":"logo.png","type":"blob"},{"path":"roles","type":"tree"
 get /wiki
 check "358 a guidance repository with no Markdown at all shows no guidance and the page still opens" '[[ $s == 200 && $b != *"<h2>Company</h2>"* && $b != *"<h2>Role</h2>"* && $b == *"shell"* ]]' "$s $b"
 get /api/wiki
-check "358 the api gives an empty guidance list for it, and its own repository has no unreadable note" '[[ $s == 200 && $b == *"{\"guidance\":[],"* && $b == *"\"repo\":\"acme/recipes\",\"branch\":\"main\",\"note\":\"\""* ]]' "$s $b"
+check "358 the api gives an empty guidance list for it, and its own repository has no unreadable note" '[[ $s == 200 && $b == *"\"guidance\":[],"* && $b == *"\"repo\":\"acme/recipes\",\"branch\":\"main\",\"note\":\"\""* ]]' "$s $b"
 printf '{"tree":[{"path":"WOW.md","type":"blob"},{"path":"roles/engineer.md","type":"blob"},{"path":"roles/deep/x.md","type":"blob"}],"truncated":false}' > "$F/acme_recipes.tree.json"
 # 358 /api/wiki still lists the guidance paths in "repos" (the "106" tests read paths from it), while the rows leave them out
 get "/api/wiki?open=recipes,recipes/roles"
