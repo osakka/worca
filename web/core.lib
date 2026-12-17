@@ -125,7 +125,7 @@ wc_load() {
 # ---- the page frame (templates/header.html and footer.html, #233): what every page shows around its own part, from here and nowhere else ----
 # WC_MENU is the one list of the portal's menu, in order: NAME|LINK|PAGES, where PAGES are the page names (the first word of web/serve's show) that mark the entry
 # as the current one. An entry whose name starts with - is a child of the entry above it, and the menu shows it in that entry's drop-down.
-declare -ga WC_MENU=("Home|/|home" "Queue|/queue|queue" "Boards|/board|boards board" "Projects|/projects|projects project" "Teams|/teams|teams team" "Members|/members|members member"
+declare -ga WC_MENU=("Home|/|home" "Queue|/queue|queue" "Boards|/board|boards board" "Projects|/projects|projects project" "Teams|/teams|teams team" "Insights|/insights|insights" "Members|/members|members member"
 	"-Org chart|/chart|chart" "Wiki|/wiki|wiki doc")
 # wc_menu PAGE: WC_MENU as a JSON list: {name, link, current, within, has_sub, children[{name, link, current}]}; "current" is "yes" for the entry of PAGE,
 # "within" for a parent whose child is PAGE (every key is always there, the empty string being false)
@@ -1131,7 +1131,7 @@ declare -g WC_BURN=""
 wc_burn() {
 	local tot=$2 dn=$3 due=$4 c7=$6 now=$7 d e n rem days fd fe="" risk="" rk="" fc="" b=""
 	local -a B
-	if [[ $1 != "in progress" ]]; then WC_BURN='"burn":"","bw":10,"bbars":[],"forecast":"","risk":"","risk_kind":""'; return 0; fi
+	if [[ $1 != "in progress" ]]; then WC_BURN='"burn":"","bdone":0,"b_grid":[],"b_xlabels":[],"b_lines":[],"b_legend":[],"forecast":"","risk":"","risk_kind":""'; return 0; fi
 	for ((d = 0; d < WC_PACE_DAYS; d++)); do
 		n=0; for e in $5; do (( e <= now - (WC_PACE_DAYS - 1 - d) * 86400 )) && n=$((n + 1)); done
 		B[d]=$n
@@ -1149,9 +1149,11 @@ wc_burn() {
 	fi
 	[[ $rem -le 0 && -n $due ]] && { risk="on track" rk=work; }
 	[[ -n $due ]] || { risk="no due date" rk=""; }
-	b=$(WC_BAR_TOP=$tot wc_bars "" "${B[@]}")
-	b=${b//\"w\":/\"bw\":}; b=${b//\"bars\":/\"bbars\":}; b=${b//\"max\":/\"bmax\":}
-	WC_BURN="\"burn\":\"yes\",$b,\"forecast\":$(wc_js "$fc"),\"risk\":$(wc_js "$risk"),\"risk_kind\":\"$rk\""
+	WC_PTS=(); local -a TT=(); for ((d = 0; d < WC_PACE_DAYS; d++)); do WC_PTS[d]=$(( now - (WC_PACE_DAYS - 1 - d) * 86400 )); TT[d]=$tot; done
+	WC_CS_NAME=("stories done" "all stories") WC_CS_VALS=("${B[*]}" "${TT[*]}")
+	b=$(WC_ICHART_P=b_ WC_ICHART_TOTAL=last wc_ichart "Done so far" "stories done by each of the last $WC_PACE_DAYS days, against all of them" n "" "%m-%d")
+	# the template's lists go two deep at most (milestones, then the chart's lists), so the chart's fields sit in the milestone itself, each prefixed b_ (WC_ICHART_P)
+	WC_BURN="\"burn\":\"yes\",\"bdone\":${B[WC_PACE_DAYS - 1]},$b,\"forecast\":$(wc_js "$fc"),\"risk\":$(wc_js "$risk"),\"risk_kind\":\"$rk\""
 }
 # wc_project NAME: one project's page (docs/portal-brief.md 2b): {name, room, landing, people, repos:[{repo, url, note}], errors:[..],
 #   n_flow, n_working, n_review, n_ready, n_stopped, n_owner, closed7, closed_prev, closed_trend ("up", "down" or ""), closed_diff (text),
@@ -1233,14 +1235,12 @@ wc_project() {
 	# the charts
 	local ch="" lb="" q
 	for ((d = 0; d < WC_PACE_DAYS; d++)); do lb+="${lb:+|}$(TZ=UTC printf '%(%m-%d)T' $(( now - (WC_PACE_DAYS - 1 - d) * 86400 )))"; done
-	ch="$(wc_chart_obj "Closed per day" "$WC_PACE_DAYS days, today last" "the forge: tickets closed (as on Home)" bars "$(wc_bars "$lb" "${DAY[@]}")")"
-	q="sum(increase(agent_job_seconds_sum{project=\"$p\"}[1d])) / 360"
-	if wc_metric_days "$q"; then ch+=",$(wc_chart_obj "Agent hours per day" "$WC_PACE_DAYS days, every kind of job" "agent_job_seconds, project $p" bars "$(WC_BAR_UNIT=h10 wc_bars "$lb" "${WC_MV[@]}")")"
-	else ch+=",$(wc_chart_obj "Agent hours per day" "$WC_PACE_DAYS days" "agent_job_seconds" empty "$WC_MERR")"; fi
-	q="sum by (outcome) (increase(agent_job_outcome_total{project=\"$p\",kind=\"review\"}[7d]))"
-	if wc_metric_by "$q" outcome; then
-		ch+=",$(wc_chart_obj "Review verdicts" "7 days: approved, changes asked, failed" "agent_job_outcome, kind review" bars "$(wc_bars "approve|changes|failed" "${WC_MK[approve]-0}" "${WC_MK[changes]-0}" "${WC_MK[failed]-0}")")"
-	else ch+=",$(wc_chart_obj "Review verdicts" "7 days" "agent_job_outcome" empty "$WC_MERR")"; fi
+	# the charts: closed per day (the forge, as on Home), then agent hours by kind of job and the cost by model (the metrics store, the Insights reader)
+	WC_PTS=(); for ((d = 0; d < WC_PACE_DAYS; d++)); do WC_PTS[d]=$(( now - (WC_PACE_DAYS - 1 - d) * 86400 )); done
+	WC_CS_NAME=(closed) WC_CS_VALS=("${DAY[*]}")
+	ch="{$(wc_ichart "Tickets closed per day" "$WC_PACE_DAYS days, from the forge" n "" "%m-%d")}"
+	ch+=",{$(wc_ins_chart hours kind 7d "$p" "" "Agent hours, by kind of job")}"
+	ch+=",{$(wc_ins_chart cost model 7d "$p" "" "Cost, by model")}"
 	wc_team_handles "$p"
 	printf '{"name":%s,"room":%s,"landing":%s,"people":%s,"repos":[%s],"errors":[%s],"n_flow":%s,"n_working":%s,"n_review":%s,"n_ready":%s,"n_stopped":%s,"n_owner":%s,' \
 		"$(wc_js "$p")" "$(wc_js "${WC_O[products][$WC_PI][room]}")" "$(wc_js "$(wc_landing "$WC_PI")")" "${#WC_TH[@]}" "$rs" "$er" "$nf" "$nw" "$nrv" "$nrd" "$nx" "$no"
@@ -1270,7 +1270,7 @@ wc_teams() {
 		if [[ -z $note ]]; then out+="\"hours\":$(wc_js "$((st / 10)).$((st % 10)) h"),\"util\":\"$su\",$(wc_meter "$su")}"
 		else out+="\"hours\":\"\",\"util\":\"\",$(wc_meter 0)}"; fi
 	done
-	printf '{"teams":[%s],"metrics_note":%s}' "$out" "$(wc_js "$note")"
+	printf '{"teams":[%s],"metrics_note":%s,"charts":[{%s}]}' "$out" "$(wc_js "$note")" "$(wc_ins_chart hours project 7d "" "" "Agent hours, by project")"
 }
 # wc_team_page NAME: one team's page (the team is the members of product NAME, as on /projects): {name, people:[{handle, name, role, title, initials, engine, model,
 #   effort, now (text), now_url, busy ("yes" when a job runs), hours (text), util, pct, mw, hot}], n_people, n_busy, util (the team's, percent, "" without metrics),
@@ -1320,19 +1320,226 @@ wc_team_page() {
 	wc_mcp_end
 	if [[ -z $note ]] && (( ${#WC_TH[@]} )); then
 		tu=$(( sum_u / ${#WC_TH[@]} )); th="$((sum_t / 10)).$((sum_t % 10)) h"
-		ch="$(wc_chart_obj "Hours per person" "7 days" "agent_job_seconds, by member" bars "$(WC_BAR_UNIT=h10 wc_bars "$lbl" "${vals[@]}")")"
-		for ((i = 0; i < WC_PACE_DAYS; i++)); do lb+="${lb:+|}$(TZ=UTC printf '%(%m-%d)T' $(( now - (WC_PACE_DAYS - 1 - i) * 86400 )))"; done
+		# the team's charts (the Insights reader, narrowed to the team's members): hours by member and by kind of job over 7 days, and the utilisation per day
+		ch="{$(wc_ins_chart hours member 7d "$p" "$re" "Agent hours, by member")}"
+		ch+=",{$(wc_ins_chart hours kind 7d "$p" "$re" "Where the time goes, by kind of job")}"
+		WC_PTS=(); for ((i = 0; i < WC_PACE_DAYS; i++)); do WC_PTS[i]=$(( now - (WC_PACE_DAYS - 1 - i) * 86400 )); done
 		q="100 * sum(increase(agent_busy_seconds_total{member=~\"$re\"}[1d])) / (${#WC_TH[@]} * 86400)"
-		if wc_metric_days "$q"; then ch+=",$(wc_chart_obj "Utilisation per day" "$WC_PACE_DAYS days, percent of the team's time" "agent_busy_seconds ÷ (people × 24 h)" line "$(WC_LINE_TOP=100 wc_line "${WC_MV[@]}")")"
-		else ch+=",$(wc_chart_obj "Utilisation per day" "$WC_PACE_DAYS days" "agent_busy_seconds" empty "$WC_MERR")"; fi
-		if wc_metric_by "sum by (kind) (increase(agent_job_seconds_sum{member=~\"$re\"}[7d])) / 360" kind; then
-			ch+=",$(wc_chart_obj "Where time goes" "7 days, hours by kind of job" "agent_job_seconds, by kind" bars "$(WC_BAR_UNIT=h10 wc_bars "work|review|plan|decide|chat" "${WC_MK[work]-0}" "${WC_MK[review]-0}" "${WC_MK[plan]-0}" "${WC_MK[decide]-0}" "${WC_MK[chat]-0}")")"
-		fi
+		if wc_metric_days "$q"; then WC_CS_NAME=(utilisation) WC_CS_VALS=("${WC_MV[*]}"); ch+=",{$(WC_ICHART_TOTAL=mean wc_ichart "Utilisation per day" "$WC_PACE_DAYS days, percent of the team's time (agent_busy_seconds); the figure is the mean" pct "" "%m-%d")}"
+		else ch+=",{$(wc_ichart_empty "$WC_MERR" "Utilisation per day" "$WC_PACE_DAYS days" pct "" "%m-%d")}"; fi
 	else
-		ch="$(wc_chart_obj "Hours and utilisation" "7 days" "agent_job_seconds, agent_busy_seconds" empty "$note")"
+		ch="{$(wc_ichart_empty "$note" "Hours and utilisation" "7 days" h "" "%m-%d")}"
 	fi
 	printf '{"name":%s,"room":%s,"people":[%s],"n_people":%s,"n_busy":%s,"util":%s,"hours":%s,"metrics_note":%s,"charts":[%s]}' "$(wc_js "$p")" "$(wc_js "${WC_O[products][$WC_PI][room]}")" \
 		"$out" "${#WC_TH[@]}" "$nb" "$(wc_js "$tu")" "$(wc_js "$th")" "$(wc_js "$note")" "$ch"
+}
+
+# ---- Insights (2026-12-17, the owner: "present the data per project, member, model, engine based on drop downs as nicer, easily readable graphs") ----
+# One reader of the metrics store for every chart of the portal (wc_insights), and one chart (wc_ichart, drawn as SVG here, templates/parts/chart.html, made
+# interactive by web/static/charts.js). The measures are the catalogue's series (agents/metrics.json), never a second count:
+#   name|title|series|selector|divisor|unit|labels it may be split or filtered by
+# The divisor turns the series' unit into the chart's whole numbers: cents of a dollar (usd), tenths of an hour (h), tokens (tok), jobs and tickets (n).
+declare -ga WC_MEASURES=(
+	"tokens_out|Tokens out|agent_tokens_out_total||1|tok|project member model engine team kind"
+	"tokens_in|Tokens in (not cached)|agent_tokens_in_total||1|tok|project member model engine team kind"
+	"cost|Cost|agent_cost_micro_usd_total||10000|usd|project member model engine team kind"
+	"hours|Agent hours|agent_job_seconds_sum||360|h|project member model engine team kind"
+	"jobs|Jobs ended|agent_job_outcome_total||1|n|project member model engine team kind"
+	"landed|Tickets closed|agent_ticket_moves_total|to=\"closed\"|1|n|project")
+declare -ga WC_SPLITS=("none|Nothing (a total)" "project|Project" "member|Member" "model|Model" "engine|Engine" "team|Team" "kind|Kind of job")
+# a range: name|title|seconds|step (the step gives 48 to 60 points; each point is the increase over its step, so the points add up to the range's total)
+declare -ga WC_RANGES=("24h|24 hours|86400|1800" "7d|7 days|604800|10800" "30d|30 days|2592000|43200")
+declare -ga WC_FILTERS=(project member engine model)
+declare -g WC_TOP=8
+declare -ga WC_CS_NAME=() WC_CS_VALS=()
+declare -ga WC_PTS=()
+# wc_fmt UNIT N: a whole number of the chart's unit as text: tok 1234 -> "1.2 k", 3400000 -> "3.4 M"; usd (cents) 1234 -> "$12.34"; h (tenths) 15 -> "1.5 h"; n and pct as they are
+wc_fmt() {
+	local u=$1 n=${2:-0} s=""
+	(( n < 0 )) && { s=-; n=$(( -n )); }
+	case $u in
+		usd) if (( n >= 100000 )); then printf '%s$%d.%d k' "$s" $(( n / 100000 )) $(( n % 100000 / 10000 )); else printf '%s$%d.%02d' "$s" $(( n / 100 )) $(( n % 100 )); fi ;;
+		h) if (( n >= 1000 )); then printf '%s%d h' "$s" $(( n / 10 )); else printf '%s%d.%d h' "$s" $(( n / 10 )) $(( n % 10 )); fi ;;
+		pct) printf '%s%d %%' "$s" "$n" ;;
+		*) if (( n >= 1000000000 )); then printf '%s%d.%d B' "$s" $(( n / 1000000000 )) $(( n % 1000000000 / 100000000 ))
+			elif (( n >= 1000000 )); then printf '%s%d.%d M' "$s" $(( n / 1000000 )) $(( n % 1000000 / 100000 ))
+			elif (( n >= 1000 )); then printf '%s%d.%d k' "$s" $(( n / 1000 )) $(( n % 1000 / 100 ))
+			else printf '%s%d' "$s" "$n"; fi ;;
+	esac
+}
+# wc_nice MAX: a rounded top for the axis and its tick step (3 or 4 ticks above 0), in WC_TOPV and WC_STEPV: the step is 1, 2, 2.5 or 5 times a power of ten
+declare -g WC_TOPV=1 WC_STEPV=1
+wc_nice() {
+	local mx=${1:-0} raw p m
+	(( mx > 0 )) || { WC_TOPV=4 WC_STEPV=1; return 0; }
+	raw=$(( (mx + 2) / 3 )); (( raw > 0 )) || raw=1
+	p=1; while (( p * 10 <= raw )); do p=$(( p * 10 )); done
+	for m in 10 20 25 50 100; do
+		(( m == 25 && p < 10 )) && continue
+		(( p * m / 10 >= raw )) && { WC_STEPV=$(( p * m / 10 )); break; }
+	done
+	WC_TOPV=$WC_STEPV; while (( WC_TOPV < mx )); do WC_TOPV=$(( WC_TOPV + WC_STEPV )); done
+}
+# wc_ichart TITLE SUB UNIT LINK XFMT: one chart for templates/parts/chart.html, from the global series WC_CS_NAME[i] / WC_CS_VALS[i] (whole numbers, space separated, one per
+# point of WC_PTS, the points' seconds) in the order given (the first takes colour slot 1; a series named "other" takes the grey slot): the inside of a JSON object:
+#   title, sub, link ("open in Insights", "" for none), empty (why there is no drawing, "" when there is), w, h (the drawing), grid [{y, label}], xlabels [{x, label}],
+#   lines [{cls, d, area (a closed path under a single series, "" otherwise)}], legend [{cls, name, total, share, mw}] (largest first as given), total (text),
+#   data (the points and values as JSON, for charts.js: the hover readout). XFMT: the strftime form of an x label (%H:%M or %m-%d). WC_ICHART_TOTAL: sum (default), last or mean.
+#   WC_ICHART_P: a prefix for the top-level keys (a chart held inside a list item, where the template's lists cannot go deeper).
+wc_ichart() {
+	local t=$1 sub=$2 u=$3 lk=$4 xf=$5 n=${#WC_PTS[@]} k i j v mx=0 tot=0 x y d g="" xl="" ln="" lg="" dj="" pj="" sv cls slot=0 area="" sum
+	local W=640 H=220 X0=56 X1=628 Y0=14 Y1=188 P=${WC_ICHART_P-}
+	local -a V T
+	if (( n < 2 || ${#WC_CS_NAME[@]} == 0 )); then
+		printf '"%stitle":%s,"%ssub":%s,"%slink":%s,"%sempty":%s,"%sw":%s,"%sh":%s,"%sgrid":[],"%sxlabels":[],"%slines":[],"%slegend":[],"%stotal":"","%sdata":"{}"' "$P" "$(wc_js "$t")" "$P" "$(wc_js "$sub")" "$P" "$(wc_js "$lk")" "$P" "$(wc_js "${WC_ICHART_EMPTY:-nothing was recorded in this range}")" "$P" "$W" "$P" "$H" "$P" "$P" "$P" "$P" "$P" "$P"
+		return 0
+	fi
+	for ((k = 0; k < ${#WC_CS_NAME[@]}; k++)); do
+		read -r -a V <<< "${WC_CS_VALS[k]}"; sum=0
+		for v in "${V[@]}"; do (( v > mx )) && mx=$v; sum=$(( sum + v )); done
+		# a series' figure: the sum of its points (counts, hours, money), its last point (a running count: WC_ICHART_TOTAL=last) or its mean (a percent: mean)
+		case ${WC_ICHART_TOTAL:-sum} in last) sum=${V[${#V[@]} - 1]:-0} ;; mean) sum=$(( ${#V[@]} > 0 ? sum / ${#V[@]} : 0 )) ;; esac
+		T[k]=$sum; tot=$(( tot + sum ))
+	done
+	if (( mx == 0 )); then wc_ichart_empty "nothing was recorded in this range" "$t" "$sub" "$u" "$lk" "$xf"; return 0; fi
+	wc_nice "$mx"
+	for ((v = 0; v <= WC_TOPV; v += WC_STEPV)); do y=$(( Y1 - v * (Y1 - Y0) / WC_TOPV )); g+="${g:+,}{\"y\":$y,\"label\":$(wc_js "$(wc_fmt "$u" "$v")")}"; done
+	for i in 0 $(( (n - 1) / 4 )) $(( (n - 1) / 2 )) $(( (n - 1) * 3 / 4 )) $(( n - 1 )); do
+		x=$(( X0 + i * (X1 - X0) / (n - 1) ))
+		[[ $xl == *"\"x\":$x,"* ]] || xl+="${xl:+,}{\"x\":$x,\"label\":$(wc_js "$(TZ=UTC printf "%($xf)T" "${WC_PTS[i]}")")}"
+	done
+	for ((k = 0; k < ${#WC_CS_NAME[@]}; k++)); do
+		read -r -a V <<< "${WC_CS_VALS[k]}"
+		if [[ ${WC_CS_NAME[k]} == other ]]; then cls=s9; else slot=$(( slot + 1 )); cls=s$slot; fi
+		d=""; sv=""
+		for ((i = 0; i < n; i++)); do
+			v=${V[i]:-0}; x=$(( X0 + i * (X1 - X0) / (n - 1) )); y=$(( Y1 - v * (Y1 - Y0) / WC_TOPV ))
+			d+="${d:+ L}$x $y"; sv+="${sv:+,}$v"
+		done
+		area=""; (( ${#WC_CS_NAME[@]} == 1 )) && area="M$X0 $Y1 L${d} L$X1 $Y1 Z"
+		ln+="${ln:+,}{\"cls\":\"$cls\",\"d\":\"M$d\",\"area\":\"$area\"}"
+		lg+="${lg:+,}{\"cls\":\"$cls\",\"name\":$(wc_js "${WC_CS_NAME[k]}"),\"total\":$(wc_js "$(wc_fmt "$u" "${T[k]}")"),\"share\":$(( tot > 0 ? T[k] * 100 / tot : 0 )),\"mw\":$(( tot > 0 ? T[k] * 100 / tot : 0 ))}"
+		dj+="${dj:+,}{\"name\":$(wc_js "${WC_CS_NAME[k]}"),\"cls\":\"$cls\",\"v\":[$sv]}"
+	done
+	for ((i = 0; i < n; i++)); do pj+="${pj:+,}${WC_PTS[i]}"; done
+	printf '"%stitle":%s,"%ssub":%s,"%slink":%s,"%sempty":"","%sw":%s,"%sh":%s,"%sgrid":[%s],"%sxlabels":[%s],"%slines":[%s],"%slegend":[%s],"%stotal":%s,"%sdata":%s' \
+		"$P" "$(wc_js "$t")" "$P" "$(wc_js "$sub")" "$P" "$(wc_js "$lk")" "$P" "$P" "$W" "$P" "$H" "$P" "$g" "$P" "$xl" "$P" "$ln" "$P" "$lg" "$P" "$(wc_js "$(wc_fmt "$u" "$tot")")" "$P" \
+		"$(wc_js "{\"unit\":\"$u\",\"x0\":$X0,\"x1\":$X1,\"step\":$(( n > 1 ? WC_PTS[1] - WC_PTS[0] : 0 )),\"t\":[$pj],\"s\":[$dj]}")"
+}
+# wc_ichart_empty REASON TITLE SUB UNIT LINK XFMT: the chart with no drawing, and why
+wc_ichart_empty() { WC_CS_NAME=() WC_CS_VALS=(); WC_ICHART_EMPTY=$1 wc_ichart "$2" "$3" "$4" "$5" "$6"; }
+# wc_ins_parse MEASURE BY RANGE PROJECT MEMBER ENGINE MODEL: checks the choices, in WC_IM (the measure's fields), WC_IB, WC_IR (the range's fields) and WC_ISEL (the
+# selector of the filters); return 1 with WC_ERR (the page answers 400) for a choice that is not one of the lists, a filter value that is not a known one, or a split or
+# filter the measure has no label for. Known values: the products, the members' handles, their engines and models (the organisation file).
+declare -ga WC_IM=() WC_IR=()
+declare -g WC_IB="" WC_ISEL=""
+wc_ins_known() {
+	local k=$1 v=$2 i
+	case $k in
+		project) for ((i = 0; i < $(json len WC_O .products); i++)); do [[ ${WC_O[products][$i][name]} == "$v" ]] && return 0; done ;;
+		member) wc_member_index "$v" && return 0 ;;
+		engine) [[ $v == claude || $v == codex || $v == openrouter || $v == hibr-intelligence ]] && return 0
+			for ((i = 0; i < $(json len WC_O .members); i++)); do [[ ${WC_O[members][$i][engine]-} == "$v" ]] && return 0; done ;;
+		model) for ((i = 0; i < $(json len WC_O .members); i++)); do [[ ${WC_O[members][$i][model]-} == "$v" || ${WC_O[members][$i][model]//\//-} == "$v" ]] && return 0; done ;;
+	esac
+	return 1
+}
+wc_ins_parse() {
+	local m=$1 b=$2 r=$3 e k i v sel
+	local -a F=("$4" "$5" "$6" "$7")
+	WC_IM=() WC_IR=() WC_IB="" WC_ISEL=""
+	for e in "${WC_MEASURES[@]}"; do [[ ${e%%|*} == "$m" ]] && IFS='|' read -r -a WC_IM <<< "$e"; done
+	(( ${#WC_IM[@]} )) || { WC_ERR="no such measure: $m"; return 1; }
+	for e in "${WC_RANGES[@]}"; do [[ ${e%%|*} == "$r" ]] && IFS='|' read -r -a WC_IR <<< "$e"; done
+	(( ${#WC_IR[@]} )) || { WC_ERR="no such range: $r"; return 1; }
+	[[ $b == none || " ${WC_IM[6]} " == *" $b "* ]] || { WC_ERR="${WC_IM[1]} cannot be split by $b"; return 1; }
+	WC_IB=$b sel=${WC_IM[3]}
+	for ((i = 0; i < 4; i++)); do
+		k=${WC_FILTERS[i]} v=${F[i]}
+		[[ -n $v ]] || continue
+		[[ " ${WC_IM[6]} " == *" $k "* ]] || { WC_ERR="${WC_IM[1]} cannot be filtered by $k"; return 1; }
+		[[ $v =~ ^[A-Za-z0-9._-]{1,64}$ ]] && wc_ins_known "$k" "$v" || { WC_ERR="no such $k: $v"; return 1; }
+		sel+="${sel:+,}$k=\"$v\""
+	done
+	WC_ISEL=$sel
+}
+# wc_ins_series MEMBERS_RE: the store's answer for the parsed choices (wc_ins_parse) as the chart's series: WC_PTS (the points), WC_CS_NAME / WC_CS_VALS (the WC_TOP largest by
+# total, the rest summed as "other"); MEMBERS_RE, when given, narrows to those members (a team). Return 1 with WC_MERR.
+wc_ins_series() {
+	local q sel=$WC_ISEL now start step n j i t idx v k nm tot
+	local -a NAMES TOTS VALS ORD D
+	[[ -z ${1-} ]] || sel+="${sel:+,}member=~\"$1\""
+	step=${WC_IR[3]}; now=${EPOCHREALTIME%.*}; now=$(( now / step * step )); start=$(( now - ${WC_IR[2]} + step ))
+	q="increase(${WC_IM[2]}${sel:+{$sel\}}[${step}s])"
+	if [[ $WC_IB == none ]]; then q="sum($q) / ${WC_IM[4]}"; else q="sum by ($WC_IB) ($q) / ${WC_IM[4]}"; fi
+	wc_urlenc "$q"
+	wc_metrics /api/v1/query_range "query=$WC_ENC&start=$start&end=$now&step=$step" || return 1
+	WC_PTS=(); for ((t = start, i = 0; t <= now; t += step, i++)); do WC_PTS[i]=$t; done
+	n=${#WC_PTS[@]}
+	for ((j = 0; j < $(json len WC_MX .data.result); j++)); do
+		nm="total"; [[ $WC_IB == none ]] || nm=${WC_MX[data][result][$j][metric][$WC_IB]:-"(none)"}
+		D=(); for ((i = 0; i < n; i++)); do D[i]=0; done
+		for ((i = 0; i < $(json len WC_MX ".data.result[$j].values"); i++)); do
+			t=${WC_MX[data][result][$j][values][$i][0]%.*}; v=$(wc_num "${WC_MX[data][result][$j][values][$i][1]}")
+			[[ $t =~ ^[0-9]+$ && -n $v ]] || continue
+			idx=$(( (t - start + step / 2) / step )); (( idx >= 0 && idx < n )) && D[idx]=$v
+		done
+		tot=0; for v in "${D[@]}"; do tot=$(( tot + v )); done
+		NAMES+=("$nm"); TOTS+=("$tot"); VALS+=("${D[*]}")
+	done
+	# the largest first (a selection of the order; a few dozen series at most), then the first WC_TOP, the rest summed as "other"
+	for ((i = 0; i < ${#NAMES[@]}; i++)); do ORD[i]=$i; done
+	for ((i = 0; i < ${#ORD[@]}; i++)); do for ((j = i + 1; j < ${#ORD[@]}; j++)); do (( TOTS[ORD[j]] > TOTS[ORD[i]] )) && { k=${ORD[i]}; ORD[i]=${ORD[j]}; ORD[j]=$k; }; done; done
+	WC_CS_NAME=() WC_CS_VALS=()
+	local -a OT=()
+	for ((i = 0; i < n; i++)); do OT[i]=0; done
+	local other=0
+	for ((i = 0; i < ${#ORD[@]}; i++)); do
+		k=${ORD[i]}
+		if (( i < WC_TOP )); then WC_CS_NAME+=("${NAMES[k]}"); WC_CS_VALS+=("${VALS[k]}")
+		else other=1; read -r -a D <<< "${VALS[k]}"; for ((j = 0; j < n; j++)); do OT[j]=$(( OT[j] + ${D[j]:-0} )); done; fi
+	done
+	(( other )) && { WC_CS_NAME+=(other); WC_CS_VALS+=("${OT[*]}"); }
+	return 0
+}
+# wc_insights MEASURE BY RANGE PROJECT MEMBER ENGINE MODEL: the Insights page and /api/insights: {c_measures, c_splits, c_ranges, c_projects, c_members, c_engines,
+# c_models (the dropdowns, each {v, label, sel}), measure, by, range, project, member, engine, model, query (the page's own query string), the chart's fields (wc_ichart)}. Return 2 with WC_ERR for
+# a choice that is refused (400).
+wc_insights() {
+	local m=$1 b=$2 r=$3 e v l s o="" i k xf sub
+	local -a F=("$4" "$5" "$6" "$7")
+	wc_ins_parse "$@" || return 2
+	# the dropdowns
+	local cm="" cb="" cr="" cf=""
+	for e in "${WC_MEASURES[@]}"; do IFS='|' read -r v l _ <<< "$e"; cm+="${cm:+,}{\"v\":\"$v\",\"label\":$(wc_js "$l"),\"sel\":\"$([[ $v == "$m" ]] && printf yes)\"}"; done
+	for e in "${WC_SPLITS[@]}"; do v=${e%%|*} l=${e#*|}; cb+="${cb:+,}{\"v\":\"$v\",\"label\":$(wc_js "$l"),\"sel\":\"$([[ $v == "$b" ]] && printf yes)\"}"; done
+	for e in "${WC_RANGES[@]}"; do IFS='|' read -r v l _ <<< "$e"; cr+="${cr:+,}{\"v\":\"$v\",\"label\":$(wc_js "$l"),\"sel\":\"$([[ $v == "$r" ]] && printf yes)\"}"; done
+	local -A SEEN=()
+	local fp="" fm="" fe="" fmo=""
+	for ((i = 0; i < $(json len WC_O .products); i++)); do v=${WC_O[products][$i][name]}; fp+=",{\"v\":$(wc_js "$v"),\"label\":$(wc_js "$v"),\"sel\":\"$([[ $v == "${F[0]}" ]] && printf yes)\"}"; done
+	for ((i = 0; i < $(json len WC_O .members); i++)); do
+		v=${WC_O[members][$i][handle]}; fm+=",{\"v\":$(wc_js "$v"),\"label\":$(wc_js "${WC_O[members][$i][name]}"),\"sel\":\"$([[ $v == "${F[1]}" ]] && printf yes)\"}"
+		v=${WC_O[members][$i][engine]:-claude}; [[ -n ${SEEN[e:$v]-} ]] || { SEEN[e:$v]=1; fe+=",{\"v\":$(wc_js "$v"),\"label\":$(wc_js "$v"),\"sel\":\"$([[ $v == "${F[2]}" ]] && printf yes)\"}"; }
+		v=${WC_O[members][$i][model]-}; v=${v//\//-}; [[ -z $v || -n ${SEEN[m:$v]-} ]] || { SEEN[m:$v]=1; fmo+=",{\"v\":$(wc_js "$v"),\"label\":$(wc_js "$v"),\"sel\":\"$([[ $v == "${F[3]}" ]] && printf yes)\"}"; }
+	done
+	o="\"c_measures\":[$cm],\"c_splits\":[$cb],\"c_ranges\":[$cr],\"c_projects\":[${fp#,}],\"c_members\":[${fm#,}],\"c_engines\":[${fe#,}],\"c_models\":[${fmo#,}],"
+	o+="\"measure\":\"$m\",\"by\":\"$b\",\"range\":\"$r\",\"project\":$(wc_js "${F[0]}"),\"member\":$(wc_js "${F[1]}"),\"engine\":$(wc_js "${F[2]}"),\"model\":$(wc_js "${F[3]}"),"
+	o+="\"filtered\":\"$([[ -n ${F[0]}${F[1]}${F[2]}${F[3]} ]] && printf yes)\","
+	xf="%m-%d"; [[ $r == 24h ]] && xf="%H:%M"
+	sub="${WC_IR[1]}, $([[ $b == none ]] && printf 'in all' || printf 'by %s' "$b")"
+	for ((i = 0; i < 4; i++)); do [[ -z ${F[i]} ]] || sub+=", only ${WC_FILTERS[i]} ${F[i]}"; done
+	if wc_ins_series; then o+="\"charts\":[{$(wc_ichart "${WC_IM[1]}" "$sub" "${WC_IM[5]}" "" "$xf")}]"
+	else o+="\"charts\":[{$(wc_ichart_empty "$WC_MERR" "${WC_IM[1]}" "$sub" "${WC_IM[5]}" "" "$xf")}]"; fi
+	printf '{%s,"source":%s}' "$o" "$(wc_js "${WC_IM[2]%_total}${WC_IM[2]:+, the catalogue's series}")"
+}
+# wc_ins_chart MEASURE BY RANGE PROJECT MEMBERS_RE TITLE: one chart of a project or team page, from the same reader as Insights, with its "open in Insights" link
+wc_ins_chart() {
+	local xf="%m-%d" lk
+	[[ $3 == 24h ]] && xf="%H:%M"
+	lk="/insights?measure=$1&by=$2&range=$3${4:+&project=$4}"
+	wc_ins_parse "$1" "$2" "$3" "$4" "" "" "" || { wc_ichart_empty "$WC_ERR" "$6" "" n "$lk" "$xf"; return 0; }
+	if wc_ins_series "${5-}"; then wc_ichart "$6" "${WC_IR[1]}" "${WC_IM[5]}" "$lk" "$xf"
+	else wc_ichart_empty "$WC_MERR" "$6" "${WC_IR[1]}" "${WC_IM[5]}" "$lk" "$xf"; fi
 }
 
 # ---- the wiki (#106 part 1): the Markdown documents of the repositories, read from the forge's default branch on every request; nothing is copied ----

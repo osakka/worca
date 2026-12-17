@@ -17,9 +17,11 @@
 {{#milestones}}<li><details class="mile"><summary><span><b>{{title}}</b> <span class="tag {{kind}}">{{phase}}</span></span>
 <svg class="meter" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="{{done}} of {{total}} done"><rect class="bg" width="100" height="4"/><rect class="v" width="{{mw}}" height="4"/></svg>
 <span class="n">{{done}} of {{total}} done</span><span class="n">{{#due}}due {{due}}{{/due}}</span></summary>
-{{#burn}}<div class="burn"><figure class="chart mini"><figcaption><b>Done so far</b><span>stories done by each day of the last 14, against all {{total}}</span></figcaption>
-<svg viewBox="0 0 {{bw}} 60" preserveAspectRatio="none" role="img" aria-label="burn-up of {{title}}"><line class="g" x1="0" y1="3.5" x2="{{bw}}" y2="3.5"/><line class="g" x1="0" y1="59.5" x2="{{bw}}" y2="59.5"/>{{#bbars}}<rect class="b" x="{{x}}" y="{{y}}" width="8" height="{{h}}"><title>{{v}} done</title></rect>{{/bbars}}</svg>
-<small class="src">the forge: when each story closed</small></figure>
+{{#burn}}<div class="burn"><figure class="ichart" data-chart="{{b_data}}"><figcaption><span><b>{{b_title}}</b> <span class="n">{{b_sub}}</span></span></figcaption>
+{{#b_empty}}<p class="empty">No drawing: {{b_empty}}.</p>{{/b_empty}}{{^b_empty}}<div class="ibody">
+<svg class="iplot" viewBox="0 0 {{b_w}} {{b_h}}" role="img" aria-label="{{b_title}}">{{#b_grid}}<line class="grid" x1="56" y1="{{y}}" x2="628" y2="{{y}}"/><text class="ylab" x="50" y="{{y}}" dy="0.32em" text-anchor="end">{{label}}</text>{{/b_grid}}{{#b_xlabels}}<text class="xlab" x="{{x}}" y="208" text-anchor="middle">{{label}}</text>{{/b_xlabels}}{{#b_lines}}<path class="line {{cls}}" d="{{d}}"/>{{/b_lines}}<line class="cross" x1="0" y1="14" x2="0" y2="188"/></svg>
+<ol class="irank">{{#b_legend}}<li><span class="sw {{cls}}" aria-hidden="true"></span><span class="iname">{{name}}</span><span class="ival">{{total}}</span><span class="ishare"></span></li>{{/b_legend}}</ol>
+<div class="itip" role="status" aria-live="polite" hidden></div></div>{{/b_empty}}</figure>
 <p class="forecast">{{forecast}}{{#risk}} · <span class="tag {{risk_kind}}">{{risk}}</span>{{/risk}}{{#due}} · due {{due}}{{/due}}</p></div>{{/burn}}
 {{^stories}}<p class="empty">No stories in it yet.</p>{{/stories}}
 <ul class="lines">
@@ -27,13 +29,7 @@
 {{/stories}}</ul></details></li>
 {{/milestones}}</ul>
 <h2 id="pace">Pace</h2>
-<div class="charts">
-{{#charts}}<figure class="chart"><figcaption><b>{{title}}</b><span>{{sub}}</span></figcaption>
-{{#empty}}<p class="empty">No drawing: {{empty}}.</p>{{/empty}}
-{{#bar}}<svg viewBox="0 0 {{w}} 60" preserveAspectRatio="none" role="img" aria-label="{{title}}"><line class="g" x1="0" y1="59.5" x2="{{w}}" y2="59.5"/>{{#bars}}<rect class="b" x="{{x}}" y="{{y}}" width="8" height="{{h}}"><title>{{label}}: {{v}}</title></rect>{{/bars}}</svg>{{/bar}}
-{{#line}}<svg viewBox="0 0 {{w}} 60" preserveAspectRatio="none" role="img" aria-label="{{title}}"><line class="g" x1="0" y1="59.5" x2="{{w}}" y2="59.5"/><polyline class="l" points="{{points}}"/></svg>{{/line}}
-<small class="src">{{src}}</small></figure>
-{{/charts}}</div>
+<div class="ichart-row">{{#charts}}<!--chart-->{{/charts}}</div>
 <h2 id="now">Now</h2>
 {{^now}}<p class="empty">Nothing of {{name}} is in the flow. Checked {{checked_hm}}.</p>{{/now}}
 <ul class="lines">

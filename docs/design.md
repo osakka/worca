@@ -118,6 +118,15 @@ The organisation file's `engines` list is the only place that says which engines
   the team's people × 24 h per day), the review verdicts = `agent_job_outcome_total{kind="review"}` by outcome. The store is the web config's optional
   `"metrics": {"url": ...}` (VictoriaMetrics' Prometheus API, `wc_metrics` the one reader); without it, or when it cannot answer, a chart says why it has no
   drawing, never zero. Charts and meters are inline SVG drawn by the page from the numbers (`wc_bars`, `wc_line`, `wc_meter`): no script, no `style=`.
+  **Insights and the one chart (round 4, 2026-12-17).** `/insights` and `/api/insights?measure=&by=&range=&project=&member=&engine=&model=` (`wc_insights`) read the
+  metrics store with one query: the increase of the catalogue's series per step (`increase(SERIES{filters}[STEP])`, summed, or split `by` the label; 30 minutes over 24 h,
+  3 hours over 7 days, 12 hours over 30 days: 48 to 60 points that add up to the range's total). The measures are the catalogue's series (`WC_MEASURES` in
+  `web/core.lib`: tokens out and in, `agent_cost_micro_usd`, `agent_job_seconds_sum`, `agent_job_outcome`, `agent_ticket_moves` to closed), each with the labels it may be
+  split or filtered by; a choice that is not on the lists, a filter value that is not a known one, or a split the measure has no label for is 400. The 8 largest series by
+  total keep their own line, in palette order; the rest are summed as "other". An answer is kept 30 s per query (`wc_cached`). `wc_ichart` draws every chart of the portal
+  (`templates/parts/chart.html`, put into a page where it says `<!--chart-->` when the server starts; the burn-up keeps its fields in the milestone, prefixed, since the
+  template's lists go two deep at most). The project page's pace charts (agent hours by kind, cost by model), the team page's (hours by member and by kind, narrowed to the
+  team's members, and the utilisation per day) and `/teams` (hours by project) come from the same reader; the closings per day and the burn-up come from the forge.
   **Round 2 (2026-12-17).** `/teams` lists one team per product (its lead, size, and hours and utilisation over 7 days from the same two queries by member as
   the team page, summed per team); the menu is Home, Queue, Boards, Projects, Teams, Members, Wiki. A milestone in progress has a burn-up (its stories done by
   each of the last 14 days, from the forge's `closed_at`, against all of them) and a forecast from two numbers only: the stories left and the project's closings

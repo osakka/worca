@@ -1,6 +1,6 @@
 #!/usr/bin/hibr
 # web/tests/stand-in-metrics: the metrics store (VictoriaMetrics' Prometheus API) for the web tests. Every query is appended, decoded, to $METRICS_LOG.
-#   GET /api/v1/query_range?query=Q&start=S&end=E&step=N : one series, the value 25 at every step from S to E (labelled member ada when Q is split by member)
+#   GET /api/v1/query_range?query=Q&start=S&end=E&step=N : one series, the value 25 at every step from S to E (labelled member ada when Q is split by member; split by another label L: ten series L-1 .. L-10 of 10 .. 1)
 #   GET /api/v1/query?query=Q : two series: {member ada, outcome approve, kind work} 50 and {member greta, outcome changes, kind review} 20
 # A query that holds BROKEN gets 500.
 #   stand-in-metrics PORT   (serves until killed)
@@ -33,9 +33,18 @@ answer() {
 	if [[ $query == *BROKEN* ]]; then b='{"status":"error"}' n=500
 	elif [[ $p == /api/v1/query_range && -n $st && -n $en && -n $sp ]]; then
 		for ((t = st; t <= en; t += sp)); do vals+="${vals:+,}[$t,\"25\"]"; done
-		# a query split by member answers one series for ada; any other, one series with no labels
-		m='{}'; [[ $query == *"by (member)"* ]] && m='{"member":"ada"}'
-		b="{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"metric\":$m,\"values\":[$vals]}]}}"
+		# a query split by member answers one series for ada; split by any other label L, ten series L-1 .. L-10 of 10 .. 1 at every step; not split, one series with no labels
+		if [[ $query =~ by\ \(([a-z]+)\) && ${BASH_REMATCH[1]} != member ]]; then
+			local lb=${BASH_REMATCH[1]} i r="" vv
+			for ((i = 1; i <= 10; i++)); do
+				vv=""; for ((t = st; t <= en; t += sp)); do vv+="${vv:+,}[$t,\"$(( 11 - i ))\"]"; done
+				r+="${r:+,}{\"metric\":{\"$lb\":\"$lb-$i\"},\"values\":[$vv]}"
+			done
+			b="{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[$r]}}"
+		else
+			m='{}'; [[ $query == *"by (member)"* ]] && m='{"member":"ada"}'
+			b="{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"metric\":$m,\"values\":[$vals]}]}}"
+		fi
 	elif [[ $p == /api/v1/query ]]; then
 		b='{"status":"success","data":{"resultType":"vector","result":[{"metric":{"member":"ada","outcome":"approve","kind":"work"},"value":[1,"50"]},{"metric":{"member":"greta","outcome":"changes","kind":"review"},"value":[1,"20"]}]}}'
 	else b='{"status":"error"}' n=404; fi

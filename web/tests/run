@@ -24,7 +24,7 @@ forge_fails() { printf 'BROKEN' > "$1"; }
 # conf_refresh FILE VALUE [PORT]: FILE is conf.json with "refresh" set to VALUE (JSON text), and with the page listening on PORT when it is given
 conf_refresh() { local c; c=$(< "$T/conf.json"); [[ -z ${3-} ]] || c=${c/"127.0.0.1:$port"/"127.0.0.1:$3"}; printf '%s\n' "${c%\}}, \"refresh\": $2}" > "$1"; }
 # unscripted TEXT: the page without the two shared scripts of the frame (the refresh file and the light/dark file), so a check can say there is no other
-unscripted() { local x=$1; x=${x//"<script src=\"/static/refresh.js\" defer></script>"/}; x=${x//"<script src=\"/static/frame.js\"></script>"/}; printf '%s' "$x"; }
+unscripted() { local x=$1; x=${x//"<script src=\"/static/refresh.js\" defer></script>"/}; x=${x//"<script src=\"/static/frame.js\"></script>"/}; x=${x//"<script src=\"/static/charts.js\" defer></script>"/}; printf '%s' "$x"; }
 get() { R=(); R := fetch get "http://127.0.0.1:$port$1" -t 10 2> /dev/null; s=${R[status]-0} b=${R[body]-}; }
 
 echo "web tests in $T"
@@ -125,7 +125,7 @@ hb=$b; get /queue; qb=$b; b=$hb
 check "131 the queue page shows the same three counts" '[[ $qb == *"1 waiting on you · 4 in the flow · 1 stopped"* ]]' "$qb"
 check "105 a source that is down is named on the home page, and the rest still shows" '[[ $b == *"Cannot read: acme/shell-apps: the forge answered 500"* && $b == *"next up"* ]]' "$b"
 rest=$(unscripted "$b")
-check "105 the home page uses the one stylesheet and has no style or script of its own (only the shared refresh and frame files)" '[[ $b == *"/static/worca.css"* && $b != *"<style"* && $b != *" style="* && $rest != *"<script"* ]]' "$b"
+check "105 the home page uses the one stylesheet and has no style or script of its own (only the shared refresh, frame and chart files)" '[[ $b == *"/static/worca.css"* && $b != *"<style"* && $b != *" style="* && $rest != *"<script"* ]]' "$b"
 check "132 the home page refreshes by the shared mechanism, not a fixed meta refresh" '[[ $b == *"data-refresh=\"30\""* && $b == *"data-live=\"home\""* && $b != *"http-equiv"* ]]' "$b"
 get /api/org
 check "105 /api/org stays the overview alone" '[[ $s == 200 && $b != *"\"now\""* ]]' "$b"
@@ -310,10 +310,10 @@ check "2b milestones in phases: in progress (a story moving or done), next (noth
 check "2b a milestone counts its stories, open and closed, with its due date and the meter's width" '[[ ${PJ[milestones][0][done]} == 1 && ${PJ[milestones][0][total]} == 3 && ${PJ[milestones][0][mw]} == 33 && ${PJ[milestones][0][due]} == 2027-03-01 ]]' "$b"
 check "2b a milestone's stories: each ticket with its state word, the tag class and who holds it (the member's name)" '[[ $(json len PJ .milestones.0.stories) == 3 && ${PJ[milestones][0][stories][0][number]} == 21 && ${PJ[milestones][0][stories][0][state]} == working && ${PJ[milestones][0][stories][0][kind]} == work && ${PJ[milestones][0][stories][0][who]} != "" && ${PJ[milestones][0][stories][2][number]} == 20 && ${PJ[milestones][0][stories][2][kind]} == done ]]' "$b"
 check "2b now: the tickets in the flow" '[[ $(json len PJ .now) == 3 ]]' "$b"
-check "2b without a metrics store the closings still draw (the forge) and the hours say why there is no drawing, never zero" '[[ ${PJ[charts][0][title]} == "Closed per day" && ${PJ[charts][0][bar]} == yes && $(json len PJ .charts.0.bars) == 14 && ${PJ[charts][0][bars][13][v]} == 1 && ${PJ[charts][1][empty]} == *"no metrics store is set"* ]]' "$b"
+check "2b without a metrics store the closings still draw (the forge, one series with its area) and the hours say why there is no drawing, never zero" '[[ ${PJ[charts][0][title]} == "Tickets closed per day" && $(json len PJ .charts.0.lines) == 1 && ${PJ[charts][0][lines][0][area]} == M* && ${PJ[charts][0][legend][0][total]} == 2 && ${PJ[charts][1][empty]} == *"no metrics store is set"* ]]' "$b"
 get /projects/recipes
 check "2b the project page: crumbs, the tally, the milestones that open (details), the stories as ticket lines, escaped" '[[ $s == 200 && $b == *"<a href=\"/projects\">Projects</a> › recipes"* && $b == *"<details class=\"mile\">"* && $b == *"<b>M2 &lt;later&gt;</b>"* && $b == *"&lt;b&gt;keep&lt;/b&gt; the query"* && $b == *"<b>3</b><span>in the flow</span>"* ]]' "$s $b"
-check "2b the charts are inline SVG with no style attribute, and the page links its team" '[[ $b == *"<svg viewBox=\"0 0 140 60\""* && $b == *"<rect class=\"b\" x=\"131\""* && $b != *" style="* && $b == *"href=\"/teams/recipes\""* && $b == *"No drawing: no metrics store is set"* ]]' "$b"
+check "2b the charts are the portal's one chart (inline SVG, a line per series, the ranked list), with no style attribute; the page links its team and opens its charts in Insights" '[[ $b == *"<figure class=\"ichart\" data-chart="* && $b == *"<svg class=\"iplot\" viewBox=\"0 0 640 220\""* && $b == *"<path class=\"line s1\""* && $b == *"<ol class=\"irank\">"* && $b != *" style="* && $b == *"href=\"/teams/recipes\""* && $b == *"href=\"/insights?measure=hours&amp;by=kind&amp;range=7d&amp;project=recipes\">Open in Insights"* && $b == *"No drawing: no metrics store is set"* ]]' "$b"
 check "2b the page is plain HTML and CSS: no script but the shared frame files, no external address" '[[ $(unscripted "$b") != *"<script"* && $b != *"https://"* ]]' "$b"
 check "2b Projects is the current menu entry" '[[ $b == *"href=\"/projects\" aria-current"* ]]' "$b"
 get /projects/nope; check "2b a name that is not a product is 404" '[[ $s == 404 ]]' "$s"
@@ -333,11 +333,11 @@ c=$(< "$T/conf.json"); c=${c/"127.0.0.1:$port"/"127.0.0.1:$((port + 8))"}; print
 PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-m.json" --test >> "$T/web-m.log" 2>&1 & PIDS+=($!)
 up "http://127.0.0.1:$((port + 8))/static/worca.css" || echo "the second page did not start: $(< "$T/web-m.log")"
 R=(); R := fetch get "http://127.0.0.1:$((port + 8))/api/projects/recipes" -t 20 2> /dev/null; PJ=(); json parse PJ "${R[body]-}" 2> /dev/null
-check "2b with a metrics store: agent hours per day (tenths of an hour, shown as hours) and the review verdicts by outcome" '[[ ${PJ[charts][1][bar]} == yes && $(json len PJ .charts.1.bars) == 14 && ${PJ[charts][1][bars][0][v]} == "2.5 h" && ${PJ[charts][2][title]} == "Review verdicts" && ${PJ[charts][2][bars][0][v]} == 50 && ${PJ[charts][2][bars][1][v]} == 20 ]]' "${R[body]-}"
+check "2b with a metrics store: agent hours by kind and the cost by model over 7 days, the 8 largest and the rest as other (grey)" '[[ ${PJ[charts][1][title]} == "Agent hours, by kind of job" && $(json len PJ .charts.1.legend) == 9 && ${PJ[charts][1][legend][0][name]} == kind-1 && ${PJ[charts][1][legend][0][total]} == "56.0 h" && ${PJ[charts][1][legend][8][name]} == other && ${PJ[charts][1][legend][8][cls]} == s9 && ${PJ[charts][1][legend][8][total]} == "16.8 h" && ${PJ[charts][2][legend][0][total]} == "\$5.60" ]]' "${R[body]-}"
 R=(); R := fetch get "http://127.0.0.1:$((port + 8))/api/teams/recipes" -t 20 2> /dev/null; TM=(); json parse TM "${R[body]-}" 2> /dev/null
-check "2b with a metrics store: each person's hours and utilisation over 7 days, and the team's" '[[ ${TM[metrics_note]} == "" && ${TM[people][4][hours]} == "5.0 h" && ${TM[people][4][pct]} == 50 && ${TM[people][3][hours]} == "2.0 h" && ${TM[util]} == 14 && ${TM[hours]} == "7.0 h" && ${TM[charts][1][line]} == yes ]]' "${R[body]-}"
+check "2b with a metrics store: each person's hours and utilisation over 7 days, and the team's" '[[ ${TM[metrics_note]} == "" && ${TM[people][4][hours]} == "5.0 h" && ${TM[people][4][pct]} == 50 && ${TM[people][3][hours]} == "2.0 h" && ${TM[util]} == 14 && ${TM[hours]} == "7.0 h" && ${TM[charts][0][title]} == "Agent hours, by member" && ${TM[charts][2][legend][0][total]} == "25 %" ]]' "${R[body]-}"
 mq=$(< "$T/metrics.log")
-check "2b one source: the queries ask the catalogue's series (agent_job_seconds, agent_busy_seconds, agent_job_outcome) for this project and this team only" '[[ $mq == *"agent_job_seconds_sum{project=\"recipes\"}"* && $mq == *"agent_busy_seconds_total{member=~\"tomas|elena|viktor|greta|ada\"}"* && $mq == *"agent_job_outcome_total{project=\"recipes\",kind=\"review\"}"* ]]' "$mq"
+check "2b one source: the queries ask the catalogue's series (agent_job_seconds, agent_busy_seconds, agent_cost_micro_usd) for this project and this team only" '[[ $mq == *"agent_job_seconds_sum{project=\"recipes\"}"* && $mq == *"agent_busy_seconds_total{member=~\"tomas|elena|viktor|greta|ada\"}"* && $mq == *"agent_cost_micro_usd_total{project=\"recipes\"}"* && $mq == *"agent_job_seconds_sum{project=\"recipes\",member=~\"tomas|elena|viktor|greta|ada\"}"* ]]' "$mq"
 # ---- 3e. round 2 (2026-12-17): the teams list and menu, burn-up and forecast, time in state, the hours sparkline and the engine chip ----
 d2=$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' $((now3d - 2 * 86400))); tomorrow=$(TZ=UTC printf '%(%Y-%m-%d)T' $((now3d + 86400)))
 printf '[{"type":"comment","body":"hello","created_at":"%s"},{"type":"label","label":{"name":"agent:ready"},"body":"1","created_at":"%s"},{"type":"label","label":{"name":"agent:ready"},"body":"","created_at":"%s"},{"type":"label","label":{"name":"agent:working"},"body":"1","created_at":"%s"}]' "$d10" "$d10" "$d2" "$d2" > "$T/forge/acme_recipes.timeline-21.json"
@@ -345,7 +345,7 @@ printf '[{"type":"label","label":{"name":"agent:ready"},"body":"1","created_at":
 get /api/projects/recipes; PJ=(); json parse PJ "$b" 2> /dev/null
 check "3e time in state from the label timeline: 2 days in working is stuck, in the stopped colour; an hour in ready is not" '[[ ${PJ[milestones][0][stories][0][when]} == "stuck: 2d in working" && ${PJ[milestones][0][stories][0][kind]} == fail && ${PJ[milestones][0][stories][1][when]} == "1h in ready" && ${PJ[milestones][0][stories][1][kind]} == work ]]' "$b"
 check "3e a ticket whose timeline has no event for its label says so, and Now carries the same ages" '[[ ${PJ[now][2][when]} == *"(no label event)"* && ${PJ[now][0][when]} == "stuck: 2d in working" ]]' "$b"
-check "3e a milestone in progress has a burn-up: stories done by each of 14 days against all of them" '[[ ${PJ[milestones][0][burn]} == yes && $(json len PJ .milestones.0.bbars) == 14 && ${PJ[milestones][0][bbars][13][v]} == 1 && ${PJ[milestones][0][bmax]} == 3 && ${PJ[milestones][1][burn]} == "" ]]' "$b"
+check "3e a milestone in progress has a burn-up: stories done by each of 14 days against all of them, two lines, each named with where it ends" '[[ ${PJ[milestones][0][burn]} == yes && $(json len PJ .milestones.0.b_lines) == 2 && ${PJ[milestones][0][b_legend][0][name]} == "stories done" && ${PJ[milestones][0][b_legend][0][total]} == 1 && ${PJ[milestones][0][b_legend][1][total]} == 3 && ${PJ[milestones][1][burn]} == "" ]]' "$b"
 check "3e the forecast from the stories left and the close rate of 7 days, on track against the due date" '[[ ${PJ[milestones][0][forecast]} == "2 left at 1 a week: done about "* && ${PJ[milestones][0][risk]} == "on track" && ${PJ[milestones][0][risk_kind]} == work ]]' "$b"
 # a due date before the forecast is at risk; none says so
 v=$(< "$T/forge/acme_recipes.milestones.json"); printf '%s\n' "${v/2027-03-01T00:00:00Z/${tomorrow}T00:00:00Z}" > "$T/forge/acme_recipes.milestones.json"
@@ -371,6 +371,40 @@ R=(); R := fetch get "http://127.0.0.1:$((port + 8))/api/teams" -t 20 2> /dev/nu
 check "3e with a metrics store: each team's hours and utilisation are its people's, summed from the same two queries as the team page" '[[ ${TS[metrics_note]} == "" && ${TS[teams][1][hours]} == "7.0 h" && ${TS[teams][1][util]} == 14 && ${TS[teams][1][mw]} == 14 ]]' "${R[body]-}"
 R=(); R := fetch get "http://127.0.0.1:$((port + 8))/teams/recipes" -t 20 2> /dev/null
 check "3e the team page draws the sparkline as inline SVG" '[[ ${R[body]-} == *"<svg class=\"spark\""* && ${R[body]-} != *" style="* ]]' "${R[body]-}"
+# ---- 3f. Insights (round 4): measure, split, range and filters from the query; one chart; the 8 largest and other; a refused choice is 400 ----
+get "/api/insights"
+declare -gA IN; IN=(); json parse IN "$b" 2> /dev/null
+check "3f /api/insights with no choices: tokens out by engine over 7 days, the dropdowns' lists, and without a metrics store a chart that says why" '[[ $s == 200 && ${IN[measure]} == tokens_out && ${IN[by]} == engine && ${IN[range]} == 7d && $(json len IN .c_measures) == 6 && $(json len IN .c_splits) == 7 && $(json len IN .c_ranges) == 3 && ${IN[c_measures][0][sel]} == yes && ${IN[charts][0][empty]} == *"no metrics store is set"* ]]' "$s $b"
+for q in "measure=nope" "by=nope" "range=1y" "project=nope" "member=nobody" "measure=landed&by=member" "measure=landed&engine=claude" "project=a%22b"; do get "/api/insights?$q"; [[ $s == 400 ]] || { bad "3f a refused choice is 400: $q" "$s $b"; continue; }; done
+get "/api/insights?measure=nope"; check "3f a choice that is not on the lists is 400, and says which" '[[ $s == 400 && $b == *"no such measure: nope"* ]]' "$s $b"
+get "/api/insights?measure=landed&by=member"; check "3f a split the measure has no label for is 400" '[[ $s == 400 && $b == *"cannot be split by member"* ]]' "$s $b"
+get "/insights?measure=cost&by=model&range=30d&project=recipes"
+check "3f the Insights page works without a script: a GET form with each dropdown and the choices of the query selected, and Insights current in the menu" '[[ $s == 200 && $b == *"<form class=\"ipick\" method=\"get\" action=\"/insights\" data-insights>"* && $b == *"<option value=\"cost\" selected>Cost</option>"* && $b == *"<option value=\"model\" selected>Model</option>"* && $b == *"<option value=\"30d\" selected>30 days</option>"* && $b == *"<option value=\"recipes\" selected>recipes</option>"* && $b == *"href=\"/insights\" aria-current"* && $b == *"Clear the filters"* ]]' "$s $b"
+check "3f the menu: Home, Queue, Boards, Projects, Teams, Insights, Members, Wiki" '[[ $b == *">Projects<"*">Teams<"*">Insights<"*">Members<"*">Wiki<"* ]]' "$b"
+check "3f the frame loads the portal's own chart script; no external address" '[[ $b == *"<script src=\"/static/charts.js\" defer></script>"* && $b != *"https://"* ]]' "$b"
+: > "$T/metrics.log"
+ins8() { R=(); R := fetch get "http://127.0.0.1:$((port + 8))$1" -t 20 2> /dev/null; IN=(); json parse IN "${R[body]-}" 2> /dev/null; }
+ins8 "/api/insights?measure=tokens_out&by=project&range=24h"
+check "3f split by project over 24 hours: 48 points, the 8 largest by total in colour order and the rest summed as other (grey)" '[[ ${R[status]} == 200 && $(json len IN .charts.0.lines) == 9 && ${IN[charts][0][legend][0][name]} == project-1 && ${IN[charts][0][legend][0][cls]} == s1 && ${IN[charts][0][legend][7][cls]} == s8 && ${IN[charts][0][legend][8][name]} == other && ${IN[charts][0][legend][8][cls]} == s9 ]]' "${R[body]-}"
+check "3f each series has its total and share, and the chart its total: the points add up (10 tokens a step, 48 steps)" '[[ ${IN[charts][0][legend][0][total]} == 480 && ${IN[charts][0][legend][0][share]} == 18 && ${IN[charts][0][legend][8][total]} == 144 && ${IN[charts][0][total]} == "2.6 k" ]]' "${R[body]-}"
+check "3f the y axis has round ticks with units, the x axis times, and the hover data names every point" '[[ $(json len IN .charts.0.grid) == 3 && ${IN[charts][0][grid][1][label]} == 5 && ${IN[charts][0][grid][2][label]} == 10 && ${IN[charts][0][xlabels][0][label]} == [0-9][0-9]:[0-9][0-9] && ${IN[charts][0][data]} == *"\"unit\":\"tok\""*"\"t\":["* ]]' "${R[body]-}"
+mq=$(< "$T/metrics.log")
+check "3f the query is the catalogue series' increase per step (30 minutes over 24 hours), split by the label" '[[ $mq == *"/api/v1/query_range sum by (project) (increase(agent_tokens_out_total[1800s])) / 1"* ]]' "$mq"
+ins8 "/api/insights?measure=hours&by=none&range=30d&engine=claude&model=claude-sonnet-5-5"
+mq=$(< "$T/metrics.log")
+check "3f a total (no split) is one series with its area, and the filters narrow the query (12-hour steps over 30 days)" '[[ $(json len IN .charts.0.lines) == 1 && ${IN[charts][0][lines][0][area]} == M* && ${IN[charts][0][legend][0][name]} == total && $mq == *"sum(increase(agent_job_seconds_sum{engine=\"claude\",model=\"claude-sonnet-5-5\"}[43200s])) / 360"* ]]' "${R[body]-} $mq"
+ins8 "/api/insights?measure=cost&by=model&range=7d"
+check "3f cost is in dollars (the series in millionths, shown in cents and dollars)" '[[ ${IN[charts][0][legend][0][total]} == "\$5.60" && ${IN[charts][0][grid][1][label]} == "\$0.05" ]]' "${R[body]-}"
+ins8 "/api/insights?measure=landed&by=project&range=7d"
+mq=$(< "$T/metrics.log")
+check "3f tickets closed are the catalogue's ticket moves to closed" '[[ $mq == *"agent_ticket_moves_total{to=\"closed\"}"* ]]' "$mq"
+R=(); R := fetch get "http://127.0.0.1:$((port + 8))/insights?measure=tokens_out&by=project&range=24h" -t 20 2> /dev/null
+check "3f the page draws the chart: lines in the palette's slots, the ranked list with share, the hover readout's place" '[[ ${R[body]-} == *"<path class=\"line s1\""* && ${R[body]-} == *"<path class=\"line s9\""* && ${R[body]-} == *"<span class=\"iname\">project-1</span><span class=\"ival\">480</span><span class=\"ishare\">18 %</span>"* && ${R[body]-} == *"<div class=\"itip\" role=\"status\""* && ${R[body]-} != *" style="* ]]' "${R[body]-}"
+printf '%s' "${R[body]-}" > "$T/sample-insights.html"
+R=(); R := fetch get "http://127.0.0.1:$((port + 8))/projects/recipes" -t 20 2> /dev/null; printf '%s' "${R[body]-}" > "$T/sample-project.html"
+check "3f the project page with a metrics store draws its charts with the one component, each with its link to Insights" '[[ ${R[body]-} == *"Agent hours, by kind of job"* && ${R[body]-} == *"Cost, by model"* && ${R[body]-} == *"<path class=\"line s9\""* && ${R[body]-} == *">Open in Insights</a>"* ]]' "${R[body]-}"
+R=(); R := fetch get "http://127.0.0.1:$((port + 8))/teams" -t 20 2> /dev/null
+check "3f the teams page draws agent hours by project with the same chart" '[[ ${R[body]-} == *"Agent hours, by project"* && ${R[body]-} == *"<figure class=\"ichart\""* ]]' "${R[body]-}"
 rm -f "$T/forge/acme_recipes.open.json" "$T/forge/acme_recipes.closed.json" "$T/mj/ada.json"; printf '[]' > "$T/forge/acme_recipes.milestones.json"
 
 # ---- 3b. the chart: built from reports_to, the owner at the top, a project manager's team under them ----

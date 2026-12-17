@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Worca</title><link rel="stylesheet" href="/static/worca.css"><script src="/static/frame.js"></script><script src="/static/refresh.js" defer></script></head><body>
+<title>Worca</title><link rel="stylesheet" href="/static/worca.css"><script src="/static/frame.js"></script><script src="/static/refresh.js" defer></script><script src="/static/charts.js" defer></script></head><body>
 <a class="skip" href="#main">Skip to the page</a>
 <header><a class="brand" href="/">Worca</a><nav aria-label="Main"><ul class="menu">{{#menu}}<li{{#within}} class="within"{{/within}}><a href="{{link}}"{{#current}} aria-current="page"{{/current}}>{{name}}</a>{{#has_sub}}<ul class="drop">{{#children}}<li><a href="{{link}}"{{#current}} aria-current="page"{{/current}}>{{name}}</a></li>{{/children}}</ul>{{/has_sub}}</li>{{/menu}}</ul></nav>
 <form method="get" action="/search" class="find"><input type="search" name="q" placeholder="Search" aria-label="Search" maxlength="100" required></form>

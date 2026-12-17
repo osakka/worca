@@ -1,0 +1,18 @@
+<main id="main">
+<h1>Insights</h1>
+<form class="ipick" method="get" action="/insights" data-insights>
+<label>Measure <select name="measure">{{#c_measures}}<option value="{{v}}"{{#sel}} selected{{/sel}}>{{label}}</option>{{/c_measures}}</select></label>
+<label>Split by <select name="by">{{#c_splits}}<option value="{{v}}"{{#sel}} selected{{/sel}}>{{label}}</option>{{/c_splits}}</select></label>
+<label>Range <select name="range">{{#c_ranges}}<option value="{{v}}"{{#sel}} selected{{/sel}}>{{label}}</option>{{/c_ranges}}</select></label>
+<label>Project <select name="project"><option value="">all</option>{{#c_projects}}<option value="{{v}}"{{#sel}} selected{{/sel}}>{{label}}</option>{{/c_projects}}</select></label>
+<label>Member <select name="member"><option value="">all</option>{{#c_members}}<option value="{{v}}"{{#sel}} selected{{/sel}}>{{label}}</option>{{/c_members}}</select></label>
+<label>Engine <select name="engine"><option value="">all</option>{{#c_engines}}<option value="{{v}}"{{#sel}} selected{{/sel}}>{{label}}</option>{{/c_engines}}</select></label>
+<label>Model <select name="model"><option value="">all</option>{{#c_models}}<option value="{{v}}"{{#sel}} selected{{/sel}}>{{label}}</option>{{/c_models}}</select></label>
+<button type="submit">Show</button>{{#filtered}} <a href="/insights?measure={{measure}}&amp;by={{by}}&amp;range={{range}}">Clear the filters</a>{{/filtered}}
+</form>
+<div id="ins-view" data-live="insights">
+<p class="age" data-at="{{at}}">Read {{checked}} from the metrics store · <span class="ago">0 s</span> ago</p>
+{{#charts}}<!--chart-->{{/charts}}
+<p class="n">Source: {{source}} (agents/metrics.json). Each point is the increase over its step; the points add up to the total.</p>
+</div>
+</main>
