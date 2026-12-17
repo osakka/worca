@@ -472,7 +472,9 @@ wc_member_jobs() {
 	local i n o s took tk
 	WC_JOBS="" WC_JNOTE="" WC_MJ=()
 	WC_NOW='"now":"not available","now_kind":"","now_ticket":"","now_url":"","now_since":""'
-	if ! { wc_mcp member_jobs "{\"handle\":$(wc_js "$1")}" && json parse WC_MJ "$WC_MT" 2> /dev/null; }; then
+	# the read model's jobs when there is a snapshot; site-tools' member_jobs when there is none
+	if wc_snap_once; then WC_MT=$(wc_snap_member_jobs "$1"); json parse WC_MJ "$WC_MT" 2> /dev/null
+	elif ! { wc_mcp member_jobs "{\"handle\":$(wc_js "$1")}" && json parse WC_MJ "$WC_MT" 2> /dev/null; }; then
 		WC_JNOTE=${WC_MWHY:-"site-tools: the answer is not a list of jobs"}
 		return 0
 	fi
@@ -620,9 +622,10 @@ wc_read() {
 }
 # ---- pages made ahead (2026-12-17: the projects page took a minute; the owner: "very snazzy and fast") ----
 # wc_cached KEY CMD ARGS...: the JSON of CMD ARGS as the warmer (wc_warm) last made it, from WC[keep]/pages/KEY.json, with "made" (the second
-# it was made) first; made now (and kept) when there is none, or when it is older than WC_PAGE_STALE (the warmer has stopped). WC_PAGE_CACHE=0
+# it was made) first. A request never builds one (round 7): with none kept it answers {"preparing":"yes"}, and a kept page is served whatever its age;
+# only Insights (WC_BUILD_OK=1, any choices) is made on a request and again when older than WC_PAGE_STALE. WC_PAGE_CACHE=0
 # (the test mode) makes it live every time. A request never waits on the forge while the warmer runs.
-declare -g WC_PAGE_CACHE=${WC_PAGE_CACHE:-1} WC_PAGE_STALE=${WC_PAGE_STALE:-600}
+declare -g WC_PAGE_CACHE=${WC_PAGE_CACHE:-1} WC_PAGE_STALE=${WC_PAGE_STALE:-600} WC_BUILD_OK=${WC_BUILD_OK:-0}
 wc_cached() {
 	local key=$1 f b m o
 	shift
@@ -630,8 +633,11 @@ wc_cached() {
 	f=${WC[keep]}/pages/$key.json
 	if [[ -s $f ]]; then
 		b=$(< "$f"); m=${b#\{\"made\":}; m=${m%%,*}
-		[[ $m =~ ^[0-9]+$ ]] && (( ${EPOCHREALTIME%.*} - m < WC_PAGE_STALE )) && { printf '%s' "$b"; return 0; }
+		# a kept page is served whatever its age (its age line says it); only a view a request may build (WC_BUILD_OK: Insights) is made again when stale
+		[[ $WC_BUILD_OK != 1 ]] || { [[ $m =~ ^[0-9]+$ ]] && (( ${EPOCHREALTIME%.*} - m < WC_PAGE_STALE )); } && { printf '%s' "$b"; return 0; }
 	fi
+	# a request never builds a page (round 7): with none kept yet it says so, and the warmer makes it
+	[[ $WC_BUILD_OK == 1 || -n ${WC_WARMING-} ]] || { printf '{"preparing":"yes"}'; return 0; }
 	o=$("$@") || return $?
 	wc_keep_page "$key" "$o"
 	printf '%s' "$(< "$f")"
@@ -643,9 +649,21 @@ wc_keep_page() {
 	printf '{"made":%s,%s' "${EPOCHREALTIME%.*}" "${2#\{}" > "$f.$$" && mv "$f.$$" "$f"
 }
 # wc_warm: make every kept page again: home, projects, teams, and each product's project and team page (the forge reads are shared, wc_fetch)
+# wc_warm: one pass of the warmer, the one builder of kept pages: the snapshot pulled (site-tools, snapshot_get), then every kept page made from it, and the
+# default Insights views (the whole site and each project) kept 5 minutes. A lock folder (WC[keep]/build.lock) keeps a second build from starting while
+# one runs; a lock older than 10 minutes is a dead build's and is taken over. Says on stdout how long it took and what failed.
 wc_warm() {
-	local i n p o
-	WC_ORG_FORCE=1 wc_load || return 1
+	local i n p o t0=${EPOCHREALTIME%.*} lk=${WC[keep]-}/build.lock fail="" sn=snapshot
+	[[ -n ${WC[keep]-} ]] || return 1
+	if ! mkdir "$lk" 2> /dev/null; then
+		local la=0; [[ -r $lk/at ]] && read -r la < "$lk/at"
+		if [[ $la =~ ^[0-9]+$ ]] && (( t0 - la > 600 )); then rm -rf "$lk"; mkdir "$lk" 2> /dev/null || return 0; else echo "warmer: another build runs (lock $lk)"; return 0; fi
+	fi
+	printf '%s\n' "$t0" > "$lk/at"
+	WC_ORG_FORCE=1 wc_load || { rm -rf "$lk"; echo "warmer: no organisation: $WC_ERR"; return 1; }
+	wc_snap_pull || { sn="no snapshot (${WC_MWHY:-site-tools has none}): the forge is read"; fail+=" snapshot"; }
+	WC_SN_TRIED="" WC_SN=() WC_SN_MADE=""
+	wc_snap_once || true
 	o=$(wc_queue) && wc_keep_page queue "$o"
 	o=$(wc_home) && wc_keep_page home "$o"
 	o=$(wc_now) && wc_keep_page now "$o"
@@ -654,16 +672,120 @@ wc_warm() {
 	n=$(json len WC_O .products)
 	for ((i = 0; i < n; i++)); do
 		p=${WC_O[products][$i][name]}
-		o=$(wc_project "$p") && wc_keep_page "project.$p" "$o"
-		o=$(wc_team_page "$p") && wc_keep_page "team.$p" "$o"
+		o=$(wc_project "$p") && wc_keep_page "project.$p" "$o" || fail+=" project.$p"
+		o=$(wc_team_page "$p") && wc_keep_page "team.$p" "$o" || fail+=" team.$p"
+		o=$(WC_BUILD_OK=1 WC_PAGE_STALE=300 wc_cached "$(wc_ins_key tokens_out engine 7d "$p")" wc_insights tokens_out engine 7d "$p" "" "" "") || fail+=" insights.$p"
 	done
+	o=$(WC_BUILD_OK=1 WC_PAGE_STALE=300 wc_cached "$(wc_ins_key tokens_out engine 7d "")" wc_insights tokens_out engine 7d "" "" "" "") || fail+=" insights"
+	o=$(wc_members) && wc_keep_page members "$o"
+	rm -rf "$lk"
+	echo "warmer: pass $(( ${EPOCHREALTIME%.*} - t0 )) s, $sn${WC_SN_MADE:+ made $WC_SN_MADE}${fail:+; failed:$fail}"
 }
+# wc_ins_key MEASURE BY RANGE [PROJECT MEMBER ENGINE MODEL]: the kept name of an Insights view, the one the page, the MCP and the warmer use (the choices in effect)
+wc_ins_key() { printf 'insights.%s' "$(bytes sha256 "measure=$1&by=$2&range=$3&project=${4-}&member=${5-}&engine=${6-}&model=${7-}&")"; }
+# ---- the read model (round 7, the owner 2026-12-17: "a single layer that remains updated, and that is where you query, and everything else does") ----
+# The portal reads tickets, milestones, jobs and releases only from the dispatcher's snapshot (docs/design.md, "One read model"), through site-tools
+# (snapshot_get): the warmer pulls it into WC[keep]/snapshot.json about every 10 s (wc_snap_pull), and wc_fetch answers the forge's addresses from it
+# (wc_snap_route): open, closed and all tickets of a repository, a ticket, its timeline (when its state began), its milestones and Worca's release.
+# Anything else (the wiki's documents and trees, the search's comments) and a repository the snapshot lacks go to the forge, as before. With no snapshot at
+# all (site-tools has none yet, or an older site-tools) every read goes to the forge as before. WC_SN is the parsed snapshot, WC_SNS["REPO#N"] "LABEL SINCE".
+declare -gA WC_SN=() WC_SNS=()
+declare -g WC_SN_MADE="" WC_SNAP_EVERY=${WC_SNAP_EVERY:-10} WC_SN_TRIED=""
+# wc_snap_once: the snapshot loaded once per process (a request is its own process; the warmer clears WC_SN_TRIED each pass); a page served as kept needs none
+wc_snap_once() { [[ -n $WC_SN_TRIED ]] || { WC_SN_TRIED=1; wc_snap_load || true; }; (( ${#WC_SN[@]} )); }
+# wc_snap_pull: the snapshot from site-tools into WC[keep]/snapshot.json, written whole; return 1 (WC_MWHY) when site-tools has none
+wc_snap_pull() {
+	local f=${WC[keep]-}/snapshot.json
+	[[ -n ${WC[keep]-} ]] || return 1
+	wc_mcp snapshot_get '{}' || return 1
+	[[ $WC_MT == '{"made":'* ]] || { WC_MWHY="site-tools: the snapshot is not one"; return 1; }
+	printf '%s' "$WC_MT" > "$f.$$" && mv "$f.$$" "$f"
+}
+# wc_snap_load: WC_SN from the kept snapshot, parsed again only when it changed; in the test mode (pages made live) it is pulled first. Return 1 when there is none.
+wc_snap_load() {
+	local f=${WC[keep]-}/snapshot.json b m k e i n l t r
+	[[ -n ${WC[keep]-} ]] || return 1
+	if [[ $WC_PAGE_CACHE != 1 ]]; then wc_snap_pull || { rm -f "$f"; WC_SN=() WC_SN_MADE=""; return 1; }; fi
+	[[ -s $f ]] || { WC_SN=() WC_SN_MADE=""; return 1; }
+	b=$(< "$f"); m=${b#\{\"made\":}; m=${m%%,*}
+	[[ $m == "$WC_SN_MADE" && ${#WC_SN[@]} -gt 0 ]] && return 0
+	WC_SN=() WC_SNS=()
+	json parse WC_SN "$b" 2> /dev/null || { WC_SN_MADE=""; return 1; }
+	WC_SN_MADE=$m
+	local -a RK=()
+	[[ $(json type WC_SN .repos 2> /dev/null) == object ]] && read -r -a RK <<< "$(json keys WC_SN .repos)"
+	for e in "${RK[@]}"; do
+		r=${e//%//}
+		n=$(json len WC_SN ".repos.$e.open")
+		for ((i = 0; i < n; i++)); do
+			l=""; for ((k = 0; k < $(json len WC_SN ".repos.$e.open[$i].labels"); k++)); do t=${WC_SN[repos][$e][open][$i][labels][$k][name]}; [[ $t == agent:* ]] && l=$t; done
+			WC_SNS["$r#${WC_SN[repos][$e][open][$i][number]}"]="$l ${WC_SN[repos][$e][open][$i][state_since]-}"
+		done
+	done
+	return 0
+}
+# wc_snap_route REPO QUERY: WC_R (status 200, body) for a forge address the snapshot answers; return 1 for one it does not (the caller asks the forge)
+wc_snap_route() {
+	local r=$1 q=${2-} e b i n num l s
+	wc_snap_once || return 1
+	# Worca's release is the site's, not a repository's: the snapshot answers it for the product that releases Worca, whatever its repository
+	if [[ $q == commits\?limit=* && $(json type WC_SN .release 2> /dev/null) == object ]]; then
+		WC_R=(); WC_R[status]=200
+		WC_R[body]="[{\"commit\":{\"message\":$(wc_js "release: ${WC_SN[release][version]} (from the read model)"),\"committer\":{\"date\":\"$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' "${WC_SN[release][at]}")\"}}}]"
+		return 0
+	fi
+	e=${r//\//%}
+	[[ $(json type WC_SN ".repos.$e" 2> /dev/null) == object ]] || return 1
+	WC_R=(); WC_R[status]=200
+	case $q in
+		issues\?state=open*) if [[ $q == *"&page="* && $q != *"&page=1"* && $q != *"&page=1&"* ]]; then WC_R[body]="[]"; else WC_R[body]=$(json get WC_SN ".repos.$e.open"); fi ;;
+		issues\?state=closed*) if [[ $q == *"&page="* && $q != *"&page=1" && $q != *"&page=1&"* ]]; then WC_R[body]="[]"; else WC_R[body]=$(json get WC_SN ".repos.$e.closed"); fi ;;
+		issues\?state=all*) if [[ $q == *"&page="* && $q != *"&page=1" && $q != *"&page=1&"* ]]; then WC_R[body]="[]"; else
+			b=$(json get WC_SN ".repos.$e.open"); s=$(json get WC_SN ".repos.$e.closed"); b=${b%]}; s=${s#[}; [[ $b == "[" || $s == "]" ]] && WC_R[body]="$b$s" || WC_R[body]="$b,$s"; fi ;;
+		milestones\?*) WC_R[body]=$(json get WC_SN ".repos.$e.milestones") ;;
+		issues/[0-9]*/timeline*)
+			num=${q#issues/}; num=${num%%/*}; l=${WC_SNS["$r#$num"]-}; s=${l#* }; l=${l%% *}
+			if [[ $q == *"&page="* && $q != *"page=1" && $q != *"page=1&"* || -z $l || ! $s =~ ^[0-9]+$ ]]; then WC_R[body]="[]"
+			else WC_R[body]="[{\"type\":\"label\",\"label\":{\"name\":$(wc_js "$l")},\"body\":\"1\",\"created_at\":\"$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' "$s")\"}]"; fi ;;
+		issues/[0-9]*)
+			num=${q#issues/}
+			for b in open closed; do
+				n=$(json len WC_SN ".repos.$e.$b")
+				for ((i = 0; i < n; i++)); do [[ ${WC_SN[repos][$e][$b][$i][number]} == "$num" ]] && { WC_R[body]=$(json get WC_SN ".repos.$e.$b[$i]"); return 0; }; done
+			done
+			return 1 ;;
+		commits\?limit=*)
+			[[ $(json type WC_SN .release 2> /dev/null) == object ]] || return 1
+			WC_R[body]="[{\"commit\":{\"message\":$(wc_js "release: ${WC_SN[release][version]} (from the read model)"),\"committer\":{\"date\":\"$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' "${WC_SN[release][at]}")\"}}}]" ;;
+		*) return 1 ;;
+	esac
+	return 0
+}
+# wc_snap_member_jobs HANDLE: what member_jobs answers (now, jobs: the last 20, newest first), from the snapshot's jobs
+wc_snap_member_jobs() {
+	local h=$1 i n now='{"state":"idle"}' jobs="" c=0
+	n=$(json len WC_SN .jobs.taken 2> /dev/null) || n=0
+	for ((i = 0; i < n; i++)); do
+		[[ ${WC_SN[jobs][taken][$i][member]-} == "$h" ]] || continue
+		now="{\"state\":\"running\",\"kind\":$(wc_js "${WC_SN[jobs][taken][$i][kind]-}"),\"project\":$(wc_js "${WC_SN[jobs][taken][$i][project]-}"),\"repo\":$(wc_js "${WC_SN[jobs][taken][$i][repo]-}"),\"number\":${WC_SN[jobs][taken][$i][number]:-null},\"since\":${WC_SN[jobs][taken][$i][since]:-null}}"
+		break
+	done
+	n=$(json len WC_SN .jobs.finished 2> /dev/null) || n=0
+	for ((i = 0; i < n && c < 20; i++)); do
+		[[ ${WC_SN[jobs][finished][$i][member]-} == "$h" ]] || continue
+		jobs+="${jobs:+,}$(json get WC_SN ".jobs.finished[$i]")"; c=$((c + 1))
+	done
+	printf '{"now":%s,"jobs":[%s]}' "$now" "$jobs"
+}
+
 # wc_fetch REPO [QUERY]: the one forge read of REPO (or of a path under it), the answer in WC_R (status, body); return 1 with WC_ERR unless it is 200.
 # A 200 answer is kept for WC_FETCH_TTL seconds in WC[keep]/fetch (a request runs in its own process), so the pages made in one pass of the
 # warmer (wc_warm) and the requests between passes share one read of each forge address, and no page waits on the same read twice.
 declare -g WC_FETCH_TTL=${WC_FETCH_TTL:-25}
 wc_fetch() {
 	local k kf
+	# the read model first: what the snapshot holds is never asked of the forge
+	wc_snap_route "$1" "${2-}" && return 0
 	if [[ -n ${WC[keep]-} ]] && (( WC_FETCH_TTL > 0 )); then
 		k=$(bytes sha256 "$1|${2-}") kf=${WC[keep]}/fetch/$k
 		# the file: the second it was read, a newline, the answer

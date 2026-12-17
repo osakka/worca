@@ -974,7 +974,7 @@ release() {
 	jb_comment "$repo" "$num" "Released as $pkg $ver-1: the recipe $path is on $LBR as ${rc:0:7}, for the archive of ${commit:0:7} (sha256 $sha)."
 	jb_metric agent_releases "project=$proj"
 	echo "  #$num: released $pkg $ver-1 as ${rc:0:7}"
-	REL_OK=1
+	REL_OK=1 REL_VERSION="$pkg $ver-1" REL_COMMIT=${rc:0:12}
 }
 # ---- the batch (docs/design.md, "Releasing Worca"): a landing does not release by itself. It records itself as pending ($SITE_JOBS/release/PROJ.pending: "COMMIT NUM",
 # the newest landing), and the release goes out when the last one is at least release_every_minutes ago ($SITE_JOBS/release/PROJ.last: the epoch of the last release that
@@ -997,6 +997,8 @@ release_run() {
 	REL_OK=0
 	release "$1" "$2" "$3"
 	(( REL_OK )) && printf '%s\n' "$EPOCHSECONDS" > "$SITE_JOBS/release/$proj.last"
+	# the release, for the snapshot: "VERSION COMMIT EPOCH"
+	(( REL_OK )) && printf '%s %s %s\n' "$REL_VERSION" "$REL_COMMIT" "$EPOCHSECONDS" > "$SITE_JOBS/release/$proj.info"
 	rm -f "$SITE_JOBS/release/$proj.pending"
 }
 # release_landing REPO NUM COMMIT (in land())
@@ -1900,6 +1902,111 @@ org_step() {
 # one request. A longer one is read as two filtered reads of the one reader, so the long backlog costs little on each pass: the tickets with an agent label
 # (every label the board states act on, and agent:blocked) and the tickets the owner opened (the owner-opened wake). The two lists are joined: a ticket in both is
 # listed twice, and the pass skips the second.
+# ---- the read model (docs/design.md, "One read model"; the owner 2026-12-17: "a single layer that remains updated, and that is where you query") ----
+# The dispatcher is its one writer: at the end of every pass it writes $SITE_JOBS/snapshot.json (a temporary file, then a rename), from what the pass
+# read anyway: each repository's open tickets as the pass lists them (SNT, with the board state and since when from board-seen), the tickets closed in the
+# last WC 14 days (read with since=, only what changed since the last read), the milestones (read at most every SNAP_MILESTONE_EVERY seconds), the jobs
+# (queued/, taken/, and done/ of the last 24 hours), the members (the table), the engine boxes and the last release. Tickets and milestones keep the
+# forge's own field names (the portal reads them as it read the forge); "repos" is keyed by the repository with % for / (OWNER%NAME). site-tools serves it (snapshot_get);
+# the portal and any MCP client read only that. A snapshot that cannot be written is one log line; the pass goes on.
+declare -gA SNT=() SN=()
+# wc_js TEXT: a JSON string (the same rule as web/core.lib's, which the dispatcher does not load)
+declare -F wc_js > /dev/null || wc_js() { local s=$1; s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}; printf '"%s"' "$s"; }
+declare -gr SNAP_MILESTONE_EVERY=300 SNAP_CLOSED_DAYS=14
+# snap_ticket REPO I LABELS: ticket I of the pass's list C as one line of the snapshot (BST: its board state, set by board_note)
+snap_ticket() {
+	local r=$1 i=$2 ms="" lb="" l s a
+	[[ $(json type C ".[$i].milestone" 2> /dev/null) == object ]] && ms=${C[$i]["milestone"]["title"]-}
+	local -a LA=()
+	read -r -a LA <<< "$3"
+	for l in "${LA[@]}"; do lb+="${lb:+,}{\"name\":$(wc_js "$l")}"; done
+	s=${BS["$proj#${C[$i]["number"]}"]-}; s=${s#* }; [[ $s =~ ^[0-9]+$ ]] || s=""
+	# the forge's own shape for the fields the pages read (number, title, state, labels, assignee, milestone, user, created_at, updated_at), with the board state and since when
+	a=${C[$i]["assignees"][0]["login"]-}
+	SNT[$r]+="${SNT[$r]:+,}{\"number\":${C[$i]["number"]},\"title\":$(wc_js "${C[$i]["title"]-}"),\"state\":\"open\",\"labels\":[$lb],\"board\":\"$BST\",\"state_since\":${s:-null},\"assignee\":$( [[ -n $a ]] && printf '{"login":%s}' "$(wc_js "$a")" || printf null),\"milestone\":$( [[ -n $ms ]] && printf '{"title":%s}' "$(wc_js "$ms")" || printf null),\"user\":{\"login\":$(wc_js "${C[$i]["user"]["login"]-}")},\"created_at\":$(wc_js "${C[$i]["created_at"]-}"),\"updated_at\":$(wc_js "${C[$i]["updated_at"]-}")}"
+}
+# snap_refresh REPO: the tickets of REPO closed since its last read (kept SNAP_CLOSED_DAYS days, one line "NUMBER CLOSED_EPOCH JSON" each) and, when due, its milestones
+snap_refresh() {
+	local r=$1 d=$SITE_JOBS/snap e now since pg n i num ca t ms="" k
+	local -A KEEP=()
+	now=${EPOCHREALTIME%.*}; e=${r//\//%}
+	mkdir -p "$d"
+	since=0; [[ -r $d/$e.closed-at ]] && read -r since < "$d/$e.closed-at"
+	[[ $since =~ ^[0-9]+$ ]] && (( since > 0 )) || since=$(( now - SNAP_CLOSED_DAYS * 86400 ))
+	if [[ -r $d/$e.closed ]]; then while read -r num ca t; do [[ $num =~ ^[0-9]+$ && $ca =~ ^[0-9]+$ ]] && (( now - ca <= SNAP_CLOSED_DAYS * 86400 )) && KEEP[$num]="$ca $t"; done < "$d/$e.closed"; fi
+	for ((pg = 1; pg <= 10; pg++)); do
+		jb_api GET "/repos/$r/issues?state=closed&type=issues&since=$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' $(( since - 120 )))&limit=50&page=$pg"
+		[[ $JB_RS == 200 ]] || { echo "  snapshot: the closed tickets of $r were not read (HTTP $JB_RS)"; return 0; }
+		json parse SN "$JB_RB" 2> /dev/null || { echo "  snapshot: the closed tickets of $r are not a list"; return 0; }
+		n=$(json len SN .)
+		for ((i = 0; i < n; i++)); do
+			[[ ${SN[$i]["state"]-} == closed ]] && wc_epoch "${SN[$i]["closed_at"]-}" || continue
+			ms=""; [[ $(json type SN ".[$i].milestone" 2> /dev/null) == object ]] && ms=${SN[$i]["milestone"]["title"]-}
+			t=${SN[$i]["assignees"][0]["login"]-}
+			KEEP[${SN[$i]["number"]}]="$WC_EP {\"number\":${SN[$i]["number"]},\"title\":$(wc_js "${SN[$i]["title"]-}"),\"state\":\"closed\",\"labels\":[],\"closed_at\":$(wc_js "${SN[$i]["closed_at"]}"),\"milestone\":$( [[ -n $ms ]] && printf '{"title":%s}' "$(wc_js "$ms")" || printf null),\"assignee\":$( [[ -n $t ]] && printf '{"login":%s}' "$(wc_js "$t")" || printf null),\"updated_at\":$(wc_js "${SN[$i]["updated_at"]-}")}"
+		done
+		(( n >= 50 )) || break
+	done
+	for k in "${!KEEP[@]}"; do printf '%s %s\n' "$k" "${KEEP[$k]}"; done > "$d/$e.closed.tmp" && mv "$d/$e.closed.tmp" "$d/$e.closed"
+	printf '%s\n' "$now" > "$d/$e.closed-at"
+	# the milestones, when due: [{title, state, due, open, closed, closed_at}]
+	t=0; [[ -r $d/$e.milestones-at ]] && read -r t < "$d/$e.milestones-at"
+	(( now - ${t:-0} >= SNAP_MILESTONE_EVERY )) || return 0
+	jb_api GET "/repos/$r/milestones?state=all&limit=50"
+	[[ $JB_RS == 200 ]] || { echo "  snapshot: the milestones of $r were not read (HTTP $JB_RS)"; return 0; }
+	json parse SN "$JB_RB" 2> /dev/null || { echo "  snapshot: the milestones of $r are not a list"; return 0; }
+	n=$(json len SN .) ms=""
+	for ((i = 0; i < n; i++)); do
+		ms+="${ms:+,}{\"title\":$(wc_js "${SN[$i]["title"]-}"),\"state\":$(wc_js "${SN[$i]["state"]:-open}"),\"due_on\":$(wc_js "${SN[$i]["due_on"]-}"),\"open_issues\":${SN[$i]["open_issues"]:-0},\"closed_issues\":${SN[$i]["closed_issues"]:-0},\"closed_at\":$(wc_js "${SN[$i]["closed_at"]-}")}"
+	done
+	printf '[%s]\n' "$ms" > "$d/$e.milestones.tmp" && mv "$d/$e.milestones.tmp" "$d/$e.milestones"
+	printf '%s\n' "$now" > "$d/$e.milestones-at"
+}
+# snap_job FILE: one job record (queued/, taken/ or done/) as the snapshot's fields
+snap_job() {
+	local -A SJ=()
+	json parse SJ < "$1" 2> /dev/null || return 1
+	printf '"id":%s,"kind":%s,"member":%s,"project":%s,"repo":%s,"number":%s,"engine":%s,"model":%s' "$(wc_js "${SJ[id]-}")" "$(wc_js "${SJ[kind]-}")" "$(wc_js "${SJ[member]-}")" \
+		"$(wc_js "${SJ[project]-}")" "$(wc_js "${SJ[repo]-}")" "$( [[ ${SJ[number]-} =~ ^[0-9]+$ ]] && printf '%s' "${SJ[number]}" || printf null)" "$(wc_js "${SJ[engine]-}")" "$(wc_js "${SJ[model]-}")"
+	[[ $1 != */done/* ]] || printf ',"outcome":%s,"ended":%s,"seconds":%s,"tokens":{"in":%s,"out":%s,"cache_read":%s,"cache_write":%s}' "$(wc_js "${SJ[done_outcome]-}")" \
+		"${SJ[done_at]:-null}" "${SJ[done_seconds]:-null}" "${SJ[done_in]:-0}" "${SJ[done_out]:-0}" "${SJ[done_cache_read]:-0}" "${SJ[done_cache_write]:-0}"
+}
+# snapshot_write SECONDS: the snapshot of this pass (SECONDS: how long the pass took), written whole or not at all
+snapshot_write() {
+	local p r e o="" q="" tk="" fin="" mem="" f t now h rel="" x i
+	local -a DONE H
+	now=${EPOCHREALTIME%.*}
+	for p in "${pa[@]}"; do
+		r=${PI[$p]} e=${r//\//%}
+		x="[]"; [[ -s $SITE_JOBS/snap/$e.milestones ]] && x=$(< "$SITE_JOBS/snap/$e.milestones")
+		f=""; [[ -r $SITE_JOBS/snap/$e.closed ]] && while read -r _ _ t; do f+="${f:+,}$t"; done < "$SITE_JOBS/snap/$e.closed"
+		o+="${o:+,}$(wc_js "$e"):{\"repo\":$(wc_js "$r"),\"project\":$(wc_js "$p"),\"open\":[${SNT[$r]-}],\"closed\":[$f],\"milestones\":$x}"
+	done
+	for f in "$SITE_JOBS"/queued/*.json; do [[ -e $f ]] && x=$(snap_job "$f") && q+="${q:+,}{$x}"; done
+	for f in "$SITE_JOBS"/taken/*.json; do [[ -e $f ]] || continue; t=${f##*@}; t=${t%.json}; x=$(snap_job "$f") && tk+="${tk:+,}{$x,\"since\":${t:-null}}"; done
+	DONE=("$SITE_JOBS"/done/*.json)
+	for ((i = ${#DONE[@]} - 1, x = 0; i >= 0 && x < 400; i--)); do
+		f=${DONE[$i]}; [[ -e $f ]] || continue
+		t=$(snap_job "$f") || continue
+		[[ $t =~ \"ended\":([0-9]+) ]] && (( now - BASH_REMATCH[1] <= 86400 )) || continue
+		fin+="${fin:+,}{$t}"; x=$((x + 1))
+	done
+	read -r -a H <<< "$(json keys JB_TB .members 2> /dev/null)"
+	for h in "${H[@]}"; do mem+="${mem:+,}{\"handle\":$(wc_js "$h"),\"role\":$(wc_js "$(jb_role "$h")"),\"engine\":$(wc_js "${JB_TB[members][$h][engine]-}"),\"model\":$(wc_js "${JB_TB[members][$h][model]-}"),\"effort\":$(wc_js "${JB_TB[members][$h][effort]-}")}"; done
+	# the newest release of any project (release/PROJ.info: "PACKAGE VERSION COMMIT EPOCH")
+	local rv rp rc ra best=0
+	for f in "$SITE_JOBS"/release/*.info; do
+		[[ -e $f ]] || continue
+		read -r rp rv rc ra < "$f"
+		[[ $ra =~ ^[0-9]+$ ]] && (( ra > best )) || continue
+		best=$ra rel="{\"version\":$(wc_js "$rp $rv"),\"commit\":$(wc_js "$rc"),\"at\":$ra}"
+	done
+	x=$(json get JB_CFG .engine_boxes 2> /dev/null) || x=""
+	[[ $x == "{"* ]] || x="{}"
+	printf '{"made":%s,"pass_seconds":%s,"release":%s,"repos":{%s},"jobs":{"queued":[%s],"taken":[%s],"finished":[%s]},"members":[%s],"engine_boxes":%s,"max_concurrent":%s}\n' \
+		"$now" "$1" "${rel:-null}" "$o" "$q" "$tk" "$fin" "$mem" "$x" "${JB_CFG[max_concurrent]:-0}" > "$SITE_JOBS/snapshot.json.tmp" \
+		&& mv "$SITE_JOBS/snapshot.json.tmp" "$SITE_JOBS/snapshot.json" || echo "  snapshot: not written ($SITE_JOBS/snapshot.json): the pass goes on"
+}
 pass_read() {
 	local i l a b cut
 	local -a AL=(agent:blocked)
@@ -1924,7 +2031,7 @@ pass() {
 	local proj repo n i num title body lbls nl k act who bl top hw flow
 	local -a fl
 	local -A got
-	SC=() BO=() OWS=() LANDED=()
+	SC=() BO=() OWS=() LANDED=() SNT=()
 	org_step refresh
 	projects
 	# which tickets have a job, taken BEFORE the tickets are listed: a job that finishes during the pass leaves a stale label, and must not get a second job
@@ -1951,6 +2058,7 @@ pass() {
 			done
 			PL[$num]=$lbls
 			board_note "$proj" "$num" "$lbls"
+			snap_ticket "$repo" "$i" "$lbls"
 			# a ticket that starts waiting on the owner (agent:owner, or blocked for the owner) wakes the project manager once for that wait; it is marked in PMS["PROJ.wNUM"] until the wait ends
 			if [[ $BST == owner || $lbls == *" agent:blocked "* ]]; then
 				if [[ -z ${PMS["$proj.w$num"]-} ]]; then
@@ -2496,11 +2604,15 @@ chat_loop() {
 if (( chat && live && ! once )); then ( chat_loop "$$" ) & fi
 # readiness (agents/ready, docs/design.md, "Ready"): $SITE_JOBS/ready holds the time the last full pass ended; it is gone until the first pass of this start ends
 (( live )) && rm -f "$SITE_JOBS/ready"
+declare -g REL_VERSION="" REL_COMMIT="" passt0 pp
 while true; do
 	(( once )) && chat_step
+	passt0=${EPOCHREALTIME%.*}
 	pass
 	(( once )) && chat_step
 	(( live )) && { save_seen; save_pm; save_board; printf '%s\n' "$EPOCHSECONDS" > "$SITE_JOBS/ready.new" && mv "$SITE_JOBS/ready.new" "$SITE_JOBS/ready"; }
+	# the read model, after the pass: each project's closed tickets and milestones as far as they changed, then the snapshot whole
+	if (( live )); then for pp in "${pa[@]}"; do snap_refresh "${PI[$pp]}"; done; snapshot_write $(( ${EPOCHREALTIME%.*} - passt0 )); fi
 	pushmetrics
 	[[ $once == 1 ]] && break
 	sleepms $((interval * 1000))

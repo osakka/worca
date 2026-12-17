@@ -40,7 +40,7 @@ setlabel() {
 	fi
 }
 handle() {
-	local line hdr cl=0 body="" m p auth="" n user r k cnt f id b q rest lim pg lf cb kv i j down
+	local line hdr cl=0 body="" m p auth="" n user r k cnt f id b q rest lim pg lf cb kv i j down wst
 	local -a nums want
 	read -r line
 	m=${line%% *}; p=${line#* }; p=${p%% *}
@@ -72,11 +72,11 @@ handle() {
 			# a test can make something happen just after the list is read (a job finishing mid-pass): $ST/on-list holds "FROM TO", moved once
 			if [[ -e $ST/on-list ]]; then read -r f r < "$ST/on-list"; rm -f "$ST/on-list"; mv "$f" "$r"; fi
 			# newest first and in pages (limit, page; at most 50 a page), as the real forge answers; sort= is ignored. labels= (comma-separated, : as %3A) keeps only the tickets with ALL of them (worca#141);
-			# created_by= keeps one user's tickets; a limit missing or below 1 is 30, above 50 is 50, a page below 1 is 1. The file "endless" makes every page the first page: a list that never ends (case 110, the page limit).
-			lim=30 pg=1 cb="" q=${p#*\?}; want=()
+			# created_by= keeps one user's tickets; state= open (the default), closed or all; a limit missing or below 1 is 30, above 50 is 50, a page below 1 is 1. The file "endless" makes every page the first page: a list that never ends (case 110, the page limit).
+			lim=30 pg=1 cb="" q=${p#*\?}; want=() wst=open
 			while [[ -n $q ]]; do
 				kv=${q%%&*}
-				case $kv in limit=*) lim=${kv#limit=} ;; page=*) pg=${kv#page=} ;; labels=*) kv=${kv#labels=}; IFS=, read -r -a want <<< "${kv//%3A/:}" ;; created_by=*) cb=${kv#created_by=} ;; esac
+				case $kv in limit=*) lim=${kv#limit=} ;; page=*) pg=${kv#page=} ;; labels=*) kv=${kv#labels=}; IFS=, read -r -a want <<< "${kv//%3A/:}" ;; created_by=*) cb=${kv#created_by=} ;; state=*) wst=${kv#state=} ;; esac
 				[[ $q == *"&"* ]] && q=${q#*&} || q=""
 			done
 			[[ $lim =~ ^[0-9]+$ ]] || lim=30
@@ -90,7 +90,7 @@ handle() {
 			nums=()
 			for f in "$ST"/issue-*.json; do
 				json parse I < "$f"
-				[[ ${I["state"]} == open ]] || continue
+				[[ $wst == all || ${I["state"]} == "$wst" ]] || continue
 				[[ -z $cb || ${I["user"]["login"]-} == "$cb" ]] || continue
 				if (( ${#want[@]} )); then
 					lf=","; b=1; cnt := json len I .labels
@@ -173,6 +173,8 @@ handle() {
 			json parse Q "$body"
 			json parse I < "$ST/issue-$n.json"
 			[[ -n ${Q["state"]-} ]] && json set I .state "${Q["state"]}" -s
+			# a ticket closed gets the time it closed, as the real forge gives it (the read model reads it)
+			[[ ${Q["state"]-} == closed ]] && json set I .closed_at "$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' "${EPOCHREALTIME%.*}")" -s
 			[[ -n ${Q["milestone"]-} ]] && json set I .milestone.id "${Q["milestone"]}" -n
 			# assignees, as the real forge returns them: [{"login":..}]
 			[[ $(json type Q .assignees 2> /dev/null) == array ]] && json parse I["assignees"] "[{\"login\":\"${Q["assignees"][0]}\"}]"

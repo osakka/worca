@@ -93,6 +93,8 @@ done
 page_file() { printf '%s' "$comp/$1.html"; }
 show() {
 	local t=${EPOCHREALTIME%.*} j=$2 m
+	# no kept page yet (a request never builds one): a small page that asks again in a moment
+	if [[ $j == '{"preparing":"yes"}' ]]; then M=(); json parse M "{$(wc_frame "$1" "$here/.."),\"user\":$(wc_js "${WS["user"]-}"),\"csrf\":$(wc_js "${WS["csrf"]-}")}"; webserve page "$(page_file preparing)" M; return 0; fi
 	# a page made ahead (wc_cached) carries "made": the age line counts from then, not from the click
 	if [[ $j == '{"made":'* ]]; then m=${j#\{\"made\":}; m=${m%%,*}; [[ $m =~ ^[0-9]+$ ]] && t=$m; fi
 	[[ $j == '{"'* ]] || { webserve error 500 "page $1: no JSON object to show"; return 0; }
@@ -101,7 +103,7 @@ show() {
 	json set M .at "$t" -s; json set M .checked "$(TZ=UTC printf '%(%H:%M:%S)T' "$t")" -s; json set M .checked_hm "$(TZ=UTC printf '%(%H:%M)T' "$t")" -s
 	json set M .user "${WS["user"]-}" -s; json set M .csrf "${WS["csrf"]-}" -s; json set M .refresh "$refresh" -s; webserve page "$(page_file "$1")" M
 }
-api() { M=(); json parse M "$1"; webserve json M; }
+api() { [[ $1 != '{"preparing":"yes"}' ]] || { webserve error 503 "this view is being prepared: ask again in a moment"; return 0; }; M=(); json parse M "$1"; webserve json M; }
 # viewer_groups: the groups of who is looking, space separated: the login's (WS["groups"]), or in --test the query's ?in=
 viewer_groups() {
 	local i out=""
@@ -133,24 +135,24 @@ page_member() {
 page_queue() { loaded || return 0; o=$(wc_cached queue wc_queue) || { webserve error 502 "$WC_ERR"; return 0; }; show queue "$o"; }
 page_projects() { loaded || return 0; show projects "$(wc_cached projects wc_projects)"; }
 # one project and one team (docs/portal-brief.md 2b): 404 for a name that is not a product of the organisation
-page_project() { loaded || return 0; okname || return 0; o=$(wc_cached "project.${WS["param"]["name"]}" wc_project "${WS["param"]["name"]}") || { webserve error 404 "no such project"; return 0; }; show project "$o"; }
-api_project() { loaded || return 0; okname || return 0; o=$(wc_cached "project.${WS["param"]["name"]}" wc_project "${WS["param"]["name"]}") || { webserve error 404 "no such project"; return 0; }; api "$o"; }
+page_project() { loaded || return 0; okname || return 0; wc_product_index "${WS["param"]["name"]}" || { webserve error 404 "no such project"; return 0; }; o=$(wc_cached "project.${WS["param"]["name"]}" wc_project "${WS["param"]["name"]}") || { webserve error 404 "no such project"; return 0; }; show project "$o"; }
+api_project() { loaded || return 0; okname || return 0; wc_product_index "${WS["param"]["name"]}" || { webserve error 404 "no such project"; return 0; }; o=$(wc_cached "project.${WS["param"]["name"]}" wc_project "${WS["param"]["name"]}") || { webserve error 404 "no such project"; return 0; }; api "$o"; }
 # Insights: the choices come from the query (a view can be linked), checked against the lists (400 when one is not on them); the answer is kept 30 s per query
 ins_q() { local k; for k in measure by range project member engine model; do printf '%s=%s&' "$k" "${WS["query"]["$k"]-}"; done; }
 ins() {
 	local m=${WS["query"]["measure"]:-tokens_out} b=${WS["query"]["by"]:-engine} r=${WS["query"]["range"]:-7d} key rc=0
 	# checked here first, in this shell, so the 400 says why (the kept page is made in a process of its own)
 	wc_ins_parse "$m" "$b" "$r" "${WS["query"]["project"]-}" "${WS["query"]["member"]-}" "${WS["query"]["engine"]-}" "${WS["query"]["model"]-}" || return 2
-	key=insights.$(bytes sha256 "$(ins_q)")
-	o=$(WC_PAGE_STALE=300 wc_cached "$key" wc_insights "$m" "$b" "$r" "${WS["query"]["project"]-}" "${WS["query"]["member"]-}" "${WS["query"]["engine"]-}" "${WS["query"]["model"]-}") || rc=$?
+	key=$(wc_ins_key "$m" "$b" "$r" "${WS["query"]["project"]-}" "${WS["query"]["member"]-}" "${WS["query"]["engine"]-}" "${WS["query"]["model"]-}")
+	o=$(WC_BUILD_OK=1 WC_PAGE_STALE=300 wc_cached "$key" wc_insights "$m" "$b" "$r" "${WS["query"]["project"]-}" "${WS["query"]["member"]-}" "${WS["query"]["engine"]-}" "${WS["query"]["model"]-}") || rc=$?
 	return $rc
 }
 page_insights() { loaded || return 0; ins || { webserve error 400 "$WC_ERR"; return 0; }; show insights "$o"; }
 api_insights() { loaded || return 0; ins || { webserve error 400 "$WC_ERR"; return 0; }; api "$o"; }
 page_teams() { loaded || return 0; show teams "$(wc_cached teams wc_teams)"; }
 api_teams() { loaded || return 0; api "$(wc_cached teams wc_teams)"; }
-page_team() { loaded || return 0; okname || return 0; o=$(wc_cached "team.${WS["param"]["name"]}" wc_team_page "${WS["param"]["name"]}") || { webserve error 404 "no such team"; return 0; }; show team "$o"; }
-api_team() { loaded || return 0; okname || return 0; o=$(wc_cached "team.${WS["param"]["name"]}" wc_team_page "${WS["param"]["name"]}") || { webserve error 404 "no such team"; return 0; }; api "$o"; }
+page_team() { loaded || return 0; okname || return 0; wc_product_index "${WS["param"]["name"]}" || { webserve error 404 "no such team"; return 0; }; o=$(wc_cached "team.${WS["param"]["name"]}" wc_team_page "${WS["param"]["name"]}") || { webserve error 404 "no such team"; return 0; }; show team "$o"; }
+api_team() { loaded || return 0; okname || return 0; wc_product_index "${WS["param"]["name"]}" || { webserve error 404 "no such team"; return 0; }; o=$(wc_cached "team.${WS["param"]["name"]}" wc_team_page "${WS["param"]["name"]}") || { webserve error 404 "no such team"; return 0; }; api "$o"; }
 page_chart() { loaded || return 0; show chart "$(wc_chart)"; }
 api_chart() { loaded || return 0; api "$(wc_chart)"; }
 api_projects() { loaded || return 0; api "$(wc_cached projects wc_projects)"; }
@@ -251,13 +253,15 @@ mcp_run() {
 			else MS="Team $x: $(json get MO2 .n_busy 2> /dev/null) of $(json get MO2 .n_people 2> /dev/null) busy now."; fi ;;
 		insights)
 			wc_ins_parse "${MCP_A[measure]:-tokens_out}" "${MCP_A[by]:-engine}" "${MCP_A[range]:-7d}" "${MCP_A[project]-}" "${MCP_A[member]-}" "${MCP_A[engine]-}" "${MCP_A[model]-}" || { MS=$WC_ERR; return 1; }
-			MO=$(WC_PAGE_STALE=30 wc_cached "insights.$(bytes sha256 "$(for x in measure by range project member engine model; do printf '%s=%s&' "$x" "${MCP_A[$x]-}"; done)")" wc_insights "${MCP_A[measure]:-tokens_out}" "${MCP_A[by]:-engine}" "${MCP_A[range]:-7d}" "${MCP_A[project]-}" "${MCP_A[member]-}" "${MCP_A[engine]-}" "${MCP_A[model]-}") || { MS=$WC_ERR; return 1; }
+			MO=$(WC_BUILD_OK=1 WC_PAGE_STALE=300 wc_cached "$(wc_ins_key "${MCP_A[measure]:-tokens_out}" "${MCP_A[by]:-engine}" "${MCP_A[range]:-7d}" "${MCP_A[project]-}" "${MCP_A[member]-}" "${MCP_A[engine]-}" "${MCP_A[model]-}")" wc_insights "${MCP_A[measure]:-tokens_out}" "${MCP_A[by]:-engine}" "${MCP_A[range]:-7d}" "${MCP_A[project]-}" "${MCP_A[member]-}" "${MCP_A[engine]-}" "${MCP_A[model]-}") || { MS=$WC_ERR; return 1; }
 			MO2=(); json parse MO2 "$MO" 2> /dev/null; MS="$(json get MO2 .charts.0.title 2> /dev/null), $(json get MO2 .charts.0.sub 2> /dev/null): $(json get MO2 .charts.0.total 2> /dev/null) in all." ;;
-		queue) MO=$(wc_queue) || { MS=$WC_ERR; return 1; }; MO2=(); json parse MO2 "$MO" 2> /dev/null; MS="$(json len MO2 .tickets 2> /dev/null) tickets: $(json get MO2 .n_owner 2> /dev/null) wait on the owner, $(json get MO2 .n_flow 2> /dev/null) in the flow, $(json get MO2 .n_other 2> /dev/null) stopped." ;;
+		queue) MO=$(wc_cached queue wc_queue) || { MS=$WC_ERR; return 1; }; MO2=(); json parse MO2 "$MO" 2> /dev/null; MS="$(json len MO2 .tickets 2> /dev/null) tickets: $(json get MO2 .n_owner 2> /dev/null) wait on the owner, $(json get MO2 .n_flow 2> /dev/null) in the flow, $(json get MO2 .n_other 2> /dev/null) stopped." ;;
 		ticket) MO=$(wc_ticket "${MCP_A[repo]-}" "${MCP_A[number]-}" || printf 'ERR:%s' "$WC_ERR"); [[ $MO != ERR:* ]] || { MS=${MO#ERR:}; return 1; }; MO2=(); json parse MO2 "$MO" 2> /dev/null; MS="${MCP_A[repo]}#${MCP_A[number]}: $(json get MO2 .title 2> /dev/null) ($(json get MO2 .state 2> /dev/null))." ;;
 		search) MO=$(wc_search "$MCP_WHO" "${MCP_A[q]-}"); MS="Search for: ${MCP_A[q]-}." ;;
 		*) MS="no such tool: $nm"; return 1 ;;
 	esac
+	# a page not made yet (a request never builds one): said so, not shown as data
+	[[ $MO != '{"preparing":"yes"}' ]] || { MS="this view is being prepared: ask again in a moment"; return 1; }
 	return 0
 }
 # mcp_reply ID RESULT_JSON | mcp_fail ID CODE MESSAGE: one JSON-RPC answer
@@ -339,12 +343,14 @@ webserve on GET /api/members api_members -a "${RO[@]}"
 webserve on GET /api/members/{handle} api_member -a "${RO[@]}"
 webserve on GET /api/queue api_queue -a "${RO[@]}"
 
-# the warmer: every page made ahead is made again about every 30 s, in the background, so a request reads a kept page and never waits on the forge.
-# The test mode makes every page live (the tests change the forge stand-in between requests).
+# the warmer: the one builder (round 7). About every 10 s it pulls the read model (snapshot_get) and makes every kept page from it, in the background, so a
+# request reads a kept page and never waits on the forge or on a build.
+# The test mode makes every page live (the tests change the forge stand-in between requests), unless WEB_TEST_CACHE=1 (the test that a request never builds).
 if (( test )); then
-	WC_PAGE_CACHE=0 WC_FETCH_TTL=0 WC_ORG_FRESH=0
+	WC_PAGE_CACHE=${WEB_TEST_CACHE:-0} WC_FETCH_TTL=0 WC_ORG_FRESH=0
 else
-	( while :; do wc_warm > /dev/null 2>&1; sleepms 30000; done ) &
+	# one pass about every 10 s (the snapshot is pulled each pass), its one line to stderr, which the container's log keeps; the pages it makes go nowhere else
+	( while :; do l=$(WC_WARMING=1 wc_warm 2> /dev/null); printf 'web: %s\n' "${l##*$'\n'}" >&2; sleepms $(( WC_SNAP_EVERY * 1000 )); done ) &
 fi
 if (( test )); then
 	listen -f "${WC[listen]}" 'webserve serve'

@@ -964,5 +964,48 @@ printf '[]' > "$T/forge/acme_shell.open.page2.json"
 get /api/queue
 check "137 with exactly 50 open tickets the queue stops after the empty page 2" '[[ $s == 200 && $b != *"\"number\":99,"* ]]' "$s $b"
 stop
+# ---- 7. the read model (round 7): the pages are made from the dispatcher's snapshot (site-tools, snapshot_get), not from the forge ----
+# site-tools' stand-in was stopped by case 80, which also broke the table: both are made again, as at the top
+PATH=/nonexistent "$HIBR" "$here/../org/table" "$T/org.json" > "$T/table.json"
+kill -TERM "$STPID" 2> /dev/null
+ST_JOBS=$T/mj ST_ORG=$T/org.json ST_TABLE=$T/table.json ST_CALLS=$T/st.calls PATH=/nonexistent "$MCPBIN" serve http --tools "$here/tests/stand-in-site-tools" --listen 127.0.0.1:$((port + 2)) --tokens "$T/tokens" --call-timeout 30 >> "$T/st.log" 2>&1 & STPID=$!; PIDS+=($STPID)
+for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 2))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && break; sleepms 200; done
+now7=${EPOCHREALTIME%.*}; i7=$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' $((now7 - 600))); c7=$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' $((now7 - 1800)))
+printf '{"made":%s,"pass_seconds":2,"release":{"version":"worca 0.2.180-1","commit":"abc123def456","at":%s},"repos":{"acme%%shell":{"repo":"acme/shell","project":"shell","open":[{"number":701,"title":"from the read model","state":"open","labels":[{"name":"agent:working"}],"board":"working","state_since":%s,"assignee":{"login":"ada"},"milestone":{"title":"M7 snapshot"},"user":{"login":"owner"},"created_at":"%s","updated_at":"%s"},{"number":702,"title":"waits on the owner in the read model","state":"open","labels":[{"name":"agent:owner"}],"board":"owner","state_since":%s,"assignee":null,"milestone":null,"user":{"login":"owner"},"created_at":"%s","updated_at":"%s"}],"closed":[{"number":700,"title":"closed in the read model","state":"closed","labels":[],"closed_at":"%s","milestone":{"title":"M7 snapshot"},"assignee":{"login":"ada"},"updated_at":"%s"}],"milestones":[{"title":"M7 snapshot","state":"open","due_on":"","open_issues":1,"closed_issues":1,"closed_at":""}]}},"jobs":{"queued":[],"taken":[{"id":"1.shell.701","kind":"work","member":"ada","project":"shell","repo":"acme/shell","number":701,"engine":"claude","model":"claude-sonnet-5-5","since":%s}],"finished":[{"id":"1.shell.700","kind":"review","member":"greta","project":"shell","repo":"acme/shell","number":700,"engine":"claude","model":"","outcome":"approve","ended":%s,"seconds":60,"tokens":{"in":1,"out":1,"cache_read":0,"cache_write":0}}]},"members":[],"engine_boxes":{},"max_concurrent":4}\n' \
+	"$now7" $((now7 - 1200)) $((now7 - 90000)) "$i7" "$i7" $((now7 - 300)) "$i7" "$i7" "$c7" "$c7" $((now7 - 420)) $((now7 - 900)) > "$T/mj/snapshot.json"
+mkdir -p "$T/keep7"; c=$(< "$T/conf.json"); c=${c/"127.0.0.1:$port\""/"127.0.0.1:$((port + 12))\""}; c=${c/"$T/keep\""/"$T/keep7\""}; c=${c/"http://127.0.0.1:$((port + 1))\""/"http://127.0.0.1:$((port + 13))\""}; printf '%s\n' "$c" > "$T/conf-7.json"
+PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-7.json" --test >> "$T/web-7.log" 2>&1 & PIDS+=($!)
+up "http://127.0.0.1:$((port + 12))/static/worca.css" || echo "the read-model page did not start: $(< "$T/web-7.log")"
+g7() { R=(); R := fetch get "http://127.0.0.1:$((port + 12))$1" -t 20 2> /dev/null; s=${R[status]-0} b=${R[body]-}; }
+g7 /api/queue
+check "7 with the forge off, the queue is the read model's: its tickets, and acme/shell read with no error" '[[ $s == 200 && $b == *"from the read model"* && $b == *"waits on the owner in the read model"* && $b != *"acme/shell: the forge"* ]]' "$s $b"
+g7 /api/projects/shell
+check "7 with the forge off, a project's milestones and stories are the read model's: the open and the closed one, the time in state from state_since (over 24 h: stuck)" '[[ $s == 200 && $b == *"\"title\":\"M7 snapshot\""* && $b == *"from the read model"* && $b == *"closed in the read model"* && $b == *"stuck: 1d in working"* ]]' "$s $b"
+g7 /
+check "7 with the forge off, Now is the read model's: who works on what (its jobs), what waits on the owner, the release" '[[ $s == 200 && $b == *"Ada Lind"*"for 7m"* && $b == *"waits on the owner in the read model"* && $b == *"worca 0.2.180-1"* ]]' "$s ${b:0:400}"
+calls7=$(< "$T/st.calls")
+check "7 the page asked site-tools for the snapshot (snapshot_get), and asked it for no member's jobs (they are in the snapshot)" '[[ $calls7 == *snapshot* ]]' "$calls7"
+mtool7=""; R=(); R := fetch post "http://127.0.0.1:$((port + 12))/mcp/token?as=ada" -d "csrf=x" -H "Content-Type: application/x-www-form-urlencoded" -t 20 2> /dev/null
+[[ ${R[body]-} =~ \<code\ class=\"tok\"\>([0-9a-f]{32})\</code\> ]] && mtool7=${BASH_REMATCH[1]}
+R=(); R := fetch post "http://127.0.0.1:$((port + 12))/mcp" -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ticket","arguments":{"repo":"acme/shell","number":701}}}' -H "Content-Type: application/json" -H "Authorization: Bearer $mtool7" -t 20 2> /dev/null
+check "7 the MCP's ticket comes from the read model too, with the forge off" '[[ ${R[body]-} == *"acme/shell#701: from the read model (open)."* ]]' "${R[body]-}"
+# a request never builds a page: with the page cache on and nothing kept, the page says it is being prepared and nothing is made; one warmer pass makes them
+mkdir -p "$T/keep8"; c=$(< "$T/conf-7.json"); c=${c/"127.0.0.1:$((port + 12))\""/"127.0.0.1:$((port + 14))\""}; c=${c/"$T/keep7\""/"$T/keep8\""}; printf '%s\n' "$c" > "$T/conf-8.json"
+WEB_TEST_CACHE=1 PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-8.json" --test >> "$T/web-8.log" 2>&1 & PIDS+=($!)
+up "http://127.0.0.1:$((port + 14))/static/worca.css" || echo "the cached page did not start: $(< "$T/web-8.log")"
+R=(); R := fetch get "http://127.0.0.1:$((port + 14))/projects" -t 20 2> /dev/null; s8=${R[status]-0} b8=${R[body]-}
+R=(); R := fetch get "http://127.0.0.1:$((port + 14))/api/projects" -t 20 2> /dev/null; a8=${R[status]-0}
+check "7 a request with no kept page gets the being-prepared page (and 503 on /api) and builds nothing" '[[ $s8 == 200 && $b8 == *"<h1>Being prepared</h1>"* && $a8 == 503 && ! -e $T/keep8/pages/projects.json ]]' "$s8 $a8 ${b8:0:300}"
+w8t0=${EPOCHREALTIME%.*}
+w8=$(cd "$here/.." && WC_PAGE_CACHE=1 PATH=/nonexistent "$HIBR" -c 'need fetch; need bytes; for d in ~/.config/hibr/lib "$HIBR_SYSDIR/lib" "${XDG_DATA_HOME:-$HOME/.local/share}/hibr/lib"; do [[ -r $d/mcpc.hibr ]] && { . "$d/mcpc.hibr"; break; }; done; . web/core.lib; json parse WC < "'"$T/conf-8.json"'"; WC_WARMING=1 wc_warm' 2>&1)
+w8s=$(( ${EPOCHREALTIME%.*} - w8t0 ))
+echo "  (one warmer pass took $w8s s here: ${w8##*$'\n'})"
+R=(); R := fetch get "http://127.0.0.1:$((port + 14))/projects" -t 20 2> /dev/null
+check "7 one warmer pass makes the pages from the snapshot under a lock, says how long it took on one line, and then the page is served as kept" '[[ ${w8##*$'"'"'\n'"'"'} == "warmer: pass "*" s, snapshot made "* && -s $T/keep8/pages/projects.json && -s $T/keep8/snapshot.json && ! -e $T/keep8/build.lock && ${R[body]-} != *"Being prepared"* && ${R[body]-} == *"<h1>Projects</h1>"* ]]' "$w8"
+mkdir -p "$T/keep8/build.lock"; printf '%s\n' "${EPOCHREALTIME%.*}" > "$T/keep8/build.lock/at"
+w9=$(cd "$here/.." && WC_PAGE_CACHE=1 PATH=/nonexistent "$HIBR" -c 'need fetch; need bytes; for d in ~/.config/hibr/lib "$HIBR_SYSDIR/lib" "${XDG_DATA_HOME:-$HOME/.local/share}/hibr/lib"; do [[ -r $d/mcpc.hibr ]] && { . "$d/mcpc.hibr"; break; }; done; . web/core.lib; json parse WC < "'"$T/conf-8.json"'"; WC_WARMING=1 wc_warm' 2>&1)
+check "7 while a build runs (its lock is there), a second does not start" '[[ $w9 == *"another build runs"* ]]' "$w9"
+rm -rf "$T/keep8/build.lock" "$T/mj/snapshot.json"
+
 echo "$passes passed, $fails failed (files in $T)"
 (( fails == 0 ))

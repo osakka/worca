@@ -206,6 +206,27 @@ The organisation file's `engines` list is the only place that says which engines
   organisation's owner token, which must never sit on the server members use.
 
 
+## One read model (round 7, the owner 2026-12-17)
+
+The owner: "a single layer that remains updated, and that is where you query, and everything else does." The portal had read the forge itself, page by page,
+and pages took from 2 seconds to 2 minutes.
+
+- **One writer: the dispatcher.** At the end of every pass it writes `$SITE_JOBS/snapshot.json` whole (a temporary file, then a rename; one log line and the pass
+  goes on when it cannot): `made`, `pass_seconds`, `release` (the newest one it wrote: version, commit, at; `release/PROJ.info`), `repos` keyed by the repository
+  with `%` for `/` (`repo`, `project`, `open`: the tickets the pass listed anyway, in the forge's own fields plus `board` and `state_since` from board-seen; `closed`:
+  the last 14 days, read with `since=` so only what changed is read (`$SITE_JOBS/snap/REPO.closed`); `milestones`: read at most every 5 minutes), `jobs`
+  (`queued`, `taken` with since when, `finished` in the last 24 hours with outcome, time and tokens, from `done/`), `members` (the table), `engine_boxes` and
+  `max_concurrent`. A long backlog (over 50 open) is listed as the pass lists it: the labelled tickets and the owner's, so an unlabelled ticket of a long backlog is
+  not in it (a milestone still counts it, from the forge's milestone numbers).
+- **One reader door: site-tools.** `snapshot_get` (read only; the portal's key and members) answers the file as it is.
+- **Who reads it.** The portal's warmer pulls it about every 10 s into `WC[keep]/snapshot.json` and makes every kept page from it (`wc_warm`, the one builder, under
+  a lock folder `WC[keep]/build.lock`, one stderr line per pass: how long, what failed). The portal's one forge reader `wc_fetch` answers from the snapshot first
+  (`wc_snap_route`: open, closed and all tickets, a ticket, its time in state, milestones, the release), and `member_jobs` from its jobs; only the wiki's documents,
+  trees and the search's comments still go to the forge. A request never builds a page: it serves the kept page whatever its age (its age line says it), or a small
+  "being prepared" page (503 on `/api`) until the warmer has made one; only an Insights view of any choices is made on request (the metrics store), and the default
+  views are made each pass and kept 5 minutes. With no snapshot at all (an older site-tools, or before the first pass) the portal reads the forge as before.
+- The people's MCP (`now`, `waiting_on_me`, `projects`, `project`, `team`, `queue`, `ticket`) answers from the same kept pages and the same snapshot.
+
 ## Money and quota (#485, the owner 2026-12-16)
 
 The owner sees, on one board ("Money and quota", `agents/metrics.json` boards), how much is spent and how long until something runs out. Every number has one source.

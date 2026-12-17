@@ -105,6 +105,7 @@ st_talks job_snapshot none
 st_talks job_done ticket
 st_talks job_release none
 st_talks engine_money none
+st_talks snapshot_get none
 st_talks member_jobs none
 st_talks tools_list none
 st_talks org_view none
@@ -2123,6 +2124,13 @@ st_job_numbers() {
 		n=$((n + 1))
 	done
 	printf '{"now":%s,"jobs":[%s]}' "$now" "$jobs"
+}
+# snapshot_get: the read model (docs/design.md, "One read model"), the dispatcher's $SITE_JOBS/snapshot.json as it is, with its "made"; the one door the portal
+# and the people's MCP read tickets, milestones, jobs and people through. An error when the dispatcher has not written one yet.
+mcp_tool snapshot_get st_snapshot_get --description "The read model: the dispatcher's snapshot of every project's open tickets (with their board state and since when), the tickets closed in the last 14 days, the milestones, the jobs (queued, running, finished in the last 24 hours), the members, the engine boxes and the last release, as JSON with made (when it was written). Read only." --read-only --role observer --role member
+st_snapshot_get() {
+	[[ -s $SITE_JOBS/snapshot.json ]] || { mcp_error "no snapshot yet: the dispatcher writes one at the end of each pass"; return 0; }
+	mcp_text "$(< "$SITE_JOBS/snapshot.json")"
 }
 mcp_tool member_jobs st_member_jobs --description "What a member is doing and has done, as JSON: now (idle, or the running job: kind, project, repo, number, since as seconds since 1970) and jobs (its last 20 jobs, newest first: kind, project, repo, number, outcome, ended, seconds, tokens in, out, cache_read and cache_write; a field the job's record does not hold is empty or null). Read from the jobs' own records." --read-only --role observer
 mcp_arg member_jobs handle string --required --pattern '^[a-z][a-z0-9-]{0,31}$' --description "The member's handle"

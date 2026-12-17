@@ -30,3 +30,10 @@ si_org_get() {
 	json set SI_O .table "$(< "${ST_TABLE:?}")" -s
 	mcp_text "$(json emit SI_O)"
 }
+# snapshot_get: the read model, the file $ST_JOBS/snapshot.json as it is; no file: an error (the page then reads the forge, as before the read model)
+mcp_tool snapshot_get si_snapshot_get --description "A stand-in for site-tools' snapshot_get." --read-only --role observer
+si_snapshot_get() {
+	printf 'snapshot\n' >> "${ST_CALLS:?}"
+	[[ -s ${ST_JOBS:?}/snapshot.json ]] || { mcp_error "no snapshot yet"; return 0; }
+	mcp_text "$(< "$ST_JOBS/snapshot.json")"
+}
