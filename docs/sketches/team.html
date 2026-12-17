@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team Atlas (sketch) · Teams · Worca</title><link rel="stylesheet" href="sketch.css"></head><body>
+<header><a class="brand" href="home.html">Worca</a>
+<nav><a href="home.html">Home</a><a href="queue.html">Queue</a><a href="projects.html">Projects</a><a href="team.html" aria-current="page">Teams</a><a href="#">Members</a><a href="wiki.html">Wiki</a></nav>
+<form class="find" onsubmit="return false"><input type="search" placeholder="Search" aria-label="Search"></form></header>
+<main>
+<p class="crumbs"><a href="#">Teams</a> › Atlas</p>
+<h1>Team Atlas</h1>
+<p class="sub"><a href="project.html">Project Atlas</a><a href="#">#atlas room</a><span>led by Kai Moreno, project manager</span></p>
+<p class="age">Updated 12:04:31 · 8 s ago · refreshes every 30 s</p>
+
+<section class="tally" aria-label="This team now">
+<a class="count" href="#people"><b>4 of 7</b><span>busy now</span><i>3 idle: nothing ready for them</i></a>
+<a class="count" href="#pace"><b>62 %</b><span>utilisation, 7 days</span><i class="up">▲ 9 points on the week before</i></a>
+<a class="count" href="#pace"><b>48 h</b><span>agent hours, 7 days</span><i>31 work · 12 review · 5 plan</i></a>
+<a class="count" href="#pace"><b>14</b><span>landed, 7 days</span><i class="up">▲ 5 on the week before</i></a>
+</section>
+
+<h2 id="people">People</h2>
+<ul class="people">
+<li class="who"><span class="av">AR</span><span><a href="#">Ana Ruiz</a><span class="role">engineer</span></span>
+<span><a href="#">#212</a> Rank results by recency and match<span class="eng">working 12 min · claude sonnet, medium</span></span>
+<svg class="meter" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="utilisation 81 percent"><rect class="bg" width="100" height="4"/><rect class="v" width="81" height="4"/></svg><span class="n">81 % · 11 h</span></li>
+<li class="who"><span class="av">BO</span><span><a href="#">Ben Okafor</a><span class="role">engineer</span></span>
+<span><a href="#">#219</a> Result snippets show the match<span class="eng">working 40 min · openrouter deepseek-v4.1-flash</span></span>
+<svg class="meter hot" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="utilisation 94 percent"><rect class="bg" width="100" height="4"/><rect class="v" width="94" height="4"/></svg><span class="n">94 % · 13 h</span></li>
+<li class="who"><span class="av">LN</span><span><a href="#">Lea Novak</a><span class="role">qa</span></span>
+<span><a href="#">#214</a> reviewing: search keeps the query<span class="eng">review 31 min · openrouter deepseek-v4.1-flash</span></span>
+<svg class="meter" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="utilisation 70 percent"><rect class="bg" width="100" height="4"/><rect class="v" width="70" height="4"/></svg><span class="n">70 % · 9 h</span></li>
+<li class="who"><span class="av">KM</span><span><a href="#">Kai Moreno</a><span class="role">project manager</span></span>
+<span><a href="#">#7</a> planning: what starts next<span class="eng">plan 2 min · claude opus, medium</span></span>
+<svg class="meter" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="utilisation 22 percent"><rect class="bg" width="100" height="4"/><rect class="v" width="22" height="4"/></svg><span class="n">22 % · 4 h</span></li>
+<li class="who"><span class="av">TS</span><span><a href="#">Tia Sato</a><span class="role">engineer</span></span>
+<span class="idle">idle 3 h: nothing ready for her<span class="eng">claude sonnet, medium</span></span>
+<svg class="meter" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="utilisation 35 percent"><rect class="bg" width="100" height="4"/><rect class="v" width="35" height="4"/></svg><span class="n">35 % · 5 h</span></li>
+<li class="who"><span class="av">IR</span><span><a href="#">Ivo Reyes</a><span class="role">architect</span></span>
+<span class="idle">idle: one design question waits for him (#215)<span class="eng">claude fable</span></span>
+<svg class="meter" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="utilisation 4 percent"><rect class="bg" width="100" height="4"/><rect class="v" width="4" height="4"/></svg><span class="n">4 % · 0.5 h</span></li>
+<li class="who"><span class="av">MS</span><span><a href="#">Mae Sun</a><span class="role">product manager</span></span>
+<span class="idle">idle 5 h<span class="eng">codex gpt-6-luna, medium</span></span>
+<svg class="meter" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="utilisation 9 percent"><rect class="bg" width="100" height="4"/><rect class="v" width="9" height="4"/></svg><span class="n">9 % · 1.5 h</span></li>
+</ul>
+
+<h2 id="pace">Pace</h2>
+<div class="charts">
+<figure class="chart"><figcaption><b>Hours per person</b><span>7 days</span></figcaption>
+<svg viewBox="0 0 140 60" preserveAspectRatio="none" role="img" aria-label="Agent hours per person, 7 days">
+<line class="g" x1="0" y1="59" x2="140" y2="59"/>
+<rect class="b" x="4" y="9" width="14" height="50"/><rect class="b warn" x="23" y="0" width="14" height="59"/><rect class="b" x="42" y="18" width="14" height="41"/><rect class="b" x="61" y="41" width="14" height="18"/><rect class="b" x="80" y="36" width="14" height="23"/><rect class="b" x="99" y="57" width="14" height="2"/><rect class="b" x="118" y="52" width="14" height="7"/>
+</svg><small class="src">agent_job_seconds, by member · Ana, Ben, Lea, Kai, Tia, Ivo, Mae</small></figure>
+<figure class="chart"><figcaption><b>Utilisation</b><span>14 days · 62 % now</span></figcaption>
+<svg viewBox="0 0 140 60" preserveAspectRatio="none" role="img" aria-label="Team utilisation per day">
+<line class="g" x1="0" y1="59" x2="140" y2="59"/><line class="g" x1="0" y1="12" x2="140" y2="12"/>
+<polyline class="l" points="5,44 15,40 25,46 35,52 45,34 55,36 65,40 75,30 85,26 95,30 105,22 115,24 125,30 135,28"/>
+</svg><small class="src">agent_busy_seconds ÷ agent_capacity, by team</small></figure>
+<figure class="chart"><figcaption><b>Landed per week</b><span>8 weeks</span></figcaption>
+<svg viewBox="0 0 140 60" preserveAspectRatio="none" role="img" aria-label="Landed per week, 8 weeks">
+<line class="g" x1="0" y1="59" x2="140" y2="59"/>
+<rect class="b" x="4" y="41" width="12" height="18"/><rect class="b" x="21" y="35" width="12" height="24"/><rect class="b" x="38" y="44" width="12" height="15"/><rect class="b" x="55" y="29" width="12" height="30"/><rect class="b" x="72" y="32" width="12" height="27"/><rect class="b" x="89" y="23" width="12" height="36"/><rect class="b" x="106" y="32" width="12" height="27"/><rect class="b" x="123" y="17" width="12" height="42"/>
+</svg><small class="src">agent_ticket_moves, to landed, by team</small></figure>
+<figure class="chart"><figcaption><b>Where time goes</b><span>7 days</span></figcaption>
+<svg viewBox="0 0 140 60" preserveAspectRatio="none" role="img" aria-label="Agent hours by kind of job">
+<line class="g" x1="0" y1="59" x2="140" y2="59"/>
+<rect class="b" x="8" y="0" width="34" height="59"/><rect class="b" x="53" y="36" width="34" height="23"/><rect class="b prev" x="98" y="49" width="34" height="10"/>
+</svg><small class="src">agent_job_seconds, by kind · work, review, plan</small></figure>
+</div>
+</main></body></html>

@@ -29,13 +29,32 @@ The home page serves the owner. Staff and IT start from the queue, which has a f
 |---|---|---|
 | **Home** (`/`) | Tell the owner: waiting on you, in the flow, stopped. Each count opens the list behind it. | Products table, roles list, member and project counts: not a question anyone brought. They live on Projects and Members. |
 | **Queue** (`/queue`) | Every ticket an agent holds or waits on, grouped by state, refreshing itself. | Tickets with no agent label: they are on Boards. |
-| **Projects** (`/projects`) | One row per product: its repositories, room, who lands. | Ticket detail: it is a link to Boards. |
+| **Projects** (`/projects`, `/projects/NAME`) | The list: one row per project with its milestone in progress, its progress and its pace. One project: what moves, its milestones and their stories, its pace (section 2b). | Repository plumbing (it is one line under the name). |
+| **Teams** (`/teams/NAME`) | One team: its people, what each works on, engine and model, utilisation and hours; the team's pace (section 2b). | A second list of all people: that is Members. |
 | **Members** (`/members`, `/chart`) | Who is on the team, their role, what each is doing now. The chart stays as a view of the same list, not a separate page in the navigation. | A second list of people. |
 | **Wiki** (`/wiki`) | Find and read a document: a tree, product then category then page. | Per-repository cards, which hide the structure. |
 | **Boards** (`/board`) | Tickets by state, one lane per epic. | Anything the queue already says. |
 | **Search** (`/search`) | One box in the header; results grouped by kind (ticket, page, member). | A search page with its own navigation. It is a result list only. |
 
 Navigation, in this order: Home, Queue, Boards, Projects, Members, Wiki, and the search box. "Organisation" and "Chart" leave the navigation: Home takes the first, Members the second. A page that cannot be said in one line goes.
+
+## 2b. A project page and a team page (owner, 2026-12-16)
+
+The owner asked for a page per project and a page per team, with graphs, milestones and who works on what, "one source of truth, no parallels". Sketches: `docs/sketches/projects.html` (the list), `project.html`, `team.html`. These two pages may have four sections (tally, milestones or people, pace, now), not three.
+
+| On the page | Its one source |
+|---|---|
+| Tally: in the flow, stuck | `board_state` over `agents/metrics.json` (the same rule as home and queue) |
+| Landed in 7 days, against the week before; ready to landed, median | `agent_ticket_moves` (to landed), from the catalogue |
+| Milestones: in progress, next, lined up, done; stories done of all; due | the forge's milestones of the product's repositories (`wc_projects` reads them today); the order is the project manager's |
+| A milestone opened: its stories, their state, who holds each | the forge's tickets of that milestone, their agent label and assignee (the ticket line) |
+| Pace charts: landed per day, agent hours per day, utilisation, review rounds | `agent_ticket_moves`, `agent_job_seconds` by kind, `agent_busy_seconds` ÷ `agent_capacity`, `agent_job_outcome`: the catalogue entries Grafana's boards draw, read with the same queries |
+| A person: what they work on now, engine, model and effort, utilisation and hours | the queue (`wc_member_jobs`), the organisation table, `agent_job_seconds` and `agent_busy_seconds` by member |
+
+- **No parallels.** A chart on these pages and a panel in Grafana that show the same number come from one catalogue entry; the portal never computes a number of its own. Grafana's "Projects" and "People and teams" boards (#471, #472) are the same entries, not a second design.
+- **Charts are drawn by the page** from the numbers (inline SVG, no script library, no image), in the colours of section 3; each names its series in small text under it.
+- **Milestones open in place** (`details`): no second page, no script.
+- **Open for the architect:** how the portal reads the metrics (it reads no metrics today), and what "team" means (today: the members of a product).
 
 ## 3. One look
 

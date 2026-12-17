@@ -23,7 +23,7 @@ Every document has one row. A document with no row is not allowed, and a row nev
 | `docs/delegation.md` | Who decides what, and where it goes when they cannot | When `agents/routing.json` or the rules change |
 | `docs/workflows.md` | Design proposal for one way of working per kind of request | When the owner decides on it |
 | `docs/portal-brief.md` | The brief every portal page is built and reviewed against | When the owner changes the brief |
-| `docs/sketches/` | The portal sketches (`home.html`, `queue.html`, `wiki.html`) and their `sketch.css` | With the brief |
+| `docs/sketches/` | The portal sketches (`home.html`, `queue.html`, `wiki.html`, `projects.html`, `project.html`, `team.html`) and their `sketch.css` | With the brief |
 | `agents/mcp-tools.md` | The agents' MCP tools (`site-tools`): roles, keys, tools | With `agents/site-tools.hibr` |
 | `agents/tests/README` | What the forge stand-in copies from the real forge, and what is unchecked | When `agents/tests/stand-in-forge` changes |
 | `roles/*.md` | One handbook per role, read by the runner through `org/guides` | When the role's way of working changes |
