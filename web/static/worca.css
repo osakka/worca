@@ -84,3 +84,25 @@ footer{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-4);padding:var
 .cell h3{margin:0 0 .4rem;font-size:.8rem;color:var(--mute);font-weight:600;text-transform:uppercase}
 .tk{border:1px solid var(--line);border-radius:4px;padding:.35rem .5rem;margin:0 0 .4rem;background:var(--bg);overflow-wrap:anywhere;font-size:.9rem}.tk p{margin:.2rem 0 0;font-size:.8rem}
 .tk{display:block;color:inherit;text-decoration:none}.tk:hover{border-color:var(--fg,#333)}.tk .n{display:block;margin:.2rem 0 0;font-size:.8rem}.more{display:block;font-size:.8rem;margin:0 0 .4rem}.pick{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:0 0 1rem}.pick label{display:flex;gap:.3rem;align-items:center}
+/* the project and team pages (docs/portal-brief.md 2b): crumbs, a sub line, rows of projects, milestones that open, meters and charts drawn as inline SVG, people rows */
+:root{--bar:.5rem;--chart-h:6rem;--avatar:2rem}
+.crumbs{font-size:var(--small);color:var(--mute);margin:0}.crumbs a{color:var(--mute)}
+.psub{color:var(--mute);margin:0 0 var(--space-2)}
+.count i{display:block;font-style:normal;color:var(--mute);font-size:var(--small)}.count i.up{color:var(--acc)}.count i.down{color:var(--err)}
+.tag.done{border-color:var(--acc);color:var(--acc)}
+.rows,.miles,.people{list-style:none;margin:0;padding:0}
+.prow{display:grid;grid-template-columns:minmax(10rem,1.4fr) 1.6fr minmax(6rem,10rem) auto;gap:var(--space-3);align-items:center;padding:var(--space-2) 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.prow .pmeta{display:block;color:var(--mute);font-size:var(--small)}
+.mile{border:1px solid var(--line);border-radius:6px;margin:0 0 var(--space-2)}
+.mile>summary{display:grid;grid-template-columns:1fr minmax(6rem,14rem) auto auto;gap:var(--space-3);align-items:center;padding:var(--space-2) var(--space-3);cursor:pointer}
+.mile>summary b{font-weight:600}.mile .lines,.mile .empty{margin:0;padding:0 var(--space-3) var(--space-2)}
+.meter{display:block;width:100%;height:var(--bar)}.meter .bg{fill:var(--line)}.meter .v{fill:var(--acc)}.meter.hot .v{fill:var(--warn)}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:var(--space-3)}
+.chart{border:1px solid var(--line);border-radius:6px;padding:var(--space-3);margin:0;min-width:0}
+.chart figcaption{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--space-2);margin:0 0 var(--space-2)}.chart figcaption span{color:var(--mute);font-size:var(--small)}
+.chart svg{display:block;width:100%;height:var(--chart-h)}.chart .b{fill:var(--acc)}.chart .l{fill:none;stroke:var(--acc);stroke-width:2;vector-effect:non-scaling-stroke}
+.chart .g{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}.chart .src{display:block;color:var(--mute);font-size:var(--small);margin-top:var(--space-2)}
+.who-row{display:grid;grid-template-columns:var(--avatar) minmax(8rem,1.2fr) 1.6fr minmax(6rem,10rem) auto;gap:var(--space-3);align-items:center;padding:var(--space-2) 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.av{display:grid;place-items:center;width:var(--avatar);height:var(--avatar);border-radius:50%;background:var(--line);font-size:var(--small);font-weight:600}
+.who-row .role,.who-row .eng{display:block;color:var(--mute);font-size:var(--small)}
+@media (max-width:40rem){.prow,.mile>summary,.who-row{grid-template-columns:1fr auto}.prow .meter,.mile>summary .meter,.who-row .meter,.who-row .av{display:none}}

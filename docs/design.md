@@ -106,6 +106,18 @@ The organisation file's `engines` list is the only place that says which engines
   times, is in the comment on `wc_projects` in `web/core.lib`); one the forge cannot read is marked
   unreadable on its card. The card shows each open milestone with its progress (closed tickets out of all). The backlog ticket is linked when the web config's optional `projects` names the dispatcher's
   `projects.json` (its `pm` entries); "last closed" is the most recently closed ticket; telling a landing from a hand close waits for the recorded status changes (#13).
+- **One project and one team (2026-12-16, the owner; `docs/portal-brief.md` 2b).** `/projects` is one row per product: its page and its team, the room and landing
+  rule, the first open milestone that has tickets with a meter of it, the tickets in the flow and those closed in 7 days (of the 50 latest closed per repository).
+  `/projects/NAME` (`wc_project`) shows the tally (in the flow with its working/review/ready split, waiting on the owner, stopped: `board_state`, as the queue
+  counts; closed in 7 days against the week before), the milestones in phases (in progress: open with a story moving or done; next: open with none; done: the
+  3 closed last), each a `<details>` holding its stories as ticket lines, the pace charts and what is in the flow now. `/teams/NAME` (`wc_team_page`, the team
+  is the product's members as on `/projects`) shows each person with what they work on now (site-tools' `member_jobs`, as the member page), their engine, model
+  and effort, and their hours and utilisation over 7 days, then the team's charts. Both have `/api/` twins.
+  **One source for every number.** Tickets, milestones and closings come from the forge (the reads above). Hours and utilisation come only from the metrics
+  store, by the catalogue's series that Grafana draws: hours = `agent_job_seconds_sum`, utilisation = `agent_busy_seconds_total` ÷ the time (a person's 7 days;
+  the team's people × 24 h per day), the review verdicts = `agent_job_outcome_total{kind="review"}` by outcome. The store is the web config's optional
+  `"metrics": {"url": ...}` (VictoriaMetrics' Prometheus API, `wc_metrics` the one reader); without it, or when it cannot answer, a chart says why it has no
+  drawing, never zero. Charts and meters are inline SVG drawn by the page from the numbers (`wc_bars`, `wc_line`, `wc_meter`): no script, no `style=`.
 - `/board` (and `/api/board`) lists the teams; `/board/<project-manager>` (and `/api/board/<project-manager>`) is that team's Kanban
   board, read-only, plain HTML and CSS. The team is every product the project manager covers; its repositories are read through
   `wc_issues`, once per repository per page load (`state=all`, the 50 most recently updated tickets; a repository that fills the limit is

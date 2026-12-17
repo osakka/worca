@@ -260,7 +260,7 @@ check "14 the backlog ticket from the dispatcher projects file, none for a produ
 check "16 milestones: each open milestone with closed tickets out of all and the due date; none for a product without" '[[ $(json len P .projects.0.milestones) == 2 && ${P[projects][0][milestones][0][title]} == v1 && ${P[projects][0][milestones][0][closed]} == 1 && ${P[projects][0][milestones][0][total]} == 4 && ${P[projects][0][milestones][0][due]} == 2027-02-01 && ${P[projects][0][milestones][1][closed]} == 2 && ${P[projects][0][milestones][1][total]} == 2 && ${P[projects][0][milestones][1][due]} == "" && $(json len P .projects.1.milestones) == 0 ]]' "$b"
 n=0; k=0; z=0; while read -r v; do
 	[[ $v == "/api/v1/repos/acme/shell/issues?state=open&type=issues&limit=50&page=1" ]] && n=$((n + 1))
-	[[ $v == "/api/v1/repos/acme/shell/issues?state=closed&type=issues&limit=5&sort=recentupdate" ]] && k=$((k + 1))
+	[[ $v == "/api/v1/repos/acme/shell/issues?state=closed&type=issues&limit=50&sort=recentupdate" ]] && k=$((k + 1))
 	[[ $v == "/api/v1/repos/acme/shell/milestones?state=open&limit=50" ]] && z=$((z + 1))
 done < "$T/forge/reads.log"
 check "14 per page load a repository is read once for its open tickets (the queue's read), once for its latest closed ones and once for its milestones" '(( n == 1 && k == 1 && z == 1 ))' "reads of acme/shell: open $n, closed: $k, milestones: $z"
@@ -270,7 +270,7 @@ get /api/projects
 declare -gA P2; P2=(); json parse P2 "$b" 2> /dev/null
 check "16 a milestone read the forge cannot answer is noted on that repository; the ticket counts stay and the other repository has no note" '[[ ${P2[projects][1][repos][0][note]} == "milestones unreadable" && ${P2[projects][1][counts][0][n]} == 0 && ${P2[projects][0][repos][0][note]} == "" ]]' "$b"
 get /projects
-check "16 the page card shows the milestones note when the forge cannot answer" '[[ $s == 200 && $b == *"milestones unreadable"* ]]' "$s $b"
+check "16 the projects list shows the milestones note when the forge cannot answer" '[[ $s == 200 && $b == *"milestones unreadable"* ]]' "$s $b"
 printf '[]' > "$T/forge/acme_recipes.milestones.json"
 declare -A LB; json parse LB < "$here/../org/labels.json"
 want=""; read -r -a LK <<< "$(json keys LB .)"; for v in "${LK[@]}"; do [[ $v == agent:* && $v != agent:approved ]] && want+="${v#agent:} "; done
@@ -279,12 +279,12 @@ read -r -a WA <<< "$want"; read -r -a GA <<< "$got"; same=0; (( ${#WA[@]} == 7 &
 for v in "${WA[@]}"; do [[ " $got " == *" $v "* ]] || same=0; done
 check "14 the counted states are the agent states of org/labels.json without approved" '(( same ))' "$want | $got"
 get /projects
-check "14 the projects page: one card per product, each with its room, repositories linked to the forge, and the landing rule" '[[ $s == 200 && $b == *"<h2>shell</h2>"* && $b == *"<h2>recipes</h2>"* && $b == *"#shell · lands: the owner · does not deploy"* && $b == *"lands: the owner"* && $b == *'"'"'href="http://127.0.0.1:'"'"'$((port + 1))'"'"'/acme/shell-apps"'"'"'* ]]' "$s $b"
-m='<section class="card">'; v=${b//"$m"/}; n=$(( (${#b} - ${#v}) / ${#m} ))
-check "14 exactly two cards" '(( n == 2 ))' "$n"
-check "14 each card links its team to the member page, with titles; the unreadable repository and the work counts show" '[[ $b == *'"'"'href="/members/tomas"'"'"'* && $b == *"Project Manager"* && $b == *"QA Engineer"* && $b == *"acme/shell-apps"*"unreadable"* && $b == *"review 1"* && $b == *"ready 2"* ]]' "$b"
-check "14 the backlog ticket and the last landing are linked" '[[ $b == *'"'"'/acme/shell/issues/7"'"'"'* && $b == *"2026-12-01"* && $b == *"Nothing closed yet."* ]]' "$b"
-check "16 the card shows each open milestone with its progress and due date, and a product without says so, escaped" '[[ $b == *"<h3>Milestones</h3>"*"v1 <span class=\"n\">1 of 4 closed, due 2027-02-01</span>"* && $b == *"&lt;i&gt;hostile&lt;/i&gt; &amp; &quot;q&quot; <span class=\"n\">2 of 2 closed</span>"* && $b == *"No open milestones."* && $b != *"<i>hostile"* ]]' "$b"
+check "14 the projects page: one row per product, each linked to its page and its team, with its room, the landing rule and whether it deploys" '[[ $s == 200 && $b == *'"'"'<a href="/projects/shell"><b>shell</b></a>'"'"'* && $b == *'"'"'<a href="/projects/recipes"><b>recipes</b></a>'"'"'* && $b == *'"'"'href="/teams/shell">5 people</a>'"'"'* && $b == *"#shell · lands: the owner · does not deploy"* ]]' "$s $b"
+m='<li class="prow">'; v=${b//"$m"/}; n=$(( (${#b} - ${#v}) / ${#m} ))
+check "14 exactly two rows" '(( n == 2 ))' "$n"
+check "14 a row shows the work in the flow and the closings of 7 days, and the unreadable repository" '[[ $b == *"4 in the flow · "*" closed in 7 days"* && $b == *"<code>acme/shell-apps</code> <span class=\"err\">unreadable</span>"* ]]' "$b"
+check "14 the backlog ticket is linked" '[[ $b == *'"'"'/acme/shell/issues/7"'"'"'* ]]' "$b"
+check "16 a row shows the first open milestone with tickets, its progress and a meter of it; a product without says so" '[[ $b == *"v1 <span class=\"n\">1 of 4 closed</span>"* && $b == *'"'"'<rect class="v" width="25" height="4"/>'"'"'* && $b == *"No open milestone with tickets."* ]]' "$b"
 check "14 the page is plain HTML and CSS: no script but the shared frame files, no external address" '[[ $(unscripted "$b") != *"<script"* && $b != *"https://"* ]]' "$b"
 check "14 the navigation has Projects on every page" 'get /; [[ $b == *"href=\"/projects\">Projects"* ]]; get /queue; [[ $b == *"href=\"/projects\">Projects"* ]]' "$b"
 get /queue
@@ -293,8 +293,52 @@ check "14 the queue still shows only the open labelled tickets (the closed one t
 v=$(< "$T/org.json"); hostile='"<script>alert(1)</script> & \"q\"", "repos"'
 printf '%s\n' "${v/\"recipes\", \"repos\"/"$hostile"}" > "$T/org.json"
 get /projects
-check "14 the projects page escapes a hostile product name and a hostile ticket title" '[[ $s == 200 && $b != *"<script>alert"* && $b == *"&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;q&quot;"* && $b == *"&lt;b&gt;landed&lt;/b&gt; &amp; &quot;done&quot;"* ]]' "$s $b"
+check "14 the projects page escapes a hostile product name" '[[ $s == 200 && $b != *"<script>alert"* && $b == *"&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;q&quot;"* ]]' "$s $b"
 printf '%s\n' "$v" > "$T/org.json"
+
+# ---- 3d. one project and one team (docs/portal-brief.md 2b): recipes gets milestones in three phases, stories in every state, closings this week and last ----
+now3d=${EPOCHREALTIME%.*}; h1=$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' $((now3d - 3600))); d10=$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' $((now3d - 10 * 86400)))
+printf '[{"title":"M1 search","state":"open","due_on":"2027-03-01T00:00:00Z"},{"title":"M2 <later>","state":"open","due_on":null},{"title":"M0 done","state":"closed","closed_at":"%s"}]' "$d10" > "$T/forge/acme_recipes.milestones.json"
+printf '[{"number":21,"title":"rank results","state":"open","updated_at":"%s","labels":[{"name":"agent:working"}],"assignee":{"login":"ada"},"milestone":{"title":"M1 search"}},{"number":22,"title":"<b>keep</b> the query","state":"open","updated_at":"%s","labels":[{"name":"agent:ready"}],"assignee":null,"milestone":{"title":"M1 search"}},{"number":23,"title":"plan the report","state":"open","updated_at":"%s","labels":[],"assignee":null,"milestone":{"title":"M2 <later>"}},{"number":24,"title":"review me","state":"open","updated_at":"%s","labels":[{"name":"agent:review"}],"assignee":{"login":"greta"}},{"number":25,"title":"stuck one","state":"open","updated_at":"%s","labels":[{"name":"agent:blocked"}],"assignee":null}]' "$h1" "$h1" "$h1" "$h1" "$h1" > "$T/forge/acme_recipes.open.json"
+printf '[{"number":20,"title":"index the wiki","state":"closed","closed_at":"%s","labels":[],"assignee":{"login":"ada"},"milestone":{"title":"M1 search"}},{"number":19,"title":"old one","state":"closed","closed_at":"%s","labels":[],"assignee":null,"milestone":{"title":"M0 done"}}]' "$h1" "$d10" > "$T/forge/acme_recipes.closed.json"
+get /api/projects/recipes
+declare -gA PJ; PJ=(); json parse PJ "$b" 2> /dev/null
+check "2b /api/projects/NAME: the project, its room, who lands and its team size" '[[ $s == 200 && ${PJ[name]} == recipes && ${PJ[room]} == "#shell" && ${PJ[people]} == 5 ]]' "$s $b"
+check "2b the tally: in the flow with its split, waiting on the owner, stopped (board_state, as the queue counts)" '[[ ${PJ[n_flow]} == 3 && ${PJ[n_working]} == 1 && ${PJ[n_review]} == 1 && ${PJ[n_ready]} == 1 && ${PJ[n_stopped]} == 1 && ${PJ[n_owner]} == 0 ]]' "$b"
+check "2b closed in 7 days against the week before, from the forge" '[[ ${PJ[closed7]} == 1 && ${PJ[closed_prev]} == 1 && ${PJ[closed_trend]} == "" && ${PJ[closed_diff]} == "the same as the week before" ]]' "$b"
+check "2b milestones in phases: in progress (a story moving or done), next (nothing yet), done (closed)" '[[ $(json len PJ .milestones) == 3 && ${PJ[milestones][0][title]} == "M1 search" && ${PJ[milestones][0][phase]} == "in progress" && ${PJ[milestones][1][title]} == "M2 <later>" && ${PJ[milestones][1][phase]} == next && ${PJ[milestones][2][phase]} == done ]]' "$b"
+check "2b a milestone counts its stories, open and closed, with its due date and the meter's width" '[[ ${PJ[milestones][0][done]} == 1 && ${PJ[milestones][0][total]} == 3 && ${PJ[milestones][0][mw]} == 33 && ${PJ[milestones][0][due]} == 2027-03-01 ]]' "$b"
+check "2b a milestone's stories: each ticket with its state word, the tag class and who holds it (the member's name)" '[[ $(json len PJ .milestones.0.stories) == 3 && ${PJ[milestones][0][stories][0][number]} == 21 && ${PJ[milestones][0][stories][0][state]} == working && ${PJ[milestones][0][stories][0][kind]} == work && ${PJ[milestones][0][stories][0][who]} != "" && ${PJ[milestones][0][stories][2][number]} == 20 && ${PJ[milestones][0][stories][2][kind]} == done ]]' "$b"
+check "2b now: the tickets in the flow" '[[ $(json len PJ .now) == 3 ]]' "$b"
+check "2b without a metrics store the closings still draw (the forge) and the hours say why there is no drawing, never zero" '[[ ${PJ[charts][0][title]} == "Closed per day" && ${PJ[charts][0][bar]} == yes && $(json len PJ .charts.0.bars) == 14 && ${PJ[charts][0][bars][13][v]} == 1 && ${PJ[charts][1][empty]} == *"no metrics store is set"* ]]' "$b"
+get /projects/recipes
+check "2b the project page: crumbs, the tally, the milestones that open (details), the stories as ticket lines, escaped" '[[ $s == 200 && $b == *"<a href=\"/projects\">Projects</a> › recipes"* && $b == *"<details class=\"mile\">"* && $b == *"<b>M2 &lt;later&gt;</b>"* && $b == *"&lt;b&gt;keep&lt;/b&gt; the query"* && $b == *"<b>3</b><span>in the flow</span>"* ]]' "$s $b"
+check "2b the charts are inline SVG with no style attribute, and the page links its team" '[[ $b == *"<svg viewBox=\"0 0 140 60\""* && $b == *"<rect class=\"b\" x=\"131\""* && $b != *" style="* && $b == *"href=\"/teams/recipes\""* && $b == *"No drawing: no metrics store is set"* ]]' "$b"
+check "2b the page is plain HTML and CSS: no script but the shared frame files, no external address" '[[ $(unscripted "$b") != *"<script"* && $b != *"https://"* ]]' "$b"
+check "2b Projects is the current menu entry" '[[ $b == *"href=\"/projects\" aria-current"* ]]' "$b"
+get /projects/nope; check "2b a name that is not a product is 404" '[[ $s == 404 ]]' "$s"
+get "/projects/Bad%20Name"; check "2b a name that is not a valid product name is 404" '[[ $s == 404 ]]' "$s"
+printf '%s\n' '{"now":{"state":"running","kind":"work","project":"recipes","repo":"acme/recipes","number":21,"since":1700000000},"jobs":[]}' > "$T/mj/ada.json"
+get /api/teams/recipes
+declare -gA TM; TM=(); json parse TM "$b" 2> /dev/null
+check "2b /api/teams/NAME: the team's people in team order, with engine, model and effort from the organisation" '[[ $s == 200 && ${TM[n_people]} == 5 && ${TM[people][0][handle]} == tomas && ${TM[people][4][handle]} == ada && ${TM[people][4][engine]} == claude && ${TM[people][4][model]} == claude-sonnet-5-5 && ${TM[people][4][effort]} == high ]]' "$s $b"
+check "2b what each works on now is site-tools' (member_jobs): one busy, the others idle" '[[ ${TM[n_busy]} == 1 && ${TM[people][4][busy]} == yes && ${TM[people][4][now]} == "work on recipes#21" && ${TM[people][0][now]} == idle ]]' "$b"
+check "2b without a metrics store there are no hours and no utilisation, and the page says why" '[[ ${TM[util]} == "" && ${TM[hours]} == "" && ${TM[metrics_note]} == *"no metrics store is set"* && ${TM[people][0][hours]} == "no hours" ]]' "$b"
+get /teams/recipes
+check "2b the team page: people rows with initials, links to their pages, engine and model, and a meter each" '[[ $s == 200 && $b == *"<h1>Team recipes</h1>"* && $b == *"href=\"/members/ada\""* && $b == *"claude · claude-sonnet-5-5, high"* && $b == *"<b>1 of 5</b><span>busy now</span>"* && $b == *"No hours or utilisation: no metrics store is set"* && $b != *" style="* ]]' "$s $b"
+get /teams/nope; check "2b a team that is no product is 404" '[[ $s == 404 ]]' "$s"
+# the same pages with a metrics store (web/tests/stand-in-metrics on port+9, a second page on port+8): hours, utilisation and the verdicts come from it, by the catalogue's series
+METRICS_LOG=$T/metrics.log PATH=/nonexistent "$HIBR" "$here/tests/stand-in-metrics" $((port + 9)) >> "$T/metrics.out" 2>&1 & PIDS+=($!)
+c=$(< "$T/conf.json"); c=${c/"127.0.0.1:$port"/"127.0.0.1:$((port + 8))"}; printf '%s\n' "${c%\}}, \"metrics\": {\"url\": \"http://127.0.0.1:$((port + 9))\"}}" > "$T/conf-m.json"
+PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf-m.json" --test >> "$T/web-m.log" 2>&1 & PIDS+=($!)
+up "http://127.0.0.1:$((port + 8))/static/worca.css" || echo "the second page did not start: $(< "$T/web-m.log")"
+R=(); R := fetch get "http://127.0.0.1:$((port + 8))/api/projects/recipes" -t 20 2> /dev/null; PJ=(); json parse PJ "${R[body]-}" 2> /dev/null
+check "2b with a metrics store: agent hours per day (tenths of an hour, shown as hours) and the review verdicts by outcome" '[[ ${PJ[charts][1][bar]} == yes && $(json len PJ .charts.1.bars) == 14 && ${PJ[charts][1][bars][0][v]} == "2.5 h" && ${PJ[charts][2][title]} == "Review verdicts" && ${PJ[charts][2][bars][0][v]} == 50 && ${PJ[charts][2][bars][1][v]} == 20 ]]' "${R[body]-}"
+R=(); R := fetch get "http://127.0.0.1:$((port + 8))/api/teams/recipes" -t 20 2> /dev/null; TM=(); json parse TM "${R[body]-}" 2> /dev/null
+check "2b with a metrics store: each person's hours and utilisation over 7 days, and the team's" '[[ ${TM[metrics_note]} == "" && ${TM[people][4][hours]} == "5.0 h" && ${TM[people][4][pct]} == 50 && ${TM[people][3][hours]} == "2.0 h" && ${TM[util]} == 14 && ${TM[hours]} == "7.0 h" && ${TM[charts][1][line]} == yes ]]' "${R[body]-}"
+mq=$(< "$T/metrics.log")
+check "2b one source: the queries ask the catalogue's series (agent_job_seconds, agent_busy_seconds, agent_job_outcome) for this project and this team only" '[[ $mq == *"agent_job_seconds_sum{project=\"recipes\"}"* && $mq == *"agent_busy_seconds_total{member=~\"tomas|elena|viktor|greta|ada\"}"* && $mq == *"agent_job_outcome_total{project=\"recipes\",kind=\"review\"}"* ]]' "$mq"
+rm -f "$T/forge/acme_recipes.open.json" "$T/forge/acme_recipes.closed.json" "$T/mj/ada.json"; printf '[]' > "$T/forge/acme_recipes.milestones.json"
 
 # ---- 3b. the chart: built from reports_to, the owner at the top, a project manager's team under them ----
 get /api/chart

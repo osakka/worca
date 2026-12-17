@@ -54,7 +54,7 @@ The owner asked for a page per project and a page per team, with graphs, milesto
 - **No parallels.** A chart on these pages and a panel in Grafana that show the same number come from one catalogue entry; the portal never computes a number of its own. Grafana's "Projects" and "People and teams" boards (#471, #472) are the same entries, not a second design.
 - **Charts are drawn by the page** from the numbers (inline SVG, no script library, no image), in the colours of section 3; each names its series in small text under it.
 - **Milestones open in place** (`details`): no second page, no script.
-- **Open for the architect:** how the portal reads the metrics (it reads no metrics today), and what "team" means (today: the members of a product).
+- **Built 2026-12-17** (`/projects`, `/projects/NAME`, `/teams/NAME`; docs/design.md, "One project and one team"). The portal reads the metrics store named in its config (`metrics.url`); a "team" is the members of a product. Not built yet: "ready to landed, median" and "review rounds per story" (no series records them), and a `/teams` index (a team is reached from its project).
 
 ## 3. One look
 

@@ -1,0 +1,31 @@
+<main id="main" data-refresh="{{refresh}}">
+<p class="crumbs"><a href="/projects">Projects</a> › <a href="/projects/{{name}}">{{name}}</a> › Team</p>
+<h1>Team {{name}}</h1>
+<div data-live="team">
+<p class="psub"><a href="/projects/{{name}}">Project {{name}}</a> · {{room}}</p>
+<p class="age" data-at="{{at}}">Updated {{checked}} · <span class="ago">0 s</span> ago · refreshes every {{refresh}} s</p>
+{{#metrics_note}}<p class="empty">No hours or utilisation: {{metrics_note}}.</p>{{/metrics_note}}
+<section class="tally" aria-label="This team now">
+<a class="count" href="#people"><b>{{n_busy}} of {{n_people}}</b><span>busy now</span></a>
+{{#util}}<a class="count" href="#pace"><b>{{util}} %</b><span>utilisation, 7 days</span></a>{{/util}}
+{{#hours}}<a class="count" href="#pace"><b>{{hours}}</b><span>agent hours, 7 days</span></a>{{/hours}}
+</section>
+<h2 id="people">People</h2>
+{{^people}}<p class="empty">Nobody works on {{name}}.</p>{{/people}}
+<ul class="people">
+{{#people}}<li class="who-row"><span class="av" aria-hidden="true">{{initials}}</span>
+<span><a href="/members/{{handle}}">{{name}}</a><span class="role">{{title}}</span></span>
+<span>{{#busy}}<a href="{{now_url}}">{{now}}</a>{{/busy}}{{^busy}}<span class="n">{{now}}</span>{{/busy}}<span class="eng">{{engine}}{{#model}} · {{model}}{{/model}}{{#effort}}, {{effort}}{{/effort}}</span></span>
+<svg class="meter{{#hot}} hot{{/hot}}" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="utilisation {{pct}} percent"><rect class="bg" width="100" height="4"/><rect class="v" width="{{mw}}" height="4"/></svg>
+<span class="n">{{pct}} % · {{hours}}</span></li>
+{{/people}}</ul>
+<h2 id="pace">Pace</h2>
+<div class="charts">
+{{#charts}}<figure class="chart"><figcaption><b>{{title}}</b><span>{{sub}}</span></figcaption>
+{{#empty}}<p class="empty">No drawing: {{empty}}.</p>{{/empty}}
+{{#bar}}<svg viewBox="0 0 {{w}} 60" preserveAspectRatio="none" role="img" aria-label="{{title}}"><line class="g" x1="0" y1="59.5" x2="{{w}}" y2="59.5"/>{{#bars}}<rect class="b" x="{{x}}" y="{{y}}" width="8" height="{{h}}"><title>{{label}}: {{v}}</title></rect>{{/bars}}</svg>{{/bar}}
+{{#line}}<svg viewBox="0 0 {{w}} 60" preserveAspectRatio="none" role="img" aria-label="{{title}}"><line class="g" x1="0" y1="59.5" x2="{{w}}" y2="59.5"/><polyline class="l" points="{{points}}"/></svg>{{/line}}
+<small class="src">{{src}}</small></figure>
+{{/charts}}</div>
+</div>
+</main>

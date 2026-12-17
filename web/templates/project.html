@@ -1,0 +1,39 @@
+<main id="main" data-refresh="{{refresh}}">
+<p class="crumbs"><a href="/projects">Projects</a> › {{name}}</p>
+<h1>{{name}}</h1>
+<div data-live="project">
+<p class="psub"><a href="/teams/{{name}}">Team {{name}} · {{people}} people</a> · {{room}} · lands: {{landing}}{{#repos}} · <a href="{{url}}"><code>{{repo}}</code></a>{{/repos}}</p>
+<p class="age" data-at="{{at}}">Updated {{checked}} · <span class="ago">0 s</span> ago · refreshes every {{refresh}} s</p>
+{{#errors}}<p class="err" role="alert">Cannot read: {{.}} (checked {{checked_hm}}). What depends on it is left out.</p>{{/errors}}
+<section class="tally" aria-label="This project now">
+<a class="count" href="#now"><b>{{n_flow}}</b><span>in the flow</span><i>{{n_working}} working · {{n_review}} in review · {{n_ready}} ready</i></a>
+<a class="count" href="#pace"><b>{{closed7}}</b><span>closed in 7 days</span><i class="{{closed_trend}}">{{closed_diff}}</i></a>
+<a class="count wait" href="#milestones"><b>{{n_owner}}</b><span>waiting on the owner</span></a>
+<a class="count stuck" href="#milestones"><b>{{n_stopped}}</b><span>stopped (blocked or a question)</span></a>
+</section>
+<h2 id="milestones">Milestones</h2>
+{{^milestones}}<p class="empty">No milestones yet: the project manager makes them when the owner gives a goal.</p>{{/milestones}}
+<ul class="miles">
+{{#milestones}}<li><details class="mile"><summary><span><b>{{title}}</b> <span class="tag {{kind}}">{{phase}}</span></span>
+<svg class="meter" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="{{done}} of {{total}} done"><rect class="bg" width="100" height="4"/><rect class="v" width="{{mw}}" height="4"/></svg>
+<span class="n">{{done}} of {{total}} done</span><span class="n">{{#due}}due {{due}}{{/due}}</span></summary>
+{{^stories}}<p class="empty">No stories in it yet.</p>{{/stories}}
+<ul class="lines">
+{{#stories}}<li class="line"><a href="{{url}}">#{{number}}</a><span>{{title}}</span><span class="proj">story</span><span class="tag {{kind}}">{{state}}</span><span class="person">{{who}}</span><span class="when">{{when}}</span></li>
+{{/stories}}</ul></details></li>
+{{/milestones}}</ul>
+<h2 id="pace">Pace</h2>
+<div class="charts">
+{{#charts}}<figure class="chart"><figcaption><b>{{title}}</b><span>{{sub}}</span></figcaption>
+{{#empty}}<p class="empty">No drawing: {{empty}}.</p>{{/empty}}
+{{#bar}}<svg viewBox="0 0 {{w}} 60" preserveAspectRatio="none" role="img" aria-label="{{title}}"><line class="g" x1="0" y1="59.5" x2="{{w}}" y2="59.5"/>{{#bars}}<rect class="b" x="{{x}}" y="{{y}}" width="8" height="{{h}}"><title>{{label}}: {{v}}</title></rect>{{/bars}}</svg>{{/bar}}
+{{#line}}<svg viewBox="0 0 {{w}} 60" preserveAspectRatio="none" role="img" aria-label="{{title}}"><line class="g" x1="0" y1="59.5" x2="{{w}}" y2="59.5"/><polyline class="l" points="{{points}}"/></svg>{{/line}}
+<small class="src">{{src}}</small></figure>
+{{/charts}}</div>
+<h2 id="now">Now</h2>
+{{^now}}<p class="empty">Nothing of {{name}} is in the flow. Checked {{checked_hm}}.</p>{{/now}}
+<ul class="lines">
+{{#now}}<li class="line"><a href="{{url}}">#{{number}}</a><span>{{title}}</span><span class="proj">{{name}}</span><span class="tag {{kind}}">{{state}}</span><span class="person">{{who}}</span><span class="when">{{when}}</span></li>
+{{/now}}</ul>
+</div>
+</main>

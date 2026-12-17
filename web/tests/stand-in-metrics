@@ -1,0 +1,43 @@
+#!/usr/bin/hibr
+# web/tests/stand-in-metrics: the metrics store (VictoriaMetrics' Prometheus API) for the web tests. Every query is appended, decoded, to $METRICS_LOG.
+#   GET /api/v1/query_range?query=Q&start=S&end=E&step=N : one series, the value 25 at every step from S to E
+#   GET /api/v1/query?query=Q : two series: {member ada, outcome approve, kind work} 50 and {member greta, outcome changes, kind review} 20
+# A query that holds BROKEN gets 500.
+#   stand-in-metrics PORT   (serves until killed)
+strict
+need sys
+need bytes
+declare -g PORT=$1 LOG=${METRICS_LOG:?}
+# dec TEXT: TEXT with %XX and + decoded
+dec() {
+	local s=${1//+/ } out="" i c
+	for ((i = 0; i < ${#s}; i++)); do
+		c=${s:i:1}
+		if [[ $c == % && ${s:i+1:2} =~ ^[0-9A-Fa-f]{2}$ ]]; then printf -v c "\\x${s:i+1:2}"; i=$((i + 2)); fi
+		out+=$c
+	done
+	printf '%s' "$out"
+}
+answer() {
+	local req line p q="" query="" st="" en="" sp="" b n t vals=""
+	read -r req
+	while read -r line; do line=${line%$'\r'}; [[ -z $line ]] && break; done
+	read -r _ p _ <<< "$req"
+	[[ $p == *\?* ]] && q=${p#*\?}; p=${p%%\?*}
+	[[ "&$q&" =~ \&query=([^\&]*)\& ]] && query=$(dec "${BASH_REMATCH[1]}")
+	[[ "&$q&" =~ \&start=([0-9]+)\& ]] && st=${BASH_REMATCH[1]}
+	[[ "&$q&" =~ \&end=([0-9]+)\& ]] && en=${BASH_REMATCH[1]}
+	[[ "&$q&" =~ \&step=([0-9]+)\& ]] && sp=${BASH_REMATCH[1]}
+	printf '%s %s\n' "$p" "$query" >> "$LOG"
+	n=200
+	if [[ $query == *BROKEN* ]]; then b='{"status":"error"}' n=500
+	elif [[ $p == /api/v1/query_range && -n $st && -n $en && -n $sp ]]; then
+		for ((t = st; t <= en; t += sp)); do vals+="${vals:+,}[$t,\"25\"]"; done
+		b="{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"metric\":{},\"values\":[$vals]}]}}"
+	elif [[ $p == /api/v1/query ]]; then
+		b='{"status":"success","data":{"resultType":"vector","result":[{"metric":{"member":"ada","outcome":"approve","kind":"work"},"value":[1,"50"]},{"metric":{"member":"greta","outcome":"changes","kind":"review"},"value":[1,"20"]}]}}'
+	else b='{"status":"error"}' n=404; fi
+	local len; len := bytes len "$b"
+	printf 'HTTP/1.1 %s X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "$n" "$len" "$b"
+}
+listen -f "127.0.0.1:$PORT" answer

@@ -1,19 +1,15 @@
-<main id="main">
+<main id="main" data-refresh="{{refresh}}">
 <h1>Projects</h1>
-<div class="cards">
-{{#projects}}<section class="card">
-<h2>{{name}}</h2>
-<p class="n">{{room}} · lands: {{landing}} · {{deploys_text}}</p>
-<ul class="plain">{{#repos}}<li><a href="{{url}}"><code>{{repo}}</code></a>{{#note}} <span class="err">{{note}}</span>{{/note}}</li>{{/repos}}</ul>
-<h3>Team</h3>
-<ul class="plain">{{#team}}<li><a href="/members/{{handle}}">{{name}}</a> <span class="n">{{title}}</span></li>{{/team}}</ul>
-<h3>Work now</h3>
-<p class="counts">{{#counts}}<span class="st st-{{state}}">{{state}} {{n}}</span> {{/counts}}</p>
-{{#backlog_url}}<p>Backlog: <a href="{{backlog_url}}">#{{backlog_number}}</a></p>{{/backlog_url}}
-<h3>Milestones</h3>
-{{#milestones}}<p>{{title}} <span class="n">{{closed}} of {{total}} closed{{#due}}, due {{due}}{{/due}}</span></p>{{/milestones}}{{^milestones}}<p class="n">No open milestones.</p>{{/milestones}}
-<h3>Last closed</h3>
-{{#last_url}}<p><a href="{{last_url}}">{{last_title}}</a> <span class="n">{{last_date}}</span></p>{{/last_url}}{{^last_url}}<p class="n">Nothing closed yet.</p>{{/last_url}}
-</section>
-{{/projects}}</div>
+<div data-live="projects">
+<p class="age" data-at="{{at}}">Updated {{checked}} · <span class="ago">0 s</span> ago · refreshes every {{refresh}} s</p>
+<ul class="rows">
+{{#projects}}<li class="prow">
+<span class="pname"><a href="/projects/{{name}}"><b>{{name}}</b></a> <span class="n">· <a href="/teams/{{name}}">{{people}} people</a></span>
+<span class="pmeta">{{room}} · lands: {{landing}} · {{deploys_text}}{{#backlog_url}} · backlog <a href="{{backlog_url}}">#{{backlog_number}}</a>{{/backlog_url}}{{#repos}}{{#note}} · <code>{{repo}}</code> <span class="err">{{note}}</span>{{/note}}{{/repos}}</span></span>
+<span>{{#cur_title}}{{cur_title}} <span class="n">{{cur_done}} of {{cur_total}} closed</span>{{/cur_title}}{{^cur_title}}<span class="n">No open milestone with tickets.</span>{{/cur_title}}</span>
+<svg class="meter" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="{{cur_done}} of {{cur_total}} closed"><rect class="bg" width="100" height="4"/><rect class="v" width="{{mw}}" height="4"/></svg>
+<span class="n">{{n_flow}} in the flow · {{closed7}} closed in 7 days</span>
+</li>
+{{/projects}}</ul>
+</div>
 </main>
