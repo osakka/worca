@@ -60,6 +60,12 @@ The owner asked for a page per project and a page per team, with graphs, milesto
 
 ## 3. One look
 
+**The look (round 6, 2026-12-17, the owner: "a beautiful snazzy login screen ... the logo to be an orca ... the theme consistent and the site much more beautiful").**
+- **The logo** is an orca (Worca, orca): simple geometric shapes (the black back and dorsal fin, the white eye patch and belly, the flukes) that read at 16 px and at 120 px. It is drawn inline in the header beside the wordmark "Worca", in the theme's colours (`--orca-back`, `--orca-white`, `--orca-edge`, with a dark form), and served as `/static/orca.svg`, the favicon.
+- **The palette** is the sea: deep navy ink (`--ink`), white surfaces (`--surface`) on a pale background (`--bg`), one sea-teal accent (`--acc`, `--acc-soft`); the state colours and the eight chart slots are unchanged. Every value is named once in `:root`, with its dark form.
+- **The parts**: cards, tables, charts and the health chips share one radius (`--radius`), one border (`--line`) and one soft shadow (`--shadow`); the header is a white bar that stays at the top, with the logo, the menu (pills, the current one in the accent's soft tone), the search and who is logged in. Focus rings are the accent; hovers are small and quick, and none when the reader asks for reduced motion.
+- **The login page** (`templates/parts/login.html`, webserve's login template): one card on a calm sea (a gradient and two waves drawn in CSS and SVG, no image), the large orca, "Worca" and "Your organisation, at work", the two labelled fields, one clear button, and a failed login said kindly inside the card. It works with the keyboard and a screen reader, at 360 px and on a large screen, light and dark.
+
 One stylesheet, `web/static/worca.css`. It already names its values (`--ink`, `--mute`, `--line`, `--bg`, `--acc`, `--err`, `--space-1..4`, `--text`, `--small`). The rule from now on:
 
 - **No colour, size or font in a page.** No `style=` attribute, no `<style>` block, no `<font>`. A reviewer greps for them.

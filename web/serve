@@ -59,7 +59,8 @@ else
 	else
 		webserve ldap url "${WC[directory][url]}" user "${WC[directory][user]:?directory.user or directory.find is needed}" group "${WC[directory][group]}"
 	fi
-	webserve login /login /
+	# the login page: templates/parts/login.html (the orca, the two fields and the error, on the sea), never wrapped in the frame
+	webserve login /login / -t "$here/templates/parts/login.html"
 	webserve logout /logout
 fi
 # viewers: one group, or several separated by commas ("staff, it", 2026-12-17: IT looks without joining the owner's group). One group is the

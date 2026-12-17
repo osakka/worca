@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 3 62 44" role="img" aria-label="Worca, an orca">
+<!-- Worca's logo: an orca (Worca, orca). Its own colours, named once here, light and dark; the portal's pages draw the same shapes inline with the theme's colours (web/static/worca.css) -->
+<style>:root{--back:#0b1f33;--white:#ffffff;--edge:none}@media (prefers-color-scheme:dark){:root{--back:#06121e;--white:#e7eef5;--edge:#4fd1c5}}.orca-back{fill:var(--back);stroke:var(--edge);stroke-width:.8;stroke-linejoin:round}.orca-white{fill:var(--white)}</style>
+<path class="orca-back" d="M4 37c4-9 15-15 29-15 13 0 23 5 27 12-2 6-11 10-24 10-14 0-25-2-32-7z"/><path class="orca-back" d="M27 23l4-17c1-1 2-1 3 0l4 16z"/><path class="orca-back" d="M6 36L1 28c2 0 5 2 7 5l1 2-1 3c-2 3-5 5-7 5z"/><path class="orca-white" d="M19 41c9 3 24 3 34-3-4 4-14 7-24 7-4 0-8-1-10-4z"/><path class="orca-white" d="M42 27c3-2 8-2 10 0-2 2-7 3-10 0z"/>
+</svg>

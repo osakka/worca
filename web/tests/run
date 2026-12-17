@@ -469,6 +469,19 @@ mtool nope '{}'
 check "5m an unknown tool is an error result" '[[ ${ML[result][isError]} == true && $ms == "no such tool: nope" ]]' "$b"
 mcpcall '{"jsonrpc":"2.0","id":9,"method":"resources/list"}' "$tok5"
 check "5m an unknown method is a JSON-RPC error" '[[ $b == *"\"code\":-32601"* ]]' "$b"
+# ---- 6. the look (round 6): the orca logo, the favicon, the login page, no style attribute anywhere ----
+get /static/orca.svg
+check "6 the logo is served: an orca drawn in SVG (the back and fin, the white patches), its colours named once with a dark form" '[[ $s == 200 && $b == "<svg "* && $b == *"class=\"orca-back\""* && $b == *"class=\"orca-white\""* && $b == *"prefers-color-scheme:dark"* ]]' "$s ${b:0:200}"
+get /
+check "6 every page has the favicon and the orca beside the wordmark in the header" '[[ $b == *"<link rel=\"icon\" href=\"/static/orca.svg\" type=\"image/svg+xml\">"* && $b == *"<svg class=\"logo\""*"<span class=\"word\">Worca</span>"* ]]' "${b:0:900}"
+lt6=$(< "$here/templates/parts/login.html")
+check "6 the login page (webserve's login template) has the token in a field named csrf, the fields user and password with labels, and the error slot" '[[ $lt6 == *"name=\"csrf\" value=\"{{csrf}}\""* && $lt6 == *"<label for=\"user\">"*"name=\"user\""* && $lt6 == *"<label for=\"password\">"*"name=\"password\" type=\"password\""* && $lt6 == *"{{#error}}"*"{{error}}"*"{{/error}}"* && $lt6 == *"<svg class=\"logo big\""* && $lt6 == *"Your organisation, at work"* ]]'
+sv6=$(< "$here/serve")
+check "6 the server uses the login template" '[[ $sv6 == *"webserve login /login / -t \"\$here/templates/parts/login.html\""* ]]'
+st6=""; for f in "$here"/templates/*.html "$here"/templates/parts/*.html; do v=$(< "$f"); [[ $v == *" style="* || $v == *"<style"* ]] && st6+=" ${f##*/}"; done
+check "6 no template holds a style attribute or a style block: the one stylesheet holds every look" '[[ -z $st6 ]]' "$st6"
+# owner-facing samples of this round (the stylesheet inlined)
+printf '%s' "$b" > "$T/sample-r6-now.html"; get /projects/recipes; printf '%s' "$b" > "$T/sample-r6-project.html"
 # ---- viewers (2026-12-17, the owner): one group, or several separated by commas; every page, API route and /mcp checks it. In --test, ?in= is the login's groups ----
 mkdir -p "$T/keepv1" "$T/keepv2"
 c=$(< "$T/conf.json"); c=${c/"127.0.0.1:$port"/"127.0.0.1:$((port + 10))"}; c=${c/"$T/keep\""/"$T/keepv1\""}; printf '%s\n' "${c%\}}, \"viewers\": \"staff, it\"}" > "$T/conf-v2.json"

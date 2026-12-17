@@ -1165,7 +1165,7 @@ wc_burn() {
 	fi
 	[[ $rem -le 0 && -n $due ]] && { risk="on track" rk=work; }
 	[[ -n $due ]] || { risk="no due date" rk=""; }
-	WC_PTS=(); local -a TT=(); for ((d = 0; d < WC_PACE_DAYS; d++)); do WC_PTS[d]=$(( now - (WC_PACE_DAYS - 1 - d) * 86400 )); TT[d]=$tot; done
+	WC_PTS=(); local -a TT=(); for ((d = 0; d < WC_PACE_DAYS; d++)); do WC_PTS[d]=$(( now / 86400 * 86400 - (WC_PACE_DAYS - 1 - d) * 86400 )); TT[d]=$tot; done
 	WC_CS_NAME=("stories done" "all stories") WC_CS_VALS=("${B[*]}" "${TT[*]}")
 	b=$(WC_ICHART_P=b_ WC_ICHART_TOTAL=last wc_ichart "Done so far" "stories done by each of the last $WC_PACE_DAYS days, against all of them" n "" "%m-%d")
 	# the template's lists go two deep at most (milestones, then the chart's lists), so the chart's fields sit in the milestone itself, each prefixed b_ (WC_ICHART_P)
@@ -1252,7 +1252,7 @@ wc_project() {
 	local ch="" lb="" q
 	for ((d = 0; d < WC_PACE_DAYS; d++)); do lb+="${lb:+|}$(TZ=UTC printf '%(%m-%d)T' $(( now - (WC_PACE_DAYS - 1 - d) * 86400 )))"; done
 	# the charts: closed per day (the forge, as on Home), then agent hours by kind of job and the cost by model (the metrics store, the Insights reader)
-	WC_PTS=(); for ((d = 0; d < WC_PACE_DAYS; d++)); do WC_PTS[d]=$(( now - (WC_PACE_DAYS - 1 - d) * 86400 )); done
+	WC_PTS=(); for ((d = 0; d < WC_PACE_DAYS; d++)); do WC_PTS[d]=$(( now / 86400 * 86400 - (WC_PACE_DAYS - 1 - d) * 86400 )); done
 	WC_CS_NAME=(closed) WC_CS_VALS=("${DAY[*]}")
 	ch="{$(wc_ichart "Tickets closed per day" "$WC_PACE_DAYS days, from the forge" n "" "%m-%d")}"
 	ch+=",{$(wc_ins_chart hours kind 7d "$p" "" "Agent hours, by kind of job")}"
@@ -1339,7 +1339,7 @@ wc_team_page() {
 		# the team's charts (the Insights reader, narrowed to the team's members): hours by member and by kind of job over 7 days, and the utilisation per day
 		ch="{$(wc_ins_chart hours member 7d "$p" "$re" "Agent hours, by member")}"
 		ch+=",{$(wc_ins_chart hours kind 7d "$p" "$re" "Where the time goes, by kind of job")}"
-		WC_PTS=(); for ((i = 0; i < WC_PACE_DAYS; i++)); do WC_PTS[i]=$(( now - (WC_PACE_DAYS - 1 - i) * 86400 )); done
+		WC_PTS=(); for ((i = 0; i < WC_PACE_DAYS; i++)); do WC_PTS[i]=$(( now / 86400 * 86400 - (WC_PACE_DAYS - 1 - i) * 86400 )); done
 		q="100 * sum(increase(agent_busy_seconds_total{member=~\"$re\"}[1d])) / (${#WC_TH[@]} * 86400)"
 		if wc_metric_days "$q"; then WC_CS_NAME=(utilisation) WC_CS_VALS=("${WC_MV[*]}"); ch+=",{$(WC_ICHART_TOTAL=mean wc_ichart "Utilisation per day" "$WC_PACE_DAYS days, percent of the team's time (agent_busy_seconds); the figure is the mean" pct "" "%m-%d")}"
 		else ch+=",{$(wc_ichart_empty "$WC_MERR" "Utilisation per day" "$WC_PACE_DAYS days" pct "" "%m-%d")}"; fi

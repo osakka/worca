@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in · Worca</title><link rel="icon" href="/static/orca.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/worca.css"><script src="/static/frame.js"></script></head>
+<body class="login">
+<svg class="sea" viewBox="0 0 1440 320" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="wave w1" d="M0 160c120 40 240 60 360 40s240-80 360-80 240 60 360 80 240-20 360-60v180H0z"/><path class="wave w2" d="M0 220c160-30 320-40 480-10s320 60 480 40 320-60 480-50v120H0z"/></svg>
+<main id="main" class="logincard">
+<svg class="logo big" viewBox="0 3 62 44" role="img" aria-label="Worca, an orca"><path class="orca-back" d="M4 37c4-9 15-15 29-15 13 0 23 5 27 12-2 6-11 10-24 10-14 0-25-2-32-7z"/><path class="orca-back" d="M27 23l4-17c1-1 2-1 3 0l4 16z"/><path class="orca-back" d="M6 36L1 28c2 0 5 2 7 5l1 2-1 3c-2 3-5 5-7 5z"/><path class="orca-white" d="M19 41c9 3 24 3 34-3-4 4-14 7-24 7-4 0-8-1-10-4z"/><path class="orca-white" d="M42 27c3-2 8-2 10 0-2 2-7 3-10 0z"/></svg>
+<h1>Worca</h1>
+<p class="tagline">Your organisation, at work</p>
+<form method="post" action="/login" novalidate>
+<input type="hidden" name="csrf" value="{{csrf}}">
+{{#error}}<p class="loginerr" role="alert">{{error}} Check your name and password, and try again.</p>{{/error}}
+<label for="user">Your name</label>
+<input id="user" name="user" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+<label for="password">Password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required>
+<button type="submit">Log in</button>
+</form>
+<p class="loginfoot">Your directory account: the one you use on this site's other services.</p>
+</main>
+</body></html>
