@@ -2016,6 +2016,17 @@ pass() {
 			else
 				[[ $who == "$owner" || $who == "$worker" ]] || { echo "  $proj #$num: $act set by '${who:-unknown}' (not trusted): ignored"; continue; }
 			fi
+			# the owner's agent:approved wins over work queued for the ticket and not yet taken (2026-12-17: the owner approved #433 to ship at once, and a
+			# rework job queued after a timed-out review held it for as long as the queue took): the queued job is dropped and the ticket lands now.
+			# A job a runner has already taken is left to finish, as before.
+			if [[ -n ${JB_BUSY["$proj.$num"]-} && $act == agent:approved && $who == "$owner" ]] && (( live )); then
+				local qf dropped=0 held=0
+				for qf in "$SITE_JOBS"/taken/*."$proj.$num"@*.json; do [[ -e $qf ]] && held=1; done
+				if (( ! held )); then
+					for qf in "$SITE_JOBS"/queued/*."$proj.$num".json; do [[ -e $qf ]] && { rm -f "$qf"; dropped=$((dropped + 1)); }; done
+					(( dropped )) && { JB_BUSY["$proj.$num"]=""; echo "  $proj #$num: the owner approved it: $dropped queued job(s) dropped, it lands now"; }
+				fi
+			fi
 			[[ -n ${JB_BUSY["$proj.$num"]-} ]] && continue
 			if [[ $live == 0 ]]; then echo "  $proj #$num \"$title\": $act -> WOULD act"; continue; fi
 			parallel_tag "$proj" "$repo" "$num" "$lbls"

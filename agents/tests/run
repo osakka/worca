@@ -983,9 +983,12 @@ check "28 QA approved: the ticket waits for the owner, nothing landed" 'has_labe
 relabel 28 agent:approved claude-worker
 dispatch
 check "28 agent:approved set by the dispatcher's own account does not land it" '[[ $(state 28) == open ]]'
+# a job queued for the ticket and not yet taken does not hold the owner's approval: it is dropped and the ticket lands (2026-12-17, #433)
+printf '{"kind":"work","project":"sandbox","repo":"o/r","number":28}\n' > "$T/jobs/queued/1700000001.sandbox.28.json"
 relabel 28 agent:approved owner
 dispatch
 check "28 the owner's agent:approved lands it" '[[ $(state 28) == closed && $(comments 28) == *"Landed on main"* ]]'
+check "28 the job queued for it was dropped, and the log says why" '[[ ! -e "$T/jobs/queued/1700000001.sandbox.28.json" ]] && contains "$T/dispatch.log" "the owner approved it: 1 queued job(s) dropped"'
 copy "$T/projects.keep" "$T/projects.json"
 
 fi # sect 28
