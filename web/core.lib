@@ -125,7 +125,7 @@ wc_load() {
 # ---- the page frame (templates/header.html and footer.html, #233): what every page shows around its own part, from here and nowhere else ----
 # WC_MENU is the one list of the portal's menu, in order: NAME|LINK|PAGES, where PAGES are the page names (the first word of web/serve's show) that mark the entry
 # as the current one. An entry whose name starts with - is a child of the entry above it, and the menu shows it in that entry's drop-down.
-declare -ga WC_MENU=("Home|/|home" "Queue|/queue|queue" "Boards|/board|boards board" "Projects|/projects|projects project team" "Members|/members|members member"
+declare -ga WC_MENU=("Home|/|home" "Queue|/queue|queue" "Boards|/board|boards board" "Projects|/projects|projects project" "Teams|/teams|teams team" "Members|/members|members member"
 	"-Org chart|/chart|chart" "Wiki|/wiki|wiki doc")
 # wc_menu PAGE: WC_MENU as a JSON list: {name, link, current, within, has_sub, children[{name, link, current}]}; "current" is "yes" for the entry of PAGE,
 # "within" for a parent whose child is PAGE (every key is always there, the empty string being false)
@@ -908,6 +908,29 @@ wc_metric_days() {
 	done
 	return 0
 }
+# wc_metric_days_by QUERY LABEL: as wc_metric_days, one series per value of LABEL: WC_MD[VALUE] holds its WC_PACE_DAYS whole numbers, space separated
+declare -gA WC_MD=()
+wc_metric_days_by() {
+	local now start i j n t idx v k
+	local -a D
+	WC_MD=()
+	now=${EPOCHREALTIME%.*}; start=$(( now - (WC_PACE_DAYS - 1) * 86400 ))
+	wc_urlenc "$1"
+	wc_metrics /api/v1/query_range "query=$WC_ENC&start=$start&end=$now&step=86400" || return 1
+	for ((j = 0; j < $(json len WC_MX .data.result); j++)); do
+		k=${WC_MX[data][result][$j][metric][$2]-}; [[ -n $k ]] || continue
+		D=(); for ((i = 0; i < WC_PACE_DAYS; i++)); do D[i]=0; done
+		n=$(json len WC_MX ".data.result[$j].values")
+		for ((i = 0; i < n; i++)); do
+			t=${WC_MX[data][result][$j][values][$i][0]%.*}; v=$(wc_num "${WC_MX[data][result][$j][values][$i][1]}")
+			[[ $t =~ ^[0-9]+$ && -n $v ]] || continue
+			idx=$(( (t - start + 43200) / 86400 ))
+			(( idx >= 0 && idx < WC_PACE_DAYS )) && D[idx]=$v
+		done
+		WC_MD[$k]="${D[*]}"
+	done
+	return 0
+}
 # wc_metric_by QUERY LABEL: QUERY now, one whole number per value of LABEL, in WC_MK[VALUE]. Return 1 with WC_MERR.
 wc_metric_by() {
 	local i n k v
@@ -925,13 +948,14 @@ wc_metric_by() {
 wc_re() { local IFS='|'; printf '%s' "$*"; }
 # wc_bars LABELS VALUE...: a bar chart as the inside of a JSON object (no braces): "w" (the drawing's width: 10 per bar), "bars":[{x, y, h, label, v}],
 # and "max". The drawing is 60 high; a bar is 8 wide. LABELS is "" or one label per bar separated by |. Values are whole numbers, none below 0.
-# WC_BAR_UNIT=h10: the values are tenths of an hour, and each bar's text says "12.5 h".
+# WC_BAR_UNIT=h10: the values are tenths of an hour, and each bar's text says "12.5 h". WC_BAR_TOP: the value of a full bar, when larger than the largest.
 wc_bars() {
 	local lb=$1 i n max=0 v h out="" x vt
 	shift; n=$#
 	local -a V=("$@") L=()
 	[[ -z $lb ]] || IFS='|' read -r -a L <<< "$lb"
 	for v in "${V[@]}"; do (( v > max )) && max=$v; done
+	(( ${WC_BAR_TOP:-0} > max )) && max=$WC_BAR_TOP
 	for ((i = 0; i < n; i++)); do
 		v=${V[i]}; (( v > 0 )) || v=0
 		h=0; (( max > 0 )) && h=$(( v * 56 / max )); (( v > 0 && h < 1 )) && h=1
@@ -997,8 +1021,28 @@ wc_who() { wc_member_index "$1" && printf '%s' "${WC_O[members][$WC_MI][name]}" 
 # wc_story I NOW: ticket number I of WC_L as a ticket line for the pages (the inside of a JSON object): number, title, url (REPO in WC_SREPO),
 # state (the word), kind (the tag's class: wait for the owner, work in the flow, fail stopped, done closed), who (the assignee's name, "" for none), when (its age)
 declare -g WC_SREPO=""
+# wc_since REPO NUMBER LABEL: when LABEL was last put on the ticket, from the forge's label timeline (the newest "label" event that adds it), as seconds in
+# WC_SINCE; return 1 when the timeline cannot be read or has no such event. The timeline is read 50 events a page, at most 6 pages (its oldest first).
+declare -g WC_SINCE="" WC_STUCK_AGE=86400
+declare -gA WC_TLN
+wc_since() {
+	local pg n i b
+	WC_SINCE=""
+	for ((pg = 1; pg <= 6; pg++)); do
+		wc_fetch "$1" "issues/$2/timeline?limit=50&page=$pg" || return 1
+		WC_TLN=(); json parse WC_TLN "{\"t\":${WC_R[body]}}" 2> /dev/null || return 1
+		n=$(json len WC_TLN .t)
+		for ((i = 0; i < n; i++)); do
+			[[ ${WC_TLN[t][$i][type]-} == label && ${WC_TLN[t][$i][label][name]-} == "$3" ]] || continue
+			b=${WC_TLN[t][$i][body]-1}
+			[[ $b == 1 ]] && wc_epoch "${WC_TLN[t][$i][created_at]-}" && WC_SINCE=$WC_EP
+		done
+		(( n >= 50 )) || break
+	done
+	[[ -n $WC_SINCE ]]
+}
 wc_story() {
-	local i=$1 st k tag ls j asg="" w="" a="age unknown"
+	local i=$1 st="" k tag ls j asg="" w="" a="age unknown"
 	if [[ ${WC_L[l][$i][state]-open} == closed ]]; then
 		k=done tag=closed
 		wc_epoch "${WC_L[l][$i][closed_at]-}" && a="closed $(wc_age $(( $2 - WC_EP ))) ago"
@@ -1011,10 +1055,47 @@ wc_story() {
 			case $BST in owner) k=wait tag="needs you" ;; *) if [[ -n ${DB_FLOW[$BST]-} ]]; then k=work tag=$st; else k=fail tag=$st; fi ;; esac
 		fi
 		wc_epoch "${WC_L[l][$i][updated_at]-}" && a="$(wc_age $(( $2 - WC_EP ))) ago"
+		# how long it has been in its state (the label timeline); over WC_STUCK_AGE it is marked stuck, in the stopped colour
+		if [[ -n $st ]]; then
+			if wc_since "$WC_SREPO" "${WC_L[l][$i][number]}" "agent:$st"; then
+				a="$(wc_age $(( $2 - WC_SINCE ))) in $tag"
+				(( $2 - WC_SINCE > WC_STUCK_AGE )) && { a="stuck: $a"; k=fail; }
+			else a="$a (no label event)"; fi
+		fi
 	fi
 	[[ $(json type WC_L ".l[$i].assignee" 2> /dev/null) == object ]] && { asg=${WC_L[l][$i][assignee][login]}; w=$(wc_who "$asg"); }
 	printf '"number":%s,"title":%s,"url":%s,"state":%s,"kind":%s,"who":%s,"when":%s' "${WC_L[l][$i][number]}" "$(wc_js "${WC_L[l][$i][title]}")" \
 		"$(wc_js "${WC[forge][url]}/$WC_SREPO/issues/${WC_L[l][$i][number]}")" "$(wc_js "$tag")" "$(wc_js "$k")" "$(wc_js "$w")" "$(wc_js "$a")"
+}
+# wc_burn PHASE TOTAL DONE DUE CLOSED_EPOCHS CLOSED7 NOW: a milestone's burn-up and forecast, the inside of a JSON object in WC_BURN:
+#   "burn": "yes" for a milestone in progress, with "bw", "bbars" (the stories done by the end of each of the last WC_PACE_DAYS days, against TOTAL: a full bar is all of them),
+#   "forecast" (text: the day the rest would be done at the project's close rate of the last 7 days, CLOSED7 ÷ 7 a day, the tally's own number), "risk"
+#   ("on track", "at risk" or "no due date"; "" when there is no forecast) and "risk_kind" (the tag's class). Two numbers only: the stories left and CLOSED7.
+declare -g WC_BURN=""
+wc_burn() {
+	local tot=$2 dn=$3 due=$4 c7=$6 now=$7 d e n rem days fd fe="" risk="" rk="" fc="" b=""
+	local -a B
+	if [[ $1 != "in progress" ]]; then WC_BURN='"burn":"","bw":10,"bbars":[],"forecast":"","risk":"","risk_kind":""'; return 0; fi
+	for ((d = 0; d < WC_PACE_DAYS; d++)); do
+		n=0; for e in $5; do (( e <= now - (WC_PACE_DAYS - 1 - d) * 86400 )) && n=$((n + 1)); done
+		B[d]=$n
+	done
+	rem=$(( tot - dn ))
+	if (( rem <= 0 )); then fc="every story is done"
+	elif (( c7 == 0 )); then fc="no forecast: nothing of the project closed in the last 7 days"
+	else
+		days=$(( (rem * 7 + c7 - 1) / c7 ))
+		fe=$(( now + days * 86400 )); fd=$(TZ=UTC printf '%(%Y-%m-%d)T' "$fe")
+		fc="$rem left at $c7 a week: done about $fd"
+		if [[ -z $due ]]; then risk="no due date"
+		elif [[ $fd > $due ]]; then risk="at risk" rk=fail
+		else risk="on track" rk=work; fi
+	fi
+	[[ $rem -le 0 && -n $due ]] && { risk="on track" rk=work; }
+	[[ -n $due ]] || { risk="no due date" rk=""; }
+	b=$(WC_BAR_TOP=$tot wc_bars "" "${B[@]}")
+	b=${b//\"w\":/\"bw\":}; b=${b//\"bars\":/\"bbars\":}; b=${b//\"max\":/\"bmax\":}
+	WC_BURN="\"burn\":\"yes\",$b,\"forecast\":$(wc_js "$fc"),\"risk\":$(wc_js "$risk"),\"risk_kind\":\"$rk\""
 }
 # wc_project NAME: one project's page (docs/portal-brief.md 2b): {name, room, landing, people, repos:[{repo, url, note}], errors:[..],
 #   n_flow, n_working, n_review, n_ready, n_stopped, n_owner, closed7, closed_prev, closed_trend ("up", "down" or ""), closed_diff (text),
@@ -1027,7 +1108,7 @@ wc_project() {
 	local i j r p=$1 now k s t x ms="" nl="" er="" rs="" c d mt ph kind ls
 	local nf=0 nw=0 nrv=0 nrd=0 nx=0 no=0 c7=0 cp=0 tr="" df
 	local -a MT DAY
-	local -A MS MD MO MST MCA MDUE
+	local -A MS MD MO MST MCA MDUE MCE
 	wc_product_index "$p" || return 1
 	now=${EPOCHREALTIME%.*}
 	for ((d = 0; d < WC_PACE_DAYS; d++)); do DAY[d]=0; done
@@ -1074,7 +1155,7 @@ wc_project() {
 				[[ $(json type WC_L ".l[$i].milestone" 2> /dev/null) == object ]] || continue
 				k="t:${WC_L[l][$i][milestone][title]-}"
 				[[ -n ${MST[$k]+x} ]] || { MT+=("${WC_L[l][$i][milestone][title]-}"); MST[$k]=closed; MCA[$k]=""; MDUE[$k]=""; MS[$k]=""; MD[$k]=0; MO[$k]=0; }
-				MS[$k]+="${MS[$k]:+,}{$(wc_story "$i" "$now")}"; MD[$k]=$(( ${MD[$k]} + 1 ))
+				MS[$k]+="${MS[$k]:+,}{$(wc_story "$i" "$now")}"; MD[$k]=$(( ${MD[$k]} + 1 )); MCE[$k]+=" $WC_EP"
 			done
 		else er+="${er:+,}$(wc_js "$WC_ERR")"; fi
 	done
@@ -1086,7 +1167,8 @@ wc_project() {
 		if [[ ${MST[$k]} == closed ]]; then ph=done kind=wait
 		elif (( f > 0 || ${MD[$k]} > 0 )); then ph="in progress" kind=work
 		else ph=next kind=""; fi
-		x="{\"title\":$(wc_js "$t"),\"phase\":$(wc_js "$ph"),\"kind\":\"$kind\",\"done\":${MD[$k]},\"total\":$tot,\"mw\":$w,\"due\":$(wc_js "${MDUE[$k]}"),\"stories\":[${MS[$k]}]}"
+		wc_burn "$ph" "$tot" "${MD[$k]}" "${MDUE[$k]}" "${MCE[$k]-}" "$c7" "$now"
+		x="{\"title\":$(wc_js "$t"),\"phase\":$(wc_js "$ph"),\"kind\":\"$kind\",\"done\":${MD[$k]},\"total\":$tot,\"mw\":$w,\"due\":$(wc_js "${MDUE[$k]}"),$WC_BURN,\"stories\":[${MS[$k]}]}"
 		case $ph in done) (( ndone < 3 )) && { dn+="${dn:+,}$x"; ndone=$((ndone + 1)); } ;; next) nxt+="${nxt:+,}$x" ;; *) inp+="${inp:+,}$x" ;; esac
 	done
 	ms=$inp; [[ -z $nxt ]] || ms+="${ms:+,}$nxt"; [[ -z $dn ]] || ms+="${ms:+,}$dn"
@@ -1108,6 +1190,32 @@ wc_project() {
 		"$(wc_js "$p")" "$(wc_js "${WC_O[products][$WC_PI][room]}")" "$(wc_js "$(wc_landing "$WC_PI")")" "${#WC_TH[@]}" "$rs" "$er" "$nf" "$nw" "$nrv" "$nrd" "$nx" "$no"
 	printf '"closed7":%s,"closed_prev":%s,"closed_trend":"%s","closed_diff":%s,"milestones":[%s],"now":[%s],"charts":[%s]}' "$c7" "$cp" "$tr" "$(wc_js "$df")" "$ms" "$nl" "$ch"
 }
+# wc_teams: the /teams list: {"teams":[{name, lead (the project manager's name, "" for none), people, hours (text), util ("" without metrics), pct, mw, hot}],
+#   "metrics_note" (why there are no hours, "" when there are)}. One team per product, its members as on /projects; the hours and utilisation over 7 days
+#   come from two metrics queries by member (agent_job_seconds, agent_busy_seconds, as on the team page), summed per team.
+wc_teams() {
+	local i p h out="" lead note="" all="" st su re
+	local -A HR UT SEEN
+	for ((i = 0; i < $(json len WC_O .products); i++)); do wc_team_handles "${WC_O[products][$i][name]}"; for h in "${WC_TH[@]}"; do [[ -n ${SEEN[$h]-} ]] || { SEEN[$h]=1; all+=" $h"; }; done; done
+	re=$(wc_re $all)
+	if [[ -n $re ]] && wc_metric_by "sum by (member) (increase(agent_job_seconds_sum{member=~\"$re\"}[7d])) / 360" member; then
+		for h in "${!WC_MK[@]}"; do HR[$h]=${WC_MK[$h]}; done
+		wc_metric_by "100 * sum by (member) (increase(agent_busy_seconds_total{member=~\"$re\"}[7d])) / (7 * 86400)" member && for h in "${!WC_MK[@]}"; do UT[$h]=${WC_MK[$h]}; done
+	else note=${WC_MERR:-"nobody is on a team"}; fi
+	for ((i = 0; i < $(json len WC_O .products); i++)); do
+		p=${WC_O[products][$i][name]} lead="" st=0 su=0
+		wc_team_handles "$p"
+		for h in "${WC_TH[@]}"; do
+			wc_member_index "$h" && [[ ${WC_O[members][$WC_MI][role]} == project-manager && -z $lead ]] && lead=${WC_O[members][$WC_MI][name]}
+			st=$(( st + ${HR[$h]-0} )); su=$(( su + ${UT[$h]-0} ))
+		done
+		(( ${#WC_TH[@]} )) && su=$(( su / ${#WC_TH[@]} ))
+		out+="${out:+,}{\"name\":$(wc_js "$p"),\"lead\":$(wc_js "$lead"),\"people\":${#WC_TH[@]},"
+		if [[ -z $note ]]; then out+="\"hours\":$(wc_js "$((st / 10)).$((st % 10)) h"),\"util\":\"$su\",$(wc_meter "$su")}"
+		else out+="\"hours\":\"\",\"util\":\"\",$(wc_meter 0)}"; fi
+	done
+	printf '{"teams":[%s],"metrics_note":%s}' "$out" "$(wc_js "$note")"
+}
 # wc_team_page NAME: one team's page (the team is the members of product NAME, as on /projects): {name, people:[{handle, name, role, title, initials, engine, model,
 #   effort, now (text), now_url, busy ("yes" when a job runs), hours (text), util, pct, mw, hot}], n_people, n_busy, util (the team's, percent, "" without metrics),
 #   hours (text), metrics_note (why there are no hours, "" when there are), charts:[wc_chart_obj]}. What each works on is site-tools' (member_jobs, as the member page);
@@ -1115,7 +1223,8 @@ wc_project() {
 #   for the team (its sum ÷ people × 7 days). Return 1 for no such product.
 wc_team_page() {
 	local p=$1 h re out="" nb=0 hrs util tu="" th="" note="" ch="" lb="" i k q mi now t v
-	local -A HR UT
+	local -A HR UT SP
+	local -a SV
 	wc_product_index "$p" || return 1
 	wc_team_handles "$p"
 	now=${EPOCHREALTIME%.*}
@@ -1123,6 +1232,7 @@ wc_team_page() {
 	if (( ${#WC_TH[@]} )) && wc_metric_by "sum by (member) (increase(agent_job_seconds_sum{member=~\"$re\"}[7d])) / 360" member; then
 		for k in "${!WC_MK[@]}"; do HR[$k]=${WC_MK[$k]}; done
 		wc_metric_by "100 * sum by (member) (increase(agent_busy_seconds_total{member=~\"$re\"}[7d])) / (7 * 86400)" member && for k in "${!WC_MK[@]}"; do UT[$k]=${WC_MK[$k]}; done
+		wc_metric_days_by "sum by (member) (increase(agent_job_seconds_sum{member=~\"$re\"}[1d])) / 360" member && for k in "${!WC_MD[@]}"; do SP[$k]=${WC_MD[$k]}; done
 	else note=${WC_MERR:-"nobody is on this team"}; fi
 	wc_mcp_begin
 	local sum_t=0 sum_u=0 lbl="" vals=()
@@ -1131,7 +1241,13 @@ wc_team_page() {
 		mi=$WC_MI
 		wc_member_jobs "$h"
 		local -A NJ=(); json parse NJ "{$WC_NOW}" 2> /dev/null
-		t="idle"; [[ ${NJ[now]-} == Running ]] && { t="${NJ[now_kind]} on ${NJ[now_ticket]}"; nb=$((nb + 1)); }
+		t="idle"
+		if [[ ${NJ[now]-} == Running ]]; then
+			t="working now on ${NJ[now_ticket]}"
+			[[ ${WC_MJ[now][since]-} =~ ^[0-9]+$ ]] && t+=" for $(wc_age $(( now - WC_MJ[now][since] )))"
+			[[ ${NJ[now_kind]-work} == work ]] || t+=" (${NJ[now_kind]})"
+			nb=$((nb + 1))
+		fi
 		[[ ${NJ[now]-} == "not available" ]] && t="not available: ${WC_JNOTE:-site-tools cannot say}"
 		hrs="no hours"; util=0
 		if [[ -z $note ]]; then
@@ -1141,7 +1257,9 @@ wc_team_page() {
 		lbl+="${lbl:+|}${WC_O[members][$mi][name]%% *}"; vals+=("${HR[$h]-0}")
 		out+="${out:+,}{\"handle\":$(wc_js "$h"),\"name\":$(wc_js "${WC_O[members][$mi][name]}"),\"role\":$(wc_js "${WC_O[members][$mi][role]}"),\"title\":$(wc_js "$(wc_title "$mi")"),"
 		out+="\"initials\":$(wc_js "$(wc_initials "$mi")"),\"engine\":$(wc_js "${WC_O[members][$mi][engine]-claude}"),\"model\":$(wc_js "${WC_O[members][$mi][model]-}"),\"effort\":$(wc_js "${WC_O[members][$mi][effort]-}"),"
-		out+="\"now\":$(wc_js "$t"),\"now_url\":$(wc_js "${NJ[now_url]-}"),\"busy\":\"$([[ ${NJ[now]-} == Running ]] && printf yes)\",\"hours\":$(wc_js "$hrs"),$(wc_meter "$util")}"
+		if [[ -n ${SP[$h]-} ]]; then read -r -a SV <<< "${SP[$h]}"; k=$(wc_line "${SV[@]}"); k=${k//\"w\":/\"sw\":}; k=${k//\"points\":/\"spoints\":}; k="\"spark\":\"yes\",$k"
+		else k='"spark":"","sw":10,"spoints":""'; fi
+		out+="\"now\":$(wc_js "$t"),\"now_url\":$(wc_js "${NJ[now_url]-}"),\"busy\":\"$([[ ${NJ[now]-} == Running ]] && printf yes)\",\"hours\":$(wc_js "$hrs"),$(wc_meter "$util"),$k}"
 	done
 	wc_mcp_end
 	if [[ -z $note ]] && (( ${#WC_TH[@]} )); then

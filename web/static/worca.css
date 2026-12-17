@@ -106,3 +106,10 @@ footer{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-4);padding:var
 .av{display:grid;place-items:center;width:var(--avatar);height:var(--avatar);border-radius:50%;background:var(--line);font-size:var(--small);font-weight:600}
 .who-row .role,.who-row .eng{display:block;color:var(--mute);font-size:var(--small)}
 @media (max-width:40rem){.prow,.mile>summary,.who-row{grid-template-columns:1fr auto}.prow .meter,.mile>summary .meter,.who-row .meter,.who-row .av{display:none}}
+/* round 2 (2026-12-17): the burn-up of a milestone in progress and its forecast, the engine chip, the hours sparkline */
+:root{--spark-h:1.4rem;--mini-h:4rem}
+.burn{display:grid;grid-template-columns:minmax(12rem,20rem) 1fr;gap:var(--space-3);align-items:center;padding:0 var(--space-3) var(--space-2)}
+.chart.mini svg{height:var(--mini-h)}.forecast{margin:0;color:var(--mute)}
+.chip{display:inline-block;border:1px solid var(--line);border-radius:3px;padding:0 var(--space-2);font-size:var(--small);color:var(--mute)}
+.spark{display:block;width:100%;max-width:10rem;height:var(--spark-h);margin-top:var(--space-1)}.spark .l{fill:none;stroke:var(--acc);stroke-width:2;vector-effect:non-scaling-stroke}
+@media (max-width:40rem){.burn{grid-template-columns:1fr}}

@@ -118,6 +118,15 @@ The organisation file's `engines` list is the only place that says which engines
   the team's people × 24 h per day), the review verdicts = `agent_job_outcome_total{kind="review"}` by outcome. The store is the web config's optional
   `"metrics": {"url": ...}` (VictoriaMetrics' Prometheus API, `wc_metrics` the one reader); without it, or when it cannot answer, a chart says why it has no
   drawing, never zero. Charts and meters are inline SVG drawn by the page from the numbers (`wc_bars`, `wc_line`, `wc_meter`): no script, no `style=`.
+  **Round 2 (2026-12-17).** `/teams` lists one team per product (its lead, size, and hours and utilisation over 7 days from the same two queries by member as
+  the team page, summed per team); the menu is Home, Queue, Boards, Projects, Teams, Members, Wiki. A milestone in progress has a burn-up (its stories done by
+  each of the last 14 days, from the forge's `closed_at`, against all of them) and a forecast from two numbers only: the stories left and the project's closings
+  of the last 7 days (the tally's number); against the due date it is "on track" or "at risk", or says "no due date" (`wc_burn`). Every open ticket with an agent
+  label shows how long it has been in that state: the newest event of the forge's label timeline that adds its label (`wc_since`); over 24 h it is marked stuck,
+  in the stopped colour, and a ticket with no such event says so. The team page shows each person's hours per day over 14 days as a sparkline
+  (`agent_job_seconds` by member) and "working now on PROJECT#N for AGE" from site-tools' `member_jobs`, beside an engine and model chip.
+  Left out: the time from ready to landed and the review rounds per ticket, because no series records them (`agent_rounds_capped` counts only the tickets
+  stopped by the cap).
 - `/board` (and `/api/board`) lists the teams; `/board/<project-manager>` (and `/api/board/<project-manager>`) is that team's Kanban
   board, read-only, plain HTML and CSS. The team is every product the project manager covers; its repositories are read through
   `wc_issues`, once per repository per page load (`state=all`, the 50 most recently updated tickets; a repository that fills the limit is

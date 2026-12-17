@@ -17,6 +17,10 @@
 {{#milestones}}<li><details class="mile"><summary><span><b>{{title}}</b> <span class="tag {{kind}}">{{phase}}</span></span>
 <svg class="meter" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="{{done}} of {{total}} done"><rect class="bg" width="100" height="4"/><rect class="v" width="{{mw}}" height="4"/></svg>
 <span class="n">{{done}} of {{total}} done</span><span class="n">{{#due}}due {{due}}{{/due}}</span></summary>
+{{#burn}}<div class="burn"><figure class="chart mini"><figcaption><b>Done so far</b><span>stories done by each day of the last 14, against all {{total}}</span></figcaption>
+<svg viewBox="0 0 {{bw}} 60" preserveAspectRatio="none" role="img" aria-label="burn-up of {{title}}"><line class="g" x1="0" y1="3.5" x2="{{bw}}" y2="3.5"/><line class="g" x1="0" y1="59.5" x2="{{bw}}" y2="59.5"/>{{#bbars}}<rect class="b" x="{{x}}" y="{{y}}" width="8" height="{{h}}"><title>{{v}} done</title></rect>{{/bbars}}</svg>
+<small class="src">the forge: when each story closed</small></figure>
+<p class="forecast">{{forecast}}{{#risk}} · <span class="tag {{risk_kind}}">{{risk}}</span>{{/risk}}{{#due}} · due {{due}}{{/due}}</p></div>{{/burn}}
 {{^stories}}<p class="empty">No stories in it yet.</p>{{/stories}}
 <ul class="lines">
 {{#stories}}<li class="line"><a href="{{url}}">#{{number}}</a><span>{{title}}</span><span class="proj">story</span><span class="tag {{kind}}">{{state}}</span><span class="person">{{who}}</span><span class="when">{{when}}</span></li>

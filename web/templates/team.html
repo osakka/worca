@@ -15,7 +15,8 @@
 <ul class="people">
 {{#people}}<li class="who-row"><span class="av" aria-hidden="true">{{initials}}</span>
 <span><a href="/members/{{handle}}">{{name}}</a><span class="role">{{title}}</span></span>
-<span>{{#busy}}<a href="{{now_url}}">{{now}}</a>{{/busy}}{{^busy}}<span class="n">{{now}}</span>{{/busy}}<span class="eng">{{engine}}{{#model}} · {{model}}{{/model}}{{#effort}}, {{effort}}{{/effort}}</span></span>
+<span>{{#busy}}<a href="{{now_url}}">{{now}}</a>{{/busy}}{{^busy}}<span class="n">{{now}}</span>{{/busy}} <span class="chip">{{engine}}{{#model}} · {{model}}{{/model}}{{#effort}}, {{effort}}{{/effort}}</span>
+{{#spark}}<svg class="spark" viewBox="0 0 {{sw}} 60" preserveAspectRatio="none" role="img" aria-label="hours per day, 14 days"><polyline class="l" points="{{spoints}}"/></svg>{{/spark}}{{^spark}}<span class="eng">no hours per day</span>{{/spark}}</span>
 <svg class="meter{{#hot}} hot{{/hot}}" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="utilisation {{pct}} percent"><rect class="bg" width="100" height="4"/><rect class="v" width="{{mw}}" height="4"/></svg>
 <span class="n">{{pct}} % · {{hours}}</span></li>
 {{/people}}</ul>

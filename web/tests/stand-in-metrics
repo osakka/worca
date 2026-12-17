@@ -1,6 +1,6 @@
 #!/usr/bin/hibr
 # web/tests/stand-in-metrics: the metrics store (VictoriaMetrics' Prometheus API) for the web tests. Every query is appended, decoded, to $METRICS_LOG.
-#   GET /api/v1/query_range?query=Q&start=S&end=E&step=N : one series, the value 25 at every step from S to E
+#   GET /api/v1/query_range?query=Q&start=S&end=E&step=N : one series, the value 25 at every step from S to E (labelled member ada when Q is split by member)
 #   GET /api/v1/query?query=Q : two series: {member ada, outcome approve, kind work} 50 and {member greta, outcome changes, kind review} 20
 # A query that holds BROKEN gets 500.
 #   stand-in-metrics PORT   (serves until killed)
@@ -19,7 +19,7 @@ dec() {
 	printf '%s' "$out"
 }
 answer() {
-	local req line p q="" query="" st="" en="" sp="" b n t vals=""
+	local req line p q="" query="" st="" en="" sp="" b n t vals="" m
 	read -r req
 	while read -r line; do line=${line%$'\r'}; [[ -z $line ]] && break; done
 	read -r _ p _ <<< "$req"
@@ -33,7 +33,9 @@ answer() {
 	if [[ $query == *BROKEN* ]]; then b='{"status":"error"}' n=500
 	elif [[ $p == /api/v1/query_range && -n $st && -n $en && -n $sp ]]; then
 		for ((t = st; t <= en; t += sp)); do vals+="${vals:+,}[$t,\"25\"]"; done
-		b="{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"metric\":{},\"values\":[$vals]}]}}"
+		# a query split by member answers one series for ada; any other, one series with no labels
+		m='{}'; [[ $query == *"by (member)"* ]] && m='{"member":"ada"}'
+		b="{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"metric\":$m,\"values\":[$vals]}]}}"
 	elif [[ $p == /api/v1/query ]]; then
 		b='{"status":"success","data":{"resultType":"vector","result":[{"metric":{"member":"ada","outcome":"approve","kind":"work"},"value":[1,"50"]},{"metric":{"member":"greta","outcome":"changes","kind":"review"},"value":[1,"20"]}]}}'
 	else b='{"status":"error"}' n=404; fi

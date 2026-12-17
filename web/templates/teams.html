@@ -1,0 +1,17 @@
+<main id="main" data-refresh="{{refresh}}">
+<h1>Teams</h1>
+<div data-live="teams">
+<p class="age" data-at="{{at}}">Updated {{checked}} · <span class="ago">0 s</span> ago · refreshes every {{refresh}} s</p>
+{{#metrics_note}}<p class="empty">No hours or utilisation: {{metrics_note}}.</p>{{/metrics_note}}
+{{^teams}}<p class="empty">No teams: the organisation has no products.</p>{{/teams}}
+<ul class="rows">
+{{#teams}}<li class="prow">
+<span class="pname"><a href="/teams/{{name}}"><b>Team {{name}}</b></a> <span class="n">· {{people}} people</span>
+<span class="pmeta">{{#lead}}led by {{lead}} · {{/lead}}<a href="/projects/{{name}}">project {{name}}</a></span></span>
+<span class="n">{{#hours}}{{hours}} in 7 days{{/hours}}{{^hours}}no hours{{/hours}}</span>
+<svg class="meter{{#hot}} hot{{/hot}}" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="utilisation {{pct}} percent"><rect class="bg" width="100" height="4"/><rect class="v" width="{{mw}}" height="4"/></svg>
+<span class="n">{{#util}}{{util}} % busy{{/util}}</span>
+</li>
+{{/teams}}</ul>
+</div>
+</main>

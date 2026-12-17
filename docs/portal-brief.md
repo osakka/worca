@@ -36,7 +36,7 @@ The home page serves the owner. Staff and IT start from the queue, which has a f
 | **Boards** (`/board`) | Tickets by state, one lane per epic. | Anything the queue already says. |
 | **Search** (`/search`) | One box in the header; results grouped by kind (ticket, page, member). | A search page with its own navigation. It is a result list only. |
 
-Navigation, in this order: Home, Queue, Boards, Projects, Members, Wiki, and the search box. "Organisation" and "Chart" leave the navigation: Home takes the first, Members the second. A page that cannot be said in one line goes.
+Navigation, in this order: Home, Queue, Boards, Projects, Teams, Members, Wiki, and the search box. "Organisation" and "Chart" leave the navigation: Home takes the first, Members the second. A page that cannot be said in one line goes.
 
 ## 2b. A project page and a team page (owner, 2026-12-16)
 
@@ -54,7 +54,7 @@ The owner asked for a page per project and a page per team, with graphs, milesto
 - **No parallels.** A chart on these pages and a panel in Grafana that show the same number come from one catalogue entry; the portal never computes a number of its own. Grafana's "Projects" and "People and teams" boards (#471, #472) are the same entries, not a second design.
 - **Charts are drawn by the page** from the numbers (inline SVG, no script library, no image), in the colours of section 3; each names its series in small text under it.
 - **Milestones open in place** (`details`): no second page, no script.
-- **Built 2026-12-17** (`/projects`, `/projects/NAME`, `/teams/NAME`; docs/design.md, "One project and one team"). The portal reads the metrics store named in its config (`metrics.url`); a "team" is the members of a product. Not built yet: "ready to landed, median" and "review rounds per story" (no series records them), and a `/teams` index (a team is reached from its project).
+- **Built 2026-12-17** (`/projects`, `/projects/NAME`, `/teams/NAME`; docs/design.md, "One project and one team"). The portal reads the metrics store named in its config (`metrics.url`); a "team" is the members of a product. Not built yet: "ready to landed, median" and "review rounds per story" (no series records them), and a `/teams` index (a team is reached from its project). **Round 2, 2026-12-17:** `/teams` and Teams in the menu, a burn-up with a forecast and its risk per milestone in progress, the time each ticket has been in its state (stuck over 24 h), and per person a 14-day hours sparkline and what they work on now with the engine chip (docs/design.md). The two charts with no series stay out.
 
 ## 3. One look
 

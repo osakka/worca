@@ -32,13 +32,17 @@ answer() {
 		[[ $b == BROKEN ]] && { b='{}' n=500; }
 	elif [[ $p =~ ^/api/v1/repos/([^/]+)/([^/]+)(/.*)?$ ]]; then
 		# the wiki's reads: ORG_REPO.repo.json (the repository), .branch.json (its default branch, with the commit; 404 when there is none), .tree.json (its tree), .files/PATH (a document; 404 when there is none; "BROKEN" as its content gets 500 on a raw read) and
-		# .files/PATH.commits.json (the commits that touched it; [] when there is none) and .comments.json (the repository's issue comments)
+		# .files/PATH.commits.json (the commits that touched it; [] when there is none) and .comments.json (the repository's issue comments), .timeline-N.json (ticket N's timeline)
 		f=$ST/${BASH_REMATCH[1]}_${BASH_REMATCH[2]} rest=${BASH_REMATCH[3]}
 		b='{}' n=404
 		if [[ -z $rest ]]; then [[ -e $f.repo.json ]] && { b=$(< "$f.repo.json"); n=200; }
 		elif [[ $rest == /branches/* ]]; then [[ -e $f.branch.json ]] && { b=$(< "$f.branch.json"); n=200; }
 		elif [[ $rest == /git/trees/* ]]; then [[ -e $f.tree.json ]] && { b=$(< "$f.tree.json"); n=200; }
 		elif [[ $rest == /raw/* ]]; then rest=${rest#/raw/}; [[ -e $f.files/$rest ]] && { b=$(< "$f.files/$rest"); n=200; [[ $b == BROKEN ]] && { b='{}' n=500; }; }
+		elif [[ $rest =~ ^/issues/([0-9]+)/timeline$ ]]; then
+			# a ticket's timeline: ORG_REPO.timeline-N.json for page 1, [] for any later page or when there is none
+			b='[]' n=200
+			[[ "&$q&" == *"&page=1&"* || "&$q&" != *"&page="* ]] && [[ -e $f.timeline-${BASH_REMATCH[1]}.json ]] && b=$(< "$f.timeline-${BASH_REMATCH[1]}.json")
 		elif [[ $rest == /issues/comments ]]; then
 			# the repository's comments: ORG_REPO.comments.json, [] when there is none
 			b='[]' n=200; [[ -e $f.comments.json ]] && b=$(< "$f.comments.json")

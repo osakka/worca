@@ -322,7 +322,7 @@ printf '%s\n' '{"now":{"state":"running","kind":"work","project":"recipes","repo
 get /api/teams/recipes
 declare -gA TM; TM=(); json parse TM "$b" 2> /dev/null
 check "2b /api/teams/NAME: the team's people in team order, with engine, model and effort from the organisation" '[[ $s == 200 && ${TM[n_people]} == 5 && ${TM[people][0][handle]} == tomas && ${TM[people][4][handle]} == ada && ${TM[people][4][engine]} == claude && ${TM[people][4][model]} == claude-sonnet-5-5 && ${TM[people][4][effort]} == high ]]' "$s $b"
-check "2b what each works on now is site-tools' (member_jobs): one busy, the others idle" '[[ ${TM[n_busy]} == 1 && ${TM[people][4][busy]} == yes && ${TM[people][4][now]} == "work on recipes#21" && ${TM[people][0][now]} == idle ]]' "$b"
+check "2b what each works on now is site-tools' (member_jobs): one busy, the others idle" '[[ ${TM[n_busy]} == 1 && ${TM[people][4][busy]} == yes && ${TM[people][4][now]} == "working now on recipes#21 for "* && ${TM[people][0][now]} == idle ]]' "$b"
 check "2b without a metrics store there are no hours and no utilisation, and the page says why" '[[ ${TM[util]} == "" && ${TM[hours]} == "" && ${TM[metrics_note]} == *"no metrics store is set"* && ${TM[people][0][hours]} == "no hours" ]]' "$b"
 get /teams/recipes
 check "2b the team page: people rows with initials, links to their pages, engine and model, and a meter each" '[[ $s == 200 && $b == *"<h1>Team recipes</h1>"* && $b == *"href=\"/members/ada\""* && $b == *"claude · claude-sonnet-5-5, high"* && $b == *"<b>1 of 5</b><span>busy now</span>"* && $b == *"No hours or utilisation: no metrics store is set"* && $b != *" style="* ]]' "$s $b"
@@ -338,6 +338,39 @@ R=(); R := fetch get "http://127.0.0.1:$((port + 8))/api/teams/recipes" -t 20 2>
 check "2b with a metrics store: each person's hours and utilisation over 7 days, and the team's" '[[ ${TM[metrics_note]} == "" && ${TM[people][4][hours]} == "5.0 h" && ${TM[people][4][pct]} == 50 && ${TM[people][3][hours]} == "2.0 h" && ${TM[util]} == 14 && ${TM[hours]} == "7.0 h" && ${TM[charts][1][line]} == yes ]]' "${R[body]-}"
 mq=$(< "$T/metrics.log")
 check "2b one source: the queries ask the catalogue's series (agent_job_seconds, agent_busy_seconds, agent_job_outcome) for this project and this team only" '[[ $mq == *"agent_job_seconds_sum{project=\"recipes\"}"* && $mq == *"agent_busy_seconds_total{member=~\"tomas|elena|viktor|greta|ada\"}"* && $mq == *"agent_job_outcome_total{project=\"recipes\",kind=\"review\"}"* ]]' "$mq"
+# ---- 3e. round 2 (2026-12-17): the teams list and menu, burn-up and forecast, time in state, the hours sparkline and the engine chip ----
+d2=$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' $((now3d - 2 * 86400))); tomorrow=$(TZ=UTC printf '%(%Y-%m-%d)T' $((now3d + 86400)))
+printf '[{"type":"comment","body":"hello","created_at":"%s"},{"type":"label","label":{"name":"agent:ready"},"body":"1","created_at":"%s"},{"type":"label","label":{"name":"agent:ready"},"body":"","created_at":"%s"},{"type":"label","label":{"name":"agent:working"},"body":"1","created_at":"%s"}]' "$d10" "$d10" "$d2" "$d2" > "$T/forge/acme_recipes.timeline-21.json"
+printf '[{"type":"label","label":{"name":"agent:ready"},"body":"1","created_at":"%s"}]' "$h1" > "$T/forge/acme_recipes.timeline-22.json"
+get /api/projects/recipes; PJ=(); json parse PJ "$b" 2> /dev/null
+check "3e time in state from the label timeline: 2 days in working is stuck, in the stopped colour; an hour in ready is not" '[[ ${PJ[milestones][0][stories][0][when]} == "stuck: 2d in working" && ${PJ[milestones][0][stories][0][kind]} == fail && ${PJ[milestones][0][stories][1][when]} == "1h in ready" && ${PJ[milestones][0][stories][1][kind]} == work ]]' "$b"
+check "3e a ticket whose timeline has no event for its label says so, and Now carries the same ages" '[[ ${PJ[now][2][when]} == *"(no label event)"* && ${PJ[now][0][when]} == "stuck: 2d in working" ]]' "$b"
+check "3e a milestone in progress has a burn-up: stories done by each of 14 days against all of them" '[[ ${PJ[milestones][0][burn]} == yes && $(json len PJ .milestones.0.bbars) == 14 && ${PJ[milestones][0][bbars][13][v]} == 1 && ${PJ[milestones][0][bmax]} == 3 && ${PJ[milestones][1][burn]} == "" ]]' "$b"
+check "3e the forecast from the stories left and the close rate of 7 days, on track against the due date" '[[ ${PJ[milestones][0][forecast]} == "2 left at 1 a week: done about "* && ${PJ[milestones][0][risk]} == "on track" && ${PJ[milestones][0][risk_kind]} == work ]]' "$b"
+# a due date before the forecast is at risk; none says so
+v=$(< "$T/forge/acme_recipes.milestones.json"); printf '%s\n' "${v/2027-03-01T00:00:00Z/${tomorrow}T00:00:00Z}" > "$T/forge/acme_recipes.milestones.json"
+get /api/projects/recipes; PJ=(); json parse PJ "$b" 2> /dev/null
+check "3e a forecast after the due date is at risk, in the stopped colour" '[[ ${PJ[milestones][0][risk]} == "at risk" && ${PJ[milestones][0][risk_kind]} == fail ]]' "$b"
+printf '%s\n' "${v/\"2027-03-01T00:00:00Z\"/null}" > "$T/forge/acme_recipes.milestones.json"
+get /api/projects/recipes; PJ=(); json parse PJ "$b" 2> /dev/null
+check "3e a milestone with no due date says no due date" '[[ ${PJ[milestones][0][risk]} == "no due date" && ${PJ[milestones][0][due]} == "" ]]' "$b"
+printf '%s\n' "$v" > "$T/forge/acme_recipes.milestones.json"
+get /projects/recipes
+check "3e the page draws the burn-up and says the forecast and the risk; a stuck ticket shows its age" '[[ $b == *"<div class=\"burn\">"* && $b == *"done about "* && $b == *"<span class=\"tag work\">on track</span>"* && $b == *"stuck: 2d in working"* && $b != *" style="* ]]' "$b"
+get /api/teams
+declare -gA TS; TS=(); json parse TS "$b" 2> /dev/null
+check "3e /api/teams: one team per product with its lead and size, and no hours without a metrics store" '[[ $s == 200 && $(json len TS .teams) == 2 && ${TS[teams][0][name]} == shell && ${TS[teams][0][lead]} == "Tomas Reyne" && ${TS[teams][0][people]} == 5 && ${TS[metrics_note]} == *"no metrics store is set"* && ${TS[teams][0][hours]} == "" ]]' "$s $b"
+get /teams
+check "3e the teams page: a row per team linked to its page and its project, Teams current in the menu" '[[ $s == 200 && $b == *"<a href=\"/teams/shell\"><b>Team shell</b></a>"* && $b == *"href=\"/projects/recipes\">project recipes</a>"* && $b == *"href=\"/teams\" aria-current"* ]]' "$s $b"
+get /teams/recipes
+check "3e the menu: Home, Queue, Boards, Projects, Teams, Members, Wiki, and Teams is current on a team page, Projects is not" '[[ $b == *">Home<"*">Queue<"*">Boards<"*">Projects<"*">Teams<"*">Members<"*">Wiki<"* && $b == *"href=\"/teams\" aria-current"* && $b != *"href=\"/projects\" aria-current"* ]]' "$b"
+check "3e a person shows what they work on now with the engine and model chip" '[[ $b == *"working now on recipes#21 for "* && $b == *"<span class=\"chip\">claude · claude-sonnet-5-5, high</span>"* ]]' "$b"
+R=(); R := fetch get "http://127.0.0.1:$((port + 8))/api/teams/recipes" -t 20 2> /dev/null; TM=(); json parse TM "${R[body]-}" 2> /dev/null
+check "3e with a metrics store: a person with hours per day has a 14-day sparkline (agent_job_seconds by member), one without has none" '[[ ${TM[people][4][spark]} == yes && ${TM[people][4][sw]} == 140 && ${TM[people][4][spoints]} == "5,4 "* && ${TM[people][0][spark]} == "" ]]' "${R[body]-}"
+R=(); R := fetch get "http://127.0.0.1:$((port + 8))/api/teams" -t 20 2> /dev/null; TS=(); json parse TS "${R[body]-}" 2> /dev/null
+check "3e with a metrics store: each team's hours and utilisation are its people's, summed from the same two queries as the team page" '[[ ${TS[metrics_note]} == "" && ${TS[teams][1][hours]} == "7.0 h" && ${TS[teams][1][util]} == 14 && ${TS[teams][1][mw]} == 14 ]]' "${R[body]-}"
+R=(); R := fetch get "http://127.0.0.1:$((port + 8))/teams/recipes" -t 20 2> /dev/null
+check "3e the team page draws the sparkline as inline SVG" '[[ ${R[body]-} == *"<svg class=\"spark\""* && ${R[body]-} != *" style="* ]]' "${R[body]-}"
 rm -f "$T/forge/acme_recipes.open.json" "$T/forge/acme_recipes.closed.json" "$T/mj/ada.json"; printf '[]' > "$T/forge/acme_recipes.milestones.json"
 
 # ---- 3b. the chart: built from reports_to, the owner at the top, a project manager's team under them ----
