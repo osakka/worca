@@ -1096,12 +1096,54 @@ fn st_platform_call() {
 	json parse ST_PA "$args" 2> /dev/null && [[ $(json type ST_PA .) == object ]] || { mcp_error "arguments must be a JSON object"; return 0; }
 	st_gateway platform_call agent_platform_calls "$id" "$tool"
 }
+# ---- what a job gets of a gateway answer (Cix issue #748: getContainer, getDeployment and applyDeployment answers carry rendered secrets): st_redact TEXT prints
+# TEXT with every key env, files, cmd, secrets and content removed at any depth when it is JSON (an object or an array); else its first 2 KiB. Applied where an
+# answer leaves site-tools for a job or a ticket (st_gateway, platform_change), never to the reads site-tools makes for itself (st_run_read compares the
+# definitions). The login scrub (st_scrub) runs before it, in st_gw_call. ----
+declare -gA ST_RA=()
+declare -gra ST_REDACT=(env files cmd secrets content)
+# st_rj PATH: the JSON of the node at PATH of ST_RA ("" is the root), without the redacted keys
+st_rj() {
+	local p=$1 q=${1:-.} ty k i n o="" v
+	local -a K
+	ty=$(json type ST_RA "$q" 2> /dev/null) || ty=null
+	case $ty in
+		object)
+			read -r -a K <<< "$(json keys ST_RA "$q" 2> /dev/null)"
+			for k in "${K[@]}"; do
+				[[ " ${ST_REDACT[*]} " == *" ${k,,} "* ]] && continue
+				# a key a path cannot name (a dot, a bracket, a space) is not followed: its value is left out, the key says so
+				if [[ $k =~ ^[A-Za-z0-9_-]+$ ]]; then v=$(st_rj "$p.$k"); else v='"[left out]"'; fi
+				o+="${o:+,}\"$(st_jesc "$k")\":$v"
+			done
+			printf '{%s}' "$o" ;;
+		array)
+			n=$(json len ST_RA "$q")
+			for ((i = 0; i < n; i++)); do o+="${o:+,}$(st_rj "$q[$i]")"; done
+			printf '[%s]' "$o" ;;
+		string) printf '"%s"' "$(st_jesc "$(json get ST_RA "$q")")" ;;
+		number|boolean|bool) json get ST_RA "$q" ;;
+		*) printf 'null' ;;
+	esac
+}
+# st_jesc TEXT: TEXT inside a JSON string
+st_jesc() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}; printf '%s' "$s"; }
+st_redact() {
+	local t=$1 ty
+	ST_RA=()
+	if json parse ST_RA "$t" 2> /dev/null; then
+		ty=$(json type ST_RA . 2> /dev/null) || ty=""
+		if [[ $ty == object || $ty == array ]]; then st_rj ""; return 0; fi
+	fi
+	printf '%s' "${t:0:2048}"
+	(( ${#t} <= 2048 )) || printf '\n[cut at 2 KiB: the answer is not JSON]'
+}
 # st_gateway LABEL METRIC ID TOOL: the one place that calls the platform gateway, for platform_call and platform_change: the arguments are ST_PA. The login is read here, used as the
 # key of the connection, and never logged, counted or answered. The call is logged (LABEL, job, tool, arguments) and counted under METRIC{project,tool}; answers the tool call itself.
 st_gateway() {
 	jb_metric "$2" "project=$ST_PROJ" "tool=$4"
-	st_gw_call "$1" "$3" "$4" || { mcp_error "$ST_GWT"; return 0; }
-	mcp_text "$ST_GWT"
+	st_gw_call "$1" "$3" "$4" || { mcp_error "$(st_redact "$ST_GWT")"; return 0; }
+	mcp_text "$(st_redact "$ST_GWT")"
 }
 # st_gw_call LABEL ID TOOL: one call of the gateway with the arguments ST_PA. Returns 0 with the answer in ST_GWT; returns 1 with the reason in ST_GWT (already scrubbed).
 # The gateway takes HTTP Basic only (a Bearer key gets 401): site-tools speaks MCP over HTTP to it itself (initialize, initialized, one tools/call, then the session
@@ -1436,7 +1478,7 @@ st_safe_apply() {
 }
 st_safe_apply_locked() {
 	local id=$1 tool=$2 name=$3 content=$4 old kind a b diffs="" t
-	st_run_read "$name" "$id" || { mcp_error "the running deployment $name cannot be read, so nothing was compared or changed: $ST_GWT"; return 0; }
+	st_run_read "$name" "$id" || { mcp_error "the running deployment $name cannot be read, so nothing was compared or changed: $(st_redact "$ST_GWT")"; return 0; }
 	old=$ST_RUNDEF
 	if [[ $old == *"$ST_OWNER_MARK"* ]]; then
 		st_ask_owner "$name" "$id" "$name is marked as the owner's own ($ST_OWNER_MARK in its running definition): the maintainer does not apply it. The landed change is the file in commit ${ST_JOB["commit"]:0:7}; please apply it." || { st_ask_failed $?; return 0; }
@@ -1454,8 +1496,8 @@ $diffs" || { st_ask_failed $?; return 0; }
 	fi
 	jb_metric agent_platform_changes "project=$ST_PROJ" "tool=$tool"
 	json parse ST_PA "$ST_ARGS"
-	st_gw_call platform_change "$id" "$tool" || { mcp_error "$ST_GWT"; return 0; }
-	t=$ST_GWT
+	st_gw_call platform_change "$id" "$tool" || { mcp_error "$(st_redact "$ST_GWT")"; return 0; }
+	t=$(st_redact "$ST_GWT")
 	if st_ready "$name" "$id"; then mcp_text "$t. $name is ready."; return 0; fi
 	# not ready in time: the version before is applied again and checked, and the ticket says so
 	if [[ -z $old ]]; then
@@ -1465,7 +1507,7 @@ $diffs" || { st_ask_failed $?; return 0; }
 	jb_metric agent_platform_changes "project=$ST_PROJ" "tool=$tool"
 	json parse ST_PA "$ST_ARGS"
 	json set ST_PA .content "$old" -s
-	st_gw_call platform_change "$id" "$tool" || { st_say "$ST_REPO" "$ST_NUM" "The deployment $name was not ready in time and putting the earlier version back failed: $ST_GWT. It needs a session."; mcp_error "$name was not ready in time and the earlier version could not be put back: $ST_GWT"; return 0; }
+	st_gw_call platform_change "$id" "$tool" || { st_say "$ST_REPO" "$ST_NUM" "The deployment $name was not ready in time and putting the earlier version back failed: $(st_redact "$ST_GWT"). It needs a session."; mcp_error "$name was not ready in time and the earlier version could not be put back: $(st_redact "$ST_GWT")"; return 0; }
 	if st_ready "$name" "$id"; then
 		st_say "$ST_REPO" "$ST_NUM" "The deployment $name was not ready within $(st_ready_seconds) seconds after the change. The version before was applied again and is ready. The change is not live."
 		mcp_error "ROLLED BACK: $name was not ready in time; the version before is applied again and checked ready. The ticket says so."

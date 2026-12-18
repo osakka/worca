@@ -41,3 +41,13 @@ gw_update() {
 mcp_tool deleteDeployment gw_delete --description "Delete a deployment." --role site-tools
 mcp_arg deleteDeployment name string --required --description "The deployment"
 gw_delete() { gw_note deleteDeployment "${MCP_ARGS["name"]}"; mcp_text "deleted ${MCP_ARGS["name"]}"; }
+# getService (#748, round 10): a service as the platform renders it, secrets and all, at several depths (env, files, cmd, secrets, content); with form=text a long
+# line of plain text instead (3000 characters, the secret at its end)
+mcp_tool getService gw_service --description "A service, with its secrets rendered." --read-only --role site-tools
+mcp_arg getService form string --default "json" --description "json or text"
+gw_service() {
+	local i l=""
+	gw_note getService
+	if [[ ${MCP_ARGS["form"]-} == text ]]; then for ((i = 0; i < 300; i++)); do l+="plaintext "; done; mcp_text "${l}TAILSECRET"; return 0; fi
+	mcp_text '{"name":"web","env":{"DB_PASSWORD":"envsecret1"},"secrets":["topsecret2"],"services":[{"name":"app","image":"web:2","cmd":["/bin/app","--token","cmdsecret3"],"files":[{"path":"/etc/app.conf","content":"filesecret4"}],"ports":[8080]}],"spec":{"volumes":[{"name":"data","content":"contentsecret5"}],"replicas":2,"ready":true}}'
+}

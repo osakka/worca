@@ -4056,6 +4056,16 @@ rl=""
 for f in "$T/mcp.log" "$T/jobs/metrics.log" "$T/dispatch.log" "$T/runner.log" "$T/gateway.log"; do [[ -e $f ]] && contains "$f" "platform-login-s3cret" && rl="$rl $f"; done
 check "56 the login is in no log or metric file" '[[ -z $rl ]]' "$rl"
 check "56 each call is logged with its job, tool and arguments, and counted by project and tool; a refused one is not counted" 'contains "$T/mcp.log" "platform_call 1700000000.sandbox.56 getDeployment " && contains "$T/jobs/metrics.log" "agent_platform_calls{project=\"sandbox\",tool=\"listDeployments\"} 1" && ! contains "$T/jobs/metrics.log" "tool=\"getContainer\"" && ! contains "$T/jobs/metrics.log" "tool=\"deleteDeployment\""'
+# ---- round 10 (#748): what a job gets of a gateway answer has no env, files, cmd, secrets or content at any depth; a plain text answer is cut at 2 KiB ----
+v=$(< "$T/projects.json") f='"platform_tools":["listDeployments",' r='"platform_tools":["getService","listDeployments",'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+g10=$(gw56)
+pc56 "max~1700000000.sandbox.56" '{"tool":"getService"}'
+check "r10 a JSON answer reaches the job without env, files, cmd, secrets or content at any depth, and with the rest" '[[ $MCPC_ISERR == false && $t == *"\"image\":\"web:2\""* && $t == *"\"replicas\":2"* && $t == *"\"ports\":[8080]"* && $t == *"\"ready\":true"* && $t != *secret1* && $t != *secret2* && $t != *secret3* && $t != *secret4* && $t != *secret5* && $t != *"\"env\""* && $t != *"\"cmd\""* && $t != *"\"files\""* && $t != *"\"content\""* && $t != *"\"secrets\""* ]]' "$t"
+check "r10 the redacted call still reached the gateway and is counted" '[[ $(gw56) == $((g10 + 1)) ]] && contains "$T/jobs/metrics.log" "agent_platform_calls{project=\"sandbox\",tool=\"getService\"} 1"'
+pc56 "max~1700000000.sandbox.56" '{"tool":"getService","arguments":"{\"form\":\"text\"}"}'
+check "r10 an answer that is not JSON is cut to its first 2 KiB, so the secret at its end is gone" '[[ $MCPC_ISERR == false && $t == "plaintext "*"[cut at 2 KiB: the answer is not JSON]" && $t != *TAILSECRET* && ${#t} -lt 2200 ]]' "${#t}"
+for f in "$T/mcp.log" "$T/jobs/metrics.log"; do contains "$f" "secret3" && bad "r10 a redacted value is in $f"; done
 # ---- round 9 (2026-12-17): the gateway takes HTTP Basic only, as the platform's does; the site's logs and metrics, read only, for a maintainer and a project manager ----
 check "r9 site-tools called the gateway with HTTP Basic only, and the calls went through" '[[ $(wc_lines "$T/forge/gw-front.log") -gt 0 ]] && ! contains "$T/forge/gw-front.log" "POST other"' "$(< "$T/forge/gw-front.log")"
 R9=(); R9 := fetch post "$forge/gw/mcp" -t 10 -H "Authorization: Bearer platform-login-s3cret" -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' 2> /dev/null || :
