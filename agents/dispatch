@@ -1234,11 +1234,11 @@ chat_room_head() {
 # A read that fails is a log line (stderr: this runs inside a command substitution) and a metric; the text says only that it could not be read, never a status code.
 # Names, topics and messages were written by others; the member is told they are data.
 chat_room() {
-	local rid=$1 i j n shown=0 past=0 b s oh=${JB_CFG["chat"]["owner"]-} et ts key tg ms pm at line looked=0 rt id ids=" $2 "
-	local -a xk=() xs=() xb=() xt=() xi=() xr=() xn=() sl=()
-	local -A tx=() gone=() ed=() eds=() sd=() nw=() ised=()
+	local rid=$1 i j n shown=0 past=0 b s oh=${JB_CFG["chat"]["owner"]-} et ts key tg ms pm at line looked=0 rt id ids=" $2 " th
+	local -a xk=() xs=() xb=() xt=() xi=() xr=() xn=() sl=() xh=()
+	local -A tx=() gone=() ed=() eds=() sd=() nw=() ised=() nt=() tst=() thd=()
 	oh=${oh#@}; oh=${oh%%:*}
-	CR_HIST="" CR_SINCE="" CR_OLDER=""
+	CR_HIST="" CR_SINCE="" CR_OLDER="" CR_OWN="" CR_OFFERS="" CR_OFFER=""
 	CB_LINES=()
 	chat_room_head "$rid" "$3"
 	mx_as get "/_matrix/client/v3/rooms/$(mx_pe "$rid")/messages?dir=b&limit=$CHAT_FETCH_MAX" "$(member_id "$3")" || true
@@ -1265,7 +1265,7 @@ chat_room() {
 					b=$(chat_cut "$b" "$CHAT_BODY_MAX")
 					# the newest edit (read first) gives the text of the message it names
 					[[ -n ${ed[$tg]+x} ]] || { ed["$tg"]=$b; eds["$tg"]=$s; }
-					xk+=(e) xs+=("$s") xb+=("$b") xt+=("$ts") xi+=("") xr+=("$tg") xn+=($(( ! past )))
+					xk+=(e) xs+=("$s") xb+=("$b") xt+=("$ts") xi+=("") xr+=("$tg") xn+=($(( ! past ))) xh+=("")
 					continue
 				fi
 				b=${CR["chunk"][$i]["content"]["body"]-}
@@ -1275,6 +1275,10 @@ chat_room() {
 				if [[ -n ${ed[$id]+x} && ${eds[$id]} == "$s" ]]; then b=${ed[$id]}; ised["$id"]=1; fi
 				sd["$id"]=$s
 				xk+=(m) xs+=("$s") xb+=("$b") xt+=("$ts") xi+=("$id")
+				# a message in a thread names its root (m.thread), so the line can say which thread it is in; a notice (m.notice, or the dispatcher's own account) is marked as one
+				if [[ ${CR["chunk"][$i]["content"]["m.relates_to"]["rel_type"]-} == m.thread ]]; then xh+=("${CR["chunk"][$i]["content"]["m.relates_to"]["event_id"]-}"); else xh+=(""); fi
+				[[ ${CR["chunk"][$i]["content"]["msgtype"]-} == m.notice || $s == "$MX_USER" ]] && nt["$id"]=1
+				tst["$id"]=$ts
 				# a reply names its message; the reply a thread writes only for clients that know no threads (is_falling_back) names none
 				tg=${CR["chunk"][$i]["content"]["m.relates_to"]["m.in_reply_to"]["event_id"]-}
 				[[ ${CR["chunk"][$i]["content"]["m.relates_to"]["is_falling_back"]-} != true ]] || tg=""
@@ -1287,19 +1291,19 @@ chat_room() {
 				[[ -n $tg ]] || tg=${CR["chunk"][$i]["content"]["redacts"]-}
 				[[ -n $tg ]] || continue
 				gone["$tg"]=1
-				xk+=(d) xs+=("$s") xb+=("") xt+=("$ts") xi+=("") xr+=("$tg") xn+=($(( ! past )))
+				xk+=(d) xs+=("$s") xb+=("") xt+=("$ts") xi+=("") xr+=("$tg") xn+=($(( ! past ))) xh+=("")
 				;;
 			m.reaction)
 				key=${CR["chunk"][$i]["content"]["m.relates_to"]["key"]-} tg=${CR["chunk"][$i]["content"]["m.relates_to"]["event_id"]-}
 				[[ ${CR["chunk"][$i]["content"]["m.relates_to"]["rel_type"]-} == m.annotation && -n $key && -n $tg ]] || continue
-				xk+=(r) xs+=("$s") xb+=("$(chat_cut "$key" "$CHAT_KEY_LEN")") xt+=("$ts") xi+=("") xr+=("$tg") xn+=($(( ! past )))
+				xk+=(r) xs+=("$s") xb+=("$(chat_cut "$key" "$CHAT_KEY_LEN")") xt+=("$ts") xi+=("") xr+=("$tg") xn+=($(( ! past ))) xh+=("")
 				;;
 			m.room.member)
 				ms=${CR["chunk"][$i]["content"]["membership"]-} pm=${CR["chunk"][$i]["unsigned"]["prev_content"]["membership"]-}
 				s=${CR["chunk"][$i]["state_key"]-}; s=${s#@}; s=${s%%:*}
 				[[ ( $ms == join || $ms == leave ) && $ms != "$pm" && $s != "$MX_USER" && $s != "$3" ]] || continue
 				[[ $ms == join ]] && b=joined || b=left
-				xk+=(j) xs+=("$s") xb+=("$b") xt+=("$ts") xi+=("") xr+=("") xn+=($(( ! past )))
+				xk+=(j) xs+=("$s") xb+=("$b") xt+=("$ts") xi+=("") xr+=("") xn+=($(( ! past ))) xh+=("")
 				;;
 			esac
 		done
@@ -1338,7 +1342,16 @@ chat_room() {
 			fi
 			if [[ ${xk[$j]} == m ]]; then
 				[[ -z $tg ]] || tg=" (reply to $CR_TXT)"
-				line="  $s$at$tg${ised[${xi[$j]}]:+ (edited)}: ${xb[$j]}"
+				# the thread it is in (its root, unless the reply already names the root): a shared room answers every message in its thread
+				th=""
+				if [[ -n ${xh[$j]} && ${xh[$j]} != "${xr[$j]}" ]]; then
+					if [[ -n ${tx[${xh[$j]}]-} ]]; then CR_TXT=${tx[${xh[$j]}]}
+					elif (( looked < CHAT_LOOKUP_MAX )); then looked=$((looked + 1)); chat_event_text "$rid" "$3" "${xh[$j]}"
+					else CR_TXT="an earlier message"; fi
+					th=" (in the thread of $(chat_root_short "$CR_TXT"))"
+				fi
+				thd["${xi[$j]}"]=$th
+				line="  ${nt[${xi[$j]}]:+[notice] }$s$at$tg$th${ised[${xi[$j]}]:+ (edited)}: ${xb[$j]}"
 				CB_LINES+=("$line")
 				# what another member said is given as it is, within the same total
 				(( ${xn[$j]} )) && [[ $s != "$oh" && $s != "$3" ]] && sl+=("$line")
@@ -1353,6 +1366,8 @@ chat_room() {
 				(( ${xn[$j]} )) && [[ $s != "$3" ]] && sl+=("$line")
 			fi
 		done
+		# the member's own recent answers, newest first, marked as theirs (never a notice), and the questions and offers in them (chat_own: CR_OWN, CR_OFFER)
+		chat_own "$3"
 		# the limit counts the whole text of the history, and of since, never one message (#197)
 		chat_budget "$CHAT_CONTEXT_CHARS"
 		CR_HIST=$CB_OUT
@@ -1368,6 +1383,62 @@ chat_room() {
 		jb_metric worca_chat_read_failures part=messages
 		CR_HIST="  not readable just now"$'\n'
 	fi
+}
+# ---- the member's own words (2026-12-18: Odin offered "Shall I open one on worca?", and 50 minutes later did not see that "please open the ticket" answered it):
+# chat_own MEMBER reads chat_room's arrays (newest first: xk, xs, xb, xt, xi, thd, nt) and sets CR_OWN, the member's last CHAT_OWN_MAX answers, newest first, each
+# marked as the member's with its time and thread, whole within CHAT_OWN_CHARS (chat_fit cuts one that passes it, its questions kept), and CR_OFFERS, the
+# questions and offers in them (each sentence of the member's that ends in "?", the last two of an answer), with CR_OFFER the newest ("TIME: SENTENCE").
+# A notice (the dispatcher's account, an m.notice) is never the member's. Called inside chat_room, so its local arrays are seen.
+declare -gr CHAT_OWN_MAX=5 CHAT_OWN_CHARS=8000 CHAT_OFFER_LEN=300
+declare -g CR_OWN="" CR_OFFERS="" CR_OFFER=""
+chat_own() {
+	local j k=0 left=$CHAT_OWN_CHARS b at q qs re='([^.!?]*\?)' rest
+	local -a Q
+	CR_OWN="" CR_OFFERS="" CR_OFFER=""
+	for ((j = 0; j < ${#xk[@]} && k < CHAT_OWN_MAX; j++)); do
+		[[ ${xk[$j]} == m && ${xs[$j]} == "$1" && -z ${nt[${xi[$j]}]-} ]] || continue
+		k=$((k + 1))
+		at=$(chat_at "${xt[$j]}")
+		b=${xb[$j]}
+		(( left > CHAT_CUT_MIN )) || { CR_OWN+="  (older answers of yours left out)"$'\n'; break; }
+		(( ${#b} <= left )) || b=$(chat_fit "$b" "$left")
+		left=$(( left - ${#b} ))
+		CR_OWN+="  You ($1) said$at${thd[${xi[$j]}]-}: $b"$'\n'
+		# the questions of this answer, the last two: what the owner may be answering now
+		Q=(); rest=${xb[$j]//$'\n'/ }
+		while [[ $rest =~ $re ]]; do q=${BASH_REMATCH[1]}; rest=${rest#*"$q"}; q=${q#"${q%%[![:space:]]*}"}; [[ -n $q ]] && Q+=("${q:0:CHAT_OFFER_LEN}"); done
+		(( ${#Q[@]} )) || continue
+		qs=${Q[${#Q[@]}-1]}
+		(( ${#Q[@]} < 2 )) || qs="${Q[${#Q[@]}-2]} ${Q[${#Q[@]}-1]}"
+		CR_OFFERS+="  at$at: $qs"$'\n'
+		[[ -n $CR_OFFER ]] || CR_OFFER="$at: $qs"
+	done
+	CR_OFFER=${CR_OFFER# }
+}
+# chat_root_short "SENDER: TEXT" (chat_event_text's CR_TXT): the root of a thread in a few words: SENDER's message 'its first 80 characters…'
+chat_root_short() {
+	local s=${1%%: *} t=${1#*: }
+	[[ $1 == *": "* ]] || { printf '%s' "$1"; return; }
+	t=${t//$'\n'/ }
+	(( ${#t} <= 80 )) || t="${t:0:80}…"
+	printf "%s's message '%s'" "$s" "$t"
+}
+# chat_followup MESSAGE: whether the owner's MESSAGE is short and refers back ("open the ticket", "yes", "do it", "go ahead", "please"): then the newest offer of
+# the member is put next to it as a hint (the member still decides)
+chat_followup() {
+	local m=" ${1,,} "
+	m=${m//[^a-z ]/ }
+	(( ${#1} <= 80 )) || return 1
+	[[ $m == *" yes "* || $m == *" yeah "* || $m == *" yep "* || $m == *" ok "* || $m == *" okay "* || $m == *" sure "* || $m == *" please "* || $m == *" do it "* || $m == *" go ahead "* || $m == *" go for it "* || $m == *" proceed "* || $m == *" open the "* || $m == *" open it "* || $m == *" open that "* || $m == *" that one "* || $m == *" do that "* ]]
+}
+# chat_own_text MESSAGE: the facts' first part: the member's own answers, its open offers and questions, and the hint for a short follow-up (empty when there is none)
+chat_own_text() {
+	[[ -n $CR_OWN ]] || return 0
+	printf '\n\n'
+	printf 'YOUR OWN RECENT ANSWERS IN THIS ROOM (newest first; you wrote these: what you said, offered or asked here)\n%s' "$CR_OWN"
+	[[ -z $CR_OFFERS ]] || printf 'OPEN OFFERS/QUESTIONS OF YOURS (newest first: what you offered or asked the owner; the owner may be answering one now)\n%s' "$CR_OFFERS"
+	if [[ -n $CR_OFFER ]] && chat_followup "$1"; then printf 'THE OWNER'"'"'S NEW MESSAGE IS SHORT AND REFERS BACK. This most likely answers your offer at %s (a hint: you decide what it answers)\n' "$CR_OFFER"; fi
+	printf '\n'
 }
 # chat_older ROOMID MEMBER MESSAGE SHOWN: CR_OLDER holds the older messages of this room (the member's room: read as the member, no other room) that hold a word of MESSAGE (the owner's:
 # lowercase, letters and digits, at least CHAT_WORD_MIN characters, CHAT_WORDS_MAX words), newest CHAT_OLDER_MAX at most, oldest first, each whole while the total fits CHAT_CONTEXT_CHARS (chat_budget), read page by page
@@ -1531,7 +1602,8 @@ queue_chat() {
 	rr=""; for p in "${CR_PROJS[@]}"; do rr+="${rr:+ }${PI[$p]}"; done
 	json set JB_O .read_repos "$rr" -s
 	job_engine "$1"
-	json set JB_O .body "$(chat_facts "$1" "$4")" -s
+	# the member's own answers, offers and the follow-up hint come last, next to the owner's message the prompt puts after the facts
+	json set JB_O .body "$(chat_facts "$1" "$4")$(chat_own_text "$4")" -s
 	json set JB_O .role "$(jb_role "$1")" -s
 	json set JB_O .chat_max_turns "${JB_CFG["chat_max_turns"]-5}" -n
 	json set JB_O .job_minutes "${JB_CFG["chat_minutes"]-5}" -n

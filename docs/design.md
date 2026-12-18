@@ -772,6 +772,15 @@ call them (with `--once`, the same step runs before and after the pass). One loo
   projects whose room alias (`projects.json`) is the room's canonical alias (a shared room has several). A room that is no product's adds no products; the member's own still show. "Private" is a room of two people besides the dispatcher's
   own account (which is left out when it is there); any other room is a group.
   Room names, topics, messages and ticket titles were written by others, and the member is told so.
+- **The member's own words, threads and notices (2026-12-18; Odin offered "Shall I open one on worca?" and later did not see that "please open the ticket" answered it):**
+  the facts (the body, given every turn) end with the member's own last `CHAT_OWN_MAX` (5) answers in the room (next to the owner's message), newest first, each marked "You (NAME) said
+  [TIME] (in the thread of SENDER's message '…')", whole within `CHAT_OWN_CHARS` (8000; one that passes it is cut by `chat_fit`, its questions kept); then
+  "Open offers/questions of yours": the sentences of those answers that end in "?" (the last two of each), newest first. When the owner's new message is short
+  (at most 80 characters) and refers back ("open the ticket", "yes", "do it", "go ahead", "please", …: `chat_followup`), the newest of them is put next to it:
+  "This most likely answers your offer at TIME: …", a hint, the member still decides (`chat_own`, `chat_own_text` in `agents/dispatch`). Every line of the room's
+  history and of what is new says the thread it is in (its root's sender and first 80 characters; a shared room answers each message in its thread), beside the
+  message a reply names. A notice (an `m.notice`, or the dispatcher's own account: "Memory of … changed", IT alerts) is kept, marked `[notice]`, and is never
+  counted as the member's own line or offer.
 - **Talk becomes work (#45, part 3 of #20):** the chat job is also the one job that does what the owner asks on the tickets: there is no second job and no second path.
   Its member key (`member.HANDLE~EPOCH.chat.N`, minted by `job_next` like a work key and removed at `job_done`) names no repo and no ticket, and the runner gives it
   two tools, `ticket_open` and `ticket_comment` (`agents/mcp-tools.md`); site-tools lets it call only what its role's `may` holds. So Mira, a product manager, a project manager

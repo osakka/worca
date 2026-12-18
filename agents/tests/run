@@ -5750,7 +5750,7 @@ json parse I < "$(cfile)"
 runner work
 read89
 s90=${SL[0]#session=}; s90=${s90%% *}
-check "90 shared room: the second member gets what the first said, and only what is new" '[[ ${#SL[@]} == 3 && ${SL[2]} == "session=$s90 resumed=$s90 "* && ${I["since"]} == "  leif: Message: what should we do first?"* && ${PL[2]} == *"WHAT HAPPENED IN THE ROOM SINCE YOUR LAST ANSWER"*"  leif: Message: what should we do first?"* && ${PL[2]} == *"build on what the other member said"* && ${PL[2]} != *"I propose we split"* ]]' "${SL[*]} ${I["since"]} ${PL[2]-}"
+check "90 shared room: the second member gets what the first said, and only what is new" '[[ ${#SL[@]} == 3 && ${SL[2]} == "session=$s90 resumed=$s90 "* && ${I["since"]} == "  leif (in the thread of owner'"'"'s message '"'"'Leif: what should we do first?'"'"'): Message: what should we do first?"* && ${PL[2]} == *"WHAT HAPPENED IN THE ROOM SINCE YOUR LAST ANSWER"*"  leif (in the thread of owner'"'"'s message '"'"'Leif: what should we do first?'"'"'): Message: what should we do first?"* && ${PL[2]} == *"build on what the other member said"* && ${PL[2]} != *"I propose we split"* ]]' "${SL[*]} ${I["since"]} ${PL[2]-}"
 check "90 12 the rules say a reaction is never an approval" '[[ $(< "$T/system.log") == *"A reaction"*"never an approval"* ]]'
 # items 13, 14 and 15: an edit and a deletion, a long message of another member, and something said more than 200 messages ago, all for the member leif
 long90=""; for ((i = 0; i < 35; i++)); do long90+="0123456789"; done; long90+=" ENDMARK"
@@ -5825,6 +5825,31 @@ read89
 for ((i = k90 + 1; i < ${#PL[@]}; i++)); do seen90+=${PL[$i]}; done
 for f in "$T"/home/chat/leif/_r90_chat.test.summary "$T"/home/chat/mira/_r90_chat.test.summary; do [[ -e $f ]] && seen90+=$(< "$f"); done
 check "90 16 a text from a direct chat is in no other room and no other member prompt, job or kept summary" '[[ -n $seen90 && $seen90 != *SECRETDM91* && $seen90 != *"budget is 40"* ]]' "$seen90"
+rm -f "$T"/jobs/queued/*.chat.*.json
+# ---- round 12 (2026-12-18, room #it): the owner asked, the member answered at length ending in an offer, other talk and a notice came between, then "please open
+# the ticket": the job's facts hold the member's own answers marked as its own, the offer as an open offer, and the hint that the short message answers it;
+# every line of a thread says its root ----
+for f in "$T"/jobs/queued/*.chat.*.json "$T"/jobs/chat-in/*.json; do [[ -e $f ]] && rm -f "$f"; done
+ev90 @owner:chat.test '$o12' '{"msgtype":"m.text","body":"Leif: tell me about the slow passes, using logs and metrics of course."}' m.room.message 1800002000000
+ev90 @leif:chat.test '$a12' '{"msgtype":"m.text","body":"The passes take about seven minutes now. The metrics show it since 14:00. To find out why, the dispatcher needs a metric for how long each pass takes. That is work for a ticket. Shall I open one on worca?","m.relates_to":{"rel_type":"m.thread","event_id":"$o12","is_falling_back":true,"m.in_reply_to":{"event_id":"$o12"}}}' m.room.message 1800002040000
+ev90 @owner:chat.test '$o13' '{"msgtype":"m.text","body":"what tickets do you have in your backlog?"}' m.room.message 1800002300000
+ev90 @mira:chat.test '$a13' '{"msgtype":"m.text","body":"Here are the tickets of the site.","m.relates_to":{"rel_type":"m.thread","event_id":"$o13","is_falling_back":true,"m.in_reply_to":{"event_id":"$o13"}}}' m.room.message 1800002330000
+ev90 @leif:chat.test '$a14' '{"msgtype":"m.text","body":"My backlog: site#1 and site#2.","m.relates_to":{"rel_type":"m.thread","event_id":"$o13","is_falling_back":true,"m.in_reply_to":{"event_id":"$o13"}}}' m.room.message 1800002450000
+ev90 @claude-worker:chat.test '$n12' '{"msgtype":"m.notice","body":"Memory of leif changed: two lines added. Is that right?"}' m.room.message 1800002800000
+chat_says "$R90" @owner:chat.test '$m12' "Leif: please open the ticket"
+dispatch
+json parse I < "$(cfile)"
+b12=${I["body"]-}
+check "r12 the facts hold the member's own recent answers, marked as its own, with time and thread" '[[ $b12 == *"YOUR OWN RECENT ANSWERS IN THIS ROOM"* && $b12 == *"You (leif) said [2027-01-15 08:34 UTC] (in the thread of owner'"'"'s message '"'"'Leif: tell me about the slow passes"*"Shall I open one on worca?"* && $b12 == *"You (leif) said [2027-01-15 08:40 UTC]"*"My backlog: site#1 and site#2."* ]]' "$b12"
+check "r12 the offer is listed as an open offer of the member's" '[[ $b12 == *"OPEN OFFERS/QUESTIONS OF YOURS"*"  at [2027-01-15 08:34 UTC]: That is work for a ticket. Shall I open one on worca?"* || $b12 == *"OPEN OFFERS/QUESTIONS OF YOURS"*"  at [2027-01-15 08:34 UTC]: Shall I open one on worca?"* ]]' "$b12"
+check "r12 a short follow-up gets the hint that it most likely answers that offer" '[[ $b12 == *"This most likely answers your offer at [2027-01-15 08:34 UTC]: "*"Shall I open one on worca?"* ]]' "$b12"
+check "r12 a notice is marked as a notice and is never the member's own line, nor an offer" '[[ ${I["history"]} == *"[notice] claude-worker [2027-01-15 08:46 UTC]: Memory of leif changed"* && $b12 != *"Memory of leif changed"* ]]' "${I["history"]}"
+check "r12 a thread reply keeps its thread root in the history" '[[ ${I["history"]} == *"leif [2027-01-15 08:40 UTC] (in the thread of owner'"'"'s message '"'"'what tickets do you have in your backlog?'"'"'): My backlog"* && ${I["history"]} == *"mira [2027-01-15 08:38 UTC] (in the thread of owner'"'"'s message '"'"'what tickets do you have"* ]]' "${I["history"]}"
+rm -f "$T"/jobs/queued/*.chat.*.json
+chat_says "$R90" @owner:chat.test '$m13' "Leif: what is the weather like on the moon today in your view of things?"
+dispatch
+json parse I < "$(cfile)"
+check "r12 a message that does not refer back gets no hint, but still the own answers and the open offer" '[[ ${I["body"]-} == *"OPEN OFFERS/QUESTIONS OF YOURS"* && ${I["body"]-} != *"most likely answers"* ]]' "${I["body"]-}"
 rm -f "$T"/jobs/queued/*.chat.*.json
 copy "$T/table.keep90" "$T/table.json"; copy "$T/projects.keep90" "$T/projects.json"
 
