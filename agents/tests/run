@@ -3336,7 +3336,9 @@ printf '%s\n' "${v//"$f"/"$r"}" > "$T/table.json"
 people 96a $O @mira:chat.test @eve:chat.test
 people 96b $O @odin:chat.test
 R96A='!r96a:chat.test' R96B='!r96b:chat.test'
-w96="tell odin this, it's not ok"
+w96="mira, it's not ok. Pass this to odin."
+# the room state the chat read needs (a room with no state file answers 403); the first sentence of w96 addresses mira, so odin's own job is not queued
+printf '[{"type":"m.room.name","state_key":"","content":{"name":"Mira, Eve and the owner"}},%s,%s,%s,%s]' "$(rmember owner)" "$(rmember claude-worker)" "$(rmember mira)" "$(rmember eve)" > "$T/mx/state-r96a"
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json "$T"/jobs/chat-pass/*.json
 # the exchange, then the owner's words in the shared room of mira, eve and the owner: her job holds both
 chat_says "$R96A" @eve:chat.test '$e96' "the disk of the build box is at 99 percent"
