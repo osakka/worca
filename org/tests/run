@@ -82,6 +82,7 @@ refuses "a tool the server does not offer" "$(with '{ "name": "qa", "may": []' '
 refuses "may that is not a list" "$(with '{ "name": "qa", "may": []' '{ "name": "qa", "may": "ticket_read"')" "role qa: may must be a list"
 refuses "a default may that names a tool the server does not offer" "$(with '"may": ["ticket_read", "ticket_comment", "ticket_view"' '"may": ["land_anything", "ticket_comment", "ticket_view"')" "may: names 'land_anything'"
 refuses "a default may that is not a list" "$(with '"may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "ticket_close", "room_say", "milestone_list", "git_log", "git_show", "git_branches", "git_file"]' '"may": "ticket_read"')" "may must be a list of MCP tools"
+refuses "a default may that is null" "$(with '"may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "ticket_close", "room_say", "milestone_list", "git_log", "git_show", "git_branches", "git_file"]' '"may": null')" "may must be a list of MCP tools"
 refuses "441 a git tool that no may grants" "$(with ', "git_file"]' ']')" "git tool git_file: no may grants it"
 g441=${ex/'"engineer", "may": []'/'"engineer", "may": ["git_file"]'}
 run "${g441/', "git_file"]'/']'}"
@@ -176,6 +177,7 @@ for mn in "a/../b" ".." "a/b/c" "/a" "a/"; do
 done
 refuses "an engine model named with a .. part" "$(with '"name": "claude-haiku-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"]' '"name": "a/../b", "efforts": ["low"]')" "engine claude: a model needs a name"
 refuses "engines that is not a list" "$(with '"engines": [' '"engines": {}, "spare": [')" "engines must be a list"
+refuses "engines that is null" "$(with '"engines": [' '"engines": null, "spare": [')" "engines must be a list"
 refuses "an engine without models" "$(with '"models": [
         { "name": "claude-fable-5-2", "efforts": ["low", "medium", "high", "xhigh", "max"] },' '"models": [] ,"spare": [')" "engine claude: models must be a non-empty list"
 refuses "an adapter Worca does not have" "$(with '"adapter": "claude"' '"adapter": "nothing"')" "engine claude: adapter must be one Worca has"
