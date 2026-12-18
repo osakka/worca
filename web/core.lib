@@ -1844,15 +1844,16 @@ wc_branch() {
 # tree again only when that differs from the kept one. Without keep, or when the forge cannot name the commit, the tree is read every time.
 # Only paths are kept, never who may see them: the caller decides that before it asks. Return 1 (WC_ERR) when the forge cannot be read.
 declare -ga WC_DOCS=()
-declare -g WC_DOCS_NOTE=""
+declare -g WC_DOCS_NOTE="" WC_SHA=""
 wc_docs() {
 	local f="" sha="" line k n hit="" cut=""
-	WC_DOCS=() WC_DOCS_NOTE="" WC_BRANCH=""
+	WC_DOCS=() WC_DOCS_NOTE="" WC_BRANCH="" WC_SHA=""
 	wc_branch "$1" || return 1
 	if [[ -n ${WC[keep]-} ]]; then
 		f=${WC[keep]}/docs.${1//\//%}	# "%" cannot occur in a repository name, so no two repositories share a file. Files kept under the earlier name docs.OWNER_NAME (#174) are never read again and stay: they hold only paths and are small, and deleting them would be code for one past rename
 		if wc_read "$1" "branches/$WC_BRANCH"; then sha=${WC_L[l][commit][id]-}; fi
 		[[ $sha =~ ^[0-9a-f]{7,64}$ ]] || sha=""
+		WC_SHA=$sha
 		if [[ -n $sha && -r $f ]]; then
 			while IFS= read -r line; do
 				if [[ -z $hit ]]; then [[ $line == "$sha $WC_BRANCH" ]] || break; hit=yes; continue; fi
@@ -2049,8 +2050,8 @@ wc_doc() {
 }
 
 # ---- search (#127, part 2 of #106): one index over documents, tickets, members and decisions ----
-# The index is the forge and the organisation file, read for every search: nothing is copied or stored, so a landing, a change or a deletion
-# is found (or gone) at once, and a document the forge no longer has cannot be found. The MCP tools of part 3 call wc_search too.
+# The index is the forge and the organisation file, read for every search; only a document's text is kept, per branch commit (wc_raw), so a
+# landing, a change or a deletion is found (or gone) at once, and a document the forge no longer has cannot be found. The MCP tools of part 3 call wc_search too.
 declare -g WC_SEARCH_MAX=50 WC_SEARCH_DOCS=200 WC_SEARCH_PAGES=10 WC_SEARCH_Q="" WC_SEARCH_N=0 WC_SEARCH_OUT="" WC_SEARCH_ERR=""
 # wc_owner_word_by LOGIN: success when a comment of LOGIN may carry the owner's word: the owner, or a member whose role may call owner_word
 # (the rule of is_owner_word in agents/dispatch)
@@ -2063,6 +2064,25 @@ wc_owner_word_by() {
 		[[ ${WC_T[members][$1][may][$k]} == owner_word ]] && return 0
 	done
 	return 1
+}
+# wc_raw REPO BRANCH PATH: WC_R (body) of one document's text on BRANCH. With WC[keep] and the branch's commit (WC_SHA, set by wc_docs for the same
+# REPO) the text is kept in the folder raw.REPO.COMMIT of WC[keep] and read from the forge once per commit: a search used to fetch every
+# document of every repository on each call (#525). The folders of older commits are removed when a newer one is first written. Without keep or
+# a commit it reads the forge every time.
+wc_raw() {
+	local d f="" o
+	if [[ -n ${WC[keep]-} && -n $WC_SHA ]]; then
+		d=${WC[keep]}/raw.${1//\//%}.$WC_SHA
+		f=$d/$(bytes sha256 "$3")
+		if [[ -s $f ]]; then WC_R=(); WC_R[body]=$(< "$f"); return 0; fi
+	fi
+	wc_fetch "$1" "raw/$3?ref=$2" || return 1
+	[[ -n $f ]] || return 0
+	if [[ ! -d $d ]]; then
+		for o in "${WC[keep]}/raw.${1//\//%}."*; do [[ $o == "$d" || ! -d $o ]] || rm -rf "$o"; done
+		mkdir -p "$d"
+	fi
+	printf '%s' "${WC_R[body]}" > "$f.$$" 2> /dev/null && mv "$f.$$" "$f" || true
 }
 # wc_hit KIND TITLE CONTEXT HREF TEXT: adds one result when the search words (WC_SEARCH_Q, lower case) are in TITLE or TEXT, with a short
 # piece of TEXT around the match; nothing is added after WC_SEARCH_MAX results
@@ -2104,7 +2124,7 @@ wc_search_repo() {
 		DP=("${WC_DOCS[@]:0:$WC_SEARCH_DOCS}")
 		for x in "${DP[@]}"; do
 			(( WC_SEARCH_N < WC_SEARCH_MAX )) || break
-			if wc_fetch "$r" "raw/$x?ref=$br"; then wc_hit document "$x" "$p · $r" "/wiki/doc?repo=$r&path=$x" "${WC_R[body]}"; fi
+			if wc_raw "$r" "$br" "$x"; then wc_hit document "$x" "$p · $r" "/wiki/doc?repo=$r&path=$x" "${WC_R[body]}"; fi
 		done
 	else
 		WC_SEARCH_ERR+="${WC_SEARCH_ERR:+,}$(wc_js "$WC_ERR")"

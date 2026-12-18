@@ -178,7 +178,8 @@ The organisation file's `engines` list is the only place that says which engines
   `org_get`'s `version`; "not known" when the portal read the files or site-tools did not answer) and a link to `WOW.md` in the guidance repository (`wiki.guidance_repo` of `projects.json`, see "The wiki") on the forge.
 - **Search (#127, part 2 of #106):** a box on every page of `web/serve` sends `?q=WORDS` to `/search` (and `/api/search`). The one index is `wc_search` in
   `web/core.lib`: it reads the documents (the product repositories' Markdown on the default branch), the tickets (open and closed, at most 500 a repository), the members
-  and the decisions from the forge and the organisation file for every search, and keeps no copy, so a landing, a change or a deletion shows at once and the MCP tools of part 3 can
+  and the decisions from the forge and the organisation file for every search; the only thing kept is a document's text, once per commit of the default branch (`wc_raw`, in site-tools
+  under `$SITE_JOBS/search`; #525: a search used to fetch every document on every call and took minutes), so a landing, a change or a deletion shows at once and the MCP tools of part 3 can
   call the same function. A result says its kind (document, ticket, member, decision), has a link, the place it is from and a short piece of the text, which is data and is
   escaped by the page. A *decision* is an owner-word comment (see "The owner's word"): it starts with `<!-- agent-owner-word -->` and is by the owner or a member whose role
   may call `owner_word` (the dispatcher's rule); only the owner's words are indexed, not the marker, the header or the closing line. An ADR is a document, never a decision.

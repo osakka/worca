@@ -232,6 +232,7 @@ fn st_ticket_comment() {
 # ---- search and document_read (#128, part 3 of #106): the web page's read side (web/core.lib), not copied. It reads the live organisation file and table this server
 # keeps (the files org_get serves) and the forge with this server's token. The caller is the member: its handle is the login wc_viewer_site asks about, so a site
 # document is found and read only by a maintainer, as on the page (the owner has no handle here). ----
+WC_FETCH_TTL=0
 . "${SITE_WEB_LIB:-${BASH_SOURCE[0]%/*}/../web/core.lib}"
 # st_web_load: WC (the forge, as the page's config names it), WC_O and WC_T from the live files; return 1 with ST_ERR when there are none yet
 st_web_load() {
@@ -239,7 +240,9 @@ st_web_load() {
 	# no projects.json organization: the same two files org_get serves, the site's organization_file and the applied table
 	st_org_live || { of=${JB_CFG[organization_file]-} tf=${SITE_TABLE-}; }
 	[[ -n $of && -n $tf && -s $of && -s $tf ]] || { ST_ERR="no live organisation file yet"; return 1; }
-	WC=(); json parse WC "{\"forge\":{\"url\":$(wc_js "$SITE_FORGE"),\"token_file\":$(wc_js "${SITE_FORGE_TOKEN_FILE:?}")}}"
+	# keep: where search keeps each document's text per branch commit (wc_raw) and the documents list (wc_docs); WC_FETCH_TTL=0: no read is kept by age
+	mkdir -p "$SITE_JOBS/search" || { ST_ERR="cannot make the search folder"; return 1; }
+	WC=(); json parse WC "{\"forge\":{\"url\":$(wc_js "$SITE_FORGE"),\"token_file\":$(wc_js "${SITE_FORGE_TOKEN_FILE:?}")},\"keep\":$(wc_js "$SITE_JOBS/search")}"
 	WC_O=(); WC_T=()
 	json parse WC_O < "$of" && json parse WC_T < "$tf" || { ST_ERR="cannot read the organisation file"; return 1; }
 }

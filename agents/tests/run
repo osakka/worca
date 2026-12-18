@@ -941,6 +941,24 @@ printf '%s],"truncated":false}' "$tree" > "$F/acme_shell.tree.json"
 mkey "tomas~1700000000.sandbox.128"
 call19 search '{"query":"manyword"}'
 check "128 a search with more than 50 hits gives 50 and says that it stops" '[[ $MCPC_ISERR == false && $t == *"\"count\":50,"* && $t == *"Only the first 50 results are shown."* ]]' "${t:0:300}"
+# 525: a search read every document of every repository from the forge on each call (2 to 9 minutes on the live site). With the branch's commit known, a document is read once per commit.
+raw525() { local line n=0 all; all=$(< "$T/forge/requests.log"); while IFS= read -r line; do [[ $line == "GET /api/v1/repos/acme/shell/raw/"* ]] && n=$((n + 1)); done <<< "$all"; echo "$n"; }
+printf '{"name":"main","commit":{"id":"aaaa1111"}}' > "$F/acme_shell.branch.json"
+call19 search '{"query":"boldword"}'
+first525=$(raw525)
+check "525 the first search with a known commit reads the documents from the forge" '[[ $MCPC_ISERR == false && $t == *"\"count\":1,"* && $first525 -ge 56 ]]' "raw reads: $first525 | ${t:0:200}"
+t0=${EPOCHREALTIME/./}
+call19 search '{"query":"boldword"}'
+t1=${EPOCHREALTIME/./}
+check "525 the second search reads no document from the forge and finds the same" '[[ $MCPC_ISERR == false && $t == *"\"count\":1,"* && $(raw525) == "$first525" ]]' "raw reads: $first525 then $(raw525)"
+check "525 a search over 56 kept documents answers in under 5 seconds" '(( t1 - t0 < 5000000 ))' "microseconds: $((t1 - t0))"
+printf 'The guide says newword twice.\n' > "$F/acme_shell.files/docs/guide.md"
+call19 search '{"query":"newword"}'
+check "525 the same commit keeps the document text, so a changed file is not read again" '[[ $MCPC_ISERR == false && $t == *"\"count\":0,"* ]]' "${t:0:200}"
+printf '{"name":"main","commit":{"id":"bbbb2222"}}' > "$F/acme_shell.branch.json"
+call19 search '{"query":"newword"}'
+check "525 a moved branch reads the documents again and finds the new text" '[[ $MCPC_ISERR == false && $t == *"\"count\":1,"* && $(raw525) -gt $first525 ]]' "${t:0:200}"
+check "525 the kept documents of the older commit are removed" '[[ ! -d $T/jobs/search/raw.acme%shell.aaaa1111 && -d $T/jobs/search/raw.acme%shell.bbbb2222 ]]'
 # 106: every role handbook names both tools (search and document_read)
 lacking=""
 for f in "$here"/../roles/*.md; do

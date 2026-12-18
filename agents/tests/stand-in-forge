@@ -253,7 +253,7 @@ handle() {
 			else reply 200 "$(< "$ST/or-credits.json")"; fi ;;
 		"GET /api/v1/repos/"*)
 			# the reads of web/core.lib (the wiki and the search; case 128) for the repositories of an organisation file, as web/tests/stand-in-forge answers them:
-			# state in $ST/wiki/ORG_REPO.repo.json (the repository), .tree.json, .files/PATH (a document), .files/PATH.commits.json, .all.json (issues), .comments.json and .tags.json (the tags, release_list case 42) and .tags.status (an HTTP status the tags answer with instead)
+			# state in $ST/wiki/ORG_REPO.repo.json (the repository), .branch.json (the default branch with its commit id, for the kept documents), .tree.json, .files/PATH (a document), .files/PATH.commits.json, .all.json (issues), .comments.json and .tags.json (the tags, release_list case 42) and .tags.status (an HTTP status the tags answer with instead)
 			q=""; [[ $p == *\?* ]] && q=${p#*\?}; p=${p%%\?*}
 			b='{}' n=404
 			if [[ $p =~ ^/api/v1/repos/([^/]+)/([^/]+)(/.*)?$ ]]; then
@@ -261,6 +261,7 @@ handle() {
 				if [[ -z $rest ]]; then [[ -e $f.repo.json ]] && { b=$(< "$f.repo.json"); n=200; }
 				elif [[ $rest == /git/trees/* ]]; then [[ -e $f.tree.json ]] && { b=$(< "$f.tree.json"); n=200; }
 				elif [[ $rest == /raw/* ]]; then rest=${rest#/raw/}; [[ -e $f.files/$rest ]] && { b=$(< "$f.files/$rest"); n=200; }
+				elif [[ $rest == /branches/* ]]; then [[ -e $f.branch.json ]] && { b=$(< "$f.branch.json"); n=200; }
 				elif [[ $rest == /tags ]]; then b='[]' n=200; [[ -e $f.tags.json ]] && b=$(< "$f.tags.json"); [[ -e $f.tags.status ]] && { n=$(< "$f.tags.status"); b='{}'; }
 				elif [[ $rest == /issues ]]; then b='[]' n=200; [[ -e $f.all.json ]] && b=$(< "$f.all.json")
 				elif [[ $rest == /issues/comments ]]; then b='[]' n=200; [[ -e $f.comments.json ]] && b=$(< "$f.comments.json")
