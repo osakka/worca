@@ -523,6 +523,25 @@ get /api/chart
 declare -gA C3; C3=(); json parse C3 "$b" 2> /dev/null
 check "12 /api/chart carries the title and the portrait" '[[ ${C3[people][1][team][2][title]} == "Staff Engineer" && ${C3[people][1][team][2][portrait]} == "/static/portraits/ada.png" ]]' "$b"
 printf '%s\n' "$v" > "$T/org.json"
+# a designer member (#480): the example organisation has none, so the test adds one to its own copy and rebuilds the table
+q1='sends back what does not meet them." }'
+printf '%s\n' "${v/"$q1"/"${q1},
+    { \"handle\": \"dana\", \"name\": \"Dana Voss\", \"role\": \"designer\", \"reports_to\": \"tomas\", \"products\": [\"shell\"], \"skills\": [\"layout\"], \"personality\": \"Plain screens.\", \"engine\": \"claude\", \"model\": \"claude-sonnet-5-5\", \"effort\": \"medium\", \"job_description\": \"Designs the screens.\" }"}" > "$T/org.json"
+PATH=/nonexistent "$HIBR" "$here/../org/table" "$T/org.json" > "$T/table.json"
+get /chart
+m='<a class="box r-designer"'; q1=${b#*"$m"}; q1=${q1%%"</a>"*}
+check "480 the chart box of a designer carries r-designer, links the member and shows the title Designer" '[[ $s == 200 && $b == *"$m"* && $q1 == *"/members/dana"* && $q1 == *"Designer"* ]]' "$s $q1"
+check "480 the legend names the Designer role" '[[ $b == *"<span class=\"box r-designer\">Designer</span>"* ]]' "$b"
+get /static/worca.css
+check "480 the stylesheet defines the colour of the designer role" '[[ $s == 200 && $b == *".r-designer{"* ]]' "$s"
+get /api/projects
+declare -gA P4; P4=(); json parse P4 "$b" 2> /dev/null
+check "480 the team card of the product lists the designer after the architect, with the title Designer" '[[ $s == 200 && $(json len P4 .projects.0.team) == 6 && ${P4[projects][0][team][3][handle]} == dana && ${P4[projects][0][team][3][title]} == Designer && ${P4[projects][0][team][3][role]} == designer ]]' "$s $b"
+get /teams/shell
+m=${b#*"/members/dana"}; m=${m:0:300}
+check "480 the team page lists the designer, linked, with the title Designer" '[[ $s == 200 && $m == *"Dana Voss</a><span class=\"role\">Designer</span>"* ]]' "$s $m"
+printf '%s\n' "$v" > "$T/org.json"
+PATH=/nonexistent "$HIBR" "$here/../org/table" "$T/org.json" > "$T/table.json"
 # a hostile name must reach the page escaped, in the page and in the JSON
 v=$(< "$T/org.json"); hostile='"<script>alert(1)</script> & \"q\""'
 # the replacement is quoted, so "&" (the matched text) and backslashes stay literal; the pattern's quotes are escaped, not single-quoted

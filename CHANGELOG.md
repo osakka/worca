@@ -2,6 +2,10 @@
 
 Newest first. One entry per meaningful change, with the ticket.
 
+## 2026-12-18
+
+- #480: Test that a designer member renders on the portal chart and team cards. I replaced the one failing check in `web/tests/run`, and the web suite now passes: 282 passed, 0 failed. I ran `hibr web/tests/run 480` on a sealed copy, and the filter did not narrow the run, so that was the whole suite.  - **The fix:** `/projects` never lists members. The check now reads `/teams/shell` and looks for the designer's linked name with the title Designer in `<span class="role">`. - **The "r-designer" half:** the team card does not carry a role colour class. `team.html` uses `class= [cut]
+
 ## 2026-12-17
 
 - #304: #297 part 1: products first in the project managers' rules. I added the "Products first" rule once, in `docs/delegation.md`, and `roles/project-manager.md` has one line that links to it. A Worca ticket is started only if it is an outage, the owner's own decision, or a fix for a stall measured on a product and named on the ticket; everything else on Worca's backlog waits, and product project managers order their own work as before. I did not edit `CHANGELOG.md`.  I could not check anything. I tried `hibr agents/suites docs/delegation.md roles/project-mana [cut]
