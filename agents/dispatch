@@ -2433,9 +2433,9 @@ usd() { local m=$1 sg=""; (( m < 0 )) && { sg=-; m=$(( -m )); }; printf '%s%d.%0
 # engine_money_gauges: for each engine that reported its money in the last hour (site-tools engine_money, $SITE_JOBS/engine-money/ENGINE), worca_engine_money_usd{engine,figure}
 # for each figure its provider said (limit, remaining, usage, usage_daily, credits, credits_used) and the ones made here: balance (credits less credits_used), headroom (the
 # smaller of remaining and balance, of those said), spend_7d (usage now less the usage of the daily snapshot 7 days back, or the oldest one), and worca_engine_days_left{engine}
-# (headroom at that spend per day; with under a day of snapshots, at today's usage). Days left under 3 alerts IT once a day (alerted.ENGINE.DAY).
+# (headroom at that spend per day; with under a day of snapshots, at today's usage).
 engine_money_gauges() {
-	local f e at lim rem use ud cr cu bal="" hr="" now day k u0="" d0="" span sp="" rate dl x mark tgt ou od
+	local f e at lim rem use ud cr cu bal="" hr="" now day k u0="" d0="" span sp="" rate dl x tgt ou od
 	now=${EPOCHREALTIME%.*}; TZ=UTC printf -v day '%(%Y-%m-%d)T' "$now"
 	for f in "$SITE_JOBS"/engine-money/*; do
 		e=${f##*/}
@@ -2472,13 +2472,6 @@ engine_money_gauges() {
 		[[ -n $hr && -n $rate ]] && (( rate > 0 )) || continue
 		dl=$(( hr * 10 / rate ))
 		printf 'worca_engine_days_left{engine="%s"} %d.%d\n' "$e" $(( dl / 10 )) $(( dl % 10 ))
-		if (( dl < 30 )); then
-			mark=$SITE_JOBS/engine-money/alerted.$e.$day
-			[[ -e $mark ]] && continue
-			: > "$mark"; mkdir -p "$SITE_JOBS/org/alerts"
-			printf 'IT alert: engine %s has %d.%d days of money left at its spend of the last days (headroom $%s, about $%s a day). Top up the account or raise the key limit, or move its members to another engine.\n' \
-				"$e" $(( dl / 10 )) $(( dl % 10 )) "$(usd "$hr")" "$(usd "$rate")" > "$SITE_JOBS/org/alerts/money.$e.$now"
-		fi
 	done
 }
 # date_epoch YYYY-MM-DD: the seconds of that day's start (UTC), through web/time.lib's one reading of a time
@@ -2500,14 +2493,6 @@ window_gauges() {
 			printf 'worca_engine_window_used{engine="%s",window="%s"} %s\n' "$e" "$w" "$(jb_window_used "$f" "$sec" "$now")"
 		done
 	done
-}
-# mix_gauges: worca_engine_target_share{engine} for each engine of projects.json engine_mix (the owner's target, in percent; a value that is not a whole number gives none)
-mix_gauges() {
-	local e v
-	local -a E
-	[[ $(json type JB_CFG .engine_mix 2> /dev/null) == object ]] || return 0
-	read -r -a E <<< "$(json keys JB_CFG .engine_mix)"
-	for e in "${E[@]}"; do v=$(json get JB_CFG ".engine_mix.$e" 2> /dev/null); [[ $e =~ ^[a-z0-9-]+$ && $v =~ ^[0-9]+$ ]] && printf 'worca_engine_target_share{engine="%s"} %s\n' "$e" "$v"; done
 }
 pushmetrics() {
 	local body="" key line series val now f n q=0 t=0
@@ -2538,8 +2523,6 @@ pushmetrics() {
 	n=$(engine_money_gauges)
 	[[ -z $n ]] || body+="$n"$'\n'
 	n=$(window_gauges)
-	[[ -z $n ]] || body+="$n"$'\n'
-	n=$(mix_gauges)
 	[[ -z $n ]] || body+="$n"$'\n'
 	body+=$(registry_gauges)$'\n'
 	[[ $live == 1 && -n ${VM_URL-} ]] || return 0

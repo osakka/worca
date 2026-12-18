@@ -234,19 +234,17 @@ The owner sees, on one board ("Money and quota", `agents/metrics.json` boards), 
 
 - **Each run's cost.** An engine that reports what a run cost (OpenRouter's adapter: `cost_micro_usd`, the sum of the steps' cost) gives it to the runner, which sends it with
   `job_done`; site-tools counts it as `agent_cost_micro_usd` with the labels of the token counters (project, kind, member, role, team, model, effort, engine). The board
-  shows it in dollars (`scale`), today against the same day last week, by model, person, team, project and kind.
+  shows it in dollars (`scale`): the last 24 hours beside the same 24 hours a week earlier (`last_week`), and the spend by model, person, team, project and kind. The key's
+  limit, what is left of it and the balance have a panel each.
 - **A pay-as-you-go engine's money.** Only the runner of that engine holds its key (in the container's environment). At most every 10 minutes (`RUNNER_MONEY_EVERY`) it
   asks its provider through the adapter (`engine_quota`: OpenRouter's `GET /key` and `GET /credits`, the key in the request header only) and reports the figures, never the
   key, to site-tools (`engine_money`): $SITE_JOBS/engine-money/ENGINE holds the last report and ENGINE.days one usage snapshot per UTC day (the last 14). The dispatcher
   makes `worca_engine_money_usd{engine,figure}` from them (the provider's limit, remaining, usage, usage_daily, credits, credits_used, and its own balance, headroom and
   spend_7d) and `worca_engine_days_left{engine}`: the headroom at the spend per day of the last 7 days (with under a day of snapshots, at today's spend). A report over an
-  hour old gives no series. Under 3 days left, IT is alerted in chat once a day (`$SITE_JOBS/org/alerts`, the existing alert mechanism).
+  hour old gives no series. The alerts on days left and on a window's use, and the engine mix against the owner's target, are #500.
 - **A plan's windows.** Site-tools keeps each engine's token ledger ($SITE_JOBS/engine-tokens/ENGINE, one line per job that ended: its tokens in, out and cache, the last 8
   days). For each window of the engine's quota in the table (`engines.ENGINE.quota`: `[{"window": "5h", "tokens": N}, ...]`, from the organisation file), the dispatcher
-  pushes `worca_engine_window_used{engine,window}` beside `worca_engine_quota`; an engine with no quota gets 5h and 7d. A window used to 80 % or more alerts IT once per
-  window. When an engine itself says it is at its limit, `worca_engine_limit` holds the reset (the board shows the time until it).
-- **The mix.** `projects.json` `"engine_mix": {"claude": 60, "codex": 10, ...}` (percent) is pushed as `worca_engine_target_share`; the board sets each engine's share of
-  the tokens over 7 days beside it.
+  pushes `worca_engine_window_used{engine,window}` beside `worca_engine_quota`; an engine with no quota gets 5h and 7d. When an engine itself says it is at its limit, `worca_engine_limit` holds the reset (the board shows the time until it).
 - Not here: a plan's own meter (Claude's and Codex's plans give no API for it), so a window's use is Worca's own count of the tokens it spent, against the quota the
   organisation file names.
 ## One live organisation file
@@ -1108,7 +1106,6 @@ Jobs:
 - `worca_engine_money_usd{engine,figure}` (gauge; series `worca_engine_money_usd`): a pay-as-you-go engine's money as its provider last said it (the runner of that engine reports it at most every 10 minutes, engine_money): figure limit, remaining, usage, usage_daily, credits, credits_used, and the dispatcher's balance (credits less credits_used), headroom (the smaller of remaining and balance), and spend_7d (usage over the last 7 days of daily snapshots); none when the last report is over an hour old
 - `worca_engine_days_left{engine}` (gauge; series `worca_engine_days_left`): how many days a pay-as-you-go engine's headroom lasts at its spend of the last 7 days (worca_engine_money_usd headroom ÷ spend_7d × 7); none while nothing was spent
 - `worca_engine_window_used{engine,window}` (gauge; series `worca_engine_window_used`): the tokens an engine used in each window of its quota (in, out and cache), from site-tools' token ledger of the last 7 days, against worca_engine_quota
-- `worca_engine_target_share{engine}` (gauge; series `worca_engine_target_share`): the owner's target share of the work for each engine, in percent (projects.json engine_mix)
 
 The queue:
 
