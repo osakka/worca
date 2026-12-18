@@ -1231,6 +1231,16 @@ done_with 3320; done_with 3321
 mkey "lena~1700000000.sandbox.330"
 call19 backlog_list '{}'
 check "33 backlog_list: the open tickets, the backlog marked" '[[ $MCPC_ISERR == false && $t == *"#332: case 332"*"opened by: owner"* && $t == *"(the backlog ticket)"* ]]' "$t"
+# outside a plan job (2026-12-18: IT and the assistant answer "what is in the backlog" from chat): name a repository of your products
+mkey "lena~1700000000.sandbox.332"
+call19 backlog_list '{"repo":"o/r"}'
+check "33 backlog_list with another key names a repository of the member's products and lists it" '[[ $MCPC_ISERR == false && $t == *"#332: case 332"* ]]' "$t"
+call19 backlog_list '{"repo":"o/other"}'
+check "33 backlog_list refuses a repository that is not of the member's products" '[[ $MCPC_ISERR == true && $t == *"not a repository of your products"* ]]' "$t"
+call19 backlog_list '{}'
+check "33 backlog_list with another key and no repository says to name one" '[[ $MCPC_ISERR == true && $t == *"name a repository you work on"* ]]' "$t"
+rm -f "$T/tokens/member.lena~1700000000.sandbox.332"
+mkey "lena~1700000000.sandbox.330"
 call19 ticket_view '{"number":332}'
 check "33 ticket_view reads another ticket of the project" '[[ $MCPC_ISERR == false && $t == "Ticket #332:"* ]]' "$t"
 # a chat job (#87) reads the text of a ticket of its member's product or of its room, and of no other repository
