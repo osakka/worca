@@ -9,8 +9,11 @@ flowchart TD
     idea([The owner opens a ticket or writes on the backlog]) --> pm
     pm["Project manager<br/>reads the backlog, writes acceptance criteria,<br/>picks the engineer"] -->|agent:ready| work
     work["Engineer<br/>(agent:working)<br/>writes a patch"] -->|patch posted| review
-    work -->|needs an answer| question["agent:question<br/>waits for the owner"]
-    question -->|the owner answers| work
+    work -->|needs an answer, or finds nothing to change| question["agent:question<br/>waits for the answer"]
+    question -->|the answer, or the owner's word| work
+    question -->|a manager parks it on another ticket| park["agent:blocked<br/>waits for #N"]
+    park -->|#N closes, once| work
+    question -->|a manager decides done, or the owner says "close"| done([closed])
     review["QA<br/>(agent:review)<br/>reads the patch against the ticket"] -->|CHANGES| changes["agent:changes"]
     changes -->|round 1 or 2| work
     changes -->|more than 2 rounds| blocked["agent:blocked<br/>to the project manager / owner"]

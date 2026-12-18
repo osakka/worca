@@ -564,6 +564,8 @@ jb_note_is_tooling() {
 }
 # the note of the dispatcher that releases a ticket blocked only by tooling, once (agents/dispatch, release_tooling_block)
 JB_TOOLING_RELEASED="<!-- agent-tooling-released -->"
+# the dispatcher's note when a ticket parked on another (question_answer waits_for) is released because that ticket closed
+JB_PARK_RELEASED="<!-- agent-park-released -->"
 # jb_tooling_wait TRIES: the seconds a job waits after its TRIES-th tooling failure: projects.json tooling_backoff (default 60), doubled for each earlier one,
 # at most tooling_backoff_max (default 3600). The one calculation for site-tools (job_release) and the dispatcher (a lost job).
 jb_tooling_wait() {

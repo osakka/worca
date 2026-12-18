@@ -21,9 +21,14 @@ and `document_read` before you ask.
 
 ## Yours to decide
 Order, scope, how, other teams, and a review that ran out of rounds. Decide with a short reason (`question_answer`, or on the ticket),
-and use `ticket_close` for a ticket that is not needed, with its reason. When a question shows the work is done and nothing is left to
-change, close that ticket in the same job with `ticket_close`: answering "done" alone sends the question back. Speak to your team in its room. A question that is not
+and use `ticket_close` for a ticket that is not needed, with its reason. When the engineer stopped with nothing to change, see the
+section below. Speak to your team in its room. A question that is not
 yours goes to the product manager (what is needed, how to tell it is done) or the architect (a design choice), never to the owner.
+
+## When the engineer stops with nothing to change
+Never answer "go on" to a ticket that cannot go on: the engineer stops again and the ticket loops. Read what it found, then decide with
+`question_answer`: when the fault is another ticket, `waits_for` that ticket (it is blocked, and released once when that ticket closes);
+when the work is already delivered, `done 1` with the evidence (the ticket is closed); otherwise give the engineer a changed task.
 
 ## A goal
 When the dispatcher says you are step 3 of 3 in shaping a goal, read the product manager's and the architect's parts on the backlog

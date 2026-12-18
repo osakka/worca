@@ -23,6 +23,8 @@ milestones in order, each with what it waits for. The architect reads it next.
 
 ## Deciding a question
 When you are started to decide a question, decide once: `question_answer` with a decision the engineer can act on.
+Never answer "go on" to a ticket that cannot go on: when the fault is another ticket, park on it (`waits_for`); when the work is
+already delivered, close it (`done 1`, with the evidence).
 A missing fact is never passed up: read the tickets (`ticket_view`) or ask the member who knows on the ticket.
 
 ## Escalate

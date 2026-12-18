@@ -1061,15 +1061,36 @@ $text"
 	printf '%s\n' "$ST_NUM" > "$SITE_JOBS/decided/$MCP_TOKEN_NAME"
 }
 declare -g ST_TGT="" ST_REASON=""
-mcp_tool question_answer st_question_answer --description "Decide the engineer's question on your ticket: your answer goes on the ticket as you, and the engineer goes on with it. Once per job; refused when the ticket is not waiting on a question. The project manager, started on the backlog ticket, names a waiting ticket of its project with number (agent:question, also one waiting on the owner): write that an answer already on it is enough, or give the answer, and the ticket goes on at once." --role member
+mcp_tool question_answer st_question_answer --description "Decide the engineer's question on your ticket: your answer goes on the ticket as you, and the engineer goes on with it. Or park it on another ticket (waits_for), or close it as done (done 1). Once per job; refused when the ticket is not waiting on a question. The project manager, started on the backlog ticket, names a waiting ticket of its project with number (agent:question, also one waiting on the owner): write that an answer already on it is enough, or give the answer, and the ticket goes on at once." --role member
 mcp_arg question_answer text string --required --description "The decision, clear enough for the engineer to act on, Markdown"
 mcp_arg question_answer number integer --default 0 --min 0 --description "The project manager only: the waiting ticket to answer (default: the ticket of your key)"
+mcp_arg question_answer waits_for integer --default 0 --min 0 --description "Instead of an answer: the ticket this one waits for (#N). The ticket gets agent:blocked and your text as the note naming #N, no work job is queued, and the dispatcher releases it, once, when #N is closed. Use it when the fault is another ticket: never answer 'go on' to a ticket that cannot go on"
+mcp_arg question_answer done integer --default 0 --min 0 --max 1 --description "Instead of an answer: 1 when the work is already delivered and the ticket is finished. Your text is the evidence; it is posted and the ticket is closed, whatever agent label it carries"
 fn st_question_answer() {
-	local text=${MCP_ARGS["text"]}
+	local text=${MCP_ARGS["text"]} wf=${MCP_ARGS["waits_for"]-0} dn=${MCP_ARGS["done"]-0}
 	ST_REASON=""
+	(( wf == 0 || dn == 0 )) || { mcp_error "waits_for and done are two different decisions: give one"; return 0; }
 	st_decide question_answer "$text" || { mcp_error "$ST_ERR"; return 0; }
-	st_post answer "$ST_WHO ($(jb_role "$ST_WHO")) decides:" "$text" || return 0
-	mcp_text "answered on #$ST_TGT: the engineer goes on with it"
+	if (( wf > 0 )); then
+		(( wf != ST_TGT )) || { mcp_error "#$ST_TGT cannot wait for itself"; return 0; }
+		jb_api GET "/repos/$ST_REPO/issues/$wf"
+		[[ $JB_RS == 200 ]] || { mcp_error "#$wf is not a ticket of $ST_REPO (the forge answered $JB_RS)"; return 0; }
+		json parse JB_J "$JB_RB"
+		[[ ${JB_J["state"]-} == open ]] || { mcp_error "#$wf is closed already: a ticket waits only for an open one. Answer it, or give it a clearer task"; return 0; }
+		# the marker the dispatcher reads (agents/dispatch, release_parked): it names the ticket waited for
+		st_post "park:$wf" "$ST_WHO ($(jb_role "$ST_WHO")) parks this on #$wf:" "$text" || return 0
+		jb_setlabel "$ST_REPO" "$ST_TGT" agent:question agent:blocked
+		mcp_text "#$ST_TGT is blocked until #$wf closes: no work job is queued, the dispatcher releases it once then"
+	elif (( dn )); then
+		st_post done "$ST_WHO ($(jb_role "$ST_WHO")) decides it is done:" "$text" || return 0
+		jb_setlabel "$ST_REPO" "$ST_TGT" agent:question ""
+		jb_api PATCH "/repos/$ST_REPO/issues/$ST_TGT" '{"state":"closed"}'
+		[[ $JB_RS == 200 || $JB_RS == 201 ]] || { mcp_error "the forge answered $JB_RS closing #$ST_TGT"; return 0; }
+		mcp_text "#$ST_TGT is closed as done with your note"
+	else
+		st_post answer "$ST_WHO ($(jb_role "$ST_WHO")) decides:" "$text" || return 0
+		mcp_text "answered on #$ST_TGT: the engineer goes on with it"
+	fi
 }
 mcp_tool question_escalate st_question_escalate --description "Pass the question on your ticket one level up (to whom you report) when it is not yours to decide or the managers differ: write both positions and what you recommend. Once per job." --role member
 mcp_arg question_escalate text string --required --description "Why it goes up, each position, and your recommendation, Markdown"
@@ -1994,25 +2015,36 @@ ${ST_JOB["member"]-}'s $kind result could not be posted on the ticket as ${ST_JO
 # the worker finished without a change and nobody is asked: the ticket is blocked, and a reply on it continues (a failed job, or a no-change in a project without delegation)
 # takes $repo, $num, $out (the outcome) and $text (the worker's words) from st_job_done
 st_nochange_block() {
-	jb_comment "$repo" "$num" "The worker finished without a change ($out${text:+: $text}). Marking this blocked; reply here to continue."
+	jb_comment "$repo" "$num" "$(st_nochange_phrase). Marking this blocked; reply here to continue."
 	jb_setlabel "$repo" "$num" agent:working agent:blocked
 }
-# st_loops: whether this ticket ended without a change twice since its last progress (#426): a third no-change is blocked instead of asking the
-# manager again, so a ticket cannot loop between the worker and the manager. The comments are read newest first; progress (a posted change, a
-# review, an already-done, or this block's own note) ends the count. The real forge sends every comment whatever the page asks, so all are read.
+# st_nochange_phrase: the one sentence that says how a job ended without a change ($out, $text of st_job_done). Every note about it carries this exact
+# sentence.
+st_nochange_phrase() { printf 'The worker finished without a change (%s%s)' "$out" "${text:+: $text}"; }
+# st_loops: whether the last two work jobs of this ticket ended like the one now ending ($out, $text of st_job_done: no-change or failed, the same text) (#426):
+# a third is blocked instead of asking the manager again, so a ticket cannot loop between the worker and the manager. It counts the outcomes the jobs recorded
+# (done/EPOCH.PROJECT.NUMBER.json: done_outcome and done_text, written by st_job_done), newest first, never the comments. Any other work job ends the run.
 declare -gA SL
 st_loops() {
-	local n i c=0 b
-	jb_api GET "/repos/$repo/issues/$num/comments"
-	[[ $JB_RS == 200 ]] || return 1
-	json parse SL "{\"l\":${JB_RB:-[]}}" 2> /dev/null || return 1
-	n := json len SL .l
-	for ((i = n - 1; i >= 0; i--)); do
-		b=${SL[l][$i][body]-}
-		[[ $b == *"<!-- agent-patch -->"* || $b == *"<!-- agent-review -->"* || $b == *"<!-- agent-already-done -->"* || $b == *"so it stops looping"* ]] && break
-		[[ $b == *"The worker finished without a change"* ]] && c=$((c + 1))
+	local -a DN
+	local i c=0 f
+	[[ $out == no-change || $out == failed ]] || return 1
+	DN=("$SITE_JOBS"/done/*."$proj.$num".json)
+	for ((i = ${#DN[@]} - 1; i >= 0 && c < 2; i--)); do
+		f=${DN[$i]}
+		[[ -e $f ]] || continue
+		SL=(); json parse SL < "$f" 2> /dev/null || return 1
+		[[ ${SL["kind"]-} == work && ${SL["repo"]-} == "$repo" ]] || continue
+		[[ ${SL["done_outcome"]-} == "$out" && ${SL["done_text"]-} == "$text" ]] || return 1
+		c=$((c + 1))
 	done
 	(( c >= 2 ))
+}
+# st_loop_block: the third end alike in a row (st_loops): one note says it loops and the ticket is blocked; the block wakes the project manager's plan job
+# (dispatch), not a decide job
+st_loop_block() {
+	jb_comment "$repo" "$num" "$(st_nochange_phrase), the third time in a row with the same outcome: the decisions in between did not change it. Marking this blocked so it stops looping; the project manager plans what happens to it (park it on what it waits for, close it, or rewrite it)."
+	jb_setlabel "$repo" "$num" agent:working agent:blocked
 }
 # st_ask ABOUT TEXT: the worker's question on the ticket, for whoever decides first (ABOUT: what, site, other); a project with no delegation is answered by the owner
 # on the ticket. Labels the ticket agent:question; returns 1 (and blocks it, st_unsaid) when the note could not be posted
@@ -2113,12 +2145,9 @@ The change posted above does not read back exactly as the worker made it (damage
 			st_ask "${MCP_ARGS["about"]-other}" "$text" || out=not-posted ;;
 		work:no-change)
 			# nothing to change, or a decision is needed: the project manager is asked (a decide job, as for a question); a project without delegation blocks
-			# the third time in a row it is blocked, not asked again (#426): the project manager closes it as done (ticket_close takes a blocked
-			# ticket whose worker found nothing to change), rewrites it, or replies to continue it
-			if jb_delegates "$proj" && st_loops; then
-				jb_comment "$repo" "$num" "The worker finished without a change (${out}${text:+: $text}), the third time: the decisions in between did not change the outcome. Marking this blocked so it stops looping. The project manager closes it if it is done (ticket_close), or rewrites it; a reply here continues it."
-				jb_setlabel "$repo" "$num" agent:working agent:blocked
-			elif jb_delegates "$proj"; then st_ask other "The worker finished without a change${text:+: $text}. Release it, rescope it, or pass it up with a reason." || out=not-posted
+			# the third time in a row it is blocked, not asked again (#426): the project manager closes it as done, parks it on what it waits for, or rewrites it
+			if jb_delegates "$proj" && st_loops; then st_loop_block
+			elif jb_delegates "$proj"; then st_ask other "$(st_nochange_phrase). Release it, rescope it, park it on the ticket it waits for, or pass it up with a reason." || out=not-posted
 			else st_nochange_block; fi ;;
 		work:already-done)
 			# the worker says the work is already on main (its reply has an ALREADY DONE: line): QA confirms it, nobody is asked and nothing is blocked.
@@ -2128,7 +2157,7 @@ The worker says the work is already done on main${text:+: $text}. Waiting for th
 			if [[ $JB_RS == 201 ]]; then jb_setlabel "$repo" "$num" agent:working agent:review
 			else st_unsaid agent:working; out=not-posted; fi ;;
 		work:failed)
-			st_nochange_block ;;
+			if jb_delegates "$proj" && st_loops; then st_loop_block; else st_nochange_block; fi ;;
 		review:approve)
 			st_say "$repo" "$num" "<!-- agent-review -->
 Tokens: $tokens.
@@ -2219,6 +2248,7 @@ ${text:-done}"
 	rm -f "$SITE_TOKENS/member.${ST_JOB["member"]-}~$id" "$SITE_JOBS/decided/${ST_JOB["member"]-}~$id"
 	# the job's own record keeps what came out, for member_jobs (st_job_numbers): outcome, end, seconds and the four token numbers
 	json set ST_JOB .done_outcome "$out" -s
+	json set ST_JOB .done_text "$text" -s
 	json set ST_JOB .done_at "${EPOCHREALTIME%.*}" -n
 	json set ST_JOB .done_seconds "$(( ${EPOCHREALTIME%.*} - took ))" -n
 	json set ST_JOB .done_in "${MCP_ARGS["input_tokens"]}" -n

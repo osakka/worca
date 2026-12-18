@@ -596,11 +596,17 @@ before, and it never stops the pickup of work and review jobs.
   The ticket is released by the dispatcher: a note carrying `<!-- agent-tooling-released -->`, then `agent:ready` set by the dispatcher, which the next
   pass takes up as it does a release by the project manager. A ticket that carries the release note already is not released again, and neither is one where someone else (the owner, the project manager) commented after that note. A worker's `failed`
   carries no tooling mark and blocks as before.
+- **The dispatcher releases a parked ticket, once.** A ticket a manager parked on another (`question_answer` `waits_for`: its note starts `<!-- agent-park:N -->`) is released
+  by the dispatcher when #N is closed, once: a note carrying `<!-- agent-park-released -->`, then `agent:ready` (`release_parked`). A later park note starts the count again.
 - **A worker that changes nothing** (#23, #398). The runner's prompt tells the worker to say why when it changes nothing. The worker's own last reply
   (one line, cut at 500 characters, posted as data like every worker text) is the reason on the ticket. Two outcomes, told apart by one marker line in the reply,
   as `QUESTION:` is:
   - A reply with no marker is `no-change`. It is asked as a question (`st_ask`): a decide job for the project's project manager, who releases the
-    ticket, rescopes it or passes it up with a reason; a project without delegation blocks it as before.
+    ticket, rescopes it, parks it on the ticket it waits for (`question_answer` `waits_for`) or decides it done (`question_answer` `done`), and passes it up with a reason
+    when it cannot; a project without delegation blocks it as before. A manager's `done` closes the ticket with its evidence; the owner's word "close" does the same (`close_by_word`).
+  - **The third end alike is not asked again** (#426). `st_loops` counts the work jobs' own recorded outcomes (`done_outcome` and `done_text` in `$SITE_JOBS/done`, newest
+    first); when the last two ended `no-change` (or `failed`) with the same text, the ticket is blocked with one note that it loops (`st_loop_block`), and the block wakes the
+    project manager's plan job, not another decide job.
   - A reply with a line starting `ALREADY DONE:` (the work is already on main) is `already-done`. `st_job_done` posts the reason under
     `<!-- agent-already-done -->` and sets `agent:review`: nobody is asked and nothing is blocked. The dispatcher (`scan_comments`, `CDONE`) queues a review
     job with no patch and the reason in `already_done`; the reviewer checks the files as they are on main against the ticket. An approval closes the ticket

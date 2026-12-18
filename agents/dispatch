@@ -377,7 +377,7 @@ setter() {
 # CCAP: 0 the ticket never stopped at the total cap (<!-- agent-capped -->), or its fresh rounds are used, 1 its last stop has no owner word since, 2 the owner gave it fresh rounds
 # ("fresh rounds" or "more rounds", routing.json fresh_rounds_words) after its last stop and nothing has used them yet: CTOTAL and CBASE start again from that word.
 # The dispatcher's note that it sent the ticket back, a later patch or a later review uses them up (CCAP back to 0): a ticket that ends at the owner again is not sent back again
-declare -g CCAP CDONE CUNF CUNFN CSTALE CTOTAL CBASE CTIN CTOUT CPATCH CREDONE CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CESCREASON CDFAIL
+declare -g CCAP CDONE CUNF CUNFN CSTALE CTOTAL CBASE CTIN CTOUT CPATCH CREDONE CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CESCREASON CDFAIL CCLOSE CCLOSEBY
 # add_tokens COMMENT: the tokens a patch note or a review comment reports ("Tokens: N in, R cache read, W cache write, M out") join CTIN and CTOUT
 # fresh_rounds_word BODY: the text starts with one of the fresh_rounds_words of agents/routing.json, in any case ("no more rounds" does not)
 fresh_rounds_word() {
@@ -427,8 +427,35 @@ release_tooling_block() {
 This ticket was blocked only because the platform failed, not because of its task. Releasing it once: it is ready again."
 	jb_setlabel "$1" "$2" agent:blocked "${JB_CFG["ready_label"]}"
 }
-# last_is_released REPO NUM: the dispatcher's last comment is its release note (release_tooling_block)
-last_is_released() { last_worker_note "$1" "$2"; [[ $LAST_NOTE == "$JB_TOOLING_RELEASED"* ]]; }
+# release_parked REPO NUM: a ticket a manager parked on #N (question_answer waits_for: the note starts with <!-- agent-park:N -->, from a member who may decide, on this
+# repo) is released, once, when #N is closed: the dispatcher says so and sets agent:ready itself (last_is_released accepts it). Returns 1 when it does not apply: the
+# last park note names no ticket, #N is still open, or the release was done already (a later park note starts the count again). With "dry" as third argument it only
+# answers whether it would release.
+release_parked() {
+	local n i b l w="" released=0 st
+	jb_api GET "/repos/$1/issues/$2/comments?limit=100"
+	json parse LS "$JB_RB"
+	n := json len LS .
+	for ((i = 0; i < n; i++)); do
+		l=${LS[$i]["user"]["login"]-} b=${LS[$i]["body"]-}
+		if [[ $b == "<!-- agent-park:"* ]] && jb_may "$l" question_answer && jb_works_on "$l" "$1"; then
+			w=${b#"<!-- agent-park:"} w=${w%%" -->"*} released=0
+			[[ $w =~ ^[0-9]+$ ]] || w=""
+		elif [[ $l == "$worker" && $b == "$JB_PARK_RELEASED"* ]]; then released=1; fi
+	done
+	[[ -n $w ]] && (( ! released )) || return 1
+	jb_api GET "/repos/$1/issues/$w"
+	[[ $JB_RS == 200 ]] || return 1
+	json parse LS "$JB_RB"
+	st=${LS["state"]-}
+	[[ $st == closed ]] || return 1
+	[[ ${3-} == dry ]] && return 0
+	jb_comment "$1" "$2" "$JB_PARK_RELEASED
+#$w is closed, the ticket this one waited for. Releasing it once: it is ready again."
+	jb_setlabel "$1" "$2" agent:blocked "${JB_CFG["ready_label"]}"
+}
+# last_is_released REPO NUM: the dispatcher's last comment is its release note (release_tooling_block, release_parked)
+last_is_released() { last_worker_note "$1" "$2"; [[ $LAST_NOTE == "$JB_TOOLING_RELEASED"* || $LAST_NOTE == "$JB_PARK_RELEASED"* ]]; }
 # waits_only_to_land REPO NUM: the last comment is the dispatcher's own "QA approved, it waits for the owner to land" (JB_WAITS_LAND), so nothing else
 # (a capped review, an owner_yes ask, a question) holds the ticket
 waits_only_to_land() {
@@ -447,6 +474,13 @@ close_done() {
 	echo "  #$2: already done on main, confirmed: closed"
 	jb_pm "$proj" > /dev/null && pm_wake "$proj" "#$2 was already done"
 }
+# close_by_word REPO NUM: the owner said "close" on a ticket that waits on a question (CCLOSEBY, from scan_comments): the engineer finished with no change, so it is done
+close_by_word() {
+	jb_comment "$1" "$2" "Closing this ticket on the word of $CCLOSEBY: it is done. Nothing to land."
+	jb_setlabel "$1" "$2" agent:question ""
+	jb_api PATCH "/repos/$1/issues/$2" '{"state":"closed"}'
+	echo "  #$2: closed on the owner's word"
+}
 # land_approved REPO NUM TITLE: an approved ticket lands when it has a finished patch, or closes when QA confirmed it was already done; unfinished work (CUNF) is never landed and never reviewed
 land_approved() {
 	scan_comments "$1" "$2"
@@ -459,7 +493,7 @@ scan_comments() {
 	jb_api GET "/repos/$repo/issues/$num/comments?limit=100"
 	json parse CM "$JB_RB"
 	n := json len CM .
-	CDONE="" CUNF=0 CUNFN=0 CSTALE=0 CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CREDONE=0 CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CESCREASON="" CDFAIL=0 CCAP=0
+	CDONE="" CUNF=0 CUNFN=0 CSTALE=0 CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CREDONE=0 CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CESCREASON="" CDFAIL=0 CCAP=0 CCLOSE=0 CCLOSEBY=""
 	for ((i = 0; i < n; i++)); do
 		cb=${CM[$i]["body"]}
 		login=${CM[$i]["user"]["login"]-}
@@ -531,7 +565,7 @@ $cb
 		fi
 		if [[ $cb == "<!-- agent-question -->"* ]] && jb_works_on "$login" "$repo" "$(jb_worker "$repo")"; then
 			# a new question: nobody has been asked or has passed it up yet; its kind (<!-- about:what --> on the next line) says who decides first
-			CANSWERED=0 CQABOUT=other CQTEXT=${cb#<!-- agent-question -->} CESC="" CESCTEXT="" CASKED=" " CESCREASON="" CDFAIL=0
+			CANSWERED=0 CCLOSE=0 CQABOUT=other CQTEXT=${cb#<!-- agent-question -->} CESC="" CESCTEXT="" CASKED=" " CESCREASON="" CDFAIL=0
 			# the kinds are the keys of "questions" in agents/routing.json (stuck_review is the dispatcher's own, never an engineer's)
 			if [[ $CQTEXT == $'\n<!-- about:'*' -->'* ]]; then
 				k=${CQTEXT#$'\n<!-- about:'}; k=${k%%' -->'*}
@@ -552,6 +586,9 @@ ${cb#*<!-- agent-review -->}
 			continue
 		fi
 		if is_owner_word "$login" "$cb"; then cb=${cb#"<!-- agent-owner-word -->"}; CANSWERED=1
+			# the owner's word "close" (the whole comment) on a waiting ticket: it is done, nothing more is built
+			k=${cb//[[:space:]]/} k=${k%.} k=${k,,}
+			if [[ $k == close ]]; then CCLOSE=1 CCLOSEBY=$login; else CCLOSE=0; fi
 			# the owner's word after the stop at the total cap gives the ticket fresh rounds: both counts start again from here (the one reset of CTOTAL)
 			if (( CCAP == 1 )) && fresh_rounds_word "$cb"; then CTOTAL=0 CBASE=0 CCAP=2; fi
 			CFEED="$CFEED
@@ -2174,7 +2211,7 @@ pass() {
 					PMS["$proj.w$num"]=1
 					if [[ -n $bl && -n $hw && $num != "$bl" ]]; then
 						# a blocked ticket is offered to the project manager: close it (ticket_close) or give it a clearer task (ticket_ready), so none stays blocked unseen
-						if [[ $lbls == *" agent:blocked "* && $lbls != *" needs:owner "* && $lbls != *" agent:owner "* ]]; then pm_wake "$proj" "#$num is blocked: close it with ticket_close (nothing to change, a duplicate, no longer wanted) or give it a clearer task with ticket_ready"
+						if [[ $lbls == *" agent:blocked "* && $lbls != *" needs:owner "* && $lbls != *" agent:owner "* ]]; then pm_wake "$proj" "#$num is blocked: close it with ticket_close (nothing to change, a duplicate, no longer wanted) or give it a clearer task with ticket_ready; when it waits for another ticket, park it on that ticket (question_answer waits_for), and when its work is already delivered, decide done (question_answer done)"
 						else pm_wake "$proj" "#$num waits on the owner"; fi
 					fi
 				fi
@@ -2202,8 +2239,14 @@ pass() {
 			fi
 			# blocked only by tooling (the dispatcher's last note carries JB_TOOLING_MARK), and not yet released: released once, never one that waits on the owner
 			if [[ -z $act && $lbls == *" agent:blocked "* && $lbls != *" needs:owner "* && $lbls != *" agent:owner "* ]]; then
-				if [[ $live == 0 ]]; then last_block_is_tooling "$repo" "$num" && echo "  $proj #$num \"$title\": blocked only by tooling -> WOULD release"; continue; fi
-				release_tooling_block "$repo" "$num" && echo "  $proj #$num: blocked only by tooling: released"
+				if [[ $live == 0 ]]; then
+					if last_block_is_tooling "$repo" "$num"; then echo "  $proj #$num \"$title\": blocked only by tooling -> WOULD release"
+					elif release_parked "$repo" "$num" dry; then echo "  $proj #$num \"$title\": the ticket it waits for is closed -> WOULD release"; fi
+					continue
+				fi
+				if release_tooling_block "$repo" "$num"; then echo "  $proj #$num: blocked only by tooling: released"
+				# parked by a manager on a ticket that has closed since (question_answer waits_for): released once
+				elif release_parked "$repo" "$num"; then echo "  $proj #$num: the ticket it waited for is closed: released"; fi
 				continue
 			fi
 			# stopped at the total cap (agent:owner, no needs:owner; the note carries <!-- agent-capped -->) and the owner then wrote "fresh rounds" or "more rounds":
@@ -2255,7 +2298,7 @@ pass() {
 				agent:changes) scan_comments "$repo" "$num"; jb_project_busy "$proj" "$PARALLEL" && continue; jb_setlabel "$repo" "$num" agent:changes agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				# a question on a ticket marked needs:owner waits for the owner: no manager is asked to decide it (worca#108 asked leif every
 				# 15 minutes, and he rightly gave no decision)
-				agent:question) scan_comments "$repo" "$num"; [[ $CANSWERED == 1 ]] || { [[ $lbls == *" needs:owner "* ]] && continue; jb_delegates "$proj" && route_question "$proj" "$repo" "$num" "$title" "$body"; continue; }; jb_project_busy "$proj" "$PARALLEL" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
+				agent:question) scan_comments "$repo" "$num"; [[ $CCLOSE == 0 ]] || { close_by_word "$repo" "$num"; continue; }; [[ $CANSWERED == 1 ]] || { [[ $lbls == *" needs:owner "* ]] && continue; jb_delegates "$proj" && route_question "$proj" "$repo" "$num" "$title" "$body"; continue; }; jb_project_busy "$proj" "$PARALLEL" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				# working but no job queued or taken (a restart lost it): rebuild the work job from the ticket
 				# (the first stop of a job at its limit starts the next job by itself, from the unfinished patch; the second in a row goes to the project manager, as a stuck review does)
 				agent:working) scan_comments "$repo" "$num"; jb_project_busy "$proj" "$PARALLEL" && continue

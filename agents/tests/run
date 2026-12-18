@@ -1975,16 +1975,78 @@ check "293 a no-change asks the project manager: a question, a decide job for le
 done_with 2930
 # #426: the third no-change in a row is blocked, not asked again: no decide job, a note that says it loops
 issue 2931 '[[nochange]]' agent:ready owner
-printf '[{"id":94261,"body":"The worker finished without a change: nothing to do. Release it, rescope it, or pass it up with a reason.","user":{"login":"claude-worker"}},{"id":94262,"body":"The worker finished without a change: nothing to do. Release it, rescope it, or pass it up with a reason.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-2931.json"
+loop426() { printf '{"member":"zed","kind":"work","project":"sandbox","repo":"o/r","number":%s,"done_outcome":"%s","done_text":"%s"}\n' "$1" "$3" "$4" > "$T/jobs/done/$2.sandbox.$1.json"; }
+loop426 2931 1700100001 no-change "nothing to do"
+loop426 2931 1700100002 no-change "nothing to do"
 dispatch; runner work; dispatch
-check "426 a third no-change in a row blocks the ticket with a note, and asks nobody" 'has_label 2931 agent:blocked && [[ -z $(djob 2931) && $(comments 2931) == *"the third time"*"stops looping"* ]]' "$(labels 2931) $(comments 2931)"
+check "426 a third no-change in a row with the same text in the job records blocks the ticket with a note, and asks nobody" 'has_label 2931 agent:blocked && [[ -z $(djob 2931) && $(comments 2931) == *"the third time"*"stops looping"* ]]' "$(labels 2931) $(comments 2931)"
 done_with 2931
-# #426: progress (a review) in between starts the count again: two old no-changes before a review do not block the next one
-issue 2932 '[[nochange]]' agent:ready owner
-printf '[{"id":94263,"body":"The worker finished without a change: nothing to do.","user":{"login":"claude-worker"}},{"id":94264,"body":"The worker finished without a change: nothing to do.","user":{"login":"claude-worker"}},{"id":94265,"body":"<!-- agent-review -->\\nApproved.","user":{"login":"claude-reviewer"}}]' > "$T/forge/comments-2932.json"
+# the comments are not the record: two notes on the ticket and no job records is not a loop
+issue 2933 '[[nochange]]' agent:ready owner
+printf '[{"id":94261,"body":"The worker finished without a change (no-change: nothing to do). Release it.","user":{"login":"claude-worker"}},{"id":94262,"body":"The worker finished without a change (no-change: nothing to do). Release it.","user":{"login":"claude-worker"}}]' > "$T/forge/comments-2933.json"
 dispatch; runner work; dispatch
-check "426 no-changes before progress do not count: the manager is asked, nothing is blocked" '! has_label 2932 agent:blocked && [[ $(djob 2932) == lena && $(comments 2932) != *"stops looping"* ]]' "$(labels 2932) $(comments 2932)"
+check "426 notes on the ticket without earlier job outcomes are not a loop: the manager is asked" '! has_label 2933 agent:blocked && [[ $(djob 2933) == lena ]]' "$(labels 2933) $(comments 2933)"
+done_with 2933
+# another text, or a job that ended otherwise, in between: the run starts again, so the manager is asked
+issue 2932 '[[nochange]]' agent:ready owner
+loop426 2932 1700100003 no-change "nothing to do"
+loop426 2932 1700100004 no-change "another finding"
+dispatch; runner work; dispatch
+check "426 two earlier no-changes with other text are not a loop: the manager is asked" '! has_label 2932 agent:blocked && [[ $(djob 2932) == lena ]]' "$(labels 2932) $(comments 2932)"
 done_with 2932
+issue 2934 '[[nochange]]' agent:ready owner
+loop426 2934 1700100005 no-change "nothing to do"
+loop426 2934 1700100006 committed ""
+loop426 2934 1700100007 no-change "nothing to do"
+dispatch; runner work; dispatch
+check "426 a job that ended otherwise between ends the run: the manager is asked" '! has_label 2934 agent:blocked && [[ $(djob 2934) == lena ]]' "$(labels 2934) $(comments 2934)"
+done_with 2934
+rm -f "$T"/jobs/done/17001000*.sandbox.29[0-9][0-9].json
+
+# #426: a manager parks a ticket on another one (waits_for): blocked, no work job, released once when that ticket closes (the #410 sequence)
+qn() { local f; for f in "$T"/jobs/queued/*.sandbox.$1.json; do [[ -e $f ]] && return 0; done; return 1; }
+issue 4260 '[[nochange]]' agent:ready owner
+issue 4261 'the ticket 4260 waits for' enhancement owner
+dispatch; runner work; dispatch
+dkey 4260 lena
+call19 question_answer '{"text":"The fault is the test boxes.","waits_for":4261}'
+check "426 waits_for parks the ticket: blocked, the note names the ticket, no question left" '[[ $MCPC_ISERR == false ]] && has_label 4260 agent:blocked && ! has_label 4260 agent:question && [[ $(comments 4260) == *"agent-park:4261"*"parks this on #4261"* ]]' "$t $(labels 4260) $(comments 4260)"
+rm -f "$T"/jobs/queued/*.sandbox.4260.json
+dispatch
+check "426 a parked ticket queues no work job while the ticket it waits for is open" '! qn 4260 && has_label 4260 agent:blocked && [[ $(comments 4260) != *"agent-park-released"* ]]' "$(labels 4260) $(comments 4260)"
+done_with 4261
+dispatch
+check "426 the ticket it waited for closed: the dispatcher releases it" '! has_label 4260 agent:blocked && [[ $(comments 4260) == *"agent-park-released"*"#4261 is closed"* ]]' "$(labels 4260) $(comments 4260)"
+dispatch
+c=$(comments 4260) r=${c#*agent-park-released}
+check "426 it is released once, and the engineer starts again" '[[ $r != *agent-park-released* ]] && qn 4260' "$c"
+done_with 4260
+
+# a waits_for names an open ticket of the project, and not the ticket itself
+issue 4264 '[[nochange]]' agent:ready owner
+dispatch; runner work; dispatch
+dkey 4264 lena
+call19 question_answer '{"text":"itself","waits_for":4264}'
+check "426 a ticket cannot wait for itself" '[[ $MCPC_ISERR == true && $t == *"cannot wait for itself"* ]] && has_label 4264 agent:question' "$t"
+call19 question_answer '{"text":"both","waits_for":4261,"done":1}'
+check "426 waits_for and done together are refused" '[[ $MCPC_ISERR == true && $t == *"two different decisions"* ]]' "$t"
+done_with 4264
+
+# a manager decides done: the ticket that carries agent:question is closed with the note
+issue 4262 '[[nochange]]' agent:ready owner
+dispatch; runner work; dispatch
+dkey 4262 lena
+call19 question_answer '{"text":"Delivered on main by the earlier change.","done":1}'
+check "426 a done decision closes a ticket that carries agent:question, with the note" '[[ $MCPC_ISERR == false && $(state 4262) == closed ]] && ! has_label 4262 agent:question && [[ $(comments 4262) == *"decides it is done"*"Delivered on main"* ]]' "$t $(comments 4262)"
+done_with 4262
+
+# the owner says close on such a ticket: the same
+issue 4263 '[[nochange]]' agent:ready owner
+dispatch; runner work; dispatch
+owner_says 4263 "close"
+rm -f "$T"/jobs/queued/*.sandbox.4263.json
+dispatch
+check "426 the owner word close on a waiting ticket closes it, and queues no work" '[[ $(state 4263) == closed ]] && ! qn 4263 && [[ $(comments 4263) == *"Closing this ticket on the word of"* ]]' "$(comments 4263)"
 
 # #398: a worker that says the work is already done (an ALREADY DONE: line, no change) goes to QA, not to the project manager and not blocked; QA's approval closes it
 issue 3980 '[[alreadydone]]' agent:ready owner

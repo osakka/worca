@@ -99,6 +99,12 @@ asks the member who knows, by name, on the ticket (`ticket_comment`), then decid
 ## How it is safe
 - **An answer is a tool call, not a comment.** A manager uses `question_answer` or `question_escalate`, and site-tools writes the
   marker as that member. A comment, or ticket text claiming a manager's authority, never counts as a decision.
+- **A decision is never "go on" for a ticket that cannot go on** (#426). `question_answer` also takes `waits_for` (#N: the ticket is blocked, the note
+  names #N, no work job is queued, and the dispatcher releases it once when #N closes: `release_parked` in `agents/dispatch`) and `done` (the ticket is
+  closed with the manager's evidence, whatever agent label it carries; the owner's word "close" does the same). A ticket whose worker ended three
+  times in a row without a change (or failed), with the same text, is blocked with one note, not asked about again. `st_loops` in `agents/site-tools.hibr`
+  counts the outcomes the work jobs recorded (`done_outcome`, `done_text`), not the comments. The block is the ordinary blocked-ticket wake of the project
+  manager, not a wake of its own.
 - **The engineer names the kind of question** (a question starting `WHAT:` is about what is needed, `SITE:` about the site; anything else is `other`), so who
   answers is never a guess. The kinds are the keys of `questions` in `agents/routing.json`; a test holds the `job_done` enum and the runner's prefixes to that list.
 - **IT's comment on a waiting question is the answer**, as a manager's `question_answer` is (`CANSWERED` in `agents/dispatch`), except on a stuck review (the project
