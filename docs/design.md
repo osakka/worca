@@ -553,8 +553,14 @@ A ticket job (work, review, plan, decide) that cannot get its repository (`job_s
 answer (the engine is not logged in, its binary cannot run, or it crashed), failed because of the platform, not because of its ticket. It never marks the
 ticket `agent:blocked` (before #252 it did, and a project manager's release failed the same way: six hibr tickets were stuck so; before #468 a crashed engine blocked
 the ticket the same way). Both causes go through the one handler `unreadable()` in `agents/runner`: for a ticket job it takes the same `tooling_release` path a failed
-snapshot does. A job that fails this way every time is not stopped by the circuit breaker (the snapshot before the engine was good, so it clears the record below) and
-not yet by a hard stop (#486): it is retried at most once per `tooling_backoff_max`, the cap of its own growing wait (`jb_tooling_wait`). A chat job has no ticket and
+snapshot does. A job that fails this way every time is not stopped by the circuit breaker (the snapshot before the engine was good, so it clears the record below). It has
+a hard stop of its own (#486): `unreadable()` calls `tooling_release engine`, `job_release` carries `engine 1`, and site-tools counts the failures in a row on the
+queued job (`engine_failures`, beside `tooling_tries`; a failed snapshot starts the count again). Before `engine_failure_limit` (`projects.json`, beside `tooling_limit`;
+a missing or wrong value is refused, the job is not handed back) the job is queued as above, with no try and no release of the ticket. At the limit site-tools marks
+the ticket `agent:blocked`, with a note that carries the reason and the last error text (scrubbed by `err_tail`), and does not queue the job again; the note has no
+`<!-- agent-tooling -->` marker, so the old-tooling-block release below does not take it. The count is its own: it adds nothing to the circuit breaker's record, which
+plan, decide and apply jobs already reach through `st_tooling_failed` (#519). Until the limit it is retried at most once per `tooling_backoff_max`, the cap of its own
+growing wait (`jb_tooling_wait`). A chat job has no ticket and
 its own retry (the dispatcher tells the room and files the message again, "Talking with a member in chat"): an engine that gives no readable answer still fails it as
 before, and it never stops the pickup of work and review jobs.
 - **The runner tries again** (`repo_get` in `agents/runner`): `RUNNER_TOOLING_TRIES` times (default 4), `RUNNER_TOOLING_PAUSE` seconds apart (default 5, tripled each

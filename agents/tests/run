@@ -104,7 +104,7 @@ git -C "$T/seed" add .
 git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m seed
 git -C "$T/seed" push -q origin HEAD:main
 printf 'worker-token\n' > "$T/forge.token"
-printf '{"forge":"%s","worker":"claude-worker","trusted_label_setters":["owner"],"max_concurrent":2,"per_project":1,"ready_label":"agent:ready","max_turns":5,"review_max_turns":5,"max_review_rounds":2,"job_minutes":%s,"chat":{"url":"http://127.0.0.1:%s","user":"claude-worker","owner":"@owner:chat.test","quiet":0},"organization_file":"%s","projects":{"sandbox":{"repo":"o/r","room":"#agents:chat.test","owner_lands":false}}}\n' "$forge" 1 $((port + 7)) "$T/org-file.json" > "$T/projects.json"
+printf '{"forge":"%s","worker":"claude-worker","trusted_label_setters":["owner"],"max_concurrent":2,"per_project":1,"ready_label":"agent:ready","max_turns":5,"review_max_turns":5,"max_review_rounds":2,"engine_failure_limit":4,"job_minutes":%s,"chat":{"url":"http://127.0.0.1:%s","user":"claude-worker","owner":"@owner:chat.test","quiet":0},"organization_file":"%s","projects":{"sandbox":{"repo":"o/r","room":"#agents:chat.test","owner_lands":false}}}\n' "$forge" 1 $((port + 7)) "$T/org-file.json" > "$T/projects.json"
 # the organisation file this site already has (no projects.json organization, worca#129): org_get serves it with the applied table
 printf '%s\n' "$(< "$here/../org/example.json")" > "$T/org-file.json"
 # the stand-in chat server (chat/tests/stand-in-matrix) on port+7: the dispatcher posts ticket state changes into #agents as claude-worker
@@ -722,13 +722,19 @@ v=$(< "$qf16"); printf '%s\n' "${v/${LJ16["not_before"]}/1}" > "$qf16"
 runner work
 json parse LJ16b < "$qf16"
 check "16 the second crash waits twice as long as the first" '[[ ${LJ16b["not_before"]-0} -gt $(( ${EPOCHREALTIME%.*} + 110 )) ]]' "${LJ16b["not_before"]}"
-# no limit stops a job that crashes every time from being retried again (the good snapshot before the engine clears the breaker's count; #486 holds that hard
-# stop): what bounds it is the wait, which grows and then stays at tooling_backoff_max (3600 s), so the job is retried at most once an hour
+# the circuit breaker does not stop a job that crashes every time (the good snapshot before the engine clears its count; the job's own engine count does, below): the
+# wait grows and then stays at tooling_backoff_max (3600 s), so the job is retried at most once an hour until the hard stop
 json parse LJ16c < "$qf16"; json set LJ16c .not_before 1 -n; json set LJ16c .tooling_tries 20 -n; json emit LJ16c > "$qf16"
 runner work
 json parse LJ16d < "$qf16"
 now16=${EPOCHREALTIME%.*}
 check "16 a job that crashes every time is retried at most once per tooling_backoff_max (3600 s), and the wait does not grow past it" '[[ ${LJ16d["not_before"]-0} -gt $(( now16 + 3500 )) && ${LJ16d["not_before"]-0} -le $(( now16 + 3600 )) ]]' "${LJ16d["not_before"]} $now16"
+# the hard stop (#486): engine_failure_limit is 4 here; three crashes in a row left the ticket working and the job queued (the checks above), the fourth blocks it
+check "16 after 3 engine failures (limit 4) the ticket is not blocked and the job counts 3" '! has_label 16 agent:blocked && has_label 16 agent:working && [[ ${LJ16d["engine_failures"]-0} == 3 ]]' "${LJ16d["engine_failures"]-}"
+json parse LJ16e < "$qf16"; json set LJ16e .not_before 1 -n; json emit LJ16e > "$qf16"
+runner work
+check "16 the 4th engine failure in a row blocks the ticket, with the reason and the error output" 'has_label 16 agent:blocked && ! has_label 16 agent:working && [[ $(comments 16) == *"gave no readable answer 4 times in a row"*"crashed on purpose"* ]]' "$(comments 16)"
+check "16 the blocked ticket has no job left in the queue" '[[ ! -e $(qfile 16) ]]'
 done_with 16
 rm -f "$T/jobs/tooling"
 

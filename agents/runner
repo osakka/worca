@@ -286,6 +286,8 @@ tooling_release() {
 	json set RA .id "$id" -s
 	json set RA .secret "$secret" -s
 	json set RA .why "${TOOLING_WHY:0:500}" -s
+	# the engine's failure (unreadable) is counted by the job: site-tools blocks the ticket after engine_failure_limit of them in a row (#486)
+	[[ ${1-} != engine ]] || json set RA .engine 1 -n
 	# site-tools away (restarting, as after an outage that ended a job): asked again every 2 seconds until it answers, so the hand-back is made once; the platform's kill or a stop ends it
 	while :; do
 		if call job_release "$(json emit RA)" 30; then held=""; break; fi
@@ -298,8 +300,9 @@ tooling_release() {
 # the job's answer was not readable: what the engine said into the log. A ticket job (work, review, plan, decide) could not produce work because of a platform
 # failure (the engine is not logged in, or its binary cannot run), not because of the ticket: it goes back as a tooling failure, reusing the same tooling_release as a
 # failed snapshot (#252): no try counted, the ticket's labels kept, and queued again after the wait jb_tooling_wait gives (tooling_backoff, doubled each time, at most
-# tooling_backoff_max). That wait, not the circuit breaker, bounds an engine that fails every time: the snapshot before the engine was good, so it clears the tooling
-# record (st_job_snapshot) and tooling_limit does not accumulate for an engine failure; a job retried for ever is #486. A chat job has no ticket and its own retry (the
+# tooling_backoff_max). The circuit breaker does not bound an engine that fails every time: the snapshot before the engine was good, so it clears the tooling
+# record (st_job_snapshot) and tooling_limit does not accumulate for an engine failure. The job's own count does (#486): tooling_release says engine, site-tools counts
+# the failure on the queued job and, at projects.json engine_failure_limit in a row, blocks the ticket with the last error text instead of queueing it. A chat job has no ticket and its own retry (the
 # dispatcher tells the room and files the message again): it fails as before, and never stops the pickup of work and review jobs.
 unreadable() {
 	local t
@@ -307,7 +310,7 @@ unreadable() {
 	t=$(err_tail)
 	TOOLING_WHY="the engine gave no readable answer (exit $crc)${t:+; its error output ends: $t}; all of it is in the runner container log (runner lines for job $id)"
 	if [[ $kind == chat ]]; then J=(); hand_back failed "$TOOLING_WHY"; return; fi
-	tooling_release
+	tooling_release engine
 }
 # ---- the test box (agents/testbox.hibr via site-tools test_run): the job's run tool (agents/run-tool.hibr, no key, no shell) leaves a
 # request in $work/$id.run; the runner, which holds the key and the job's base, builds the change from the job's folder as it is now and
