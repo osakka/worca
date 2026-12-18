@@ -462,9 +462,16 @@ $(< "$work/$id.patch")"; fi
 	fi
 	run_engine "$prompt" "${JOB["review_max_turns"]-20}" "${rt[@]}"; er=$?
 	(( er == 3 )) && return
-	(( er == 1 )) && { hand_back changes $'The review did not finish within the time limit.\n\nVERDICT: CHANGES'; return; }
+	# a review that gave no verdict is no verdict (2026-12-18: 68% of 72 h of "changes" were engines that gave no answer, timeouts or a missing login,
+	# each sending good work back to its engineer and costing a round): it goes back to the queue as tooling, never to the engineer.
+	# A review that ran out of time is handed back the same way (no round), and so is an engine that failed or a text with no VERDICT line.
+	(( er == 1 )) && { TOOLING_WHY="the review did not finish within the time limit; it is reviewed again (no verdict, no round)"; tooling_release; return; }
 	(( er == 2 )) && { unreadable; return; }
 	text=${J["result"]-}
+	if [[ ${J["failed"]-false} == true ]]; then unreadable; return; fi
+	if [[ $text != *"VERDICT: APPROVE"* && $text != *"VERDICT: CHANGES"* && $text != *"VERDICT: TOOLING"* ]]; then
+		TOOLING_WHY="the review ended with no VERDICT line: ${text:0:300}"; tooling_release engine; return
+	fi
 	verdict=changes
 	[[ $text == *$'\n'"VERDICT: APPROVE" || $text == "VERDICT: APPROVE" ]] && verdict=approve
 	# the box failed and no test ran: the platform failed, not the change. The reviewer says so (VERDICT: TOOLING), and an approval with a failed box and no run is the same (roles/qa.md, "Run the tests")

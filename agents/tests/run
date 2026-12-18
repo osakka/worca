@@ -560,6 +560,14 @@ rounds 1
 check "6 first review asked for changes, rework queued" '[[ $(comments 6) == *"VERDICT: CHANGES"* ]] && has_label 6 agent:working'
 rounds 1
 check "6 blocked after 2 review rounds" 'has_label 6 agent:blocked && [[ $(state 6) == open ]]'
+# a review that is no verdict (the engine failed, or no VERDICT line) never sends the work back: the review is queued again, no round counted (2026-12-18)
+for m in noanswer noverdict; do
+	n6=$([[ $m == noanswer ]] && echo 61 || echo 62)
+	issue $n6 "[[change]] [[review-$m]]" agent:ready owner
+	rounds 1
+	check "6 a review with $m: no CHANGES verdict on the ticket, the work not sent back, the review queued again" '[[ $(comments $n6) != *"VERDICT: CHANGES"* ]] && has_label $n6 agent:review && ! has_label $n6 agent:working && [[ -n $(qfile $n6) ]]' "$(labels $n6) $(comments $n6)"
+	done_with $n6; rm -f "$T"/jobs/queued/*.sandbox.$n6.json
+done
 
 fi # sect 6
 if sect 7; then

@@ -541,7 +541,8 @@ $cb
 			continue
 		fi
 		if [[ $cb == "<!-- agent-review -->"* ]] && jb_works_on "$login" "$repo" qa; then
-			[[ $cb == *"VERDICT: CHANGES"* ]] && CTOTAL=$((CTOTAL + 1))
+			# a review that never ran (0 tokens: an engine that gave no answer, before 2026-12-18 recorded as changes) is no round
+			[[ $cb == *"VERDICT: CHANGES"* && $cb != *"Tokens: 0 in, 0 cache read, 0 cache write, 0 out."* ]] && CTOTAL=$((CTOTAL + 1))
 			if (( CCAP == 2 )); then CCAP=0; fi
 			add_tokens "$cb"
 			CFEED="$CFEED
