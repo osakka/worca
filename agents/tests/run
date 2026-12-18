@@ -5451,6 +5451,58 @@ kill -TERM "$RP"
 for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
 check "82 10 an idle runner asks for work twice in 6 seconds, not every 2 seconds" '[[ $(( $(nextcalls) - c0 )) == 2 ]]' "$(( $(nextcalls) - c0 ))"
 copy "$T/projects.keep82" "$T/projects.json"
+# ---- round 11 (the owner, 2026-12-18; docs/direction.md 6b): one person, one job at a time. Two reviews for greta and two free reviewers: one is taken, the second
+# waits for greta (and says so in the snapshot) until the first is done; a chat job for busy greta is taken at once; one_job_per_member false restores parallel ----
+free82; for g in "$T"/jobs/queued/*.json; do rm -f "$g"; done
+bytes rand 16 > "$T/tokens/reviewer.v2"; fmode -s 600 "$T/tokens/reviewer.v2"
+mk11() { printf '{"id":"%s","kind":"review","member":"greta","project":"sandbox","repo":"o/r","number":%s,"title":"case %s","job_minutes":5,"attempts":0}\n' "$1" "$2" "$2" > "$T/jobs/queued/$1.json"; }
+now11=${EPOCHREALTIME%.*}
+mk11 "$((now11 - 20)).sandbox.8211" 8211; mk11 "$((now11 - 10)).sandbox.8212" 8212
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/reviewer.v1" -n test
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
+mcpc_close "$h"
+JOB=(); json parse JOB "$t" 2> /dev/null; a11=${JOB["number"]-none}
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/reviewer.v2" -n test
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
+mcpc_close "$h"
+b11=$t
+check "r11 two reviews for one QA and two free reviewers: the first is taken, the second waits for her" '[[ $a11 == 8211 && $b11 == none && -e "$T/jobs/queued/$((now11 - 10)).sandbox.8212.json" ]]' "$a11 $b11"
+mk82 "${EPOCHREALTIME%.*}.chat.8215" greta 8215
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
+mcpc_close "$h"
+JOB=(); json parse JOB "$t" 2> /dev/null
+check "r11 a chat job for a member busy on a review is taken at once" '[[ ${JOB["kind"]-} == chat && ${JOB["member"]-} == greta ]]' "$t"
+for g in "$T"/jobs/taken/*.chat.8215@*.json; do rm -f "$g"; done
+dispatch
+declare -gA SN11=(); json parse SN11 < "$T/jobs/snapshot.json" 2> /dev/null
+w11=""; for ((i = 0; i < $(json len SN11 .jobs.queued 2> /dev/null || echo 0); i++)); do [[ ${SN11[jobs][queued][$i][number]-} == 8212 ]] && w11="${SN11[jobs][queued][$i][waits_for]-} ${SN11[jobs][queued][$i][busy_on]-}"; done
+check "r11 the snapshot says whom the held-back job waits for, and on what" '[[ $w11 == "greta o/r#8211" ]]' "$w11"
+check "r11 a held-back job is not lost or requeued: it stays queued, the taken one stays taken" '[[ -e "$T/jobs/queued/$((now11 - 10)).sandbox.8212.json" ]] && nonempty "$T/jobs/taken"'
+# the first review is done: the second is taken now
+for g in "$T"/jobs/taken/*.sandbox.8211@*.json; do mv "$g" "$T/jobs/done/$((now11 - 20)).sandbox.8211.json"; done
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/reviewer.v2" -n test
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
+mcpc_close "$h"
+JOB=(); json parse JOB "$t" 2> /dev/null
+check "r11 when her first review is done, the second is taken" '[[ ${JOB["number"]-} == 8212 ]]' "$t"
+free82; for g in "$T"/jobs/queued/*.json; do rm -f "$g"; done
+# one_job_per_member false: both are handed out at once, as before
+v=$(< "$T/projects.json") f='{"forge":' r='{"one_job_per_member":false,"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+now11=${EPOCHREALTIME%.*}
+mk11 "$((now11 - 20)).sandbox.8213" 8213; mk11 "$((now11 - 10)).sandbox.8214" 8214
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/reviewer.v1" -n test
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
+mcpc_close "$h"
+JOB=(); json parse JOB "$t" 2> /dev/null; a11=${JOB["number"]-none}
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/reviewer.v2" -n test
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
+mcpc_close "$h"
+JOB=(); json parse JOB "$t" 2> /dev/null; b11=${JOB["number"]-none}
+check "r11 with one_job_per_member false both reviews of one QA are taken at once" '[[ $a11 == 8213 && $b11 == 8214 ]]' "$a11 $b11"
+free82; for g in "$T"/jobs/queued/*.json; do rm -f "$g"; done
+rm -f "$T/tokens/reviewer.v2"; copy "$T/projects.keep82" "$T/projects.json"
 copy "$T/table.keep82" "$T/table.json"
 
 fi # sect 82

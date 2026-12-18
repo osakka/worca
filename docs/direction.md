@@ -117,8 +117,8 @@ park the ticket on what it waits for, or close it as done: **ticket** #426.
 - This replaces "no new staff" (2026-12-13), "every free runner gets work, 50 in the flow" (2026-12-11) and "never throttle by
   default" (2026-12-15). Hiring is how a product goes faster: a project manager proposes a hire with the numbers, the owner approves.
 - Hired on the same day: a second Worca QA (portal and UI; Nadia keeps the agents' code), on OpenRouter like all QA, and the IT
-  department (Astrid, QA for IT's site changes). **Status: decided; the one-job rule is being built; the hires wait for the owner's
-  chat step.**
+  department (Astrid, QA for IT's site changes). **Status: the one-job rule is live in the code (site-tools `job_next`, `projects.json "one_job_per_member"`, default true; docs/design.md,
+  "How runners are shared"), on from the release that carries it; the hires wait for the owner's chat step.**
 
 ## 7. Milestones, in order (the owner, 2026-12-17: "clear milestones")
 

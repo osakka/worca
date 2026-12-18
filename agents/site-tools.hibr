@@ -1549,9 +1549,28 @@ fn st_job_next() {
 		sleepms 1000
 	done
 }
+# one person, one job at a time (docs/design.md, "How runners are shared"): st_one_job is the site's setting (projects.json one_job_per_member, default
+# true; false hands out jobs of one member in parallel as before); st_counted KIND whether a job of KIND counts (work, review, plan, decide: chat and apply never)
+st_one_job() { [[ ${JB_CFG["one_job_per_member"]-true} != false ]]; }
+st_counted() { [[ $1 == work || $1 == review || $1 == plan || $1 == decide ]]; }
+# st_one_clash MEMBER NAME: another taken counted job of MEMBER whose file name sorts before NAME (the taken file NAME.json was just made)
+st_one_clash() {
+	local g b
+	local -A OC=()
+	for g in "$SITE_JOBS"/taken/*.json; do
+		[[ -e $g ]] || continue
+		b=${g##*/}; b=${b%.json}
+		[[ $b != "$2" && $b < $2 ]] || continue
+		OC=(); json parse OC < "$g" 2> /dev/null || continue
+		[[ ${OC["member"]-} == "$1" ]] && st_counted "${OC["kind"]-}" && return 0
+	done
+	return 1
+}
+declare -gA ST_MB=()
 # st_job_take: answers with the next job the runner may take (or with an error text) and returns 0; returns 1, no answer, when there is none
 st_job_take() {
 	local f id t want secret wkey kind pass tk je slots=0 busy=0 tstop=0 tier=${MCP_ARGS["tier"]-product} engine=${MCP_ARGS["engine"]}
+	ST_MB=()
 	local -a OPS
 	want=work; [[ $MCP_ROLE == reviewer ]] && want=review
 	# a runner's tier must be the one its key is configured for: a misconfigured runner takes nothing (and fails nothing)
@@ -1575,6 +1594,16 @@ st_job_take() {
 			busy=$((busy + 1))
 		done
 	fi
+	# one person, one job at a time (the owner, 2026-12-18; docs/direction.md 6b; projects.json one_job_per_member, default true): a member who holds a taken
+	# work, review, plan or decide job is given no other of those kinds; the next free job of someone else is handed out instead. Chat and apply jobs do not
+	# count and are never held back. This is the one place jobs are handed out; the dispatcher's snapshot says who a held-back job waits for.
+	if st_one_job; then
+		for f in "$SITE_JOBS"/taken/*.json; do
+			[[ -e $f ]] || continue
+			json parse JB_K < "$f"
+			st_counted "${JB_K["kind"]-}" && [[ -n ${JB_K["member"]-} ]] && ST_MB[${JB_K["member"]}]=1
+		done
+	fi
 	# tooling failures in a row (st_tooling_failed): work and review jobs wait for the cooldown; plan, decide, chat and apply jobs need no repository and go on (an apply job runs no command and reads no snapshot: only the forge and the platform gateway; held back it would only delay a change that has landed)
 	st_tooling_stopped && tstop=1
 	for pass in chat rest; do
@@ -1582,6 +1611,8 @@ st_job_take() {
 		[[ -e $f ]] || continue
 		json parse ST_JOB < "$f"
 		[[ ${ST_JOB["kind"]} == "$want" || ( $want == work && ( ${ST_JOB["kind"]} == plan || ${ST_JOB["kind"]} == decide || ${ST_JOB["kind"]} == chat || ${ST_JOB["kind"]} == apply ) ) ]] || continue
+		# the member already holds a counted job: this one waits for that member, and the loop goes on to someone else's
+		if st_counted "${ST_JOB["kind"]}" && [[ -n ${ST_MB[${ST_JOB["member"]-}]-} ]]; then continue; fi
 		# a job whose engine said its limit is reached waits for the reset (st_engine_limit)
 		(( ${ST_JOB["not_before"]-0} <= ${EPOCHREALTIME%.*} )) || continue
 		[[ ${ST_JOB["kind"]} != work && ${ST_JOB["kind"]} != review ]] || (( ! tstop )) || continue
@@ -1601,6 +1632,8 @@ st_job_take() {
 		id=${f##*/}; id=${id%.json}
 		t=${EPOCHREALTIME%.*}
 		mv "$f" "$SITE_JOBS/taken/$id@$t.json" 2> /dev/null || continue
+		# two runners at once may both have taken a job of one member: the one whose file name sorts later puts its job back (one rule, so one of them keeps it)
+		if st_one_job && st_counted "${ST_JOB["kind"]}" && st_one_clash "${ST_JOB["member"]-}" "$id@$t"; then mv "$SITE_JOBS/taken/$id@$t.json" "$f" 2> /dev/null; continue; fi
 		# the job's member must still be in the table, with the role for this kind, on this repo (a member taken out of the file gets no job)
 		if ! st_fits; then
 			# a plan or decide job for someone no longer in that role is dropped: the next pass asks whoever decides now. An apply job is dropped too (its ticket is

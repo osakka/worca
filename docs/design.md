@@ -448,6 +448,16 @@ Chat and ticket work use the same runners and the same queue; `st_job_next` in `
   job only while fewer than `max_concurrent` − `chat_runners` − (the `maintainer_runners`) of those jobs are running, so with every other runner busy one
   runner is still free for chat. The maintainer runner is not counted and not held back; it takes no chat job. A runner key is one runner, so the number of
   runner keys must be `max_concurrent`; the check is made when a runner asks, by counting the taken jobs.
+- **One person, one job at a time** (the owner, 2026-12-18, docs/direction.md 6b; `projects.json "one_job_per_member"`, default true, `false` hands out a member's
+  jobs in parallel as before). A member who holds a taken work, review, plan or decide job is given no other of those kinds: `st_job_take` skips that job and hands
+  out the next free one of someone else, so no runner idles while other members' jobs wait. Chat and apply jobs do not count and are never held back (anyone
+  answers while working). The maintainer runner keeps its own rule on top (maintainer jobs only). Two runners asking at the same moment cannot both win for one
+  member: after taking, the one whose taken file sorts later puts its job back (`st_one_clash`). A held-back job stays in `queued/`: it is not lost, not
+  requeued and costs no try (only a taken job can be lost). The dispatcher's snapshot marks it with `waits_for` and `busy_on` (`REPO#N` of the job the member
+  holds), and the portal's queue shows "waiting for NAME (busy on REPO#N)" on its ticket.
+- **A project manager's plan and decide do not deadlock.** Both are the same person, so a decide waits while the plan job runs, and the other way round. Neither
+  job waits on the other: a plan job marks tickets ready and ends; a decide job answers a question already on a ticket and ends. The worker whose question it is
+  waits on the ticket, not on a job, so the decide is taken as soon as the plan job ends (each ends within its time limit; a lost one is requeued as before).
 - **Within 5 seconds.** An idle runner asks again every 2 seconds, and the chat loop queues a message within 2 seconds, so the free runner has it within 5.
 - **A late message is counted.** A chat job taken more than 30 seconds after it was queued is counted in `worca_chat_waited{member}` (shown on the board, the
   Grafana dashboard, as "Chat that waited over 30 s, in all, by member").

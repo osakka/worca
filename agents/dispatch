@@ -1909,7 +1909,7 @@ org_step() {
 # (queued/, taken/, and done/ of the last 24 hours), the members (the table), the engine boxes and the last release. Tickets and milestones keep the
 # forge's own field names (the portal reads them as it read the forge); "repos" is keyed by the repository with % for / (OWNER%NAME). site-tools serves it (snapshot_get);
 # the portal and any MCP client read only that. A snapshot that cannot be written is one log line; the pass goes on.
-declare -gA SNT=() SN=()
+declare -gA SNT=() SN=() SNB=() SBJ=()
 # wc_js TEXT: a JSON string (the same rule as web/core.lib's, which the dispatcher does not load)
 declare -F wc_js > /dev/null || wc_js() { local s=$1; s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}; printf '"%s"' "$s"; }
 declare -gr SNAP_MILESTONE_EVERY=300 SNAP_CLOSED_DAYS=14
@@ -1968,6 +1968,10 @@ snap_job() {
 	json parse SJ < "$1" 2> /dev/null || return 1
 	printf '"id":%s,"kind":%s,"member":%s,"project":%s,"repo":%s,"number":%s,"engine":%s,"model":%s' "$(wc_js "${SJ[id]-}")" "$(wc_js "${SJ[kind]-}")" "$(wc_js "${SJ[member]-}")" \
 		"$(wc_js "${SJ[project]-}")" "$(wc_js "${SJ[repo]-}")" "$( [[ ${SJ[number]-} =~ ^[0-9]+$ ]] && printf '%s' "${SJ[number]}" || printf null)" "$(wc_js "${SJ[engine]-}")" "$(wc_js "${SJ[model]-}")"
+	# a queued job of a member who holds a counted job (one person, one job at a time: site-tools job_next holds it back) says who and what it waits for
+	if [[ $1 == */queued/* && -n ${SNB[${SJ[member]-}]-} ]] && [[ ${SJ[kind]-} == work || ${SJ[kind]-} == review || ${SJ[kind]-} == plan || ${SJ[kind]-} == decide ]]; then
+		printf ',"waits_for":%s,"busy_on":%s' "$(wc_js "${SJ[member]}")" "$(wc_js "${SNB[${SJ[member]}]}")"
+	fi
 	[[ $1 != */done/* ]] || printf ',"outcome":%s,"ended":%s,"seconds":%s,"tokens":{"in":%s,"out":%s,"cache_read":%s,"cache_write":%s}' "$(wc_js "${SJ[done_outcome]-}")" \
 		"${SJ[done_at]:-null}" "${SJ[done_seconds]:-null}" "${SJ[done_in]:-0}" "${SJ[done_out]:-0}" "${SJ[done_cache_read]:-0}" "${SJ[done_cache_write]:-0}"
 }
@@ -1982,6 +1986,15 @@ snapshot_write() {
 		f=""; [[ -r $SITE_JOBS/snap/$e.closed ]] && while read -r _ _ t; do f+="${f:+,}$t"; done < "$SITE_JOBS/snap/$e.closed"
 		o+="${o:+,}$(wc_js "$e"):{\"repo\":$(wc_js "$r"),\"project\":$(wc_js "$p"),\"open\":[${SNT[$r]-}],\"closed\":[$f],\"milestones\":$x}"
 	done
+	# who is busy (projects.json one_job_per_member, default true): each member that holds a taken work, review, plan or decide job, and that job (REPO#NUMBER)
+	SNB=()
+	if [[ ${JB_CFG["one_job_per_member"]-true} != false ]]; then
+		for f in "$SITE_JOBS"/taken/*.json; do
+			[[ -e $f ]] || continue
+			SBJ=(); json parse SBJ < "$f" 2> /dev/null || continue
+			case ${SBJ[kind]-} in work|review|plan|decide) [[ -n ${SBJ[member]-} ]] && SNB[${SBJ[member]}]="${SBJ[repo]-}#${SBJ[number]-}" ;; esac
+		done
+	fi
 	for f in "$SITE_JOBS"/queued/*.json; do [[ -e $f ]] && x=$(snap_job "$f") && q+="${q:+,}{$x}"; done
 	for f in "$SITE_JOBS"/taken/*.json; do [[ -e $f ]] || continue; t=${f##*@}; t=${t%.json}; x=$(snap_job "$f") && tk+="${tk:+,}{$x,\"since\":${t:-null}}"; done
 	DONE=("$SITE_JOBS"/done/*.json)

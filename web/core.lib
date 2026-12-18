@@ -572,13 +572,21 @@ wc_member() {
 	WC_ERR="no such member"; return 1
 }
 
-# wc_queue: {"tickets":[{project, repo, number, title, state (the agent label without "agent:"), assignee, owner_yes ("yes" with needs:owner), url,
+# wc_queue: {"tickets":[{project, repo, number, title, state (the agent label without "agent:"), assignee, owner_yes ("yes" with needs:owner), waits ("waiting for M (busy on REPO#N)": its job is held back, one person one job), url,
 # board (the board state of agents/metrics.json, by board_state: what Grafana counts it as)}], "n_owner", "n_flow", "n_other" (the tickets waiting on the
 # owner, in the flow, and stopped: Grafana's three numbers), "errors":[..]}
 # Every open ticket carrying an agent label, on every project of the table. The title is the forge's, untrusted: the pages escape it.
 wc_queue() {
 	local p repo i n j st asg ls out="" er="" no=0 nf=0 nx=0
 	local -a PS
+	# a job held back because its member is busy on another (one person, one job at a time): the snapshot says who and on what, per REPO#NUMBER
+	local -A WQ=()
+	if wc_snap_once; then
+		for ((i = 0; i < $(json len WC_SN .jobs.queued 2> /dev/null || echo 0); i++)); do
+			[[ -n ${WC_SN[jobs][queued][$i][waits_for]-} ]] || continue
+			WQ["${WC_SN[jobs][queued][$i][repo]-}#${WC_SN[jobs][queued][$i][number]-}"]="waiting for ${WC_SN[jobs][queued][$i][waits_for]} (busy on ${WC_SN[jobs][queued][$i][busy_on]-})"
+		done
+	fi
 	[[ $(json type WC_T .projects 2> /dev/null) == object ]] && read -r -a PS <<< "$(json keys WC_T .projects)"
 	for p in "${PS[@]}"; do
 		repo=${WC_T[projects][$p][repo]}
@@ -591,7 +599,7 @@ wc_queue() {
 			board_state "$ls"
 			case $BST in owner) no=$((no + 1)) ;; *) if [[ -n ${DB_FLOW[$BST]-} ]]; then nf=$((nf + 1)); else nx=$((nx + 1)); fi ;; esac
 			asg=""; [[ $(json type WC_L ".l[$i].assignee" 2> /dev/null) == object ]] && asg=${WC_L[l][$i][assignee][login]}
-			out+="${out:+,}{\"project\":$(wc_js "$p"),\"repo\":$(wc_js "$repo"),\"number\":${WC_L[l][$i][number]},\"title\":$(wc_js "${WC_L[l][$i][title]}"),\"state\":$(wc_js "$st"),\"assignee\":$(wc_js "$asg"),\"owner_yes\":$(wc_js "$(wc_owner_yes "$i")"),\"updated\":$(wc_js "${WC_L[l][$i][updated_at]-}"),\"url\":$(wc_js "${WC[forge][url]}/$repo/issues/${WC_L[l][$i][number]}"),\"board\":\"$BST\"}"
+			out+="${out:+,}{\"project\":$(wc_js "$p"),\"repo\":$(wc_js "$repo"),\"number\":${WC_L[l][$i][number]},\"title\":$(wc_js "${WC_L[l][$i][title]}"),\"state\":$(wc_js "$st"),\"assignee\":$(wc_js "$asg"),\"owner_yes\":$(wc_js "$(wc_owner_yes "$i")"),\"waits\":$(wc_js "${WQ["$repo#${WC_L[l][$i][number]}"]-}"),\"updated\":$(wc_js "${WC_L[l][$i][updated_at]-}"),\"url\":$(wc_js "${WC[forge][url]}/$repo/issues/${WC_L[l][$i][number]}"),\"board\":\"$BST\"}"
 		done
 	done
 	printf '{"tickets":[%s],"n_owner":%s,"n_flow":%s,"n_other":%s,"errors":[%s]}' "$out" "$no" "$nf" "$nx" "$er"
