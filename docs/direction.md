@@ -45,6 +45,8 @@ it is reachable through MCP, and all of it is configurable in the organisation f
   every job. All **built** 2026-12-15 (agents/mcp-tools.md lists them), live with the release after it:
   - chat: read the room and speak in it, from every job (`room_read`, `room_say`).
   - the wiki: read and write (`wiki_read`, `wiki_write`), the forge's wiki beside the code.
+  - a product's documents: read (`search`, `document_read`) **live**; write (`document_write`, a Markdown document of the member's own
+    products, as a commit by the member on the default branch, granted through `may`, never code): **built** #438.
   - the vault: own secrets and a team vault per product (`secret_list`, `secret_get`, `secret_put`), filled by IT from Vaultwarden.
   - file management: an own folder and a shared one (`file_list`, `file_read`, `file_write`, `file_remove`).
   - git: read only, history, a commit's diff, branches, files (`git_log`, `git_show`, `git_branches`, `git_file`), granted to every

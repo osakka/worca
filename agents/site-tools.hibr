@@ -51,23 +51,29 @@ st_may() {
 }
 # st_own TOOL: the caller's member, project, repo and ticket from its key; it must be in the table, work on that repo, and its role may call TOOL
 fn st_own(str tool) {
+	local p
+	st_member "$tool" || return 1
+	p=$ST_PROJ
+	# a chat key (job id EPOCH.chat.N): the member in the table, for the tools its role may call; it names no repo and no ticket, so the tools that take a repo
+	# need it as an argument, and the forge decides where the member may write
+	if [[ $p == chat ]]; then
+		ST_REPO=""
+		return 0
+	fi
+	ST_REPO=${JB_CFG["projects"][$p]["repo"]-}
+	[[ -n $ST_REPO ]] || { ST_ERR="your key names no project here"; return 1; }
+	jb_works_on "$ST_WHO" "$ST_REPO" || { ST_ERR="$ST_WHO does not work on $ST_REPO"; return 1; }
+}
+# st_member TOOL: the caller from its key (HANDLE~EPOCH.PROJECT.NUMBER) sets ST_WHO, ST_PROJ and ST_NUM; it must be in the table and its role may call TOOL. It checks nothing
+# about the key's own project: a tool that takes a repository argument checks that argument itself (document_write).
+fn st_member(str tool) {
 	local name=${MCP_TOKEN_NAME-} id p
 	ST_WHO=${name%%~*} id=${name#*~}
 	[[ $name == *~* && $id =~ ^[0-9]+[.][a-z0-9-]+[.][0-9]+$ ]] || { ST_ERR="your key names no ticket"; return 1; }
 	p=${id#*.}; p=${p%.*}
 	ST_PROJ=$p
 	ST_NUM=${id##*.}
-	# a chat key (job id EPOCH.chat.N): the member in the table, for the tools its role may call; it names no repo and no ticket, so the tools that take a repo
-	# need it as an argument, and the forge decides where the member may write
-	if [[ $p == chat ]]; then
-		ST_REPO=""
-		[[ $(json type JB_TB ".members.$ST_WHO" 2> /dev/null) == object ]] || { ST_ERR="$ST_WHO is not in the organisation"; return 1; }
-		st_may "$tool" || return 1
-		return 0
-	fi
-	ST_REPO=${JB_CFG["projects"][$p]["repo"]-}
-	[[ -n $ST_REPO ]] || { ST_ERR="your key names no project here"; return 1; }
-	jb_works_on "$ST_WHO" "$ST_REPO" || { ST_ERR="$ST_WHO does not work on $ST_REPO"; return 1; }
+	[[ $(json type JB_TB ".members.$ST_WHO" 2> /dev/null) == object ]] || { ST_ERR="$ST_WHO is not in the organisation"; return 1; }
 	st_may "$tool"
 }
 declare -g ST_ERR=""
@@ -82,6 +88,7 @@ st_talks ticket_read none
 st_talks ticket_comment ticket
 st_talks search none
 st_talks document_read none
+st_talks document_write none
 st_talks owner_word ticket
 st_talks tell_member room
 st_talks room_say room
@@ -263,6 +270,45 @@ fn st_document_read() {
 	o=$(wc_doc "$ST_WHO" "${MCP_ARGS["repo"]}" "${MCP_ARGS["path"]}") || rc=$?
 	(( rc == 0 )) || { mcp_error "$o"; return 0; }
 	mcp_text "$o"
+}
+# document_write (#438): the write side of document_read. One Markdown document of a repository of the member's own products, as a commit by the member (its own forge token,
+# so the forge shows the author) on the default branch. Granted through the role's may or IT's grants, never by default. A path wc_doc_path does not serve (so no code, only .md) is refused.
+declare -gr ST_DW_MAX=200000
+mcp_tool document_write st_document_write --description "Write one Markdown document (a .md file) of a repository of one of your own products: a commit by you on the default branch, with why as its message. The document is made, or replaced as a whole by text (read it first with document_read to change part of it). Refused: a path that is not a Markdown document, a repository that is not one of your products, an empty text or reason, a text over 200000 characters. Code is never written through this tool: that is a ticket." --role member
+mcp_arg document_write repo string --required --pattern '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' --description "OWNER/NAME of a repository of your products"
+mcp_arg document_write path string --required --description "The document's path in the repository, ending .md"
+mcp_arg document_write text string --required --description "The whole new text of the document (Markdown)"
+mcp_arg document_write why string --required --description "Why it changes: the commit message"
+fn st_document_write() {
+	local r=${MCP_ARGS["repo"]-} path=${MCP_ARGS["path"]-} text=${MCP_ARGS["text"]-} why=${MCP_ARGS["why"]-} b sha="" enc method want
+	st_member document_write || { mcp_error "$ST_ERR"; return 0; }
+	jb_works_on "$ST_WHO" "$r" || { mcp_error "$r is not a repository of your products"; return 0; }
+	wc_doc_path "$path" || { mcp_error "$path is not a Markdown document path: letters, digits . _ - and /, ending .md"; return 0; }
+	[[ $why == *[![:space:]]* ]] || { mcp_error "say why: the reason is the commit message"; return 0; }
+	[[ $text == *[![:space:]]* ]] || { mcp_error "the text is empty"; return 0; }
+	(( ${#text} <= ST_DW_MAX )) || { mcp_error "the text has ${#text} characters, at most $ST_DW_MAX"; return 0; }
+	jb_branch "$r" || { mcp_error "cannot read the default branch of $r (the forge answered $JB_RS)"; return 0; }
+	b=$JB_BRANCH
+	jb_as "$ST_WHO" || { jb_as_none; mcp_error "no forge token for $ST_WHO"; return 0; }
+	jb_api GET "/repos/$r/contents/$path?ref=$b"
+	case $JB_RS in
+	200)
+		json parse JB_J "$JB_RB" 2> /dev/null || { jb_as_none; mcp_error "the forge gave an unreadable answer for $path"; return 0; }
+		[[ ${JB_J["type"]-} == file && ${JB_J["sha"]-} =~ ^[0-9a-f]{7,64}$ ]] || { jb_as_none; mcp_error "$path is not a file of $r"; return 0; }
+		sha=${JB_J["sha"]} method=PUT want=200 ;;
+	404) method=POST want=201 ;;
+	*) jb_as_none; mcp_error "the forge answered $JB_RS for $path"; return 0 ;;
+	esac
+	enc := bytes b64 "$text"
+	json parse JB_O '{}'
+	json set JB_O .content "$enc" -s
+	json set JB_O .message "$why" -s
+	json set JB_O .branch "$b" -s
+	[[ -z $sha ]] || json set JB_O .sha "$sha" -s
+	jb_api "$method" "/repos/$r/contents/$path" "$(json emit JB_O)"
+	jb_as_none
+	[[ $JB_RS == "$want" ]] || { mcp_error "the forge answered $JB_RS: nothing was written; the document may have changed meanwhile, read it again and write again"; return 0; }
+	mcp_text "$path of $r is $([[ $method == PUT ]] && echo changed || echo made) on $b, as a commit by $ST_WHO"
 }
 # ---- the owner's approval in chat, recorded as the owner's word (docs/design.md, "Talking with a member in chat": "The owner's word"). One tool, for a chat job only:
 # the words are the job's own message (the owner's, as the receiver filed them), never text the member gives. The rules (which ticket, platform or not) are mechanical, here. ----

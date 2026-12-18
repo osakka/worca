@@ -896,7 +896,8 @@ printf 'The address is SECRETADDR.\n' > "$F/acme_site.files/runbooks/net.md"
 printf '[{"number":1,"title":"Net","state":"open","body":"SITETICKET text","labels":[]}]' > "$F/acme_site.all.json"
 # the table: tomas and odin may search and read (the table is org/table output: it lists both for every member)
 v=$(< "$T/table.json")
-printf '%s,"tomas":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["search","document_read"]},"odin":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["search","document_read"]}}}\n' "${v%\}\}}" > "$T/table.json"
+printf '%s,"tomas":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["search","document_read"]},"odin":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["search","document_read"]},"wanda":{"role":"product-manager","products":["sandbox"],"repos":["acme/shell"],"may":["search","document_read","document_write"]},"vera":{"role":"product-manager","products":["sandbox"],"repos":["o/r"],"may":["search","document_read","document_write"]}}}\n' "${v%\}\}}" > "$T/table.json"
+printf 'member-token-wanda\n' > "$T/members/wanda.forge.token"
 # the page's own read, in a process of its own, on the same organisation file and forge: for a login and some words
 conf128=$(printf '{"forge":{"url":"%s","token_file":"%s"}}' "$forge" "$T/forge.token")
 page128() { W_CONF=$conf128 W_ORG=$T/jobs/org/organization.json W_TBL=$T/jobs/org/table.json W_WHO=$1 W_Q=$2 W_LIB=$here/../web/core.lib "$HIBR" -c 'need fetch; need bytes; . "$W_LIB"; json parse WC "$W_CONF"; json parse WC_O < "$W_ORG"; json parse WC_T < "$W_TBL"; wc_search "$W_WHO" "$W_Q"'; }
@@ -929,6 +930,37 @@ check "128 search is refused to a member whose table row lacks it" '[[ $MCPC_ISE
 call19 document_read '{"repo":"acme/shell","path":"docs/guide.md"}'
 check "128 document_read is refused to a member whose table row lacks it" '[[ $MCPC_ISERR == true && $t == *"may not use document_read"* ]]' "$t"
 rm -f "$T/tokens/member.eve~1700000000.sandbox.128"
+# 438. document_write: a product manager (wanda, whose may holds it) writes a document of her own product as a commit by herself; the page's read shows it
+mkey "wanda~1700000000.sandbox.438"
+call19 document_write '{"repo":"acme/shell","path":"docs/guide.md","text":"The guide now says newword once.","why":"the guide was out of date"}'
+w_put=$t w_err=$MCPC_ISERR
+w_body=$(< "$F/acme_shell.written.json")
+check "438 document_write replaces a document: a PUT as the member, with the sha the forge gave, the reason as the message, on the default branch" '[[ $w_err == false && $w_put == *"changed on main, as a commit by wanda"* && $w_body == *"\"sha\":\"0123456789abcdef\""* && $w_body == *"\"message\":\"the guide was out of date\""* && $w_body == *"\"branch\":\"main\""* ]] && contains "$T/forge/requests.log" "PUT /api/v1/repos/acme/shell/contents/docs/guide.md wanda"' "$w_put | $w_body"
+want=$(W_CONF=$conf128 W_ORG=$T/jobs/org/organization.json W_LIB=$here/../web/core.lib "$HIBR" -c 'need fetch; need bytes; . "$W_LIB"; json parse WC "$W_CONF"; json parse WC_O < "$W_ORG"; wc_doc wanda acme/shell docs/guide.md')
+check "438 the page's read shows the new text of the document" '[[ $want == *"newword once"* && $want != *"boldword"* ]]' "$want"
+call19 document_write '{"repo":"acme/shell","path":"PRODUCT.md","text":"# Shell\n\nWhat the shell is for.\n","why":"the product document"}'
+check "438 document_write makes a document that is not there: a POST without a sha" '[[ $MCPC_ISERR == false && $t == *"made on main"* && $(< "$F/acme_shell.written.json") != *"\"sha\""* && -e "$F/acme_shell.files/PRODUCT.md" ]]' "$t"
+for v in '"repo":"acme/shell","path":"bin/run.sh","text":"x","why":"y"' '"repo":"acme/shell","path":"../x.md","text":"x","why":"y"' '"repo":"acme/shell","path":"docs/guide.md","text":"x","why":"  "' '"repo":"acme/shell","path":"docs/guide.md","text":" ","why":"y"' '"repo":"acme/recipes","path":"docs/a.md","text":"x","why":"y"' '"repo":"acme/site","path":"runbooks/net.md","text":"x","why":"y"'; do
+	before=$(< "$F/acme_shell.files/docs/guide.md")
+	rm -f "$F/acme_recipes.written.json" "$F/acme_site.written.json"
+	call19 document_write "{$v}"
+	[[ $MCPC_ISERR == true && ! -e "$F/acme_recipes.written.json" && ! -e "$F/acme_site.written.json" && $(< "$F/acme_shell.files/docs/guide.md") == "$before" ]] || bad "438 document_write refuses {$v}" "$t"
+done
+ok "438 document_write refuses a code path, a dot path, an empty reason, an empty text, a repository that is not the member's own, and writes nothing"
+rm -f "$T/tokens/member.wanda~1700000000.sandbox.438" "$F/acme_shell.files/PRODUCT.md"
+# the later cases (525) search for the guide's first text: put it back
+printf 'The guide says boldword twice.\n' > "$F/acme_shell.files/docs/guide.md"
+# a member whose may lacks document_write is refused (tomas may read and search only)
+mkey "tomas~1700000000.sandbox.438"
+call19 document_write '{"repo":"acme/shell","path":"docs/guide.md","text":"x","why":"y"}'
+check "438 document_write is refused to a member whose may lacks it" '[[ $MCPC_ISERR == true && $t == *"may not use document_write"* ]]' "$t"
+rm -f "$T/tokens/member.tomas~1700000000.sandbox.438"
+# vera holds the tool but does not work on acme/shell: refused, nothing written
+mkey "vera~1700000000.sandbox.438"
+before=$(< "$F/acme_shell.files/docs/guide.md")
+call19 document_write '{"repo":"acme/shell","path":"docs/guide.md","text":"x","why":"y"}'
+check "438 document_write is refused for a repository the member does not work on" '[[ $MCPC_ISERR == true && $t == *"not a repository of your products"* && $(< "$F/acme_shell.files/docs/guide.md") == "$before" ]]' "$t"
+rm -f "$T/tokens/member.vera~1700000000.sandbox.438"
 # odin: the maintainer
 mkey "odin~1700000000.sandbox.128"
 call19 search '{"query":"SECRETADDR"}'

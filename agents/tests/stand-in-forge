@@ -251,6 +251,22 @@ handle() {
 			if [[ ! -e $ST/or-key-token || $auth != "Authorization: Bearer $(< "$ST/or-key-token")" ]]; then reply 401 '{"error":{"message":"no key"}}'
 			elif [[ ! -e $ST/or-credits.json ]]; then reply 404 '{"error":{"message":"none"}}'
 			else reply 200 "$(< "$ST/or-credits.json")"; fi ;;
+		# a document written (document_write, case 438): PUT replaces a file (the body must carry the sha the stand-in gave: 0123456789abcdef), POST makes one. The body is kept
+		# whole in $ST/wiki/ORG_REPO.written.json and the decoded text becomes the file, so the page's read sees it
+		"PUT /api/v1/repos/"*"/contents/"*|"POST /api/v1/repos/"*"/contents/"*)
+			if [[ $p =~ ^/api/v1/repos/([^/]+)/([^/]+)/contents/(.+)$ ]]; then
+				f=$ST/wiki/${BASH_REMATCH[1]}_${BASH_REMATCH[2]} rest=${BASH_REMATCH[3]}
+				printf '%s' "$body" > "$f.written.json"
+				json parse M "$body"
+				if [[ $m == PUT && ${M[sha]-} != 0123456789abcdef ]]; then reply 409 '{"message":"sha does not match"}'
+				elif [[ $m == POST && -e $f.files/$rest ]]; then reply 422 '{"message":"exists"}'
+				else
+					[[ $rest != */* ]] || mkdir -p "$f.files/${rest%/*}"
+					mkdir -p "$f.files"
+					bytes unb64 "${M[content]}" > "$f.files/$rest"
+					if [[ $m == PUT ]]; then reply 200 '{"commit":{"sha":"abc"}}'; else reply 201 '{"commit":{"sha":"abc"}}'; fi
+				fi
+			else reply 404 '{}'; fi ;;
 		"GET /api/v1/repos/"*)
 			# the reads of web/core.lib (the wiki and the search; case 128) for the repositories of an organisation file, as web/tests/stand-in-forge answers them:
 			# state in $ST/wiki/ORG_REPO.repo.json (the repository), .branch.json (the default branch with its commit id, for the kept documents), .tree.json, .files/PATH (a document), .files/PATH.commits.json, .all.json (issues), .comments.json and .tags.json (the tags, release_list case 42) and .tags.status (an HTTP status the tags answer with instead)
@@ -261,6 +277,7 @@ handle() {
 				if [[ -z $rest ]]; then [[ -e $f.repo.json ]] && { b=$(< "$f.repo.json"); n=200; }
 				elif [[ $rest == /git/trees/* ]]; then [[ -e $f.tree.json ]] && { b=$(< "$f.tree.json"); n=200; }
 				elif [[ $rest == /raw/* ]]; then rest=${rest#/raw/}; [[ -e $f.files/$rest ]] && { b=$(< "$f.files/$rest"); n=200; }
+				elif [[ $rest == /contents/* ]]; then rest=${rest#/contents/}; [[ -e $f.files/$rest ]] && { b='{"type":"file","sha":"0123456789abcdef"}'; n=200; }
 				elif [[ $rest == /branches/* ]]; then [[ -e $f.branch.json ]] && { b=$(< "$f.branch.json"); n=200; }
 				elif [[ $rest == /tags ]]; then b='[]' n=200; [[ -e $f.tags.json ]] && b=$(< "$f.tags.json"); [[ -e $f.tags.status ]] && { n=$(< "$f.tags.status"); b='{}'; }
 				elif [[ $rest == /issues ]]; then b='[]' n=200; [[ -e $f.all.json ]] && b=$(< "$f.all.json")
