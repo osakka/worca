@@ -293,15 +293,21 @@ tooling_release() {
 		(( ! stopping )) && [[ $out == "no session"* || $out == "the call did not complete"* ]] || break
 		sleepms 2000
 	done
-	echo "runner: $id $kind -> the platform could not give the repository: ${TOOLING_WHY:0:200}"
+	echo "runner: $id $kind -> the platform failed this job: ${TOOLING_WHY:0:200}"
 }
-# the job's answer was not readable: what the engine said into the log, the job failed with one plain sentence
+# the job's answer was not readable: what the engine said into the log. A ticket job (work, review, plan, decide) could not produce work because of a platform
+# failure (the engine is not logged in, or its binary cannot run), not because of the ticket: it goes back as a tooling failure, reusing the same tooling_release as a
+# failed snapshot (#252): no try counted, the ticket's labels kept, and queued again after the wait jb_tooling_wait gives (tooling_backoff, doubled each time, at most
+# tooling_backoff_max). That wait, not the circuit breaker, bounds an engine that fails every time: the snapshot before the engine was good, so it clears the tooling
+# record (st_job_snapshot) and tooling_limit does not accumulate for an engine failure; a job retried for ever is #486. A chat job has no ticket and its own retry (the
+# dispatcher tells the room and files the message again): it fails as before, and never stops the pickup of work and review jobs.
 unreadable() {
 	local t
 	why
 	t=$(err_tail)
-	J=()
-	hand_back failed "the engine gave no readable answer (exit $crc)${t:+; its error output ends: $t}; all of it is in the runner container log (runner lines for job $id)"
+	TOOLING_WHY="the engine gave no readable answer (exit $crc)${t:+; its error output ends: $t}; all of it is in the runner container log (runner lines for job $id)"
+	if [[ $kind == chat ]]; then J=(); hand_back failed "$TOOLING_WHY"; return; fi
+	tooling_release
 }
 # ---- the test box (agents/testbox.hibr via site-tools test_run): the job's run tool (agents/run-tool.hibr, no key, no shell) leaves a
 # request in $work/$id.run; the runner, which holds the key and the job's base, builds the change from the job's folder as it is now and
@@ -454,7 +460,7 @@ $(< "$work/$id.patch")"; fi
 	run_engine "$prompt" "${JOB["review_max_turns"]-20}" "${rt[@]}"; er=$?
 	(( er == 3 )) && return
 	(( er == 1 )) && { hand_back changes $'The review did not finish within the time limit.\n\nVERDICT: CHANGES'; return; }
-	(( er == 2 )) && { why; J=(); hand_back changes $'The review could not be produced (unreadable output).\n\nVERDICT: CHANGES'; return; }
+	(( er == 2 )) && { unreadable; return; }
 	text=${J["result"]-}
 	verdict=changes
 	[[ $text == *$'\n'"VERDICT: APPROVE" || $text == "VERDICT: APPROVE" ]] && verdict=approve

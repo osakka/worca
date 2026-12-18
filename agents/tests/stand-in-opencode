@@ -38,6 +38,7 @@ fi
 case $prompt in
 	*"[[sleepwrite]]"*) printf 'partial\n' >> test.txt; sleepms 600000 ;;
 	*"[[change]]"*) printf 'made by the stand-in\n' >> test.txt ;;
+	*"[[notlogged]]"*) echo "Not logged in · Please run /login" >&2; exit 127 ;;
 esac
 emit() { json parse E "$1"; [[ -z ${2-} ]] || json set E "$2" "$3" -s; json emit E; }
 emit '{"type":"step_start","sessionID":"oc-session-1","part":{"type":"step-start"}}'

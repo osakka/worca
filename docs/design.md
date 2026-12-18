@@ -549,8 +549,14 @@ site-tools restarts at every roll (a release, an hourly roll, a deployment chang
   `job_snapshot` at the start carries no `outage` (it is read-only); the 10 minutes of slack in the clock cover it.
 
 ## Tooling failures
-A job that cannot get its repository (`job_snapshot`, or the clone of what it returned) failed because of the platform, not because of its ticket. It never marks the
-ticket `agent:blocked` (before #252 it did, and a project manager's release failed the same way: six hibr tickets were stuck so).
+A ticket job (work, review, plan, decide) that cannot get its repository (`job_snapshot`, or the clone of what it returned), or whose engine gave no readable
+answer (the engine is not logged in, its binary cannot run, or it crashed), failed because of the platform, not because of its ticket. It never marks the
+ticket `agent:blocked` (before #252 it did, and a project manager's release failed the same way: six hibr tickets were stuck so; before #468 a crashed engine blocked
+the ticket the same way). Both causes go through the one handler `unreadable()` in `agents/runner`: for a ticket job it takes the same `tooling_release` path a failed
+snapshot does. A job that fails this way every time is not stopped by the circuit breaker (the snapshot before the engine was good, so it clears the record below) and
+not yet by a hard stop (#486): it is retried at most once per `tooling_backoff_max`, the cap of its own growing wait (`jb_tooling_wait`). A chat job has no ticket and
+its own retry (the dispatcher tells the room and files the message again, "Talking with a member in chat"): an engine that gives no readable answer still fails it as
+before, and it never stops the pickup of work and review jobs.
 - **The runner tries again** (`repo_get` in `agents/runner`): `RUNNER_TOOLING_TRIES` times (default 4), `RUNNER_TOOLING_PAUSE` seconds apart (default 5, tripled each
   time), when the answer says the platform failed: no session (a 429 or a refused connection at `initialize`), a call that did not complete (a 404 or 500 on the
   call), an answer of the forge (`the forge answered N for the bundle of OWNER/NAME, branch BRANCH`, the repository and branch named), or a bundle that does not clone. Any other refusal (the job

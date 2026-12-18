@@ -707,12 +707,48 @@ check "15b a question that quotes an answer marker is posted neutralised, and th
 
 fi # sect 15b
 if sect 16; then
-# ---- 16. Claude crashes: blocked, and its error output reaches the log ----
+# ---- 16. Claude crashes every time: the job requeues as a tooling failure (the platform failed, not the ticket), waits longer each time, and its error output reaches the log ----
+rm -f "$T/jobs/tooling"
 issue 16 '[[crash]]' agent:ready owner
-rounds 1
-check "16 a crash blocks the ticket and is logged" 'has_label 16 agent:blocked && [[ $(comments 16) == *"no readable answer (exit 3)"* ]] && contains "$T/runner.log" "crashed on purpose"'
+dispatch; runner work
+check "16 a crash requeues the job as a tooling failure and does not block the ticket" 'has_label 16 agent:working && ! has_label 16 agent:blocked && [[ $(comments 16) == *"The platform failed this job (the engine gave no readable answer (exit 3)"* ]] && contains "$T/runner.log" "crashed on purpose"'
+check "16 the job is back in the queue, not a try" '[[ -e $(qfile 16) ]]'
+qf16=$(qfile 16); json parse LJ16 < "$qf16"
+# a good snapshot clears the tooling record before the engine runs, so tooling_limit never accumulates for an engine failure; the bound is the job's own wait, which grows
+check "16 the attempt count is still 0, and the job waits tooling_backoff (60 s) before its next try" '[[ ${LJ16["attempts"]-1} == 0 && ${LJ16["not_before"]-0} -gt $(( ${EPOCHREALTIME%.*} + 50 )) ]]' "${LJ16["attempts"]} ${LJ16["not_before"]}"
+check "16 the crash is counted as one tooling failure in a row" '[[ $(< "$T/jobs/tooling") == 1* ]]' "$(< "$T/jobs/tooling")"
+# the job crashes every time: each try waits twice as long (jb_tooling_wait, capped at tooling_backoff_max, 3600 s), so it cannot requeue tightly
+v=$(< "$qf16"); printf '%s\n' "${v/${LJ16["not_before"]}/1}" > "$qf16"
+runner work
+json parse LJ16b < "$qf16"
+check "16 the second crash waits twice as long as the first" '[[ ${LJ16b["not_before"]-0} -gt $(( ${EPOCHREALTIME%.*} + 110 )) ]]' "${LJ16b["not_before"]}"
+# no limit stops a job that crashes every time from being retried again (the good snapshot before the engine clears the breaker's count; #486 holds that hard
+# stop): what bounds it is the wait, which grows and then stays at tooling_backoff_max (3600 s), so the job is retried at most once an hour
+json parse LJ16c < "$qf16"; json set LJ16c .not_before 1 -n; json set LJ16c .tooling_tries 20 -n; json emit LJ16c > "$qf16"
+runner work
+json parse LJ16d < "$qf16"
+now16=${EPOCHREALTIME%.*}
+check "16 a job that crashes every time is retried at most once per tooling_backoff_max (3600 s), and the wait does not grow past it" '[[ ${LJ16d["not_before"]-0} -gt $(( now16 + 3500 )) && ${LJ16d["not_before"]-0} -le $(( now16 + 3600 )) ]]' "${LJ16d["not_before"]} $now16"
+done_with 16
+rm -f "$T/jobs/tooling"
 
 fi # sect 16
+if sect 468; then
+# ---- 468. "Not logged in" (engine exits 127 with that text, 0 tokens): the job requeues as a tooling failure, the ticket's labels stay ----
+rm -f "$T/jobs/tooling"
+issue 4680 '[[notlogged]]' agent:ready owner
+dispatch; runner work
+check "468 a Not logged in engine answer requeues the job, not a block, and the ticket stays agent:working" 'has_label 4680 agent:working && ! has_label 4680 agent:blocked'
+check "468 the ticket says the platform failed, naming the engine exit code" '[[ $(comments 4680) == *"The platform failed this job (the engine gave no readable answer (exit 127)"* ]]' "$(comments 4680)"
+check "468 the engine own error text is in the runner log" 'contains "$T/runner.log" "Not logged in"'
+check "468 the job is back in the queue, not a try" '[[ -e $(qfile 4680) ]]'
+qf468=$(qfile 4680); json parse LJ468 < "$qf468"
+check "468 the attempt count is still 0" '[[ ${LJ468["attempts"]-1} == 0 ]]'
+# the job requeued: it was counted as a tooling hand-back
+check "468 the hand-back is counted as tooling" 'contains "$T/jobs/metrics.log" "worca_job_handback{project=\"sandbox\",kind=\"work\",reason=\"tooling\"}"'
+done_with 4680
+rm -f "$T/jobs/tooling"
+fi # sect 468
 if sect 17; then
 # ---- 17. chat: each state change the dispatcher sees, and the landing, reach the project's room as fixed text (here the runner works between two passes, so working is not seen) ----
 # the first pass of a dispatcher only records the tickets it finds and posts nothing (seed in agents/dispatch): one pass before the ticket exists, so this case also passes alone

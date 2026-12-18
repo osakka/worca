@@ -4,6 +4,7 @@ Newest first. One entry per meaningful change, with the ticket.
 
 ## 2026-12-18
 
+- #468: Runner engine says "Not logged in · Please run /login" (exit 127): jobs fail at start and tickets block for nothing. I've verified the existing `#468` patch end to end. Here is my summary.  **What I found and verified (no further file change was needed):**  - The review I was given had no content feedback: it was a tooling timeout — 0 tokens, "The review did not finish within the time limit", `VERDICT: CHANGES`. The PM's notes say to go on from the existing patch, so I checked it against every acceptance criterion instead of inventing a change. - **One path, no second classifier:** `unreadable()` routes a tick [cut]
 - #480: Test that a designer member renders on the portal chart and team cards. I replaced the one failing check in `web/tests/run`, and the web suite now passes: 282 passed, 0 failed. I ran `hibr web/tests/run 480` on a sealed copy, and the filter did not narrow the run, so that was the whole suite.  - **The fix:** `/projects` never lists members. The check now reads `/teams/shell` and looks for the designer's linked name with the title Designer in `<span class="role">`. - **The "r-designer" half:** the team card does not carry a role colour class. `team.html` uses `class= [cut]
 
 ## 2026-12-17

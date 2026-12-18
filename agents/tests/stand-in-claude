@@ -1,7 +1,7 @@
 #!/usr/bin/hibr
 # stand-in-claude: answers like `claude -p ... --output-format json` for the agents' tests, without a model. What it does is chosen by a marker in the prompt
 # (the ticket body): [[change]] writes test.txt, [[delete]] deletes README.md, any prompt with FEEDBACK writes test.txt (an answer or a rework), [[nochange]] changes nothing, [[question]] asks, [[sleep]] runs past any limit ([[sleepwrite]]: after writing test.txt; [[boxsleep]]: after writing test.txt, a 20 second run in the test box), [[hold]] writes test.txt as [[change]] does, but finishes only when the file TEST_DIR/hold-over exists (a test restarts site-tools meanwhile), [[turns]] stops at the turn limit (see its case),
-# a chat prompt (docs/design.md, "Talking with the assistant") is answered from the facts in it. [[hook]] tries every way to make git run a program (hooks, the git data beside the folder, the user's git config): the runner must never run it. [[bytes]] writes files a lander may alter. A review prompt with [[review-smuggle]] approves with a patch marker and a patch hidden in its text. [[question-marker]] asks a question that quotes an answer marker; [[change-marker]] writes a line that quotes one. [[crash]] exits 3 with only an error message.
+# a chat prompt (docs/design.md, "Talking with the assistant") is answered from the facts in it. [[hook]] tries every way to make git run a program (hooks, the git data beside the folder, the user's git config): the runner must never run it. [[bytes]] writes files a lander may alter. A review prompt with [[review-smuggle]] approves with a patch marker and a patch hidden in its text. [[question-marker]] asks a question that quotes an answer marker; [[change-marker]] writes a line that quotes one. [[crash]] exits 3 with only an error message. [[notlogged]] exits 127 with "Not logged in · Please run /login" on stderr (the engine's session is gone, #468).
 # unless the prompt holds [[review-changes]].
 strict
 need sys
@@ -104,6 +104,7 @@ else
 		*"[[sleepwrite]]"*) printf 'partial\n' >> test.txt; sleepms 600000 ;;
 		*"[[sleep]]"*) sleepms 600000 ;;
 		*"[[crash]]"*) echo "stand-in: crashed on purpose" >&2; exit 3 ;;
+		*"[[notlogged]]"*) echo "Not logged in · Please run /login" >&2; exit 127 ;;
 		*"YOU ARE ANSWERING THE OWNER IN CHAT"*)
 				# a chat answer: only from what is between the BEGIN and END lines. The queue lines (waiting or running) answer a question about the queue;
 				# the answer also repeats the owner's message as it reached the job, so a test sees which text got through. It is given the two ticket tools and its key (calls.log shows them); it calls none.
