@@ -101,7 +101,8 @@ asks the member who knows, by name, on the ticket (`ticket_comment`), then decid
   marker as that member. A comment, or ticket text claiming a manager's authority, never counts as a decision.
 - **A decision is never "go on" for a ticket that cannot go on** (#426). `question_answer` also takes `waits_for` (#N: the ticket is blocked, the note
   names #N, no work job is queued, and the dispatcher releases it once when #N closes: `release_parked` in `agents/dispatch`) and `done` (the ticket is
-  closed with the manager's evidence, whatever agent label it carries; the owner's word "close" does the same). A ticket whose worker ended three
+  closed with the manager's evidence, and every `agent:*` label is removed; the owner's word "close" does the same). Both also work on a ticket that
+  carries `agent:blocked`; a plain answer on a blocked ticket is refused (use `ticket_ready` or `ticket_close`). A ticket whose worker ended three
   times in a row without a change (or failed), with the same text, is blocked with one note, not asked about again. `st_loops` in `agents/site-tools.hibr`
   counts the outcomes the work jobs recorded (`done_outcome`, `done_text`), not the comments. The block is the ordinary blocked-ticket wake of the project
   manager, not a wake of its own.

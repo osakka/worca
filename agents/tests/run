@@ -7143,6 +7143,46 @@ check "439 vault: secret_put keeps a secret in the member's own place, readable 
 rm -f "$G436" "$T"/tokens/member.*~1700000000.sandbox.436
 fi # sect 436
 
+# ---- 552: question_answer on a blocked ticket (park or done only), done leaves no agent label, a park needs an open ticket, only a deciding member's park note releases ----
+if sect 552; then
+copy "$T/table.json" "$T/table.keep552"
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","effort":"low","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_view","ticket_comment","question_answer","question_escalate"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+(umask 077; printf 'member-token-lena\n' > "$T/members/lena.forge.token")
+issue 5520 'the open ticket a park waits for' enhancement owner
+issue 5521 'blocked, to park' agent:blocked owner
+mkey "lena~1700000000.sandbox.5521"
+call19 question_answer '{"text":"The fault is #5520.","waits_for":5520}'
+check "552 waits_for parks a blocked ticket: it stays blocked, the note names the ticket" '[[ $MCPC_ISERR == false ]] && has_label 5521 agent:blocked && [[ $(comments 5521) == *"agent-park:5520"*"parks this on #5520"* ]]' "$t $(labels 5521) $(comments 5521)"
+issue 5522 'blocked, to finish' agent:blocked owner
+mkey "lena~1700000000.sandbox.5522"
+call19 question_answer '{"text":"Delivered on main.","done":1}'
+check "552 done closes a blocked ticket with the note, and leaves no agent label" '[[ $MCPC_ISERR == false && $(state 5522) == closed ]] && [[ $(labels 5522) != *"agent:"* ]] && [[ $(comments 5522) == *"decides it is done"*"Delivered on main"* ]]' "$t $(labels 5522) $(comments 5522)"
+issue 5523 'blocked, to answer' agent:blocked owner
+mkey "lena~1700000000.sandbox.5523"
+call19 question_answer '{"text":"go on"}'
+check "552 a plain answer on a blocked ticket is refused, names ticket_ready and ticket_close, and posts nothing" '[[ $MCPC_ISERR == true && $t == *"ticket_ready"*"ticket_close"* ]] && has_label 5523 agent:blocked && [[ $(comments 5523) == "[]" ]]' "$t $(labels 5523) $(comments 5523)"
+issue 5524 'question, to finish' agent:question owner
+mkey "lena~1700000000.sandbox.5524"
+call19 question_answer '{"text":"Delivered.","done":1}'
+check "552 done on a ticket with agent:question leaves no agent label" '[[ $MCPC_ISERR == false && $(state 5524) == closed && $(labels 5524) != *"agent:"* ]]' "$t $(labels 5524)"
+mkey "lena~1700000000.sandbox.5525"
+issue 5525 'a ticket with a question' agent:question owner
+call19 question_answer '{"text":"waits for a closed one","waits_for":5522}'
+check "552 waits_for on a closed ticket is refused: no park note, the question stays" '[[ $MCPC_ISERR == true && $t == *"is closed already"* && $(comments 5525) == "[]" ]] && has_label 5525 agent:question' "$t $(labels 5525) $(comments 5525)"
+# release_parked: the same park note, once from a member who may not decide (ada) and once from one who may (lena), naming the closed #5522
+issue 5526 'parked by an engineer note' agent:blocked owner
+printf '[{"id":95261,"body":"<!-- agent-park:5522 -->\\nparked","user":{"login":"ada"}}]' > "$T/forge/comments-5526.json"
+issue 5527 'parked by a manager note' agent:blocked owner
+printf '[{"id":95271,"body":"<!-- agent-park:5522 -->\\nparked","user":{"login":"lena"}}]' > "$T/forge/comments-5527.json"
+dispatch
+check "552 a park note from a member who may not decide releases nothing" 'has_label 5526 agent:blocked && [[ $(comments 5526) != *"agent-park-released"* ]]' "$(labels 5526) $(comments 5526)"
+check "552 the same park note from a member who may decide is released (the control)" '! has_label 5527 agent:blocked && [[ $(comments 5527) == *"agent-park-released"* ]]' "$(labels 5527) $(comments 5527)"
+for v in 5520 5521 5523 5525 5526 5527; do done_with "$v"; done
+rm -f "$T"/tokens/member.lena~1700000000.sandbox.55* "$T/members/lena.forge.token"
+copy "$T/table.keep552" "$T/table.json"
+fi # sect 552
+
 # ---- whole run, second part: the metrics the whole run pushed, and the filter itself (#100) ----
 if [[ -z $filter ]]; then
 json parse CJ < "$here/metrics.json"
