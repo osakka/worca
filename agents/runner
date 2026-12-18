@@ -481,6 +481,12 @@ $(< "$work/$id.patch")"; fi
 	if [[ ${JOB["test_box"]-} == true ]] && (( TESTS_RAN == 0 && tooling )); then
 		hand_back failed "the test box failed and no test ran: ${text:0:1500}"; return
 	fi
+	# the reviewer's own VERDICT: TOOLING (the box, not the change, failed: a missing header, a suite that does not exist there) is no verdict on the
+	# change even when some command ran (2026-12-18: cix#807's tooling verdicts were sent to the engineer twice): the review goes back to the queue, and
+	# repeated ones stop at tooling_limit and open the ticket for IT
+	if (( tooling )) && [[ $verdict != approve ]]; then
+		TOOLING_WHY="the reviewer says the test box failed, not the change: ${text:0:400}"; tooling_release; return
+	fi
 	hand_back "$verdict" "$text"
 }
 # the project manager: its handbook (roles/project-manager.md), why it was started, the engineers it may choose; ticket tools only. Its summary goes on the backlog ticket.

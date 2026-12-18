@@ -3871,6 +3871,11 @@ issue 482 '[[box-down]] [[change]]' agent:ready owner
 rounds 2
 check "428 a box failure with no test run became a tooling block (marked; the dispatcher releases it for IT): no question, no owner, nothing approved" '[[ $(comments 482) == *"<!-- agent-tooling -->"*"the test box failed"* && $(labels 482) != *"agent:question"* && $(labels 482) != *"agent:owner"* && $(labels 482) != *"agent:approved"* ]]' "$(comments 482) $(labels 482)"
 done_with 482
+# the reviewer's own TOOLING verdict after a command ran on the box (2026-12-18, cix#807): no verdict on the change, never sent to the engineer
+issue 483 '[[box-ran-tooling]] [[change]]' agent:ready owner
+rounds 1
+check "428 a TOOLING verdict after a command ran: no CHANGES, the work not sent back, the review queued again" '[[ $(comments 483) != *"VERDICT: CHANGES"* ]] && has_label 483 agent:review && ! has_label 483 agent:working && [[ -n $(qfile 483) ]]' "$(labels 483) $(comments 483)"
+done_with 483; rm -f "$T"/jobs/queued/*.sandbox.483.json
 # a suite that fails on the base too (#50): the review ran it with the change and on the base (an empty patch), said "already failing on main" and gave no CHANGES
 issue 392 '[[box-base]] [[change]]' agent:ready owner
 rounds 2
