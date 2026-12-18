@@ -108,6 +108,18 @@ park the ticket on what it waits for, or close it as done: **ticket** #426.
 - Nothing is called working until it is seen working live.
 - **A page per project and a page per team** (2026-12-16, owner: "a projects page and a teams page ... a project per page, or a team per page ... graphs, what's worked on, team utilisation, hours worked, throughput ... milestones in progress and lined up, click a milestone and see its stories and who works on them ... one source of truth, no parallels"). `/projects` lists every project; `/projects/NAME` shows one: the tally, milestones (in progress, next, lined up, done) each opening to its stories and who holds them, pace charts, and what moves now. `/teams/NAME` shows one team: its people with what each works on, their engine and model, utilisation and hours, and the team's pace. Every number comes from one source: the forge for tickets and milestones, the metrics catalogue (`agents/metrics.json`) for the charts, the same queries Grafana's boards use; no second copy (the Grafana "Projects" and "People and teams" boards, #471 and #472, are the same entries). Sketches: `docs/sketches/projects.html`, `project.html`, `team.html`; the brief, section 2b. **Round 7 (2026-12-17, the owner: "Build it today, easy design: a single layer that remains updated, and that is where you query, and everything else does"): one read model, the dispatcher's snapshot, served by site-tools (`snapshot_get`); the portal makes every page from it ahead and never on a request (built; docs/design.md, "One read model").** **Round 5 (2026-12-17, the owner: "I don't know how to see what's happening now effectively"): the home page is Now (waiting on you, working now, just happened, stuck, health), and people's MCP clients read the portal at `/mcp` with a token from `/mcp/token` (built).** **Round 4 (2026-12-17, the owner: "more intuitive ... present the data per project, member, model, engine based on drop downs as nicer, easily readable graphs"): Insights (`/insights`) and one chart for every page, own small scripts allowed (built).** **Status: built 2026-12-17 on the owner's word "fix the worca portal now, no tickets" (`/projects`, `/projects/NAME`, `/teams/NAME`); live once released, and the hours and utilisation need the portal's config to name the metrics store (`metrics.url`).**
 
+## 6b. Staffing: one person, one job (2026-12-18)
+
+- **One person does one thing at a time, like a real employee; when people are overloaded, the organisation hires** (the owner,
+  2026-12-18, "switch on now for all"). A member holds at most one job at a time (work, review, plan or decide); chat does not
+  count, so anyone can answer while working. The rule is enforced in one place, where jobs are handed out; waiting work shows as
+  waiting for that person. The pool of runners stays (it costs nothing idle); a person's capacity is one job.
+- This replaces "no new staff" (2026-12-13), "every free runner gets work, 50 in the flow" (2026-12-11) and "never throttle by
+  default" (2026-12-15). Hiring is how a product goes faster: a project manager proposes a hire with the numbers, the owner approves.
+- Hired on the same day: a second Worca QA (portal and UI; Nadia keeps the agents' code), on OpenRouter like all QA, and the IT
+  department (Astrid, QA for IT's site changes). **Status: decided; the one-job rule is being built; the hires wait for the owner's
+  chat step.**
+
 ## 7. Milestones, in order (the owner, 2026-12-17: "clear milestones")
 
 Built directly, shipped as soon as tested; each is done only when its exit is seen working live. One at a time, in this order.
