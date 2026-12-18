@@ -1116,8 +1116,8 @@ The queue:
 The test box:
 
 - `agent_test_runs{pool,project,kind,member,role,team,model,effort,engine}` (counter; series `agent_test_runs_total`): each test run that reached a box
-- `agent_test_calls{pool}` (counter; series `agent_test_calls_total`): each test run started for a job whose pool has boxes: the denominator of the tool-error rate (agent_test_errors / agent_test_calls)
-- `agent_test_errors{pool,cause}` (counter; series `agent_test_errors_total`): each test run that ended in the tool, not in the tests, by cause: forge_bundle, box_unreachable, all_busy, box_no_answer, box_refused (out of memory, bad bundle), box_setup (the box could not unpack the base or apply the change)
+- `agent_test_calls{pool}` (counter; series `agent_test_calls_total`): each test run started for a job whose pool has boxes: the denominator of the tool-error rate (agent_test_errors / agent_test_calls). A pool without boxes (a missing site setting) is neither a call nor an error
+- `agent_test_errors{pool,cause}` (counter; series `agent_test_errors_total`): each test run that ended in the tool, not in the tests, by cause: forge_bundle, box_unreachable, all_busy, box_no_answer, box_refused (out of memory, bad bundle), box_setup (the box could not unpack the base or apply the change). A box_setup run is still answered as normal text (exit 125 or 126 and a line testbox: ..., not as an error) and also counted in agent_test_runs, so agent_test_runs minus agent_test_errors is not the number of runs that reached the tests
 - `agent_test_wait_seconds{pool,member,role,team}` (counter; series `agent_test_wait_seconds_total`): the seconds runs spent finding a box (not the time the command then ran)
 - `agent_test_busy{pool}` (counter; series `agent_test_busy_total`): once for each run that found every box busy (to alert on waiting and to resize a pool)
 - `agent_test_drop_failed{box}` (counter; series `agent_test_drop_failed_total`): each drop of a job's workspace that a box did not answer or refused at the job's end: the workspace stays until that box's next run sweeps it (#351)

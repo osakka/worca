@@ -3884,6 +3884,7 @@ a=$(< "$T/w3")
 check "275 a test_with bundle the forge cannot give is an error, nothing runs, and it is counted as cause forge_bundle" '[[ $(< "$T/w3.err") == true && $a == "OTHER_TREE: the forge answered 404"* && $a != *"exit:"* ]] && contains "$T/jobs/metrics.log" "agent_test_errors{pool=\"hibr\",cause=\"forge_bundle\"} 1"' "$a"
 printf '%s\n' "$keep262" > "$T/projects.json"
 # a change that does not apply: the box answers exit 126 and testbox: ...; site-tools passes the answer on as it is and counts cause box_setup
+# "the patch does not apply" is the stand-in box's wording: the real box's wording was not compared (agents/tests/README)
 nl=$'\n'
 runin 0 "$T/w4" 'echo should-not-run' 60 'this is not a patch'
 a=$(< "$T/w4")
