@@ -859,7 +859,7 @@ printf '{"tree":[{"path":"docs/guide.md","type":"blob"},{"path":"docs/new.md","t
 : > "$F/reads.log"
 get /api/wiki
 n=0; all=0; while read -r v; do [[ $v == "/api/v1/repos/acme/shell/git/trees/"* ]] && n=$((n + 1)); [[ $v == "/api/v1/repos/acme/shell" || $v == "/api/v1/repos/acme/shell/"* ]] && all=$((all + 1)); done < "$F/reads.log"
-check "133 the list of documents is read once: while the branch has not moved the tree is not read again" '(( first == 1 && n == 0 )) && [[ $b == "$first_b" && $b != *"new.md"* ]]' "first: $first, again: $n, $b"
+check "133 the list of documents is read once: while the branch has not moved the tree is not read again" '(( first == 1 && n == 0 )) && [[ $(nomade "$b") == "$(nomade "$first_b")" && $b != *"new.md"* ]]' "first: $first, again: $n, $b"
 check "174 all forge reads of a repository: 3 for the first read (repository, branch, tree), 2 once the list is kept (repository, branch)" '(( first_all == 3 && all == 2 ))' "first: $first_all, again: $all"
 kept_ok="" kept_old=""
 [[ -e $T/keep/docs.acme%shell ]] && kept_ok=yes
