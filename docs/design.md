@@ -356,6 +356,7 @@ is marked bad and costs the running jobs their work (worca 0.2.35 and 0.2.36, #1
 
 The rule is kept by the dispatcher (see "Releasing Worca"): before it writes a recipe it runs the landed commit's `org/check` on the site's organisation file, given as
 `organization_file` (a path) in `projects.json`. If it fails, or the file is not given, no recipe is written and the ticket says why.
+The same `org/check` is also run before the push (#498): in a project that releases, `land()` unpacks the patched tree and runs its `org/check` on `organization_file`. If it refuses, nothing is pushed, the ticket says why and is marked blocked.
 It also runs the start-up checks of the parts on the site's settings (#129): `org/guides` on that file (what the runner waits for), when `projects.json` names no `organization`, and
 `web/serve CONFIG --check-shape` for the portal config named by `web_config` in `projects.json` (a path).
 It checks the shape only: JSON, the settings and their values (`refresh`, `site_tools.url` starts with http:// or https://, paths absolute).

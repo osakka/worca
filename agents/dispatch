@@ -757,7 +757,7 @@ apply_queue() {
 	jb_metric agent_apply_jobs "project=$proj"
 }
 land() {
-	local repo=$1 num=$2 title=$3 tree commit
+	local repo=$1 num=$2 title=$3 tree commit chk release_on
 	LD=$SITE_JOBS/land-$proj-$num.git
 	rm -rf "$LD" "$LD.index"
 	# the repository's own default branch, read now (LBR: the landing, the changelog and the release all use it)
@@ -795,6 +795,29 @@ $(< "$LD.err")
 	fi
 	tree=$(lg write-tree)
 	commit=$(lg commit-tree "$tree" -p "$LBR" -m "ticket #$num: $title" -m "Reviewed and landed by the site's agents; the change is on the ticket.")
+	# a project that releases (release_on) runs the patched tree's own org/check on the site's organisation file before the push (#498): a change that the
+	# running release would refuse never reaches main, because the roll-out of it would crash the runners. This is the one check of the file before landing.
+	release_on=0
+	[[ -n ${JB_CFG[projects][$proj][release][recipes]-} && -n ${JB_CFG[projects][$proj][release][package]-} && -n ${JB_CFG[organization_file]-} ]] && release_on=1
+	if (( release_on )); then
+		rm -rf "$LD.chk"; mkdir -p "$LD.chk"
+		if ! lg --work-tree="$LD.chk" checkout -q "$commit" -- . 2> "$LD.err" || [[ ! -x $LD.chk/org/check ]]; then
+			echo "  #$num: the patched tree could not be unpacked to run its org/check, trying next pass: $(< "$LD.err")"; rm -rf "$LD" "$LD.index" "$LD.patch" "$LD.chk" "$LD.cl"; return 0
+		fi
+		if ! chk=$("$LD.chk/org/check" "${JB_CFG[organization_file]}" 2>&1); then
+			jb_comment "$repo" "$num" "The approved change is not landed: its own org/check refuses the site's organisation file, so rolling it out would crash the runners. Marking this blocked: set agent:ready again to redo it.
+
+\`\`\`
+${chk:0:1500}
+\`\`\`
+If the refusal is for a key that is new in this change: a new required key locks the site out, because the running release refuses it until this one is live (docs/design.md, \"Releasing Worca\")."
+			jb_setlabel "$repo" "$num" agent:approved agent:blocked
+			jb_metric agent_job_outcome "project=$proj" kind=land outcome=failed
+			rm -rf "$LD" "$LD.index" "$LD.patch" "$LD.err" "$LD.chk" "$LD.cl"
+			return 0
+		fi
+		rm -rf "$LD.chk"
+	fi
 	if ! lg push -q origin "$commit:refs/heads/$LBR" 2> "$LD.err"; then
 		echo "  #$num: push refused ($LBR moved, or protection), trying next pass: $(< "$LD.err")"
 		rm -rf "$LD" "$LD.index" "$LD.patch"

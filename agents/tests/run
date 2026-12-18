@@ -4503,9 +4503,10 @@ rounds 1
 check "246 a release with no release_source in projects.json is not published: no recipe, no count, and the ticket says why" '[[ $(state 7246) == closed && $(comments 7246) == *"Landed on main"* && $(comments 7246) == *"no usable release_source"* && $(comments 7246) == *"nothing is published"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 7246)"
 copy "$T/projects.src246" "$T/projects.json"
 printf '{"owner":"x","note":"BREAKS"}\n' > "$T/site-org.json"
+head615=$(git -C "$rb" rev-parse main)
 issue 615 '[[change]]' agent:ready owner
 rounds 1
-check "61 a release whose org/check fails on the site file is not published: no recipe, no count, and the ticket says why" '[[ $(state 615) == closed && $(comments 615) == *"Landed on main"* && $(comments 615) == *"nothing is published"* && $(comments 615) == *"stand-in org/check: this file breaks the release"* && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 615)"
+check "498 a change whose org/check fails on the site file is not landed: main stays, the ticket stays open and says why, and no recipe is written" '[[ $(state 615) == open && $(comments 615) != *"Landed on main"* && $(comments 615) == *"is not landed"* && $(comments 615) == *"stand-in org/check: this file breaks the release"* && $(git -C "$rb" rev-parse main) == "$head615" && $(rcount) == 4 && $(released) == 3 ]]' "$(comments 615)"
 printf '{"owner":"x","note":"NOGUIDES"}\n' > "$T/site-org.json"
 issue 616 '[[change]]' agent:ready owner
 rounds 1
@@ -4523,8 +4524,8 @@ check "138 the setup removed web_config from projects.json, so the next check ca
 issue 618 '[[change]]' agent:ready owner
 rounds 1
 check "165 a release without web_config in projects.json goes on, with a warning on the ticket" '[[ $(state 618) == closed && $(comments 618) == *"Warning: projects.json names no web_config"* && $(comments 618) == *"Released as worca"* && $(comments 618) != *"nothing is published"* && $(rcount) == 5 && $(released) == 4 ]]' "$(comments 618)"
-# #170: the gate is the landed commit own agents/release-check, not the dispatcher copy. The site file breaks the stand-in org/check (the word BREAKS)
-printf '{"owner":"x","note":"BREAKS"}\n' > "$T/site-org.json"
+# #170: the gate is the landed commit own agents/release-check, not the dispatcher copy. The site file breaks the runner guides (the word NOGUIDES), which the stand-in org/check lets pass
+printf '{"owner":"x","note":"NOGUIDES"}\n' > "$T/site-org.json"
 # (a) a landing that relaxes the gate (a gate that accepts every file) is released by the relaxed gate
 git -C "$T/seed" fetch -q origin main
 git -C "$T/seed" reset -q --hard FETCH_HEAD
@@ -4607,7 +4608,7 @@ git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m "an org/check tha
 git -C "$T/seed" push -q origin HEAD:main
 issue 624 '[[change]]' agent:ready owner
 rounds 1
-check "257 a release whose org/check requires a key the site file lacks is refused, with the one-release rule said on the ticket" '[[ $(state 624) == closed && $(comments 624) == *"engine claude: newkey must be given"* && $(comments 624) == *"If the refusal is for a key that is new in this release"* && $(comments 624) == *"nothing is published"* && $(rcount) == 8 && $(released) == 7 ]]' "$(comments 624)"
+check "257 a change whose org/check requires a key the site file lacks is not landed, with the one-release rule said on the ticket" '[[ $(state 624) == open && $(comments 624) == *"engine claude: newkey must be given"* && $(comments 624) == *"If the refusal is for a key that is new in this change"* && $(comments 624) == *"is not landed"* && $(rcount) == 8 && $(released) == 7 ]]' "$(comments 624)"
 # (g) #238: web/serve loads a library (lib/mcpc) that the newest recipe must declare as the runtime package hibr-mcpc, and every runtime package must be one the platform knows.
 # The stand-in web/serve loads the library in a way that differs from the real load line: the gate keys on the library name, not on that text.
 git -C "$T/seed" fetch -q origin main
