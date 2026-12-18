@@ -1,0 +1,66 @@
+# worca 0.2.2 -- Worca, the work organisation: the agents' dispatcher, site tools, runner, chat
+# library, roles and web UI, installed as one tree under /usr/share/worca. Every image that runs a
+# part of Worca (site-tools, claude, worca) carries this package in rolling mode, and each
+# deployment carries only its site's settings, so a new Worca reaches every container through
+# Cix's own rolling.
+#
+# THE TEMPLATE FOR EVERY LANDING (worca#49). After a landing, the release job writes the next
+# recipe exactly like this one: the version, the landed commit in the url and in metadata,
+# and the sha256 of that archive as the job measured it. Nothing else changes. This first one
+# was written and measured by IT at commit 851a6b5.
+#
+# The archive is the forge's archive of one commit (immutable). Worca is public on the forge,
+# so the fetch needs no token.
+package "worca" {
+    version "0.2.188"
+    release 1
+    format "cixpkg"
+
+    license "LicenseRef-itdlabs-Proprietary"
+
+    sources {
+        main "worca" {
+            url "https://git.uk.home.arpa/itdlabs/worca/archive/ef193793abe30cef56e00c99950d62bc0e203edf.tar.gz"
+            sha256 "2e1c6802734f11796b04cbde429a9ce5477f7c48a89bde7dbfd4d46a15fe217a"
+        }
+    }
+
+    requires {
+        build {
+            tool "bash"
+            tool "coreutils"
+            tool "findutils"
+        }
+        runtime {
+            package "hibr"
+            package "hibr-mcpc"
+        }
+    }
+
+    metadata {
+        "worca_commit" "ef193793abe30cef56e00c99950d62bc0e203edf"
+        "changelog" "0.2.188-1: commit ef19379 (ticket #438), written by the dispatcher when the ticket landed (worca#49)."
+    }
+
+    build {
+        run "true" {
+        }
+    }
+
+    install {
+        mkdir "${dest}/usr/share" parents
+        copy tree "${src}/worca/worca" to "${dest}/usr/share/worca"
+        require file "${dest}/usr/share/worca/agents/dispatch" {
+            exists
+            nonempty
+        }
+        require file "${dest}/usr/share/worca/agents/runner" {
+            exists
+            nonempty
+        }
+        require file "${dest}/usr/share/worca/web/serve" {
+            exists
+            nonempty
+        }
+    }
+}
