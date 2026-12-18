@@ -1671,6 +1671,12 @@ st_job_take() {
 		printf '%s\n' "$wkey" > "$SITE_TOKENS/member.${ST_JOB["member"]}~$id"
 		fmode -s 600 "$SITE_TOKENS/member.${ST_JOB["member"]}~$id"
 		json set ST_JOB .worker_key "$wkey" -s
+		# the engine settings come from the member's entry as it is now, not as queued: a member moved to another engine or model (2026-12-18: OpenRouter's
+		# members to Claude) has its queued jobs run with the new one, never with a model the runner's engine cannot start
+		if [[ $(json type JB_TB ".members.${ST_JOB["member"]-}" 2> /dev/null) == object ]]; then
+			local ef
+			for ef in engine adapter start model effort; do json set ST_JOB ".$ef" "${JB_TB[members][${ST_JOB["member"]}][$ef]-}" -s; done
+		fi
 		# the runner reads site_tools_outage_seconds from the job it takes: a job queued before the setting existed has none, so it is put on every job taken
 		jb_outage_seconds
 		json set ST_JOB .site_tools_outage_seconds "$REPLY" -n

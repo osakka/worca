@@ -5348,6 +5348,15 @@ k2=${JOB["kind"]}
 mcpc_close "$h"
 check "82 2 a waiting chat job is taken before an older work job, and the work job is taken after it" '[[ $k1 == chat && $k2 == work ]]' "$k1 $k2"
 free82
+# a job queued with other engine settings (the member moved since, 2026-12-18: OpenRouter's members to Claude) is taken with the member's settings now
+mk82 "$(( now82 + 7 )).chat.8209" mira 8209
+v=$(< "$T/jobs/queued/$(( now82 + 7 )).chat.8209.json"); printf '%s\n' "${v%\}},\"engine\":\"claude\",\"start\":\"opencode\",\"model\":\"deepseek/old\",\"effort\":\"\"}" > "$T/jobs/queued/$(( now82 + 7 )).chat.8209.json"
+h := mcpc_open "http://127.0.0.1:$((port + 1))/mcp" -t "$T/tokens/runner.r1" -n test
+t := mcpc_text "$h" job_next '{"engine":"claude"}'
+mcpc_close "$h"
+JOB=(); json parse JOB "$t"
+check "82 2b a queued job is taken with its member's engine settings as they are now, not as queued" '[[ ${JOB["member"]-} == mira && ${JOB["effort"]-} == medium && ${JOB["model"]-} != deepseek/old && ${JOB["start"]-} != opencode ]]' "$t"
+free82
 done_with 821
 # two members answer at the same time, and a message that waited over 30 seconds is counted
 now82=${EPOCHREALTIME%.*}
