@@ -457,8 +457,13 @@ $(< "$work/$id.patch")"; fi
 		rt+=(mcp__box__run)
 		# the suites the patch's paths map to (agents/suites.json): the reviewer runs these and no others
 		suites_patch_paths "$work/$id.patch"
-		suites_for "$here/suites.json" "${SUITES_PATHS[@]}" || { echo "runner: cannot read $here/suites.json"; SUITES_WHY="every suite (the map could not be read)"; }
-		prompt+=$'\n\nTESTS: your run tool (box run) runs a command on a sealed copy of the repository with this change applied. Run exactly these suites, which the change\'s paths map to (agents/suites.json), and no others:\n'"$SUITES_WHY"$'\n\nIn your review, name each suite you ran and why (the line above), say that the others were not run because the change does not touch them, and say what came out.'
+		# the map is the repository's own (agents/suites.json in the checkout under review): Worca's map named Worca's suites for every repository,
+		# so a Cix review was told to run hibr agents/tests/run (2026-12-18, cix#807). A repository with no map gets its own documented tests.
+		if [[ -r $dir/agents/suites.json ]] && suites_for "$dir/agents/suites.json" "${SUITES_PATHS[@]}"; then
+			prompt+=$'\n\nTESTS: your run tool (box run) runs a command on a sealed copy of the repository with this change applied. Run exactly these suites, which the change\'s paths map to (agents/suites.json), and no others:\n'"$SUITES_WHY"$'\n\nIn your review, name each suite you ran and why (the line above), say that the others were not run because the change does not touch them, and say what came out.'
+		else
+			prompt+=$'\n\nTESTS: your run tool (box run) runs a command on a sealed copy of the repository with this change applied. This repository has no suite map: run the tests it documents for the paths this change touches (its CLAUDE.md "Build and test", README or Makefile test targets), including any test the change adds, and the same on the base without the patch when one fails. In your review, name what you ran and its result.'
+		fi
 	fi
 	run_engine "$prompt" "${JOB["review_max_turns"]-20}" "${rt[@]}"; er=$?
 	(( er == 3 )) && return

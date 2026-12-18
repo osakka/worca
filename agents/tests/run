@@ -106,6 +106,8 @@ rounds() { local i; for ((i = 0; i < $1; i++)); do round; done; }
 git init -q --bare -b main "$T/forge/o/r.git"
 git clone -q "$T/forge/o/r.git" "$T/seed" 2> /dev/null
 printf '# toy\n' > "$T/seed/README.md"
+# the repository's own suite map (the reviewer is told the suites of the repository under review, 2026-12-18): the toy repo carries Worca's
+mkdir -p "$T/seed/agents"; cp "$here/suites.json" "$T/seed/agents/suites.json"
 git -C "$T/seed" add .
 git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m seed
 git -C "$T/seed" push -q origin HEAD:main
