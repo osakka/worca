@@ -1,37 +1,43 @@
 #!/usr/bin/hibr
 # agents/tests/run: the agents end to end against stand-ins, with no forge, no model and no tokens spent: the stand-in forge (state in files, a real git
 # repository), site-tools served by hibr's mcp over plain HTTP, the real dispatch, and the real runner (one work key, one review key) with the stand-in Claude.
-# usage: tests/run [--quick] [FILTER]   (--quick skips the 70 s time-limit case)   env: MCP_CMD (default: mcp), TEST_PORT (default 18600)
-# FILTER: a number (89) runs the case of that number (when no case has it, the cases that hold checks named "89 ..."); any other text runs the cases whose title or check names hold it.
+# usage: tests/run [--quick] [FILTER...]   (--quick skips the 70 s time-limit case)   env: MCP_CMD (default: mcp), TEST_PORT (default 18600)
+# One or more FILTERs: "run 61 89 244" runs those cases in one process, in the order given ("run 89 61" runs 89 first); with more than one FILTER the last lines count each case.
+# A FILTER is a number (89), which runs the case of that number (when no case has it, the cases that hold checks named "89 ..."), or other text, which runs the cases whose title or check names hold it.
 # No FILTER runs everything. A filter that matches nothing fails. The cases are the blocks "if sect N; then" ... "fi # sect N"; the helpers they share are defined before the first.
 # Needs hibr 0.99.572, lib/mcpc, git. Every process it starts is stopped by its recorded pid.
 strict
 need sys
 need fetch
 need bytes
-declare -g nofilter nofilter_rc broken same i here T port quick=0 fails=0 passes=0 forge mcp_pid forge_pid A FETCH_STATUS r filter="" id="" l n out162 rs162 rest162 more162 body162 err162 u162
-declare -gA R I SEL SEL2
-declare -ga PIDS FAILED=()
-for a in "$@"; do if [[ $a == --quick ]]; then quick=1; else filter=$a; fi; done
-# the filter: read this script once and mark the cases it selects
-if [[ -n $filter ]]; then
+declare -g nofilter nofilter_rc broken same i here T port quick=0 fails=0 passes=0 forge mcp_pid forge_pid A FETCH_STATUS r filter="" cur=whole ft found id="" l n out162 rs162 rest162 more162 body162 err162 u162
+declare -gA R I SEL SEL2 CASEP CASEF BLK
+declare -ga PIDS FAILED=() FILTERS=() CASES=() ORDER=()
+declare -g RUN=""
+for a in "$@"; do if [[ $a == --quick ]]; then quick=1; else FILTERS+=("$a"); fi; done
+(( ${#FILTERS[@]} > 0 )) && filter=1   # empty: no filter, everything runs
+# pick ID: the case is to run, after those picked before it (the order the filters were given)
+pick() { [[ ${SEL[$1]-} == 1 ]] || { SEL[$1]=1; ORDER+=("$1"); }; }
+# the filters: read this script once and mark the cases each one selects; a filter that selects nothing fails, named
+for ft in "${FILTERS[@]}"; do
+	SEL2=(); id=; found=0
 	while IFS= read -r l; do
 		if [[ $l == "if sect "*"; then" ]]; then
 			id=${l#"if sect "}; id=${id%%;*}
-			[[ $filter == "$id" ]] && SEL[$id]=1
+			[[ $ft == "$id" ]] && { pick "$id"; found=1; }
 		elif [[ $l == "fi # sect "* ]]; then id=
-		elif [[ -n $id && $l == "# ---- "* && $filter != [0-9]* && $l == *"$filter"* ]]; then SEL[$id]=1
+		elif [[ -n $id && $l == "# ---- "* && $ft != [0-9]* && $l == *"$ft"* ]]; then pick "$id"; found=1
 		elif [[ -n $id && $l == 'check "'* ]]; then
 			n=${l#'check "'}; n=${n%%\"*}
-			if [[ $filter == [0-9]* ]]; then [[ $n == "$filter "* ]] && SEL2[$id]=1; else [[ $n == *"$filter"* ]] && SEL[$id]=1; fi
+			if [[ $ft == [0-9]* ]]; then [[ $n == "$ft "* ]] && SEL2[$id]=1; else [[ $n == *"$ft"* ]] && { pick "$id"; found=1; }; fi
 		fi
 	done < "$0"
 	# a number names the case of that number; only when there is none, the cases that hold checks named with it
-	if (( ${#SEL[@]} == 0 )); then for id in "${!SEL2[@]}"; do SEL[$id]=1; done; fi
-	(( ${#SEL[@]} > 0 )) || { echo "no case or check matches $filter"; exit 1; }
-fi
-# sect N: true when case N is to run (no filter, or the filter selected it)
-sect() { [[ -z $filter || ${SEL[$1]-} == 1 ]]; }
+	if (( ! found )); then for id in "${!SEL2[@]}"; do pick "$id"; found=1; done; fi
+	(( found )) || { echo "no case or check matches $ft"; exit 1; }
+done
+# sect N: true when case N is to run (no filter, or it is the case being run just now, see "run the cases in the order given"); it also makes N the case that the checks after it count for
+sect() { [[ -z $filter || $RUN == "$1" ]] || return 1; cur=$1; [[ -n ${CASEP[$1]-} ]] || { CASES+=("$1"); CASEP[$1]=0; CASEF[$1]=0; }; }
 d=${0%/*}; [[ $d == "$0" ]] && d=.; here=$(cd "$d/.." && pwd)   # no dirname: the box has no coreutils
 port=${TEST_PORT:-18600}
 T=${TMPDIR:-/tmp}/agents-test.$$
@@ -53,7 +59,7 @@ fmode -s 755 "$T/bin/git"
 copy() { local c; IFS= read -r -d "" c < "$1"; printf "%s" "$c" > "$2"; }
 stop_all() { local p; for p in "${PIDS[@]}"; do kill -TERM "$p" 2> /dev/null; done; sleepms 500; rm -rf "${XDG_RUNTIME_DIR:-/tmp}/at$$"; }
 trap stop_all EXIT
-ok() { passes=$((passes + 1)); echo "  ok   $1"; }
+ok() { passes=$((passes + 1)); echo "  ok   $1"; [[ -z ${CASEP[$cur]-} ]] || CASEP[$cur]=$((CASEP[$cur] + 1)); }
 # tail_of FILE: the last 8 lines of FILE, indented (the box has no tail)
 tail_of() { local l k=0 n=0; local -a L=(); [[ -e $1 ]] || return 0; while IFS= read -r l; do L+=("$l"); n=$((n + 1)); done < "$1"; (( n > 8 )) && k=$((n - 8)); for ((; k < n; k++)); do echo "        ${L[$k]}"; done; }
 # fn_text FILE NAME...: sets FN_TEXT to the text of the functions NAME of FILE, each from its "NAME() {" line to the next line that is a bare "}"
@@ -61,7 +67,7 @@ fn_text() { local f=$1 l n in=0; shift; declare -g FN_TEXT=""; while IFS= read -
 # bad DESCRIPTION [EXPRESSION [COMPARED]]: a failed check shows what it tested, the value it compared, and the end of the logs that belong to it
 bad() {
 	local f
-	fails=$((fails + 1)); FAILED+=("$1"); echo "  FAIL $1"
+	fails=$((fails + 1)); FAILED+=("$1"); echo "  FAIL $1"; [[ -z ${CASEF[$cur]-} ]] || CASEF[$cur]=$((CASEF[$cur] + 1))
 	[[ -n ${2-} ]] && echo "       expression: $2"
 	[[ -n ${3-} ]] && echo "       compared:   $3"
 	for f in dispatch runner mcp; do if [[ -s $T/$f.log ]]; then echo "       $f.log (last lines):"; tail_of "$T/$f.log"; fi; done
@@ -473,6 +479,19 @@ bare_views() {
 	done
 	echo "$c"
 }
+
+# run the cases in the order given: with a filter the blocks below do not run where they stand (sect is false there); each picked block is read from this
+# script and run here, one after the other, in the order of ORDER (the order the filters were given)
+if [[ -n $filter ]]; then
+	id=
+	while IFS= read -r l; do
+		if [[ $l == "if sect "*"; then" ]]; then id=${l#"if sect "}; id=${id%%;*}; fi
+		[[ -n $id && ${SEL[$id]-} == 1 ]] && BLK[$id]+=$l$'\n'
+		[[ $l == "fi # sect "* ]] && id=
+	done < "$0"
+	for RUN in "${ORDER[@]}"; do eval "${BLK[$RUN]}"; done
+	RUN=
+fi
 
 if sect 1; then
 # ---- 1. a change: work, review, approve, land, close ----
@@ -7128,6 +7147,10 @@ check "54 the test sees a metric the catalogue names but Worca does not emit" '!
 check "54 the label rules give exactly the states of the catalogue, and dispatch pushes each of them" 'rules_match "$here/metrics.json" && [[ $allstates == 1 ]]'
 nofilter=$(TMPDIR=$T "$HIBR" "$0" nonsense-xyz 2>&1) && nofilter_rc=0 || nofilter_rc=$?
 check "100 a filter that matches nothing exits 1 and says so" '[[ $nofilter_rc == 1 && $nofilter == "no case or check matches nonsense-xyz" ]]' "$nofilter_rc $nofilter"
+nofilter=$(TMPDIR=$T "$HIBR" "$0" nonsense-xyz 61 2>&1) && nofilter_rc=0 || nofilter_rc=$?
+check "547 with several filters, one that matches nothing exits 1 and is named (the first filter is not the only one read)" '[[ $nofilter_rc == 1 && $nofilter == "no case or check matches nonsense-xyz" ]]' "$nofilter_rc $nofilter"
+nofilter=$(TMPDIR=$T TEST_PORT=$((port + 60)) "$HIBR" "$0" 3 2 2>&1) && nofilter_rc=0 || nofilter_rc=$?
+check "547 two cases given as 3 2 run in one process, 3 first, and the last lines count each" '[[ $nofilter == *"case 3: "*" passed, 0 failed"*"case 2: "*" passed, 0 failed"* && $nofilter != *"case 2: "*"case 3: "* ]]' "$nofilter_rc ${nofilter: -300}"
 printf 'LOG-MARK-100\n' >> "$T/dispatch.log"
 broken=$(bad "broken on purpose" "[[ 1 == 2 ]]" "compared-value-100")
 check "100 a broken check shows its expression, its compared value and the end of its logs" '[[ $broken == *"FAIL broken on purpose"*"expression: [[ 1 == 2 ]]"*"compared:   compared-value-100"*"dispatch.log (last lines)"*"LOG-MARK-100"* ]]' "$broken"
@@ -7135,5 +7158,6 @@ fi
 
 # the failed names last, so a cut of the first part of the output (the box keeps ~500 KB) cannot hide them
 if (( fails > 0 )); then echo "failed cases:"; for f in "${FAILED[@]}"; do echo "  FAIL $f"; done; fi
+if (( ${#FILTERS[@]} > 1 )); then for id in "${CASES[@]}"; do echo "case $id: ${CASEP[$id]} passed, ${CASEF[$id]} failed"; done; fi
 echo "$passes passed, $fails failed (logs in $T)"
 (( fails == 0 ))
