@@ -184,8 +184,9 @@ handle() {
 			reply 404 "{\"message\":\"no comment $id\"}" ;;
 		# a test can give the repo other labels: $ST/labels holds the JSON list
 		"GET /labels"*) if [[ -e $ST/labels ]]; then reply 200 "$(< "$ST/labels")"; else reply 200 "$LABELS"; fi ;;
-		"DELETE /issues/"*"/labels/"*) n=${p#/issues/}; n=${n%%/*}; setlabel "$n" "$(labelname "${p##*/}")" del "$user"; reply 204 "" ;;
-		"POST /issues/"*"/labels") n=${p#/issues/}; n=${n%%/*}; json parse Q "$body"; setlabel "$n" "$(labelname "${Q["labels"][0]}")" add "$user"; reply 200 "[]" ;;
+		# a test makes the forge refuse label changes on ticket N with the file labels-refused-N (as a forge does for an identity without write)
+		"DELETE /issues/"*"/labels/"*|"POST /issues/"*"/labels") n=${p#/issues/}; n=${n%%/*}; if [[ -e $ST/labels-refused-$n ]]; then reply 403 '{"message":"user does not have write access"}'
+			elif [[ $m == DELETE ]]; then setlabel "$n" "$(labelname "${p##*/}")" del "$user"; reply 204 ""; else json parse Q "$body"; setlabel "$n" "$(labelname "${Q["labels"][0]}")" add "$user"; reply 200 "[]"; fi ;;
 		"PATCH /issues/"*)
 			n=${p#/issues/}
 			json parse Q "$body"

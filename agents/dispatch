@@ -2355,7 +2355,7 @@ pass() {
 				agent:approved) land_approved "$repo" "$num" "$title" ;;
 				agent:owner) owner_step "$proj" "$repo" "$num" "$title" ;;
 				agent:review) scan_comments "$repo" "$num"; [[ $CUNF == 0 ]] || { echo "  $proj #$num: the last patch is unfinished work: not reviewed"; continue; }; jb_project_busy "$proj" "$PARALLEL" && continue; queue_job review "$proj" "$repo" "$num" "$title" "$(spec "$body")" "" "" "$CPATCH" "$CROUNDS" ;;
-				agent:changes) scan_comments "$repo" "$num"; jb_project_busy "$proj" "$PARALLEL" && continue; jb_setlabel "$repo" "$num" agent:changes agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
+				agent:changes) scan_comments "$repo" "$num"; jb_project_busy "$proj" "$PARALLEL" && continue; jb_setlabel "$repo" "$num" agent:changes agent:working || { echo "  $proj #$num: the forge refused its labels: no job queued (IT alerted)"; continue; }; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				# a question on a ticket marked needs:owner waits for the owner: no manager is asked to decide it (worca#108 asked leif every
 				# 15 minutes, and he rightly gave no decision)
 				agent:question) scan_comments "$repo" "$num"; [[ $CCLOSE == 0 ]] || { close_by_word "$repo" "$num"; continue; }; [[ $CANSWERED == 1 ]] || { [[ $lbls == *" needs:owner "* ]] && continue; jb_delegates "$proj" && route_question "$proj" "$repo" "$num" "$title" "$body"; continue; }; jb_project_busy "$proj" "$PARALLEL" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
@@ -2378,7 +2378,8 @@ The engineer stopped at its time or turn limit $CUNFN times in a row; the unfini
 				   fi
 				   # ready again after a block: the work goes on from the last patch, with what was said since it (the review, the owner's words)
 				   scan_comments "$repo" "$num"
-				   jb_setlabel "$repo" "$num" "$act" agent:working
+				   # work that cannot be marked started is not queued: a refused label would leave the ticket ready and queue it again every pass
+				   jb_setlabel "$repo" "$num" "$act" agent:working || { echo "  $proj #$num: the forge refused its labels: no job queued (IT alerted)"; continue; }
 				   # released: a block that is still on the ticket (set ready by the releaser) goes
 				   [[ $lbls != *" agent:blocked "* ]] || jb_setlabel "$repo" "$num" agent:blocked ""
 				   jb_api PATCH "/repos/$repo/issues/$num" "{\"assignees\":[\"$who\"]}"

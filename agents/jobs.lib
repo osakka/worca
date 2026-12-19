@@ -528,8 +528,19 @@ jb_setlabel() {
 		echo "jb_setlabel: $repo#$num is not sent to the owner: '$reason' is not a reason in owner_reasons (agents/routing.json)" >&2
 		add=""
 	fi
-	if [[ -n $drop ]] && id=$(jb_labelid "$repo" "$drop"); then jb_api DELETE "/repos/$repo/issues/$num/labels/$id"; fi
-	if [[ -n $add ]] && id=$(jb_labelid "$repo" "$add"); then jb_api POST "/repos/$repo/issues/$num/labels" "{\"labels\":[$id]}"; fi
+	# a refused change is never taken as done (2026-12-19, cix-recipes#3: the landing identity could not write labels there, every change
+	# was refused in silence, the ticket stayed ready, and its question was asked 57 times): it is said, counted, alerted to IT once an hour,
+	# and the caller is told (return 1)
+	local bad=""
+	if [[ -n $drop ]] && id=$(jb_labelid "$repo" "$drop"); then jb_api DELETE "/repos/$repo/issues/$num/labels/$id"; [[ $JB_RS == 20[04] || $JB_RS == 404 ]] || bad="removing $drop: $JB_RS"; fi
+	if [[ -n $add ]] && id=$(jb_labelid "$repo" "$add"); then jb_api POST "/repos/$repo/issues/$num/labels" "{\"labels\":[$id]}"; [[ $JB_RS == 20[01] ]] || bad+="${bad:+; }adding $add: $JB_RS"; fi
+	if [[ -n $bad ]]; then
+		echo "jb_setlabel: $repo#$num: the forge refused the label change ($bad)" >&2
+		jb_metric worca_label_refused "repo=$repo"
+		mkdir -p "${SITE_JOBS:-/var/lib/site-tools/jobs}/org/alerts"
+		printf 'IT alert: the forge refuses label changes on %s#%s (%s): Worca cannot move that ticket. Check that its landing identity can write on %s.\n' "$repo" "$num" "$bad" "$repo" > "${SITE_JOBS:-/var/lib/site-tools/jobs}/org/alerts/chat.label.${repo//\//_}.$(( EPOCHSECONDS / 3600 * 3600 ))"
+		return 1
+	fi
 	# every time a ticket comes to wait for the owner, counted: whether the owner is still the bottleneck (docs/delegation.md)
 	# a repo that is no project's is not counted: no made-up project label
 	# a block is not an owner ask: IT releases a tooling block, so only agent:owner (with its reason) is counted

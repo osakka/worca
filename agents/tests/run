@@ -619,6 +619,15 @@ rounds 1
 check "6 first review asked for changes, rework queued" '[[ $(comments 6) == *"VERDICT: CHANGES"* ]] && has_label 6 agent:working'
 rounds 1
 check "6 blocked after 2 review rounds" 'has_label 6 agent:blocked && [[ $(state 6) == open ]]'
+# the forge refuses label changes on a ticket (cix-recipes#3, 2026-12-19: no write for the landing identity, its question asked 57 times):
+# no job is queued, the ticket is left as it is, and IT gets one alert
+: > "$T/forge/labels-refused-63"
+issue 63 '[[change]]' agent:ready owner
+dispatch
+check "6 labels refused: no job queued, the ticket still ready, an IT alert written" '[[ -z $(qfile 63) ]] && has_label 63 agent:ready && ! has_label 63 agent:working && contains "$T/dispatch.log" "#63: the forge refused its labels: no job queued (IT alerted)" && contains "$T/dispatch.log" "o/r#63: the forge refused the label change"' "$(labels 63) $(tail -3 "$T/dispatch.log")"
+dispatch
+check "6 labels refused: a second pass queues nothing either" '[[ -z $(qfile 63) ]]' "$(ls "$T"/jobs/queued)"
+rm -f "$T/forge/labels-refused-63" "$T"/jobs/org/alerts/chat.label.*; done_with 63
 # a review that is no verdict (the engine failed, or no VERDICT line) never sends the work back: the review is queued again, no round counted (2026-12-18)
 for m in noanswer noverdict; do
 	n6=$([[ $m == noanswer ]] && echo 61 || echo 62)
