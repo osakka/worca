@@ -227,6 +227,9 @@ run_engine() {
 	cpid=""
 	wait "$pid" 2> /dev/null
 	crc=$?
+	# an engine killed by a signal (the memory cgroup's OOM kill, 2026-12-18, worca#522) died without an answer, even when its output holds a started step: the platform failed
+	# the job, not the ticket, so it takes the path of an unreadable answer (unreadable, tooling_release, #468)
+	(( crc > 128 )) && return 2
 	engine_read "$(< "$work/$id.out")" || return 2
 	# a run that finished no step and sent no error text (OpenCode when OpenRouter refuses the call, such as an account out of money, 2026-12-16,
 	# worca#483): the reason is only in its error output, so its end goes into the result
@@ -298,7 +301,7 @@ tooling_release() {
 	echo "runner: $id $kind -> the platform failed this job: ${TOOLING_WHY:0:200}"
 }
 # the job's answer was not readable: what the engine said into the log. A ticket job (work, review, plan, decide) could not produce work because of a platform
-# failure (the engine is not logged in, or its binary cannot run), not because of the ticket: it goes back as a tooling failure, reusing the same tooling_release as a
+# failure (the engine is not logged in, its binary cannot run, or it was killed by a signal), not because of the ticket: it goes back as a tooling failure, reusing the same tooling_release as a
 # failed snapshot (#252): no try counted, the ticket's labels kept, and queued again after the wait jb_tooling_wait gives (tooling_backoff, doubled each time, at most
 # tooling_backoff_max). The circuit breaker does not bound an engine that fails every time: the snapshot before the engine was good, so it clears the tooling
 # record (st_job_snapshot) and tooling_limit does not accumulate for an engine failure. The job's own count does (#486): tooling_release says engine, site-tools counts

@@ -574,7 +574,7 @@ site-tools restarts at every roll (a release, an hourly roll, a deployment chang
 
 ## Tooling failures
 A ticket job (work, review, plan, decide) that cannot get its repository (`job_snapshot`, or the clone of what it returned), or whose engine gave no readable
-answer (the engine is not logged in, its binary cannot run, or it crashed), failed because of the platform, not because of its ticket. It never marks the
+answer (the engine is not logged in, its binary cannot run, it crashed, or it was killed by a signal such as the memory cgroup's OOM kill), failed because of the platform, not because of its ticket. It never marks the
 ticket `agent:blocked` (before #252 it did, and a project manager's release failed the same way: six hibr tickets were stuck so; before #468 a crashed engine blocked
 the ticket the same way). Both causes go through the one handler `unreadable()` in `agents/runner`: for a ticket job it takes the same `tooling_release` path a failed
 snapshot does. A job that fails this way every time is not stopped by the circuit breaker (the snapshot before the engine was good, so it clears the record below). It has

@@ -4,6 +4,7 @@ Newest first. One entry per meaningful change, with the ticket.
 
 ## 2026-12-19
 
+- #522: An engine killed by the memory cgroup still blocks its ticket after #468. A work job whose engine is killed by a signal, such as the OOM kill, now goes back to the queue as a platform failure. The ticket keeps its labels, no try is counted, and no release is used up.  The cause: a killed engine that had already written one started step looked like a finished run with no steps. The runner then called `hand_back failed` and blocked the ticket. #468 only caught an empty output.  I added `(( crc > 128 )) && return 2` in `run_engine`, so these jobs take the same `unreadabl [cut]
 - #287: Name the cause of the ~9,000 failed runner calls from site-tools evidence (#273 split). I reworked the #287 cause paragraph in `docs/design.md` so it says what was and wasn't established, and this addresses reviewer notes 1–5. `hibr org/tests/run` is the only suite `docs/*` maps to, and it passed (224 passed, 0 failed). I did not run the agents, chat or web suites, because no code changed.  - **Cause line:** it now opens with "not established for every call". The likely cause of the 6006 `job_next` failures is the runner-box restart. That reading stays unproven, and the paragraph s [cut]
 
 ## 2026-12-18

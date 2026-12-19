@@ -784,6 +784,19 @@ check "468 the hand-back is counted as tooling" 'contains "$T/jobs/metrics.log" 
 done_with 4680
 rm -f "$T/jobs/tooling"
 fi # sect 468
+if sect 522; then
+# ---- 522. an engine killed by a signal mid-run (the OOM kill, one started line in its output): the job requeues as a tooling failure, the ticket's labels stay ----
+rm -f "$T/jobs/tooling"
+issue 5220 '[[kill]]' agent:ready owner
+dispatch; runner work
+check "522 an engine killed by a signal requeues the job, not a block, and the ticket stays agent:working" 'has_label 5220 agent:working && ! has_label 5220 agent:blocked'
+check "522 the ticket says the platform failed, naming the engine exit code" '[[ $(comments 5220) == *"The platform failed this job (the engine gave no readable answer (exit 137)"* ]]' "$(comments 5220)"
+check "522 the hand-back is counted as tooling" 'contains "$T/jobs/metrics.log" "worca_job_handback{project=\"sandbox\",kind=\"work\",reason=\"tooling\"}"'
+qf522=$(qfile 5220); json parse LJ522 < "$qf522"
+check "522 the job is back in the queue, with no try counted" '[[ -e $qf522 && ${LJ522["attempts"]-1} == 0 ]]'
+done_with 5220
+rm -f "$T/jobs/tooling"
+fi # sect 522
 if sect 17; then
 # ---- 17. chat: each state change the dispatcher sees, and the landing, reach the project's room as fixed text (here the runner works between two passes, so working is not seen) ----
 # the first pass of a dispatcher only records the tickets it finds and posts nothing (seed in agents/dispatch): one pass before the ticket exists, so this case also passes alone
