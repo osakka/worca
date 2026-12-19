@@ -818,7 +818,7 @@ wc_fetch_live() {
 	tok=$(< "${WC[forge][token_file]}") || { WC_ERR="$1: cannot read the forge token"; return 1; }
 	WC_R=(); WC_R := fetch get "${WC[forge][url]}/api/v1/repos/$1${2:+/$2}" -t 20 -H "Authorization: token $tok" 2> /dev/null
 	tok=""
-	[[ ${WC_R[status]-0} == 200 ]] || { WC_ERR="$1: the forge answered ${WC_R[status]-nothing}"; return 1; }
+	[[ ${WC_R[status]-0} == 200 ]] || { WC_ERR="$1: the forge answered ${WC_R[status]-nothing}${WC_R[error]:+ (${WC_R[error]})}"; return 1; }
 }
 # wc_state I: the Worca state (the agent label without "agent:") of issue number I of WC_L, empty when it has none
 wc_state() {

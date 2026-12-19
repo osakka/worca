@@ -1090,6 +1090,10 @@ check "549 the warmer says one line: repositories, documents, seconds" '[[ $(< "
 # started as the dispatcher starts it, with no SITE_FORGE in its environment (2026-12-19: every read answered 0): it takes the forge from projects.json
 SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TABLE=$T/table.json PATH=$T/bin "$HIBR" "$here/search-warm" > "$T/warm2.out" 2>&1
 check "549 the warmer started with no SITE_FORGE reads the forge named in projects.json" '[[ $(< "$T/warm2.out") == "search-warm: "* && $(< "$T/warm2.out") != *"answered 0"* && $(< "$T/warm2.out") != *"failed"* ]]' "$(< "$T/warm2.out")"
+# a forge nobody listens at (#588): the line says why no answer came back, and the token is not in it
+SITE_FORGE=http://127.0.0.1:1 SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TABLE=$T/table.json PATH=$T/bin "$HIBR" "$here/search-warm" > "$T/warm3.out" 2>&1
+tok588=$(< "$T/forge.token")
+check "549 a forge that cannot be reached is named with the reason the transport gave, and the token is not in the line" '[[ -n $tok588 && $(< "$T/warm3.out") == *"failed: "*"the forge answered 0 (cannot reach 127.0.0.1"* && $(< "$T/warm3.out") != *"$tok588"* ]]' "$(< "$T/warm3.out")"
 call19 search '{"query":"firstbody"}'
 check "549 after one warm run a new ticket is found" '[[ $MCPC_ISERR == false && $t == *"\"count\":1,"* && $t == *"\"title\":\"#5 Alpha ticket\""* ]]' "${t:0:300}"
 call19 search '{"query":"decisionword"}'
