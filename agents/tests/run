@@ -762,9 +762,9 @@ check "6 blocked after 2 review rounds" 'has_label 6 agent:blocked && [[ $(state
 : > "$T/forge/labels-refused-63"
 issue 63 '[[change]]' agent:ready owner
 dispatch
-check "6 labels refused: no job queued, the ticket still ready, an IT alert written" '[[ -z $(qfile 63) ]] && has_label 63 agent:ready && ! has_label 63 agent:working && contains "$T/dispatch.log" "#63: the forge refused its labels: no job queued (IT alerted)" && contains "$T/dispatch.log" "o/r#63: the forge refused the label change"' "$(labels 63) $(tail -3 "$T/dispatch.log")"
+check "6 labels refused: no job queued, the ticket still ready, an IT alert written" '[[ -z $(qfile 63) ]] && has_label 63 agent:ready && ! has_label 63 agent:working && contains "$T/dispatch.log" "#63: the forge refused its labels: no job queued (IT alerted)" && contains "$T/dispatch.log" "o/r#63: the forge refused the label change"' "$(labels 63)"
 dispatch
-check "6 labels refused: a second pass queues nothing either" '[[ -z $(qfile 63) ]]' "$(ls "$T"/jobs/queued)"
+check "6 labels refused: a second pass queues nothing either" '[[ -z $(qfile 63) ]]' "$(echo "$T"/jobs/queued/*)"
 rm -f "$T/forge/labels-refused-63" "$T"/jobs/org/alerts/chat.label.*; done_with 63
 # work types (agents/routing.json work_types, 2026-12-19): an older feature and a newer incident, both ready: the incident is passed and queued first,
 # and each queued job carries its rank (incident 0, feature 5)
@@ -772,10 +772,12 @@ issue 64 '[[change]]' agent:ready owner
 issue 65 '[[change]]' agent:ready owner
 printf '{"number":64,"title":"case 64","body":"[[change]]","state":"open","labels":[{"name":"agent:ready"},{"name":"type:feature"}]}' > "$T/forge/issue-64.json"
 printf '{"number":65,"title":"case 65","body":"[[change]]","state":"open","labels":[{"name":"agent:ready"},{"name":"type:incident"}]}' > "$T/forge/issue-65.json"
-: > "$T/dispatch.log.mark"; wc0=$(grep -c . "$T/dispatch.log" 2>/dev/null || echo 0)
 dispatch
 q65=$(qfile 65); q64=$(qfile 64)
-l65=$(grep -n 'sandbox #65: queued' "$T/dispatch.log" | tail -1 | cut -d: -f1); l64=$(grep -n 'sandbox #64: queued' "$T/dispatch.log" | tail -1 | cut -d: -f1)
+# lastline FILE TEXT / countin FILE TEXT: the number of the last line holding TEXT, and how many lines hold it (builtins only: the test box has no grep)
+lastline() { local l n=0 at=""; while IFS= read -r l; do n=$((n + 1)); [[ $l == *"$2"* ]] && at=$n; done < "$1"; echo "$at"; }
+countin() { local l c=0; [[ -e $1 ]] || { echo 0; return 0; }; while IFS= read -r l; do [[ $l == *"$2"* ]] && c=$((c + 1)); done < "$1"; echo "$c"; }
+l65=$(lastline "$T/dispatch.log" 'sandbox #65: queued'); l64=$(lastline "$T/dispatch.log" 'sandbox #64: queued')
 r65=""; [[ -n $q65 ]] && { json parse I < "$q65"; r65=${I["rank"]-}; }
 r64=""; [[ -n $q64 ]] && { json parse I < "$q64"; r64=${I["rank"]-}; }
 check "6 work types: the newer incident is queued first, with rank 0; a queued feature has rank 5" '[[ -n $q65 && $r65 == 0 ]] && { [[ -z $q64 ]] || { [[ $r64 == 5 ]] && (( l65 < l64 )); }; }' "q65=$q65 r65=$r65 q64=$q64 r64=$r64 l65=$l65 l64=$l64"
@@ -788,7 +790,7 @@ if [[ -n $q65 ]]; then
 fi
 done_with 64; done_with 65
 # the direct lane (work_type_lanes): an incident ticket tells IT once, in the first pass that sees it, and not again
-check "6 direct lane: the incident told IT once, posted in chat" '[[ $(grep -c "direct lane, type:incident: o/r#65" "$T/mx/messages") == 1 && -e "$T/jobs/org/lanes/sandbox.65" ]] && grep -q "sandbox #65: type:incident is in the direct lane" "$T/dispatch.log" && ! grep -q "sandbox #64: type:feature is in the direct lane" "$T/dispatch.log"' "$(ls "$T"/jobs/org/alerts "$T"/jobs/org/lanes 2>&1)"
+check "6 direct lane: the incident told IT once, posted in chat" '[[ $(countin "$T/mx/messages" "direct lane, type:incident: o/r#65") == 1 && -e "$T/jobs/org/lanes/sandbox.65" ]] && contains "$T/dispatch.log" "sandbox #65: type:incident is in the direct lane" && ! contains "$T/dispatch.log" "sandbox #64: type:feature is in the direct lane"' "$(echo "$T"/jobs/org/lanes/*)"
 # a review that is no verdict (the engine failed, or no VERDICT line) never sends the work back: the review is queued again, no round counted (2026-12-18)
 for m in noanswer noverdict; do
 	n6=$([[ $m == noanswer ]] && echo 61 || echo 62)
@@ -1980,6 +1982,8 @@ member_says odin 330 "goal: nor can IT"
 dispatch
 check "102 a goal written by anyone but the owner starts nothing" '[[ -z $(shape_state) ]]'
 runner work; dispatch
+# a milestone made before the goal (worca#604): its tickets may still start while the goal is shaped
+printf '[{"id":5,"title":"S. Stable","state":"open","created_at":"2026-01-01T00:00:00Z","open_issues":1,"closed_issues":0}]' > "$T/forge/milestones.json"
 owner_says 330 "Goal: people can export their data."
 dispatch
 check "102 the owner's goal gives one job, for the product manager, first" '[[ $(plans) == 1 && $(shape_state) == product:run ]] && contains "$(queued_job)" "\"member\":\"pia\"" && contains "$(queued_job)" "\"stage\":\"product\""' "$(shape_state) $(queued_job)"
@@ -1989,6 +1993,11 @@ check "102 a second goal while one is in hand starts nothing" '[[ $(plans) == 1 
 mkey "lena~1700000000.sandbox.330"
 call19 ticket_ready '{"number":3310,"engineer":"ada","note":"too early"}'
 check "102 no ticket is started while the goal is being shaped" '[[ $MCPC_ISERR == true && $t == *"goal"*"approves"* ]] && ! has_label 3310 agent:ready' "$t"
+ticket 3312 '[[change]]' owner
+v=$(< "$T/forge/issue-3312.json"); printf '%s,"milestone":{"id":5,"title":"S. Stable"}}\n' "${v%\}}" > "$T/forge/issue-3312.json"
+call19 ticket_ready '{"number":3312,"engineer":"ada","note":"milestone S goes on"}'
+check "102 a ticket of a milestone made before the goal starts while the goal is shaped (worca#604)" '[[ $MCPC_ISERR != true ]] && has_label 3312 agent:ready' "$t $(< "$T/jobs/pm-seen")"
+done_with 3312; rm -f "$T/forge/milestones.json"
 runner work; dispatch
 check "102 the product manager's result is on the backlog ticket as pia, then the architect is next" '[[ $(author_of 330 "<!-- agent-shaped:product -->") == pia && $(shape_state) == architect:run && $(plans) == 1 ]] && contains "$(queued_job)" "\"member\":\"ava\"" && contains "$(queued_job)" "\"stage\":\"architect\""' "$(shape_state) $(queued_job)"
 runner work; dispatch

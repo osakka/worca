@@ -815,6 +815,17 @@ st_shape_held() {
 	while read -r k v; do [[ $k == "$ST_PROJ.shape" && -n $v ]] && return 0; done < "$SITE_JOBS/pm-seen"
 	return 1
 }
+# st_before_goal NUM: ticket NUM is in a milestone made before the goal in hand (its id at most PROJECT.goalms, kept by the dispatcher in pm-seen)
+st_before_goal() {
+	local k v gm="" mid
+	while read -r k v; do [[ $k == "$ST_PROJ.goalms" ]] && gm=$v; done < "$SITE_JOBS/pm-seen"
+	[[ -n $gm ]] || return 1
+	jb_api GET "/repos/$ST_REPO/issues/$1"
+	[[ $JB_RS == 200 ]] || return 1
+	JB_BG=(); json parse JB_BG "$JB_RB"
+	mid=${JB_BG["milestone"]["id"]-0}
+	(( mid > 0 && mid <= gm ))
+}
 mcp_tool ticket_ready st_ticket_ready --description "Start the next ticket: assigns the engineer, posts your note on the ticket (its acceptance criteria and what the engineer must know) and marks it agent:ready, which starts the engineer. Refused when the project already has per_project tickets in the flow (default 1; ready, working, review, changes, approved: a ticket that waits, with agent:question, agent:owner or agent:blocked, does not count; see docs/delegation.md), and for a ticket that already carries an agent label. A ticket that carries only agent:blocked is released: the note says why and what is different now, and agent:blocked is taken off. It is released once: blocked again, it is split or asked about (a block caused only by a failed repository snapshot or clone does not count; a note of IT on the ticket that starts with <!-- agent-cause-fixed --> and says what was fixed counts the releases from zero again; and no ticket is released while the pickup is stopped for such failures). Refused while a goal is being shaped or waits for the owner's approval. The answer names per_project, the tickets in the flow and the free places: read them there, never guess." --role member
 mcp_arg ticket_ready number integer --required --min 1 --description "The ticket"
 mcp_arg ticket_ready engineer string --required --pattern '^[a-z][a-z0-9-]*$' --description "The engineer's handle: an engineer of this project"
@@ -826,7 +837,8 @@ fn st_ticket_ready() {
 	local num=${MCP_ARGS["number"]} eng=${MCP_ARGS["engineer"]} note=${MCP_ARGS["note"]} n i k nl lb found=0 id nf=0 inflow="" blocked=0 bid head="" login oid="" what
 	st_pm ticket_ready || { mcp_error "$ST_ERR"; return 0; }
 	# a goal being shaped, or waiting for the owner's approval, starts no ticket (the dispatcher's shape_step keeps where it is in pm-seen: PROJECT.shape)
-	st_shape_held && { mcp_error "a goal is being shaped or waits for the owner's approval: no ticket is started until the owner approves it (docs/delegation.md)"; return 0; }
+	# only the goal's own milestones wait (worca#604): a ticket in a milestone made before the goal came (id at most PROJECT.goalms) starts as usual
+	if st_shape_held && ! st_before_goal "$num"; then mcp_error "a goal is being shaped or waits for the owner's approval: a ticket of its milestones, or of none, is started only after the owner approves it (docs/delegation.md)"; return 0; fi
 	[[ $num != "$ST_BL" ]] || { mcp_error "the backlog ticket is never marked ready"; return 0; }
 	[[ -n ${note//[[:space:]]/} ]] || { mcp_error "the note is empty: write the acceptance criteria"; return 0; }
 	note=$(st_defang "$note")

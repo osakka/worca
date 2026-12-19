@@ -128,6 +128,19 @@ save_seen() {
 # PL: this pass's open tickets of the project being read, number -> labels.
 declare -gA PMS PL LANDED
 if [[ -e $SITE_JOBS/pm-seen ]]; then while read -r k v; do [[ -n $k ]] && PMS[$k]=$v; done < "$SITE_JOBS/pm-seen"; fi
+# goal_ms_missing: a goal in hand from before goal_ms existed gets its mark from the milestones made before the goal's comment (run in each pass, cheap when none)
+goal_ms_missing() {
+	local k p
+	for k in "${!PMS[@]}"; do
+		[[ $k == *.shape && -n ${PMS[$k]} ]] || continue
+		p=${k%.shape}
+		[[ -z ${PMS["$p.goalms"]-} && -n ${PMS["$p.goal"]-} && -n ${PI[$p]-} ]] || continue
+		jb_api GET "/repos/${PI[$p]}/issues/comments/${PMS["$p.goal"]}"
+		[[ $JB_RS == 200 ]] || continue
+		json parse GC "$JB_RB"
+		[[ -n ${GC["created_at"]-} ]] && goal_ms "$p" "${GC["created_at"]}" && echo "  $p: the goal in hand holds only milestones after id ${PMS["$p.goalms"]-0}"
+	done
+}
 # engineers REPO: the handles of its engineers, comma-separated
 engineers() {
 	local h out=""
@@ -234,6 +247,29 @@ shape_approves() {
 	done
 	return 1
 }
+# goal_ms PROJ [BEFORE]: PMS["PROJ.goalms"], the highest milestone id of the project's repo when the goal came (with BEFORE, an ISO time: only the
+# milestones made before it count). site-tools' ticket_ready holds only the tickets of milestones made after it, so a goal being shaped or waiting
+# for the owner does not stop milestones already approved (worca#604, 2026-12-19: milestone S stood still behind milestone 9's approval)
+declare -gA GM GC
+goal_ms() {
+	local repo=${PI[$1]-} pg=1 n i id max=0
+	[[ -n $repo ]] || return 0
+	while :; do
+		jb_api GET "/repos/$repo/milestones?state=all&limit=50&page=$pg"
+		[[ $JB_RS == 200 ]] || { echo "  $1: the milestones could not be read (HTTP $JB_RS): the goal holds every ticket"; return 0; }
+		json parse GM "$JB_RB"
+		n := json len GM .
+		for ((i = 0; i < n; i++)); do
+			id=${GM[$i]["id"]-0}
+			[[ -z ${2-} || ${GM[$i]["created_at"]-} < "$2" ]] || continue
+			(( id > max )) && max=$id
+		done
+		(( n < 50 )) && break
+		pg=$((pg + 1))
+	done
+	PMS["$1.goalms"]=$max
+	echo "  $1: the goal holds only the milestones made after id $max; the others go on"
+}
 # shape_owner PROJ BODY ID: the owner's comment on the backlog ticket. Returns 0 when the goal chain took it (a goal, its approval, or a word while it runs): nothing else is woken.
 shape_owner() {
 	local proj=$1 st=${PMS["$1.shape"]-}
@@ -241,11 +277,12 @@ shape_owner() {
 		"")
 			shape_goal "$2" || return 1
 			PMS["$proj.shape"]=product PMS["$proj.goal"]=$3
+			goal_ms "$proj"
 			echo "  $proj: the owner gave a goal on the backlog (comment $3): the product manager is next"
 			return 0 ;;
 		approval)
 			shape_approves "$2" || return 1
-			PMS["$proj.shape"]=""; save_pm
+			PMS["$proj.shape"]="" PMS["$proj.goalms"]=""; save_pm
 			pm_wake "$proj" "the owner approved the shaped goal: start its tickets in the order written on the backlog ticket"
 			return 0 ;;
 		*) return 0 ;;
@@ -278,7 +315,7 @@ shape_step() {
 		rc=0; shape_marker "$proj" "$repo" "$bl" "$stage" || rc=$?
 		(( rc != 2 )) || return 0
 		if (( rc )); then
-			PMS["$proj.shape"]=""; save_pm
+			PMS["$proj.shape"]="" PMS["$proj.goalms"]=""; save_pm
 			jb_comment "$repo" "$bl" "The goal stopped at the $stage step: no result of it came back. Nothing of it was started. The owner may give the goal again."
 			echo "  $proj: the goal stopped at the $stage step"
 			return 0
@@ -301,7 +338,7 @@ shape_step() {
 	STAGE=""
 	if (( QUEUED )); then PMS["$proj.shape"]="$stage:run"
 	elif [[ $stage == milestones ]]; then
-		PMS["$proj.shape"]=""
+		PMS["$proj.shape"]="" PMS["$proj.goalms"]=""
 		jb_comment "$repo" "$bl" "The goal stopped: no project manager can make its milestones on $repo. The owner may give the goal again."
 	else
 		case $stage in product) PMS["$proj.shape"]=architect ;; *) PMS["$proj.shape"]=milestones ;; esac
@@ -2243,6 +2280,7 @@ pass() {
 	SC=() BO=() OWS=() LANDED=() SNT=()
 	org_step refresh
 	projects
+	goal_ms_missing
 	# which tickets have a job, taken BEFORE the tickets are listed: a job that finishes during the pass leaves a stale label, and must not get a second job
 	jb_busy_set
 	requeue_stale
