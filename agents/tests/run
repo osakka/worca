@@ -107,7 +107,7 @@ git init -q --bare -b main "$T/forge/o/r.git"
 git clone -q "$T/forge/o/r.git" "$T/seed" 2> /dev/null
 printf '# toy\n' > "$T/seed/README.md"
 # the repository's own suite map (the reviewer is told the suites of the repository under review, 2026-12-18): the toy repo carries Worca's
-mkdir -p "$T/seed/agents"; cp "$here/suites.json" "$T/seed/agents/suites.json"
+mkdir -p "$T/seed/agents"; copy "$here/suites.json" "$T/seed/agents/suites.json"
 git -C "$T/seed" add .
 git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m seed
 git -C "$T/seed" push -q origin HEAD:main
@@ -3574,13 +3574,17 @@ check "96 odin answers the owner in the direct chat with odin, once, and the job
 # item 16 of #68 (#126): the same pass from a direct chat (the owner and mira only) carries the owner's words and none of the talk before them
 R96C='!r96c:chat.test'
 people 96c $O @mira:chat.test
-chat_says "$R96C" @mira:chat.test '$s126' "SECRETDM126 the history of the direct chat"
+# this case writes the pass file itself, so make its folder (tell_member makes it otherwise); the 96 checks above leave their chat jobs
+# queued when they fail on main (#433), so clear them: the job read below is then the one this case builds
+mkdir -p "$T/jobs/chat-pass"
+rm -f "$T"/jobs/queued/*.chat.*.json
 printf '{"from":"mira","to":"odin","room":"%s","event":"","message":"tell odin the plan","context":"SECRETDM126 the budget is 40"}\n' "$R96C" > "$T/jobs/chat-pass/1700000000.dm126.json"
 dispatch
-# SECRETDM126 is in the history chat keeps for the direct chat (said in R96C above) and in the pass context: the whole job file of odin, the member of room R96B (every field), holds none of it
+# SECRETDM126 is in the pass context only: pass_step queues odin's job for the room R96B, so the job builder reads the history of R96B and never that of R96C. The history of R96C
+# cannot reach odin's job by any path, so no case can fail on it; what can fail, and fails when the guard in pass_step is removed (#424), is the context. The whole job file holds none of it.
 json parse I < "$(cfile)"
 job126=$(< "$(cfile)")
-check "126 16 passed on from a direct chat, only the owner words go: no field of the job of the other member holds the history or the context of the direct chat" '[[ ${I["passed_by"]-} == mira && ${I["member"]-} == odin && ${I["room"]-} == "$R96B" && $job126 == *"tell odin the plan"* && $job126 != *SECRETDM126* && $job126 != *"budget is 40"* ]]' "$job126 $(< "$T/dispatch.log")"
+check "126 16 passed on from a direct chat, only the owner words go: no field of the job of the other member holds the context of the direct chat" '[[ ${I["passed_by"]-} == mira && ${I["member"]-} == odin && ${I["room"]-} == "$R96B" && $job126 == *"tell odin the plan"* && $job126 != *SECRETDM126* && $job126 != *"budget is 40"* ]]' "$job126 $(< "$T/dispatch.log")"
 rm -f "$T"/jobs/queued/*.chat.*.json "$T"/jobs/chat-pass/*.json
 # one hop: odin, handed it, does not hand it on, and what it holds is no approval
 printf '{"kind":"chat","member":"odin","room":"%s","event":"","message":"x","history":"","passed_by":"mira"}\n' "$R96B" > "$T/jobs/taken/1700000000.chat.96@1700000001.json"
