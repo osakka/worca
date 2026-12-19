@@ -858,7 +858,7 @@ check "293 the lost-twice note carries the tooling mark and does not send the ti
 check "8 lost after two tooling failures: the wait grows from tooling_tries (240 seconds, not 120 from attempts)" '[[ $w8b -ge 220 && $w8b -le 240 ]]' "$w8b"
 done_with 8
 
-check "54 case 8 emits the series it claims, and the body holds none the catalogue lacks" 'emits worca_job_lost_total'
+check "54 case 8 emits the series it claims, and the body holds none the catalogue lacks" 'emits worca_job_lost_total worca_label_refused_total'
 fi # sect 8
 if sect 9; then
 # ---- 9. a work key cannot take review jobs ----
@@ -4225,7 +4225,7 @@ check "112 a chat job counts for the product of its room, with its member and th
 check "112 a chat job in the room of a product with a project manager: that product and that team" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"moon\",kind=\"chat\",outcome=\"answered\",member=\"leif\",role=\"project-manager\",team=\"leif\",model=\"\",effort=\"high\",engine=\"\"} 1"'
 check "112 the tokens of a chat job carry the same labels" 'contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"moon\",kind=\"chat\",member=\"leif\",role=\"project-manager\",team=\"leif\",model=\"\",effort=\"high\",engine=\"\"} 2"'
 check "112 a chat job of a room with no product counts for no project, not for one called chat" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"\",kind=\"chat\",outcome=\"failed\",member=\"mira\""'
-check "54 case 38 emits the series it claims, and the body holds none the catalogue lacks" 'emits worca_chat_cannot_speak_total'
+check "54 case 38 emits the series it claims, and the body holds none the catalogue lacks" 'emits worca_chat_cannot_speak_total worca_chat_member_stops_total'
 fi # sect 38
 if sect 39; then
 # ---- 39. the test box (#27): with test_box on, a work job and its review each run a command on a sealed copy of the change; off, no run tool ----
@@ -7524,9 +7524,9 @@ fi # sect 299
 
 # ---- 436-441: the member's own tools on Worca's server (org_view, memory, grants) and the separate servers (drive, vault) ----
 if sect 436; then
-# k436 MEMBER: a member key for MEMBER on sandbox; c436 MEMBER PORT TOOL ARGS: call TOOL as that member on the server at PORT, the answer in t, MCPC_ISERR in e
+# k436 MEMBER: a member key for MEMBER on sandbox; c436 MEMBER PORT TOOL ARGS: call TOOL as that member on the server at PORT, the answer in t, MCPC_ISERR in e (global on purpose: the checks after the call read both)
 k436() { printf 'k436-%s\n' "$1" > "$T/k436.$1"; fmode -s 600 "$T/k436.$1"; printf 'k436-%s\n' "$1" > "$T/tokens/member.$1~1700000000.sandbox.436"; fmode -s 600 "$T/tokens/member.$1~1700000000.sandbox.436"; }
-c436() { t="" e=""; w := mcpc_open "http://127.0.0.1:$2/mcp" -t "$T/k436.$1" -n test && { t := mcpc_text "$w" "$3" "$4"; e=$MCPC_ISERR; mcpc_close "$w"; }; }
+c436() { declare -g e; t="" e=""; w := mcpc_open "http://127.0.0.1:$2/mcp" -t "$T/k436.$1" -n test && { t := mcpc_text "$w" "$3" "$4"; e=$MCPC_ISERR; mcpc_close "$w"; }; }
 for m in ada eve otto; do k436 "$m"; done
 G436=$T/jobs/org/grants.json
 mkdir -p "$T/jobs/org"

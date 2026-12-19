@@ -1183,6 +1183,7 @@ The organisation file:
 - `worca_org_unreachable{status}` (counter; series `worca_org_unreachable_total`): each time the forge could not be asked for the organisation file's commit (the last good file is used), by the HTTP status (0: no answer), or "guides" when the handbooks, WOW or notes of that commit could not be read
 - `worca_tool_refused{member,tool}` (counter; series `worca_tool_refused_total`): each tool call site-tools refused because the member's role may not use the tool; the first one for a member and tool in an hour is also an alert in #it (a handbook or the organisation file is wrong)
 - `worca_chat_cannot_speak{member}` (counter; series `worca_chat_cannot_speak_total`): each member chat would not let the dispatcher speak as, when the dispatcher starts (the member is not in the application service's names, or chat refused): one alert in #it naming the member
+- `worca_label_refused{repo}` (counter; series `worca_label_refused_total`): each time the forge refused a label change on a ticket of the repo (the landing identity cannot write there): the change is not taken as done, and one alert an hour goes to #it
 - `worca_org_differs{parts}` (counter; series `worca_org_differs_total`): each time the parts of Worca (site-tools, dispatcher, receiver, runners) have run on different organisation files for more than 2 minutes: one alert in #it, by the number of different commits
 
 Chat:
@@ -1190,6 +1191,7 @@ Chat:
 - `worca_chat_events{room_kind,addressed}` (counter; series `worca_chat_events_total`): each event chat pushed to the receiver (agents/chat-receiver) with the right token, by the kind of room (direct or shared) and whether it was addressed to a member (true or false); a repeated transaction is not counted again
 - `worca_chat_read_failures{part}` (counter; series `worca_chat_read_failures_total`): each read of a room as a member that failed (agents/dispatch), by part (state, messages or event); the log line says which room and the status
 - `worca_chat_waited{member}` (counter; series `worca_chat_waited_total`): each chat message that waited more than 30 seconds in the queue for a runner (docs/design.md, "How runners are shared")
+- `worca_chat_member_stops{reason}` (counter; series `worca_chat_member_stops_total`): each time an answer in a room started no job for the members it names, by reason: no-new-name (it names nobody new), depth (the chain of answers is at its limit) or rate (the room's hourly limit of member-started answers is reached); agents/chat-receiver
 - `worca_chat_probe_answered` (gauge; series `worca_chat_probe_answered`): 1 when the last probe question was answered, 0 when it got no answer within 2 minutes; it goes back to 1 at the next answer (docs/design.md, "The probe"); alert when it is 0
 - `worca_chat_probe_seconds` (gauge; series `worca_chat_probe_seconds`): the seconds from the last answered probe question to its answer; absent while the last question is missed
 - `worca_chat_probe_stopped_at{step}` (gauge; series `worca_chat_probe_stopped_at`): 1 for the step the last missed probe question stopped at (not delivered, not queued, not taken or not posted), 0 for the others

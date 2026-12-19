@@ -264,6 +264,8 @@
        "meaning": "each tool call site-tools refused because the member's role may not use the tool; the first one for a member and tool in an hour is also an alert in #it (a handbook or the organisation file is wrong)"},
       {"name": "worca_chat_cannot_speak", "type": "counter", "labels": ["member"],
        "meaning": "each member chat would not let the dispatcher speak as, when the dispatcher starts (the member is not in the application service's names, or chat refused): one alert in #it naming the member"},
+      {"name": "worca_label_refused", "type": "counter", "labels": ["repo"],
+       "meaning": "each time the forge refused a label change on a ticket of the repo (the landing identity cannot write there): the change is not taken as done, and one alert an hour goes to #it"},
       {"name": "worca_org_differs", "type": "counter", "labels": ["parts"],
        "meaning": "each time the parts of Worca (site-tools, dispatcher, receiver, runners) have run on different organisation files for more than 2 minutes: one alert in #it, by the number of different commits"}
     ]},
@@ -275,6 +277,8 @@
       {"name": "worca_chat_waited", "type": "counter", "labels": ["member"],
        "meaning": "each chat message that waited more than 30 seconds in the queue for a runner (docs/design.md, \"How runners are shared\")",
        "summaries": [{"title": "Chat that waited over 30 s, in all, by member", "show": "total", "by": "member"}]},
+      {"name": "worca_chat_member_stops", "type": "counter", "labels": ["reason"],
+       "meaning": "each time an answer in a room started no job for the members it names, by reason: no-new-name (it names nobody new), depth (the chain of answers is at its limit) or rate (the room's hourly limit of member-started answers is reached); agents/chat-receiver"},
       {"name": "worca_chat_probe_answered", "type": "gauge", "labels": [],
        "meaning": "1 when the last probe question was answered, 0 when it got no answer within 2 minutes; it goes back to 1 at the next answer (docs/design.md, \"The probe\"); alert when it is 0"},
       {"name": "worca_chat_probe_seconds", "type": "gauge", "labels": [], "unit": "s",
