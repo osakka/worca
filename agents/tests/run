@@ -255,6 +255,7 @@ mira_posts() { posts_by "@mira:chat.test" ""; }
 # the marker that opens the restart note: read from ENG_RESTART_NOTE in agents/runner, the one place it is written
 read_restart_marker() { local l; while IFS= read -r l; do [[ $l == "declare -gr ENG_RESTART_NOTE="* ]] && { l=${l#*\\n\\n}; echo "${l%%:*}"; return; }; done < "$here/runner"; }
 RESTART_MARKER=$(read_restart_marker)
+[[ -n $RESTART_MARKER ]] || { echo "agents/tests/run: no ENG_RESTART_NOTE line in $here/runner, so the restart marker is empty" >&2; exit 1; }
 # one line of by-room is one posted message: true when one line holds the texts after the file, in that order
 in_one_post() { local f=$1 l r p ok; shift; while IFS= read -r l; do r=$l; ok=1; for p in "$@"; do [[ $r == *"$p"* ]] || { ok=0; break; }; r=${r#*"$p"}; done; (( ok )) && return 0; done < "$f"; return 1; }
 # messages in rooms posted by SENDER (a full chat id) whose text starts with TEXT: how many (events.tsv: ROOM SENDER EVENT CONTENT)
@@ -1392,10 +1393,12 @@ printf '%s\n' "$webload416" > "$T/c416/agents/load"
 for f416 in core.lib time.lib; do copy "$here/../web/$f416" "$T/c416/web/$f416"; done
 # core.lib reads the board rule beside it (agents/dashboard.lib and agents/metrics.json, one rule with the dispatcher)
 for f416 in dashboard.lib metrics.json; do copy "$here/$f416" "$T/c416/agents/$f416"; done
-# core.lib reads the board rule beside it (agents/dashboard.lib and agents/metrics.json, one rule with the dispatcher)
-for f416 in dashboard.lib metrics.json; do copy "$here/$f416" "$T/c416/agents/$f416"; done
 out416=$(unset SITE_WEB_LIB; "$HIBR" -c "cd \"$T/c416/cwd\"; need fetch; need bytes; . \"$T/c416/agents/load\""'; echo "$(type -t wc_search)"; echo "$(type -t wc_epoch)"; echo "$(type -t wc_age)"' 2>&1)
 check "416 site-tools loads web/core.lib by its own path, and core.lib loads time.lib by its own path, so wc_epoch and wc_age are defined there too" '[[ -n $webload416 && $out416 == $'"'"'function\nfunction\nfunction'"'"' ]]' "${webload416:-no line of agents/site-tools.hibr loads web/core.lib} => $out416"
+# 452: the box hibr (0.99.582) gave core.lib no path of its own. Read the text of core.lib as one command, so its own path is empty, with SITE_WEB_LIB
+# naming the copy: the board rule must still be found (beside SITE_WEB_LIB), and no "/../agents/dashboard.lib" path may be tried
+out452=$(cd "$T/c416/cwd"; SITE_WEB_LIB="$T/c416/web/core.lib" "$HIBR" -c "need fetch; need bytes; eval \"\$(< \"$T/c416/web/core.lib\")\"; echo \"\$(type -t board_state)\"" 2>&1)
+check "452 core.lib finds agents/dashboard.lib beside SITE_WEB_LIB when it has no path of its own" '[[ $out452 == *function && $out452 != *"/../agents"* && $out452 != *dashboard.lib* ]]' "$out452"
 many42="["; sep42=""; for ((i = 0; i < 25; i++)); do many42+="$sep42{\"name\":\"t$i\",\"commit\":{\"sha\":\"cccccccccccc$i\",\"created\":\"2026-12-01T00:00:00Z\"}}"; sep42=","; done; many42+="]"
 printf '%s\n' "$many42" > "$T/forge/wiki/o_web.tags.json"
 call19 release_list '{"repo":"o/web"}'
