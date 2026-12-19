@@ -486,10 +486,10 @@ talks_run "${tl/"st_talks ticket_read none"/"st_talks ticket_read room,ticket"}"
 if [[ $rc == 0 ]]; then ok "the value room,ticket passes"; else bad "room,ticket passes" "rc=$rc $out"; fi
 
 # #246: this repository is mirrored publicly, so no file in it holds a site name or a private address. Refused: the site's domain, an RFC 1918 address
-# (10., 172.16-31., 192.168.) and every name in the file SITE_NAMES_FILE (one name per line, given by the site, never kept in this repository).
+# (10., 172.16-31., 192.168.) and every name in the site's names file, when the site gives one (docs/design.md, "Releasing Worca" says how).
 # Every tracked file is scanned. The one exception (#289): a recipe's `url "..."` may name the site forge's address, the release source the owner accepted on 2026-12-14.
 # Anywhere else the address is refused (docs/design.md, "Releasing Worca").
-declare -g SF="" site_hit site_text FORGE_SRC="https://git.uk.home.""arpa/itdlabs/worca"
+declare -g SF="" site_hit site_text names_err="" FORGE_SRC="https://git.uk.home.""arpa/itdlabs/worca"
 declare -ga SITE_NAMES=()
 walk_files() { local e; for e in "$1"/*; do if [[ -d $e ]]; then walk_files "$e"; else SF+="${e#"$here"/}"$'\n'; fi; done; }
 # site_scan TEXT: site_hit is what in TEXT is a site name or a private address (empty when nothing is)
@@ -500,9 +500,28 @@ site_scan() {
 	if [[ $1 =~ $re ]]; then site_hit="the private address ${BASH_REMATCH[2]}"; return; fi
 	for n in "${SITE_NAMES[@]}"; do if [[ $1 == *"$n"* ]]; then site_hit="the site name $n"; return; fi; done
 }
+# load_site_names FILE: fills SITE_NAMES from FILE; names_err says why not when FILE is missing or holds no name (empty when fine)
+load_site_names() {
+	local line
+	names_err=""; SITE_NAMES=()
+	[[ -f $1 ]] || { names_err="$1 is not a file"; return; }
+	while IFS= read -r line; do [[ -n $line ]] && SITE_NAMES+=("$line"); done < "$1"
+	(( ${#SITE_NAMES[@]} > 0 )) || names_err="$1 holds no name, so it would check nothing"
+}
+printf '' > "$T/names-empty.txt"
+load_site_names "$T/names-empty.txt"
+if [[ -n $names_err ]]; then ok "a site names file that holds no name is refused"; else bad "a site names file that holds no name is refused" "accepted"; fi
+load_site_names "$T/names-missing.txt"
+if [[ -n $names_err ]]; then ok "a site names file that does not exist is refused"; else bad "a site names file that does not exist is refused" "accepted"; fi
+printf '%s\n' 'example-name' > "$T/names-one.txt"
+load_site_names "$T/names-one.txt"
+if [[ -z $names_err && ${#SITE_NAMES[@]} == 1 ]]; then ok "a site names file with one name is read"; else bad "a site names file with one name is read" "$names_err ${#SITE_NAMES[@]}"; fi
+SITE_NAMES=()
 if [[ -n ${SITE_NAMES_FILE-} ]]; then
-	[[ -f $SITE_NAMES_FILE ]] || { echo "test bug: SITE_NAMES_FILE $SITE_NAMES_FILE is not a file"; exit 2; }
-	while IFS= read -r line; do [[ -n $line ]] && SITE_NAMES+=("$line"); done < "$SITE_NAMES_FILE"
+	load_site_names "$SITE_NAMES_FILE"
+	[[ -z $names_err ]] || { echo "test bug: SITE_NAMES_FILE: $names_err"; exit 2; }
+else
+	echo "no site names checked (SITE_NAMES_FILE unset)"
 fi
 walk_files "$here"
 [[ $SF == *$'docs/design.md\n'* && $SF == *$'recipes/package/'* ]] || { echo "test bug: the file walk did not find docs/design.md and recipes/package/"; exit 2; }
@@ -515,7 +534,7 @@ while IFS= read -r f; do
 	site_scan "$site_text"
 	[[ -z $site_hit ]] || site_res+=" $f: $site_hit;"
 done <<< "$SF"
-if [[ -z $site_res ]]; then ok "no file holds the site domain, a private address or a name from the site's names file (${#SITE_NAMES[@]} names given)"; else bad "no site names or private addresses in the repository" "$site_res"; fi
+if [[ -z $site_res ]]; then ok "no file holds the site domain, a private address or a name from the site's names file (${#SITE_NAMES[@]} site names checked)"; else bad "no site names or private addresses in the repository" "$site_res"; fi
 site_scan "see http://git.example.org/x and 192.0.2.4:8080"
 if [[ -z $site_hit ]]; then ok "a documentation address and an example host pass the site-name scan"; else bad "documentation addresses pass" "$site_hit"; fi
 site_scan "forge at git.uk.home.""arpa"

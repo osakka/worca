@@ -430,7 +430,7 @@ The recipes name the release source: the site forge's address, the same as the s
 measured from the forge's archive, so only the forge address verifies. The recipes differ from the platform's copies on purpose: those copies name the placeholder `https://forge.example.org/owner/worca`, which was never fetchable.
 
 `org/tests/run` checks that rule: it fails when a recipe names the placeholder or when the last recipe, the template of the next, does not give a url at the forge address. It also scans every tracked file and fails when one holds the site domain, an RFC 1918 address or a name from
-the file `SITE_NAMES_FILE` (one name per line, given by the site, never kept here); the one exception is the forge address in a recipe's `url`.
+the file `SITE_NAMES_FILE` (one name per line, given by the site, never kept here). The variable is optional: the test boxes run for a public repository and carry no site names (IT's answer on #266, 2026-12-19), so a run without it prints `no site names checked (SITE_NAMES_FILE unset)` and scans for the domain and private addresses only. A variable that is set fails the run when its file is missing or holds no name. The landing runs on the site, and IT gives that run the file. The one exception is the forge address in a recipe's `url`.
 
 The recipe commit is not a landing: nothing reads pushes to main, so it starts no plan, no deploy and no further recipe. If any
 step fails, the ticket gets a comment saying why; the landing stands, and the next landing writes the next version. This is the
