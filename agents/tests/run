@@ -4927,7 +4927,7 @@ seed401
 issue 631 '[[change]]' agent:ready owner
 rounds 1
 umask 077; printf 'odin:platform-login-s3cret\n' > "$T/platform.login"; umask 022
-check "278 a login file with CRLF and a blank line at its end is trimmed whole: the platform accepts it and the release goes on" '[[ $(state 631) == closed && $(comments 631) == *"Released as worca"* && $(comments 631) != *"nothing is published"* && $(comments 631) != *"answered 401"* && $(comments 631) != *"refused the login (HTTP 401)"* && $(released) == $((n0 + 1)) ]]' "$(comments 631)"
+check "278 a login file with CRLF and a blank line at its end is trimmed whole: the platform accepts it and the release goes on" '[[ $(state 631) == closed && $(comments 631) == *"Released as worca"* && $(comments 631) != *"nothing is published"* && $(comments 631) != *"answered 401"* && $(comments 631) != *"refused the login (HTTP 401)"* && $(released) == $((n0 + 1)) ]]' "released=$(released) n0=$n0 state=$(state 631) $(comments 631)"
 # #362: a login file with trailing spaces and tabs is trimmed whole too
 r0=$(rcount); n0=$(released)
 umask 077; printf 'odin:platform-login-s3cret  \t \n' > "$T/platform.login"; umask 022
