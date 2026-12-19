@@ -4444,7 +4444,8 @@ check "r9 logs_query asks the store for the time window as a filter around the q
 tc56 "max~1700000000.sandbox.56" logs_query '{"query":"error","since":"48h"}'
 check "r9 logs_query refuses a window over 24 h and does not ask the store" '[[ $MCPC_ISERR == true && $t == *"at most 24h"* && $(wc_lines "$T/forge/logs.q") == 1 ]]' "$t"
 tc56 "max~1700000000.sandbox.56" logs_query '{"query":"*","limit":2}'
-check "r9 logs_query gives at most limit lines" '[[ $MCPC_ISERR == false && $(printf "%s\n" "$t" | wc_lines /dev/stdin) == 2 && $(< "$T/forge/logs.q") == *"&limit=2"* ]]' "$t"
+printf '%s\n' "$t" > "$T/logs-limit.out"
+check "r9 logs_query gives at most limit lines" '[[ $MCPC_ISERR == false && $(wc_lines "$T/logs-limit.out") == 2 && $(< "$T/forge/logs.q") == *"&limit=2"* ]]' "$t"
 tc56 "pmx~1700000000.sandbox.57" logs_query '{"query":"runner"}'
 check "r9 a project manager's job (a plan job) reads the logs too" '[[ $MCPC_ISERR == false && $t == *"runner-3: job done"* ]]' "$t"
 tc56 "ada~1700000000.sandbox.56" logs_query '{"query":"runner"}'
