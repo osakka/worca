@@ -1,0 +1,29 @@
+# since.lib: the ONE reader of the forge's lists with the since filter (#549). Shared by agents/dispatch (the snapshot's closed tickets) and web/core.lib (the kept
+# tickets and decision comments of the search); nothing else pages a forge list from a mark.
+#
+# since_pages GET PATH MARK EACH: reads PATH (a list address under a repository, with its own query) from the forge, every page to the end, only what changed since MARK
+# (the forge's own time, as the forge wrote it; empty reads everything). GET is a function that takes the address with its query added, sets SINCE_BODY and returns 0
+# on a 200 answer; otherwise it sets SINCE_ERR and returns 1. For each item EACH is called with its index in SINCE_A (the page as parsed). SINCE_NEWEST is the newest
+# updated_at seen (MARK when there is none): the next mark, never the local clock. The next read asks from that mark itself, so a change made in the same
+# second as the last one read is asked again; the caller merges by id. Return 1 with SINCE_ERR when a read fails or an answer is not a list.
+declare -g SINCE_BODY="" SINCE_ERR="" SINCE_NEWEST="" SINCE_PAGES_MAX=400
+declare -gA SINCE_A=()
+since_pages() {
+	local get=$1 path=$2 mark=$3 each=$4 q pg n i u
+	SINCE_NEWEST=$mark SINCE_ERR=""
+	q=$path; [[ $q == *\?* ]] && q+="&" || q+="?"
+	[[ -z $mark ]] || q+="since=${mark//+/%2B}&"
+	for ((pg = 1; pg <= SINCE_PAGES_MAX; pg++)); do
+		"$get" "${q}limit=50&page=$pg" || return 1
+		SINCE_A=(); json parse SINCE_A "$SINCE_BODY" 2> /dev/null || { SINCE_ERR="$path: not a list"; return 1; }
+		n=$(json len SINCE_A .)
+		for ((i = 0; i < n; i++)); do
+			u=${SINCE_A[$i]["updated_at"]-}
+			[[ -z $u || ! $u > $SINCE_NEWEST ]] || SINCE_NEWEST=$u
+			"$each" "$i"
+		done
+		(( n >= 50 )) || return 0
+	done
+	SINCE_ERR="$path: more than $SINCE_PAGES_MAX pages"
+	return 1
+}

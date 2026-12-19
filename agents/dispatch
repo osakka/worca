@@ -31,6 +31,7 @@ SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 interval=${AGENT_POLL:-30}
 . "${0%/*}/jobs.lib"
 . "${0%/*}/../web/time.lib"
+. "${0%/*}/../web/since.lib"
 SITE_ROUTING=${SITE_ROUTING:-${0%/*}/routing.json}
 SITE_FORGE=${SITE_FORGE:-${JB_CFG["forge"]}}
 owner=${JB_CFG["trusted_label_setters"][0]}
@@ -2113,28 +2114,32 @@ snap_ticket() {
 	a=${C[$i]["assignees"][0]["login"]-}
 	SNT[$r]+="${SNT[$r]:+,}{\"number\":${C[$i]["number"]},\"title\":$(wc_js "${C[$i]["title"]-}"),\"state\":\"open\",\"labels\":[$lb],\"board\":\"$BST\",\"state_since\":${s:-null},\"assignee\":$( [[ -n $a ]] && printf '{"login":%s}' "$(wc_js "$a")" || printf null),\"milestone\":$( [[ -n $ms ]] && printf '{"title":%s}' "$(wc_js "$ms")" || printf null),\"user\":{\"login\":$(wc_js "${C[$i]["user"]["login"]-}")},\"created_at\":$(wc_js "${C[$i]["created_at"]-}"),\"updated_at\":$(wc_js "${C[$i]["updated_at"]-}")}"
 }
+# snap_get ADDRESS and snap_closed_each I: what since_pages (web/since.lib, the one reader of the forge's lists from a mark) is given for the closed tickets of SNAP_REPO;
+# the second adds ticket I of the page to snap_refresh's KEEP
+declare -g SNAP_REPO=""
+snap_get() {
+	jb_api GET "/repos/$SNAP_REPO/$1"
+	[[ $JB_RS == 200 ]] || { SINCE_ERR="HTTP $JB_RS"; return 1; }
+	SINCE_BODY=$JB_RB
+}
+snap_closed_each() {
+	local i=$1 ms="" t
+	[[ ${SINCE_A[$i]["state"]-} == closed ]] && wc_epoch "${SINCE_A[$i]["closed_at"]-}" || return 0
+	[[ $(json type SINCE_A ".[$i].milestone" 2> /dev/null) == object ]] && ms=${SINCE_A[$i]["milestone"]["title"]-}
+	t=${SINCE_A[$i]["assignees"][0]["login"]-}
+	KEEP[${SINCE_A[$i]["number"]}]="$WC_EP {\"number\":${SINCE_A[$i]["number"]},\"title\":$(wc_js "${SINCE_A[$i]["title"]-}"),\"state\":\"closed\",\"labels\":[],\"closed_at\":$(wc_js "${SINCE_A[$i]["closed_at"]}"),\"milestone\":$( [[ -n $ms ]] && printf '{"title":%s}' "$(wc_js "$ms")" || printf null),\"assignee\":$( [[ -n $t ]] && printf '{"login":%s}' "$(wc_js "$t")" || printf null),\"updated_at\":$(wc_js "${SINCE_A[$i]["updated_at"]-}")}"
+}
 # snap_refresh REPO: the tickets of REPO closed since its last read (kept SNAP_CLOSED_DAYS days, one line "NUMBER CLOSED_EPOCH JSON" each) and, when due, its milestones
 snap_refresh() {
-	local r=$1 d=$SITE_JOBS/snap e now since pg n i num ca t ms="" k
+	local r=$1 d=$SITE_JOBS/snap e now since n i num ca t ms="" k
 	local -A KEEP=()
 	now=${EPOCHREALTIME%.*}; e=${r//\//%}
 	mkdir -p "$d"
 	since=0; [[ -r $d/$e.closed-at ]] && read -r since < "$d/$e.closed-at"
 	[[ $since =~ ^[0-9]+$ ]] && (( since > 0 )) || since=$(( now - SNAP_CLOSED_DAYS * 86400 ))
 	if [[ -r $d/$e.closed ]]; then while read -r num ca t; do [[ $num =~ ^[0-9]+$ && $ca =~ ^[0-9]+$ ]] && (( now - ca <= SNAP_CLOSED_DAYS * 86400 )) && KEEP[$num]="$ca $t"; done < "$d/$e.closed"; fi
-	for ((pg = 1; pg <= 10; pg++)); do
-		jb_api GET "/repos/$r/issues?state=closed&type=issues&since=$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' $(( since - 120 )))&limit=50&page=$pg"
-		[[ $JB_RS == 200 ]] || { echo "  snapshot: the closed tickets of $r were not read (HTTP $JB_RS)"; return 0; }
-		json parse SN "$JB_RB" 2> /dev/null || { echo "  snapshot: the closed tickets of $r are not a list"; return 0; }
-		n=$(json len SN .)
-		for ((i = 0; i < n; i++)); do
-			[[ ${SN[$i]["state"]-} == closed ]] && wc_epoch "${SN[$i]["closed_at"]-}" || continue
-			ms=""; [[ $(json type SN ".[$i].milestone" 2> /dev/null) == object ]] && ms=${SN[$i]["milestone"]["title"]-}
-			t=${SN[$i]["assignees"][0]["login"]-}
-			KEEP[${SN[$i]["number"]}]="$WC_EP {\"number\":${SN[$i]["number"]},\"title\":$(wc_js "${SN[$i]["title"]-}"),\"state\":\"closed\",\"labels\":[],\"closed_at\":$(wc_js "${SN[$i]["closed_at"]}"),\"milestone\":$( [[ -n $ms ]] && printf '{"title":%s}' "$(wc_js "$ms")" || printf null),\"assignee\":$( [[ -n $t ]] && printf '{"login":%s}' "$(wc_js "$t")" || printf null),\"updated_at\":$(wc_js "${SN[$i]["updated_at"]-}")}"
-		done
-		(( n >= 50 )) || break
-	done
+	SNAP_REPO=$r
+	since_pages snap_get "issues?state=closed&type=issues" "$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' $(( since - 120 )))" snap_closed_each || { echo "  snapshot: the closed tickets of $r were not read ($SINCE_ERR)"; return 0; }
 	for k in "${!KEEP[@]}"; do printf '%s %s\n' "$k" "${KEEP[$k]}"; done > "$d/$e.closed.tmp" && mv "$d/$e.closed.tmp" "$d/$e.closed"
 	printf '%s\n' "$now" > "$d/$e.closed-at"
 	# the milestones, when due: [{title, state, due, open, closed, closed_at}]
@@ -2803,6 +2808,8 @@ while true; do
 	(( live )) && { save_seen; save_pm; save_board; printf '%s\n' "$EPOCHSECONDS" > "$SITE_JOBS/ready.new" && mv "$SITE_JOBS/ready.new" "$SITE_JOBS/ready"; }
 	# the read model, after the pass: each project's closed tickets and milestones as far as they changed, then the snapshot whole
 	if (( live )); then for pp in "${pa[@]}"; do snap_refresh "${PI[$pp]}"; done; snapshot_write $(( ${EPOCHREALTIME%.*} - passt0 )); fi
+	# the search's warmer (agents/search-warm, a process of its own, never waited for: a slow forge cannot hold up a pass; it keeps one run at a time itself)
+	(( live && ! once )) && { "$HIBR" "${0%/*}/search-warm" & }
 	pushmetrics
 	[[ $once == 1 ]] && break
 	sleepms $((interval * 1000))

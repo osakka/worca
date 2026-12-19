@@ -21,7 +21,10 @@ Copied from the forge, and tested (run, case 141):
 Not like the forge (a test must not rely on these):
 - Other filters (milestones, assignee, since, q, type) are ignored.
 - labels= given as ids, and a name with a "-" in front, are not understood.
-- Comment lists: since= is ignored.
+- Comment lists: since= is ignored (also on the ticket list the search's warmer reads; run case 549 hands back every item on each fill and checks the merge by id).
+- The file $ST/delay-ms (milliseconds) makes every read of the wiki and search addresses (GET /api/v1/repos/...) wait that long, so a test can bound time (run case 549).
+- Unchecked (#549): whether deleting a comment on the real forge moves its ticket's updated_at or its comments count, so whether the search's warmer sees the deletion through since=.
+  The stand-in does not say. A deleted owner-word comment stays in the kept comments until the store is made again from nothing.
 - The file "endless" in the forge's state folder makes every page the first page; the real forge never does.
 - GET /raw/PATH?ref=COMMIT (the apply job's content, run case 312) answers 200 with the file $ST/raw/COMMIT/PATH as text/plain, and 404 when there is none. The body is cut of its trailing newlines (a file read into a variable); the real forge answers the file byte for byte, so what the apply job does with a file that ends in newlines is unchecked here. The real forge's raw endpoint (Gitea: GET /repos/{owner}/{repo}/raw/{filepath}?ref=) was not compared; refs other than a commit, and a path with a "?" in it, are not understood.
 - The stand-in test box (run, cases 187 and 275) was not compared with the real box. The text after "testbox: " (for example "the patch does not apply", run case 275) is the stand-in's wording. site-tools checks only exit 125 or 126 and the "testbox: " prefix, so another real wording would still count as box_setup, but no test proves the real box answers that way.

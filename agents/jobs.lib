@@ -23,6 +23,9 @@ jb_table() {
 	[[ $(json type JB_TB .projects 2> /dev/null) == object ]] && json parse JB_CFG["projects"] "$(json get JB_TB .projects)"
 	return 0
 }
+# jb_org_live: the ONE place that picks the source of the organisation (org_get, search, document_read and the search warmer all ask it). Live (the record kept under $SITE_JOBS/org)
+# when projects.json names "organization", or when such a record is already kept; else the site's organization_file and the applied table (worca#129, step 1 of "Two steps")
+jb_org_live() { [[ -n ${JB_CFG["organization"]["repo"]-} || -e $SITE_JOBS/org/version ]]; }
 # ---- the one live organisation file (docs/design.md, "One live organisation file"). projects.json "organization": {"repo": "OWNER/NAME", "path": "organization.json", "branch": "main"}
 # names the owner's file in the site's repository. Only the dispatcher's pass calls jb_org_refresh (a session start of site-tools never asks the forge: it reads what the pass left).
 # At most every "every" seconds (default 30) the forge is asked for the last commit of each path the record is made from (the file, the notes folder, WOW.md and roles/ when

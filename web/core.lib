@@ -669,6 +669,8 @@ wc_warm() {
 	fi
 	printf '%s\n' "$t0" > "$lk/at"
 	WC_ORG_FORCE=1 wc_load || { rm -rf "$lk"; echo "warmer: no organisation: $WC_ERR"; return 1; }
+	# the portal's own search reads the same kept stores (wc_kfill: only what changed since the last fill)
+	wc_kfill_all; [[ -z $WC_KFAIL ]] || fail+=" search"
 	wc_snap_pull || { sn="no snapshot (${WC_MWHY:-site-tools has none}): the forge is read"; fail+=" snapshot"; }
 	WC_SN_TRIED="" WC_SN=() WC_SN_MADE=""
 	wc_snap_once || true
@@ -2050,9 +2052,9 @@ wc_doc() {
 }
 
 # ---- search (#127, part 2 of #106): one index over documents, tickets, members and decisions ----
-# The index is the forge and the organisation file, read for every search; only a document's text is kept, per branch commit (wc_raw), so a
-# landing, a change or a deletion is found (or gone) at once, and a document the forge no longer has cannot be found. The MCP tools of part 3 call wc_search too.
-declare -g WC_SEARCH_MAX=50 WC_SEARCH_DOCS=200 WC_SEARCH_PAGES=10 WC_SEARCH_Q="" WC_SEARCH_N=0 WC_SEARCH_OUT="" WC_SEARCH_ERR=""
+# The index is the organisation file and what the warmer kept ahead (#549): a document's text per branch commit (wc_raw) and each repository's tickets and decision comments
+# (wc_kfill). A member's search reads no ticket or comment from the forge. The MCP tools of part 3 call wc_search too.
+declare -g WC_SEARCH_MAX=50 WC_SEARCH_DOCS=200 WC_SEARCH_TICKETS=500 WC_SEARCH_Q="" WC_SEARCH_N=0 WC_SEARCH_OUT="" WC_SEARCH_ERR="" WC_SEARCH_PREP=""
 # wc_owner_word_by LOGIN: success when a comment of LOGIN may carry the owner's word: the owner, or a member whose role may call owner_word
 # (the rule of is_owner_word in agents/dispatch)
 wc_owner_word_by() {
@@ -2083,6 +2085,132 @@ wc_raw() {
 		mkdir -p "$d"
 	fi
 	printf '%s' "${WC_R[body]}" > "$f.$$" 2> /dev/null && mv "$f.$$" "$f" || true
+}
+# ---- the kept tickets and decisions of the search (#549) ----
+# A search never reads tickets or comments from the forge: it reads the stores tickets.REPO and comments.REPO in WC[keep] (REPO with % for /), which wc_kfill makes.
+# A store is a text file: its first line is the mark (the newest updated_at the forge showed), then one JSON line per item, the one changed last first, each starting
+# {"k":ID,. tickets: {"k":number,"title","body"}; comments (only those that start with the owner-word marker): {"k":id,"n":ticket number,"who":login,"body"}.
+# wc_kfill asks the forge only for what changed since the mark (since_pages, web/since.lib, the one reader of it), merges by id and writes the file whole (a temporary file,
+# then a rename). A new ticket or comment is found by a search after the next fill; nothing is kept by age. The first fill reads everything.
+declare -g WC_KMARKER="<!-- agent-owner-word -->" WC_KMARK="" WC_KREPO="" WC_KFAIL=""
+declare -gA WC_K=() WC_KIN=()
+declare -ga WC_KORD=() WC_KNEW=()
+. "${BASH_SOURCE[0]%/*}/since.lib"
+# wc_kfile REPO KIND: the store's path
+wc_kfile() { printf '%s/%s.%s' "${WC[keep]}" "$2" "${1//\//%}"; }
+# wc_kload FILE: WC_KMARK, WC_K (id to line) and WC_KORD (ids in file order) from the store; return 1 when there is none
+wc_kload() {
+	local l first=1
+	WC_KMARK="" WC_K=() WC_KORD=()
+	[[ -n ${WC[keep]-} && -r $1 ]] || return 1
+	while IFS= read -r l; do
+		if (( first )); then WC_KMARK=$l first=0; continue; fi
+		[[ $l =~ ^\{\"k\":([0-9]+), ]] || continue
+		WC_K[${BASH_REMATCH[1]}]=$l WC_KORD+=("${BASH_REMATCH[1]}")
+	done < "$1"
+}
+# wc_kt_each I and wc_kc_each I: item I of the page (SINCE_A) into WC_K, as a line, and its id into WC_KNEW. A comment that does not start with the marker (or no longer
+# does, after an edit) leaves no line.
+wc_kt_each() {
+	local k=${SINCE_A[$1]["number"]-}
+	[[ $k =~ ^[0-9]+$ ]] || return 0
+	WC_K[$k]="{\"k\":$k,\"title\":$(wc_js "${SINCE_A[$1]["title"]-}"),\"body\":$(wc_js "${SINCE_A[$1]["body"]-}")}"
+	WC_KNEW+=("$k")
+}
+wc_kc_each() {
+	local k=${SINCE_A[$1]["id"]-} b=${SINCE_A[$1]["body"]-}
+	[[ $k =~ ^[0-9]+$ ]] || return 0
+	WC_K[$k]=""
+	if [[ $b == "$WC_KMARKER"* && ${SINCE_A[$1]["issue_url"]-} =~ /issues/([0-9]+)$ ]]; then
+		WC_K[$k]="{\"k\":$k,\"n\":${BASH_REMATCH[1]},\"who\":$(wc_js "${SINCE_A[$1]["user"]["login"]-}"),\"body\":$(wc_js "$b")}"
+		WC_KNEW+=("$k")
+	fi
+}
+# wc_kget ADDRESS: the one read of since_pages for a repository (WC_KREPO), from the forge itself
+wc_kget() {
+	wc_fetch_live "$WC_KREPO" "$1" || { SINCE_ERR=$WC_ERR; return 1; }
+	SINCE_BODY=${WC_R[body]}
+}
+# wc_kfill REPO: both stores of REPO made current. Return 1 with WC_ERR when a read fails; the store stays as it was.
+wc_kfill() {
+	local kind f k
+	[[ -n ${WC[keep]-} ]] || { WC_ERR="$1: no place to keep the search"; return 1; }
+	mkdir -p "${WC[keep]}" 2> /dev/null || { WC_ERR="$1: cannot make the keep folder"; return 1; }
+	for kind in tickets comments; do
+		f=$(wc_kfile "$1" "$kind")
+		wc_kload "$f" || true
+		WC_KREPO=$1 WC_KNEW=()
+		if [[ $kind == tickets ]]; then since_pages wc_kget "issues?state=all&type=issues" "$WC_KMARK" wc_kt_each
+		else since_pages wc_kget "issues/comments" "$WC_KMARK" wc_kc_each; fi || { WC_ERR="$1: the $kind were not read: $SINCE_ERR"; return 1; }
+		WC_KIN=()
+		{
+			printf '%s\n' "$SINCE_NEWEST"
+			for k in "${WC_KNEW[@]}" "${WC_KORD[@]}"; do
+				[[ -z ${WC_KIN[$k]-} && -n ${WC_K[$k]-} ]] || continue
+				WC_KIN[$k]=1
+				printf '%s\n' "${WC_K[$k]}"
+			done
+		} > "$f.$$" 2> /dev/null && mv "$f.$$" "$f" || { WC_ERR="$1: cannot write the $kind"; return 1; }
+	done
+}
+# wc_kread REPO KIND: the store (tickets, at most WC_SEARCH_TICKETS, the last changed first; or comments) as WC_L {"l":[..]}; return 1 when it is not made yet
+wc_kread() {
+	local k n=0 all=""
+	wc_kload "$(wc_kfile "$1" "$2")" || return 1
+	for k in "${WC_KORD[@]}"; do
+		[[ $2 != tickets ]] || (( n < WC_SEARCH_TICKETS )) || break
+		all+="${all:+,}${WC_K[$k]}" n=$((n + 1))
+	done
+	WC_L=(); json parse WC_L "{\"l\":[$all]}" 2> /dev/null
+}
+# wc_kfill_all: wc_kfill for every repository of the organisation; the repositories it failed on in WC_KFAIL
+wc_kfill_all() {
+	local i j r
+	WC_KFAIL=""
+	for ((i = 0; i < $(json len WC_O .products); i++)); do
+		for ((j = 0; j < $(json len WC_O ".products[$i].repos"); j++)); do
+			r=${WC_O[products][$i][repos][$j]}
+			wc_kfill "$r" || WC_KFAIL+="${WC_KFAIL:+; }$WC_ERR"
+		done
+	done
+}
+# wc_search_load: WC (the forge and the keep folder, $SITE_JOBS/search), WC_O and WC_T from the live organisation files; return 1 with WC_ERR when there are none yet.
+# The one place that builds the search's config: site-tools (st_web_load) and the warmer (agents/search-warm) both call it. Needs SITE_JOBS, SITE_FORGE, SITE_FORGE_TOKEN_FILE and JB_CFG.
+wc_search_load() {
+	local of=$SITE_JOBS/org/organization.json tf=$SITE_JOBS/org/table.json
+	# no projects.json organization: the same two files org_get serves, the site's organization_file and the applied table
+	jb_org_live || { of=${JB_CFG[organization_file]-} tf=${SITE_TABLE-}; }
+	[[ -n $of && -n $tf && -s $of && -s $tf ]] || { WC_ERR="no live organisation file yet"; return 1; }
+	mkdir -p "$SITE_JOBS/search" || { WC_ERR="cannot make the search folder"; return 1; }
+	WC=(); json parse WC "{\"forge\":{\"url\":$(wc_js "$SITE_FORGE"),\"token_file\":$(wc_js "${SITE_FORGE_TOKEN_FILE:?}")},\"keep\":$(wc_js "$SITE_JOBS/search")}"
+	WC_O=(); WC_T=()
+	json parse WC_O < "$of" && json parse WC_T < "$tf" || { WC_ERR="cannot read the organisation file"; return 1; }
+}
+# wc_search_warm: what a member's search must never pay for, done ahead: every repository's tickets and decisions made current (wc_kfill) and every document's text kept
+# for the branch's present commit (wc_raw, read from the forge only for a commit not kept yet). One run at a time: the folder WC[keep]/search-warm.lock holds the pid; a lock
+# whose process is gone is taken over. Says one line: what it did, how long, what failed.
+wc_search_warm() {
+	local lk=${WC[keep]}/search-warm.lock t0=${EPOCHREALTIME%.*} pid="" i j r x repos=0 docs=0 fail=""
+	if ! mkdir "$lk" 2> /dev/null; then
+		[[ -r $lk/pid ]] && read -r pid < "$lk/pid"
+		if [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2> /dev/null; then echo "search-warm: skipped, another run holds the lock (pid $pid)"; return 0; fi
+		rm -rf "$lk"; mkdir "$lk" 2> /dev/null || { echo "search-warm: skipped, cannot take the lock"; return 0; }
+	fi
+	printf '%s\n' "$$" > "$lk/pid"
+	wc_kfill_all
+	fail=$WC_KFAIL
+	for ((i = 0; i < $(json len WC_O .products); i++)); do
+		for ((j = 0; j < $(json len WC_O ".products[$i].repos"); j++)); do
+			r=${WC_O[products][$i][repos][$j]} repos=$((repos + 1))
+			if wc_docs "$r"; then
+				for x in "${WC_DOCS[@]:0:$WC_SEARCH_DOCS}"; do
+					if wc_raw "$r" "$WC_BRANCH" "$x"; then docs=$((docs + 1)); else fail+="${fail:+; }$WC_ERR"; fi
+				done
+			else fail+="${fail:+; }$WC_ERR"; fi
+		done
+	done
+	rm -rf "$lk"
+	echo "search-warm: $repos repositories, $docs documents, $(( ${EPOCHREALTIME%.*} - t0 )) s${fail:+; failed: $fail}"
 }
 # wc_hit KIND TITLE CONTEXT HREF TEXT: adds one result when the search words (WC_SEARCH_Q, lower case) are in TITLE or TEXT, with a short
 # piece of TEXT around the match; nothing is added after WC_SEARCH_MAX results
@@ -2115,7 +2243,7 @@ wc_search_members() {
 # wc_search_repo PRODUCT REPO: the documents of REPO's default branch, its tickets and the owner's words written on them. A read the forge
 # cannot answer is added to WC_SEARCH_ERR and the rest goes on.
 wc_search_repo() {
-	local p=$1 r=$2 br x i k n pg num ti b a text cid mk="<!-- agent-owner-word -->" href
+	local p=$1 r=$2 br x i n num ti a text cid
 	local -a DP
 	local -A TT
 	DP=()
@@ -2129,44 +2257,34 @@ wc_search_repo() {
 	else
 		WC_SEARCH_ERR+="${WC_SEARCH_ERR:+,}$(wc_js "$WC_ERR")"
 	fi
-	# tickets (open and closed); the titles are kept to name the ticket of a decision
-	for ((pg = 1; pg <= WC_SEARCH_PAGES && WC_SEARCH_N < WC_SEARCH_MAX; pg++)); do
-		if ! wc_read "$r" "issues?state=all&type=issues&limit=50&page=$pg&sort=recentupdate"; then
-			WC_SEARCH_ERR+="${WC_SEARCH_ERR:+,}$(wc_js "$WC_ERR")"; break
-		fi
+	# tickets (open and closed), then the owner's words written on them: from the kept store only (wc_kfill fills it, the warmer, never a member's call). The titles
+	# name the ticket of a decision. A decision is a comment that starts with the owner-word marker, written by the owner or a member who may call owner_word (the store
+	# keeps only comments that start with the marker). Only the words are indexed, not the marker, the header the tool writes or its closing line.
+	if wc_kread "$r" tickets; then
 		n=$(json len WC_L .l)
 		for ((i = 0; i < n; i++)); do
-			num=${WC_L[l][$i][number]} ti=${WC_L[l][$i][title]-}
+			num=${WC_L[l][$i][k]} ti=${WC_L[l][$i][title]-}
 			TT[$num]=$ti
 			wc_hit ticket "#$num $ti" "$p · $r" "${WC[forge][url]}/$r/issues/$num" "${WC_L[l][$i][body]-}"
 		done
-		(( n >= 50 )) || break
-	done
-	# decisions: the comments that start with the owner-word marker, written by the owner or a member who may call owner_word. Only the words
-	# are indexed, not the marker, the header the tool writes or its closing line; a plain comment is never read as a decision.
-	for ((pg = 1; pg <= WC_SEARCH_PAGES && WC_SEARCH_N < WC_SEARCH_MAX; pg++)); do
-		if ! wc_read "$r" "issues/comments?limit=50&page=$pg"; then
-			WC_SEARCH_ERR+="${WC_SEARCH_ERR:+,}$(wc_js "$WC_ERR")"; break
+		if wc_kread "$r" comments; then
+			n=$(json len WC_L .l)
+			for ((i = 0; i < n; i++)); do
+				a=${WC_L[l][$i][who]-}
+				wc_owner_word_by "$a" || continue
+				num=${WC_L[l][$i][n]} cid=${WC_L[l][$i][k]}
+				text=${WC_L[l][$i][body]-}
+				text=${text#"$WC_KMARKER"}; text=${text#$'\r'}; text=${text#$'\n'}
+				if [[ $text == "**The owner"* && $text == *$'\n\n'* ]]; then text=${text#*$'\n\n'}; fi
+				text=${text%%$'\n\nRecorded by '*}
+				text=${text//$'\n> '/$'\n'}; text=${text#"> "}
+				ti=${TT[$num]-}
+				wc_hit decision "Decision on #$num" "$p · $r#$num${ti:+ $ti}" "${WC[forge][url]}/$r/issues/$num#issuecomment-$cid" "$text"
+			done
 		fi
-		n=$(json len WC_L .l)
-		for ((i = 0; i < n; i++)); do
-			b=${WC_L[l][$i][body]-}
-			[[ $b == "$mk"* ]] || continue
-			a=${WC_L[l][$i][user][login]-}
-			wc_owner_word_by "$a" || continue
-			[[ ${WC_L[l][$i][issue_url]-} =~ /issues/([0-9]+)$ ]] || continue
-			num=${BASH_REMATCH[1]} cid=${WC_L[l][$i][id]-}
-			text=${b#"$mk"}; text=${text#$'\r'}; text=${text#$'\n'}
-			if [[ $text == "**The owner"* && $text == *$'\n\n'* ]]; then text=${text#*$'\n\n'}; fi
-			text=${text%%$'\n\nRecorded by '*}
-			text=${text//$'\n> '/$'\n'}; text=${text#"> "}
-			href="${WC[forge][url]}/$r/issues/$num"
-			[[ $cid =~ ^[0-9]+$ ]] && href+="#issuecomment-$cid"
-			ti=${TT[$num]-}
-			wc_hit decision "Decision on #$num" "$p · $r#$num${ti:+ $ti}" "$href" "$text"
-		done
-		(( n >= 50 )) || break
-	done
+	else
+		WC_SEARCH_PREP+="${WC_SEARCH_PREP:+, }$r"
+	fi
 }
 # wc_search LOGIN QUERY: {"query", "count", "note", "results":[{kind (document, ticket, member or decision), title, context, href, snippet}],
 # "errors":[..]}, at most WC_SEARCH_MAX results. QUERY is words found as one piece of text, upper or lower case, at least 2 and at most 100
@@ -2177,7 +2295,7 @@ wc_search() {
 	q=${q//$'\n'/ }; q=${q//$'\r'/ }; q=${q//$'\t'/ }
 	while [[ $q == " "* ]]; do q=${q# }; done
 	while [[ $q == *" " ]]; do q=${q% }; done
-	WC_SEARCH_Q=${q,,} WC_SEARCH_N=0 WC_SEARCH_OUT="" WC_SEARCH_ERR=""
+	WC_SEARCH_Q=${q,,} WC_SEARCH_N=0 WC_SEARCH_OUT="" WC_SEARCH_ERR="" WC_SEARCH_PREP=""
 	if (( ${#q} >= 2 && ${#q} <= 100 )); then
 		wc_viewer_site "$1" && site=yes
 		wc_search_members
@@ -2188,6 +2306,7 @@ wc_search() {
 			done
 		done
 		(( WC_SEARCH_N < WC_SEARCH_MAX )) || nt="Only the first $WC_SEARCH_MAX results are shown."
+		[[ -z $WC_SEARCH_PREP ]] || nt+="${nt:+ }The tickets of $WC_SEARCH_PREP are being prepared."
 	elif [[ -n $q ]]; then
 		nt="Type at least 2 and at most 100 characters."
 	fi

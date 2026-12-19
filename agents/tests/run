@@ -971,8 +971,11 @@ v=$(< "$T/table.json")
 printf '%s,"tomas":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["search","document_read"]},"odin":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["search","document_read"]},"wanda":{"role":"product-manager","products":["sandbox"],"repos":["acme/shell"],"may":["search","document_read","document_write"]},"vera":{"role":"product-manager","products":["sandbox"],"repos":["o/r"],"may":["search","document_read","document_write"]}}}\n' "${v%\}\}}" > "$T/table.json"
 printf 'member-token-wanda\n' > "$T/members/wanda.forge.token"
 # the page's own read, in a process of its own, on the same organisation file and forge: for a login and some words
-conf128=$(printf '{"forge":{"url":"%s","token_file":"%s"}}' "$forge" "$T/forge.token")
-page128() { W_CONF=$conf128 W_ORG=$T/jobs/org/organization.json W_TBL=$T/jobs/org/table.json W_WHO=$1 W_Q=$2 W_LIB=$here/../web/core.lib "$HIBR" -c 'need fetch; need bytes; . "$W_LIB"; json parse WC "$W_CONF"; json parse WC_O < "$W_ORG"; json parse WC_T < "$W_TBL"; wc_search "$W_WHO" "$W_Q"'; }
+conf128=$(printf '{"forge":{"url":"%s","token_file":"%s"},"keep":"%s"}' "$forge" "$T/forge.token" "$T/jobs/search")
+# the warmer (agents/search-warm, #549) in a process of its own on the same forge: a search reads only what it has kept
+warm549() { SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TABLE=$T/table.json PATH=$T/bin "$HIBR" "$here/search-warm"; }
+warm549 > "$T/warm.out" 2>&1
+page128() { WC_FETCH_TTL=0 W_CONF=$conf128 W_ORG=$T/jobs/org/organization.json W_TBL=$T/jobs/org/table.json W_WHO=$1 W_Q=$2 W_LIB=$here/../web/core.lib "$HIBR" -c 'need fetch; need bytes; . "$W_LIB"; json parse WC "$W_CONF"; json parse WC_O < "$W_ORG"; json parse WC_T < "$W_TBL"; wc_search "$W_WHO" "$W_Q"'; }
 # tomas: not a maintainer
 mkey "tomas~1700000000.sandbox.128"
 call19 search '{"query":"boldword"}'
@@ -988,7 +991,7 @@ ok "128 a site document or ticket is in no result, count or title for a member w
 call19 document_read '{"repo":"acme/shell","path":"docs/guide.md"}'
 read_tomas=$t
 check "128 document_read gives a product document: its text, author and date" '[[ $MCPC_ISERR == false && $t == *"boldword twice"* && $t == *"\"author\":\"Ada\""* && $t == *"\"date\":\"2026-12-05\""* ]]' "$t"
-want=$(W_CONF=$conf128 W_ORG=$T/jobs/org/organization.json W_LIB=$here/../web/core.lib "$HIBR" -c 'need fetch; need bytes; . "$W_LIB"; json parse WC "$W_CONF"; json parse WC_O < "$W_ORG"; wc_doc tomas acme/shell docs/guide.md')
+want=$(WC_FETCH_TTL=0 W_CONF=$conf128 W_ORG=$T/jobs/org/organization.json W_LIB=$here/../web/core.lib "$HIBR" -c 'need fetch; need bytes; . "$W_LIB"; json parse WC "$W_CONF"; json parse WC_O < "$W_ORG"; wc_doc tomas acme/shell docs/guide.md')
 check "128 document_read gives what the page document gives" '[[ $want == *"boldword twice"* && $read_tomas == "$want" ]]' "$read_tomas | $want"
 call19 document_read '{"repo":"acme/site","path":"runbooks/net.md"}'
 site_err=$MCPC_ISERR site_t=$t
@@ -1008,7 +1011,7 @@ call19 document_write '{"repo":"acme/shell","path":"docs/guide.md","text":"The g
 w_put=$t w_err=$MCPC_ISERR
 w_body=$(< "$F/acme_shell.written.json")
 check "438 document_write replaces a document: a PUT as the member, with the sha the forge gave, the reason as the message, on the default branch" '[[ $w_err == false && $w_put == *"changed on main, as a commit by wanda"* && $w_body == *"\"sha\":\"0123456789abcdef\""* && $w_body == *"\"message\":\"the guide was out of date\""* && $w_body == *"\"branch\":\"main\""* ]] && contains "$T/forge/requests.log" "PUT /api/v1/repos/acme/shell/contents/docs/guide.md wanda"' "$w_put | $w_body"
-want=$(W_CONF=$conf128 W_ORG=$T/jobs/org/organization.json W_LIB=$here/../web/core.lib "$HIBR" -c 'need fetch; need bytes; . "$W_LIB"; json parse WC "$W_CONF"; json parse WC_O < "$W_ORG"; wc_doc wanda acme/shell docs/guide.md')
+want=$(WC_FETCH_TTL=0 W_CONF=$conf128 W_ORG=$T/jobs/org/organization.json W_LIB=$here/../web/core.lib "$HIBR" -c 'need fetch; need bytes; . "$W_LIB"; json parse WC "$W_CONF"; json parse WC_O < "$W_ORG"; wc_doc wanda acme/shell docs/guide.md')
 check "438 the page's read shows the new text of the document" '[[ $want == *"newword once"* && $want != *"boldword"* ]]' "$want"
 call19 document_write '{"repo":"acme/shell","path":"PRODUCT.md","text":"# Shell\n\nWhat the shell is for.\n","why":"the product document"}'
 check "438 document_write makes a document that is not there: a POST without a sha" '[[ $MCPC_ISERR == false && $t == *"made on main"* && $(< "$F/acme_shell.written.json") != *"\"sha\""* && -e "$F/acme_shell.files/PRODUCT.md" ]]' "$t"
@@ -1071,6 +1074,55 @@ printf '{"name":"main","commit":{"id":"bbbb2222"}}' > "$F/acme_shell.branch.json
 call19 search '{"query":"newword"}'
 check "525 a moved branch reads the documents again and finds the new text" '[[ $MCPC_ISERR == false && $t == *"\"count\":1,"* && $(raw525) -gt $first525 ]]' "${t:0:200}"
 check "525 the kept documents of the older commit are removed" '[[ ! -d $T/jobs/search/raw.acme%shell.aaaa1111 && -d $T/jobs/search/raw.acme%shell.bbbb2222 ]]'
+# 549: a search read the tickets (up to 500 a repository) and the comments from the forge on every call (43 s warm on the live site), and the first search after a landing read every
+# document. Now a search reads only what the warmer (agents/search-warm) kept; the warmer asks the forge only for what changed since its mark. The stand-in forge answers each
+# read after a delay (delay-ms), so a bound on time means something: a search that went to the forge for tickets or comments would pay the delay for each read.
+issue549() { printf '%s' "$1" > "$F/acme_shell.all.json"; }
+req549() { local line n=0 all; all=$(< "$T/forge/requests.log"); while IFS= read -r line; do [[ $line == "GET /api/v1/repos/acme/"*"/issues"* ]] && n=$((n + 1)); done <<< "$all"; echo "$n"; }
+O549=(); json parse O549 < "$T/jobs/org/organization.json"; owner549=${O549[owner]}
+issue549 '[{"number":5,"title":"Alpha ticket","state":"open","body":"firstbody","updated_at":"2026-12-18T10:00:00Z"}]'
+printf '[{"id":7,"body":"<!-- agent-owner-word -->\\n> decisionword","user":{"login":"%s"},"issue_url":"http://f/acme/shell/issues/5","updated_at":"2026-12-18T10:01:00Z"},{"id":8,"body":"plain talk plainword","user":{"login":"%s"},"issue_url":"http://f/acme/shell/issues/5","updated_at":"2026-12-18T10:02:00Z"}]' "$owner549" "$owner549" > "$F/acme_shell.comments.json"
+rm -rf "$T/jobs/search"/tickets.* "$T/jobs/search"/comments.*
+call19 search '{"query":"firstbody"}'
+check "549 a ticket and a comment the warmer has not kept yet are not found, and the note says so" '[[ $MCPC_ISERR == false && $t == *"\"count\":0,"* && $t == *"are being prepared"* ]]' "${t:0:300}"
+warm549 > "$T/warm.out" 2>&1
+check "549 the warmer says one line: repositories, documents, seconds" '[[ $(< "$T/warm.out") == "search-warm: "*" repositories, "*" documents, "*" s" ]]' "$(< "$T/warm.out")"
+call19 search '{"query":"firstbody"}'
+check "549 after one warm run a new ticket is found" '[[ $MCPC_ISERR == false && $t == *"\"count\":1,"* && $t == *"\"title\":\"#5 Alpha ticket\""* ]]' "${t:0:300}"
+call19 search '{"query":"decisionword"}'
+check "549 after one warm run a new decision comment is found, as a decision with its link" '[[ $MCPC_ISERR == false && $t == *"\"count\":1,"* && $t == *"\"kind\":\"decision\""* && $t == *"/acme/shell/issues/5#issuecomment-7"* ]]' "${t:0:400}"
+call19 search '{"query":"plainword"}'
+check "549 a comment without the owner-word marker is never kept or found" '[[ $MCPC_ISERR == false && $t == *"\"count\":0,"* ]]' "${t:0:300}"
+issue549 '[{"number":5,"title":"Alpha ticket","state":"open","body":"secondbody","updated_at":"2026-12-18T11:00:00Z"}]'
+call19 search '{"query":"secondbody"}'
+check "549 an edit is not found before the next warm run (nothing is read from the forge on a call)" '[[ $MCPC_ISERR == false && $t == *"\"count\":0,"* ]]' "${t:0:300}"
+warm549 > "$T/warm.out" 2>&1
+call19 search '{"query":"secondbody"}'
+s1=$t
+call19 search '{"query":"firstbody"}'
+check "549 an edited ticket replaces the kept one: the new text is found once, the old text is gone" '[[ $s1 == *"\"count\":1,"* && $t == *"\"count\":0,"* ]]' "$s1 | ${t:0:200}"
+read -r mk549 < "$T/jobs/search/tickets.acme%shell"
+check "549 the store keeps the newest updated_at as its mark" '[[ $mk549 == "2026-12-18T11:00:00Z" ]]' "$mk549"
+printf '[{"id":7,"body":"edited, the marker is gone","user":{"login":"%s"},"issue_url":"http://f/acme/shell/issues/5","updated_at":"2026-12-18T12:00:00Z"}]' "$owner549" > "$F/acme_shell.comments.json"
+warm549 > "$T/warm.out" 2>&1
+call19 search '{"query":"decisionword"}'
+check "549 a comment edited so that it is no longer a decision is no longer found" '[[ $MCPC_ISERR == false && $t == *"\"count\":0,"* ]]' "${t:0:300}"
+# a moved branch is warmed by the warmer, so the search after it reads no document
+printf 'The guide says movedword.\n' > "$F/acme_shell.files/docs/guide.md"
+printf '{"name":"main","commit":{"id":"cccc3333"}}' > "$F/acme_shell.branch.json"
+warm549 > "$T/warm.out" 2>&1
+raw0=$(raw525)
+call19 search '{"query":"movedword"}'
+check "549 a moved branch is read by the warmer: the next search finds the new text and reads no document from the forge" '[[ $MCPC_ISERR == false && $t == *"\"count\":1,"* && $(raw525) == "$raw0" ]]' "raw reads: $raw0 then $(raw525) | ${t:0:200}"
+# with every forge read slow, a search that reads no ticket or comment from the forge stays fast
+printf '300' > "$T/forge/delay-ms"
+n0=$(req549)
+t0=${EPOCHREALTIME/./}
+call19 search '{"query":"movedword"}'
+t1=${EPOCHREALTIME/./}
+check "549 a search after a warm run makes no read of tickets or comments from the forge" '[[ $(req549) == "$n0" && $t == *"\"count\":1,"* ]]' "issue reads: $n0 then $(req549)"
+check "549 with every forge read taking 300 ms a search answers in under 4 seconds (reading tickets and comments from the forge adds 2 reads for each of 4 repositories)" '(( t1 - t0 < 4000000 ))' "microseconds: $((t1 - t0)), forge reads of the search: $(( $(req549) - n0 ))"
+rm -f "$T/forge/delay-ms"
 # 106: every role handbook names both tools (search and document_read). A handbook with a "Search before you ask: " line must carry the whole sentence on it;
 # a handbook without that line is checked on the names anywhere (assistant, maintainer, project-manager, #366)
 sentence='Search before you ask: the `search` tool finds documents, tickets, members and decisions, and `document_read` reads a document.'

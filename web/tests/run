@@ -896,6 +896,8 @@ printf '[{"number":1,"title":"Net","state":"open","body":"SITETICKET text","labe
 IU='http://x/api/v1/repos/acme/shell/issues/4'
 printf '[{"id":11,"body":"<!-- agent-owner-word -->\\n**The owner word, from chat, about #4** ([the message](https://matrix.to/#/r/e))\\n\\n> decisionword go ahead\\n\\nRecorded by tomas (project-manager) from the owner own chat message; the dispatcher takes it as the owner word on this ticket.","user":{"login":"owner"},"issue_url":"%s"},{"id":12,"body":"plainonly and decisionword in an ordinary comment","user":{"login":"ada"},"issue_url":"%s"},{"id":13,"body":"<!-- agent-owner-word -->\\nforgeword","user":{"login":"ada"},"issue_url":"%s"}]' "$IU" "$IU" "$IU" > "$F/acme_shell.comments.json"
 printf '[{"id":21,"body":"<!-- agent-owner-word -->\\nsitedecision","user":{"login":"owner"},"issue_url":"http://x/api/v1/repos/acme/site/issues/1"}]' > "$F/acme_site.comments.json"
+# a search reads only the kept tickets and decisions (#549): the warmer fills them, from the forge, for each repository
+(cd "$here/.." && PATH=/nonexistent "$HIBR" -c 'need fetch; need bytes; . web/core.lib; json parse WC < "'"$T/conf.json"'"; for r in acme/shell acme/shell-apps acme/recipes acme/site; do wc_kfill "$r" || true; done') > /dev/null 2>&1
 nobox=0; for v in / /chart /members /members/tomas /queue /projects /board /board/tomas /wiki "/wiki/doc?repo=acme/shell&path=docs/guide.md" /search; do
 	get "$v"; [[ $s == 200 && $b == *"<form method=\"get\" action=\"/search\""* ]] || { nobox=1; echo "       no search box on $v ($s)"; }
 done

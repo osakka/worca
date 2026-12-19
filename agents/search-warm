@@ -1,0 +1,17 @@
+#!/usr/bin/hibr
+# search-warm: one run of the search's warmer (#549, docs/design.md, "Search"). Makes ahead what a member's search must never pay for: every repository's tickets and
+# decision comments current (web/core.lib wc_kfill, from the forge's since filter) and every document's text kept for the branch's present commit (wc_raw). It calls the
+# same functions search does, with the config site-tools builds (wc_search_load). The dispatcher's pass starts it and does not wait for it. One run at a time (a pid lock
+# folder in the keep folder); a start that finds the lock held says so and ends. One line on stdout per run: what it did, how long, what failed.
+# env: the dispatcher's: SITE_FORGE, SITE_FORGE_TOKEN_FILE, SITE_PROJECTS, SITE_TABLE, SITE_JOBS
+strict
+need fetch
+need bytes
+need sys
+declare -g WC_FETCH_TTL=0
+. "${0%/*}/jobs.lib"
+. "${0%/*}/../web/core.lib"
+SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
+jb_table
+wc_search_load || { echo "search-warm: no run: $WC_ERR"; exit 1; }
+wc_search_warm

@@ -178,13 +178,20 @@ The organisation file's `engines` list is the only place that says which engines
   `org_get`'s `version`; "not known" when the portal read the files or site-tools did not answer) and a link to `WOW.md` in the guidance repository (`wiki.guidance_repo` of `projects.json`, see "The wiki") on the forge.
 - **Search (#127, part 2 of #106):** a box on every page of `web/serve` sends `?q=WORDS` to `/search` (and `/api/search`). The one index is `wc_search` in
   `web/core.lib`: it reads the documents (the product repositories' Markdown on the default branch), the tickets (open and closed, at most 500 a repository), the members
-  and the decisions from the forge and the organisation file for every search; the only thing kept is a document's text, once per commit of the default branch (`wc_raw`, in site-tools
-  under `$SITE_JOBS/search`; #525: a search used to fetch every document on every call and took minutes), so a landing, a change or a deletion shows at once and the MCP tools of part 3 can
-  call the same function. A result says its kind (document, ticket, member, decision), has a link, the place it is from and a short piece of the text, which is data and is
+  and the decisions from what was kept ahead and the organisation file. A member's call never pays for a forge read of tickets or comments (#549: they cost 43 s a call warm on the
+  live site, with the documents kept; #525 had kept the documents). Kept, under `$SITE_JOBS/search`: a document's text once per commit of the default branch (`wc_raw`), and for each
+  repository the stores `tickets.REPO` and `comments.REPO` (`wc_kfill`: a mark, the forge's newest `updated_at`, then one line per ticket or per owner-word comment). The one
+  that keeps them current is the warmer, `agents/search-warm`, a one-shot the dispatcher's pass starts and does not wait for (a pid lock, one log line per run). It calls the
+  functions search calls: `wc_kfill` asks the forge only for what changed since the mark (`since_pages` in `web/since.lib`, the one reader of a forge list from a mark, shared with the
+  dispatcher's closed-ticket read for the snapshot), asks again from the mark itself and merges by id, then writes the store whole; `wc_docs` and `wc_raw` keep every
+  document's text for the branch's present commit, so a landing is read by the warmer and not by the next member. A new ticket or comment is found after the next pass: nothing is
+  kept by age. A store that is not made yet is said in the result's note ("The tickets of REPO are being prepared") and the forge is not asked in its place. A deleted comment is
+  not known to be reported by `since` and may stay in the store (unchecked, `agents/tests/README`). The portal's own warmer (`wc_warm`) fills the same stores for its `/search`. The MCP
+  tools of part 3 call the same function. A result says its kind (document, ticket, member, decision), has a link, the place it is from and a short piece of the text, which is data and is
   escaped by the page. A *decision* is an owner-word comment (see "The owner's word"): it starts with `<!-- agent-owner-word -->` and is by the owner or a member whose role
   may call `owner_word` (the dispatcher's rule); only the owner's words are indexed, not the marker, the header or the closing line. An ADR is a document, never a decision.
   A site product (`worked_by: maintainer`) is not read at all for anyone but the owner and the maintainer: its documents, tickets and decisions are in no result, count or error.
-  A search reads every document of the repositories (at most 200 a repository), so it costs forge reads in proportion to the documents.
+  A search reads at most 200 documents a repository, from the kept texts.
 - Every member's display name and profile say it is an AI.
 - Generated from it: directory users, homes, forge and chat accounts, each member's own forge token, forge teams, rooms, and the table
   the MCP server and the dispatcher read (org/table: each member's role, reports_to, products, repos and tools). That table is the owner-applied one: it holds the tools;
@@ -223,7 +230,7 @@ and pages took from 2 seconds to 2 minutes.
 - **Who reads it.** The portal's warmer pulls it about every 10 s into `WC[keep]/snapshot.json` and makes every kept page from it (`wc_warm`, the one builder, under
   a lock folder `WC[keep]/build.lock`, one stderr line per pass: how long, what failed). The portal's one forge reader `wc_fetch` answers from the snapshot first
   (`wc_snap_route`: open, closed and all tickets, a ticket, its time in state, milestones, the release), and `member_jobs` from its jobs; only the wiki's documents,
-  trees and the search's comments still go to the forge. A request never builds a page: it serves the kept page whatever its age (its age line says it), or a small
+  trees still go to the forge (the search's tickets and comments are its own kept stores, "Search"). A request never builds a page: it serves the kept page whatever its age (its age line says it), or a small
   "being prepared" page (503 on `/api`) until the warmer has made one; only an Insights view of any choices is made on request (the metrics store), and the default
   views are made each pass and kept 5 minutes. With no snapshot at all (an older site-tools, or before the first pass) the portal reads the forge as before.
 - The people's MCP (`now`, `waiting_on_me`, `projects`, `project`, `team`, `queue`, `ticket`) answers from the same kept pages and the same snapshot.
