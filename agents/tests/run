@@ -121,7 +121,7 @@ printf 'claude-worker\n' > "$T/mx/user"; printf 'chat-pw\n' > "$T/mx/password"; 
 # each member answers from its own chat account, through the application service (SITE_CHAT_AS_TOKEN_FILE, ?user_id=): no member password
 printf 'as-secret\n' > "$T/chat-as.token"; printf 'as-secret\n' > "$T/mx/astoken"
 echo 0 > "$T/mx/logins"; echo 0 > "$T/mx/events"; echo 0 > "$T/mx/rooms"
-# the organisation's table (org/table's shape): ada builds, greta checks; eve is an engineer whose role may only read (it is never picked: ada
+# the organisation's table as a fixture (org/table's keys, not its output: org/table adds DEFAULT_TOOLS to every member's may, this fixture lists only the tools its cases use): ada builds, greta checks; eve is an engineer whose role may only read (it is never picked: ada
 # comes first); each member's own forge token, as the generator keeps them
 printf '{"members":{"ada":{"role":"engineer","effort":"high","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},"greta":{"role":"qa","effort":"medium","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment"]},"eve":{"role":"engineer","products":["sandbox"],"repos":["o/r"],"may":["ticket_read"]},"otto":{"role":"engineer","products":["other"],"repos":["o/other"],"may":["ticket_read","ticket_comment"]}}}\n' > "$T/table.json"
 umask 077

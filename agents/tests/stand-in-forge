@@ -19,6 +19,13 @@ reply() {
 	printf 'HTTP/1.1 %s X\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "$1" "${3:-application/json}" "$n" "$2"
 }
 # the issue's labels with this one added or removed, written back, and the change recorded as a timeline event
+# the tags answer of the repository whose state files start with $1: sets n and b of handle (the tags, or the HTTP status in $1.tags.status)
+tags_reply() {
+	b='[]' n=200
+	[[ -e $1.tags.json ]] && b=$(< "$1.tags.json")
+	[[ -e $1.tags.status ]] && { n=$(< "$1.tags.status"); b='{}'; }
+	return 0
+}
 setlabel() {
 	local n=$1 name=$2 op=$3 user=$4 i k cnt out="[" first=1 r
 	json parse I < "$ST/issue-$n.json"
@@ -281,7 +288,7 @@ handle() {
 				elif [[ $rest == /raw/* ]]; then rest=${rest#/raw/}; [[ -e $f.files/$rest ]] && { b=$(< "$f.files/$rest"); n=200; }
 				elif [[ $rest == /contents/* ]]; then rest=${rest#/contents/}; [[ -e $f.files/$rest ]] && { b='{"type":"file","sha":"0123456789abcdef"}'; n=200; }
 				elif [[ $rest == /branches/* ]]; then [[ -e $f.branch.json ]] && { b=$(< "$f.branch.json"); n=200; }
-				elif [[ $rest == /tags ]]; then b='[]' n=200; [[ -e $f.tags.json ]] && b=$(< "$f.tags.json"); [[ -e $f.tags.status ]] && { n=$(< "$f.tags.status"); b='{}'; }
+				elif [[ $rest == /tags ]]; then tags_reply "$f"
 				elif [[ $rest == /issues ]]; then b='[]' n=200; [[ -e $f.all.json ]] && b=$(< "$f.all.json")
 				elif [[ $rest == /issues/comments ]]; then b='[]' n=200; [[ -e $f.comments.json ]] && b=$(< "$f.comments.json")
 				elif [[ $rest == /commits ]]; then
@@ -292,7 +299,7 @@ handle() {
 			reply "$n" "$b" ;;
 		# the tags of o/r (case 42): the prefix of o/r is stripped above, so the generic read never sees them; the same files as for any other repository
 		"GET /tags"*)
-			b='[]' n=200; [[ -e $ST/wiki/o_r.tags.json ]] && b=$(< "$ST/wiki/o_r.tags.json"); [[ -e $ST/wiki/o_r.tags.status ]] && { n=$(< "$ST/wiki/o_r.tags.status"); b='{}'; }
+			tags_reply "$ST/wiki/o_r"
 			reply "$n" "$b" ;;
 		*) reply 404 '{"message":"not in the stand-in"}' ;;
 	esac
