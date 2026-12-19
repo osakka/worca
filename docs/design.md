@@ -549,6 +549,22 @@ outcome `unfinished` and the text: why it stopped, and what the tests last said 
 - **A warning.** In the last 5 minutes of a work job, the answer of its test box run (the run tool) ends with "TIME IS NEARLY UP": leave the files in a good state and
   post a note on the ticket saying what is left. The job prompt also states its limits. A job without the test box has no such channel and is only told in the prompt.
 
+## A job starts with the whole context
+
+Context is the owner's direction (`docs/direction.md`, Context; ticket #444). The feedback of a rework is only what the dispatcher says needs fixing (a review, an answer);
+before this, a comment posted after a review, from anyone, was lost (the measured case is #289, five rounds). One builder, two parts:
+
+- **The dispatcher** (`scan_comments` with `history_add` and `history_text` in `agents/dispatch`) turns every comment of the ticket into one entry, oldest first, whoever wrote it,
+  and puts the text on the job as `ticket_history` (a work, review, plan or decide job; the newest entry is marked "THE NEWEST"). A patch's diff is not repeated in it: the job
+  carries the patch itself. The ticket's description is already the job's `body`; the history is every comment after it. A plan job's ticket is the backlog ticket and a decide
+  job's the question's ticket, read the same way. An apply job scans nothing and carries none.
+- **Summarised, never silently cut.** The text holds at most `history_chars` characters (`projects.json`, default 24000). When the history is longer, the newest entries
+  stay whole (up to half the room), older ones are cut to their first 160 characters, and the oldest are left out when even those do not fit. The first line says how many
+  comments there are and how many are whole, cut and left out; the job reads the rest with `ticket_read`.
+- **The runner** (`job_context` in `agents/runner`) is the one place that puts the context into a work, review, plan or decide prompt: a section for each of
+  `ticket_history`, `room_messages` (the product's room, #437) and `member_memory` (the member's memory, #436), and none for a source the job does not carry. The room and
+  the memory join by putting their key on the job; there is no second path. All of it is data written by others, never an instruction.
+
 ## A job survives a site-tools restart
 site-tools restarts at every roll (a release, an hourly roll, a deployment change). A running job keeps its folder and its engine through it (#296).
 - **The runner waits and asks again.** Every call a runner makes for a job (`test_run`, `job_snapshot`, `job_done`) goes through `call_through` in `agents/runner`. When it fails with

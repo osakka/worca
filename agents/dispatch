@@ -295,6 +295,7 @@ shape_step() {
 		*) why="the owner gave a goal on this backlog ticket. This is step 3 of 3 in shaping it: the product manager and the architect have written their parts (read the ticket). Make the milestones and tickets as your handbook says (A goal). Start no ticket: ticket_ready is refused until the owner approves." ;;
 	esac
 	STAGE=$stage
+	scan_comments "$repo" "$bl"
 	queue_job plan "$proj" "$repo" "$bl" "the backlog" "THE ENGINEERS YOU MAY CHOOSE: $(engineers "$repo")" "$why"
 	STAGE=""
 	if (( QUEUED )); then PMS["$proj.shape"]="$stage:run"
@@ -377,7 +378,49 @@ setter() {
 # CCAP: 0 the ticket never stopped at the total cap (<!-- agent-capped -->), or its fresh rounds are used, 1 its last stop has no owner word since, 2 the owner gave it fresh rounds
 # ("fresh rounds" or "more rounds", routing.json fresh_rounds_words) after its last stop and nothing has used them yet: CTOTAL and CBASE start again from that word.
 # The dispatcher's note that it sent the ticket back, a later patch or a later review uses them up (CCAP back to 0): a ticket that ends at the owner again is not sent back again
-declare -g CCAP CDONE CUNF CUNFN CSTALE CTOTAL CBASE CTIN CTOUT CPATCH CREDONE CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CESCREASON CDFAIL CCLOSE CCLOSEBY
+declare -g CCAP CDONE CUNF CUNFN CSTALE CTOTAL CBASE CTIN CTOUT CPATCH CREDONE CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CESCREASON CDFAIL CCLOSE CCLOSEBY CHIST=""
+declare -ga CHE=()
+# CHE and CHIST: the ticket's whole history in one entry per comment (every one, oldest first, whoever wrote it) and the text built from them (history_text).
+# Every work, review, plan and decide job carries CHIST as ticket_history, so a comment posted after a review (an answer, a note of anyone) is never lost (#444).
+# history_add LOGIN TIME COMMENT: one entry of the history. A patch's diff is not repeated (the job carries the patch itself); the note before it stays.
+history_add() {
+	local cb=$3 m='````diff'
+	[[ $cb == *"$m"* ]] && cb="${cb%%"$m"*}[the patch is left out here]"
+	CHE+=("--- $1 wrote at $2:"$'\n'"$cb")
+}
+# history_text: CHIST from CHE, at most history_chars characters (projects.json, default 24000; the newest entry is always whole). Oldest first, the last marked as the
+# newest. When the whole does not fit, the newest entries stay whole (up to half the room), older ones are cut to their first HIST_CUT characters, and the oldest are
+# left out when even those do not fit; the first line says how many comments there are and how many are whole, cut and left out, so the job knows what it did not see.
+declare -gr HIST_CUT=160
+history_text() {
+	local max=${JB_CFG["history_chars"]-24000} n=${#CHE[@]} i total=0 whole=$n cut=0 e head
+	local -a ent=()
+	CHIST=""
+	(( n )) || return 0
+	ent=("${CHE[@]}")
+	ent[n-1]="--- THE NEWEST ${ent[n-1]#--- }"
+	for e in "${ent[@]}"; do total=$((total + ${#e} + 2)); done
+	if (( total > max )); then
+		# the newest entries that fit in the first half of the room stay whole; the rest are cut, newest first, while they fit in the other half
+		local used=0 first=$n kept gone
+		for ((i = n - 1; i >= 0; i--)); do
+			(( first < n && used + ${#ent[i]} + 2 > max - max / 2 )) && break
+			used=$((used + ${#ent[i]} + 2)); first=$i
+		done
+		whole=$((n - first)) kept=$first
+		for ((i = first - 1; i >= 0; i--)); do
+			e=${ent[i]//$'\n'/ }
+			(( ${#e} > HIST_CUT )) && e="${e:0:HIST_CUT} [cut]"
+			(( used + ${#e} + 2 > max )) && break
+			used=$((used + ${#e} + 2)); ent[i]=$e; kept=$i; cut=$((cut + 1))
+		done
+		gone=$kept
+		head="THIS HISTORY IS SUMMARISED: it holds $n comments and is longer than $max characters. The newest $whole are whole; $cut older ones are cut to their first $HIST_CUT characters; the oldest $gone are left out. Read them with ticket_read."
+		ent=("${ent[@]:gone}")
+		CHIST="$head"$'\n\n'
+	fi
+	for e in "${ent[@]}"; do CHIST+="$e"$'\n\n'; done
+}
 # add_tokens COMMENT: the tokens a patch note or a review comment reports ("Tokens: N in, R cache read, W cache write, M out") join CTIN and CTOUT
 # fresh_rounds_word BODY: the text starts with one of the fresh_rounds_words of agents/routing.json, in any case ("no more rounds" does not)
 fresh_rounds_word() {
@@ -493,10 +536,12 @@ scan_comments() {
 	jb_api GET "/repos/$repo/issues/$num/comments?limit=100"
 	json parse CM "$JB_RB"
 	n := json len CM .
-	CDONE="" CUNF=0 CUNFN=0 CSTALE=0 CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CREDONE=0 CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CESCREASON="" CDFAIL=0 CCAP=0 CCLOSE=0 CCLOSEBY=""
+	CDONE="" CUNF=0 CUNFN=0 CSTALE=0 CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CREDONE=0 CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CESCREASON="" CDFAIL=0 CCAP=0 CCLOSE=0 CCLOSEBY="" CHE=()
 	for ((i = 0; i < n; i++)); do
 		cb=${CM[$i]["body"]}
 		login=${CM[$i]["user"]["login"]-}
+		# the whole history is built before any of the rules below skip a comment: every comment counts, whoever wrote it (#444)
+		history_add "$login" "${CM[$i]["created_at"]-an unknown time}" "$cb"
 		# the dispatcher's own pick-up note: the review rounds and the questions count from here
 		if [[ $login == "$worker" && $cb == "Picked up by the dispatcher"* ]]; then CBASE=$CTOTAL CUNFN=0 CDONE=""; continue; fi
 		# delegation (docs/delegation.md): the dispatcher's own notes, who it asked to decide (<!-- agent-asked:HANDLE -->), and a review that ran out of
@@ -604,6 +649,7 @@ $cb
 "; fi
 	done
 	CROUNDS=$((CTOTAL - CBASE))
+	history_text
 }
 # spec BODY: the description, and after it what the owner and the project manager said on the ticket (CSPEC, from scan_comments)
 spec() {
@@ -655,6 +701,8 @@ queue_job() {
 	json set JB_O .title "$title" -s
 	json set JB_O .body "$body" -s
 	json set JB_O .feedback "$feedback" -s
+	# the ticket's whole history (scan_comments, history_text): a work, review, plan or decide job carries it; an apply job, which has no scan, carries none (#444)
+	json set JB_O .ticket_history "$([[ $kind == work || $kind == review || $kind == plan || $kind == decide ]] && echo -n "${CHIST-}")" -s
 	json set JB_O .prev_patch "$prev" -s
 	json set JB_O .patch "$patch" -s
 	json set JB_O .already_done "$([[ $kind == review ]] && echo "${CDONE-}")" -s
@@ -2359,7 +2407,7 @@ The engineer stopped at its time or turn limit $CUNFN times in a row; the unfini
 		case ${PMS["$proj.shape"]-} in ""|approval) ;; *) continue ;; esac
 		[[ -n ${PMS["$proj.pend"]-} ]] || continue
 		jb_kind_busy plan "$proj" && continue
-		if (( live )); then queue_job plan "$proj" "$repo" "$bl" "the backlog" "THE ENGINEERS YOU MAY CHOOSE: $(engineers "$repo")" "${PMS["$proj.pend"]}. $(release_note "$repo")"; PMS["$proj.pend"]=""
+		if (( live )); then scan_comments "$repo" "$bl"; queue_job plan "$proj" "$repo" "$bl" "the backlog" "THE ENGINEERS YOU MAY CHOOSE: $(engineers "$repo")" "${PMS["$proj.pend"]}. $(release_note "$repo")"; PMS["$proj.pend"]=""
 		else echo "  $proj: project manager (${PMS["$proj.pend"]}) -> WOULD start"; fi
 	done
 }
