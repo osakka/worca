@@ -2315,8 +2315,11 @@ for ((i = 1; i <= mdf; i++)); do
 		check "280 decide job $i ended with no decision: lena is asked again, not the owner" '[[ $(djob 394) == lena ]] && ! has_label 394 agent:owner && ! has_label 394 agent:blocked' "$(comments 394)"
 	fi
 done
-# Case 291 needs the block path (route_question, max_decide_failures) to have run earlier in this run: keep it after the 280 decide-failure flow above.
-check "291 a tooling block is not an owner ask: nothing is counted for it, while an owner ask is (case 36)" '! contains "$T/jobs/metrics.log" "worca_owner_touch{project=\"sandbox\",reason=\"blocked\"}" && contains "$T/jobs/metrics.log" "worca_owner_touch{project=\"sandbox\",reason=\"manager_limit\"}"'
+# #291: the case sets itself up (a ref script runs jb_setlabel for a block and for an owner ask, and an owner ask with no reason), so it passes alone: `hibr agents/tests/run 291`
+printf '%s\n' 'declare -gA JB_CFG' '. "$JOBSLIB"' 'jb_setlabel o/r 5 "" agent:blocked' 'jb_setlabel o/r 5 "" agent:owner manager_limit' 'jb_setlabel o/r 5 "" agent:owner' > "$T/ref291.hibr"
+JOBSLIB=$here/jobs.lib SITE_ROUTING=$here/routing.json SITE_TABLE=$T/table.json SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_FORGE=$forge JB_TOKEN=worker-token PATH=$T/bin "$HIBR" "$T/ref291.hibr" 2> /dev/null
+check "291 a tooling block is not an owner ask: nothing is counted for it, while an owner ask is" '! contains "$T/jobs/metrics.log" "worca_owner_touch{project=\"sandbox\",reason=\"blocked\"}" && contains "$T/jobs/metrics.log" "worca_owner_touch{project=\"sandbox\",reason=\"manager_limit\"}"'
+check "453 an agent:owner label with no reason is not counted with an empty reason" '! contains "$T/jobs/metrics.log" "reason=\"\"}"'
 check "280 after max_decide_failures the ticket is blocked as tooling, with the tooling mark, and the owner is not asked" 'has_label 394 agent:blocked && ! has_label 394 agent:owner && [[ $(comments 394) == *"<!-- agent-tooling -->"*"ended with no decision $mdf times"* && $(comments 394) != *"agent-asked:owner"* ]] && ! djob 394 > /dev/null' "$(labels 394) $(comments 394)"
 done_with 394
 
