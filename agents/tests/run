@@ -649,6 +649,8 @@ if [[ -n $q65 ]]; then
 	mcpc_close "$h"; rm -f "$T"/jobs/taken/*.sandbox.6[56]@*.json "$T/jobs/queued/1000.sandbox.66.json"
 fi
 done_with 64; done_with 65
+# the direct lane (work_type_lanes): an incident ticket tells IT once, in the first pass that sees it, and not again
+check "6 direct lane: the incident told IT once, posted in chat" '[[ $(grep -c "direct lane, type:incident: o/r#65" "$T/mx/messages") == 1 && -e "$T/jobs/org/lanes/sandbox.65" ]] && grep -q "sandbox #65: type:incident is in the direct lane" "$T/dispatch.log" && ! grep -q "sandbox #64: type:feature is in the direct lane" "$T/dispatch.log"' "$(ls "$T"/jobs/org/alerts "$T"/jobs/org/lanes 2>&1)"
 # a review that is no verdict (the engine failed, or no VERDICT line) never sends the work back: the review is queued again, no round counted (2026-12-18)
 for m in noanswer noverdict; do
 	n6=$([[ $m == noanswer ]] && echo 61 || echo 62)

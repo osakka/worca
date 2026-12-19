@@ -2279,6 +2279,14 @@ pass() {
 			PL[$num]=$lbls
 			board_note "$proj" "$num" "$lbls"
 			snap_ticket "$repo" "$i" "$lbls"
+			# the direct lane (agents/routing.json work_type_lanes; the owner, 2026-12-19: incident, security and release go straight to IT): IT is told in
+			# #it once per ticket, the first pass it is seen open with that type
+			jb_type_rank "$lbls"
+			if (( live )) && [[ $(jb_type_lane) == direct && ! -e $SITE_JOBS/org/lanes/$proj.$num ]]; then
+				mkdir -p "$SITE_JOBS/org/lanes"; : > "$SITE_JOBS/org/lanes/$proj.$num"
+				chat_alert "lane.$proj.$num" "IT: direct lane, type:$JB_TYPE: $repo#$num \"$title\". IT acts on it now, with hands, and records what it did on the ticket. ${SITE_FORGE:+$SITE_FORGE/$repo/issues/$num}"
+				echo "  $proj #$num: type:$JB_TYPE is in the direct lane: IT told"
+			fi
 			# a ticket that starts waiting on the owner (agent:owner, or blocked for the owner) wakes the project manager once for that wait; it is marked in PMS["PROJ.wNUM"] until the wait ends
 			if [[ $BST == owner || $lbls == *" agent:blocked "* ]]; then
 				if [[ -z ${PMS["$proj.w$num"]-} ]]; then

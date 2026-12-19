@@ -551,7 +551,10 @@ jb_setlabel() {
 # incident, security, bug, release, ktlo, feature). LABELS is " name name "; the first type:X label that is on the list counts, and a ticket with none
 # (or an unknown one) has the rank of work_type_default. The rank is put in JB_RANK, not printed: called without $(...), so the list is read once per process.
 declare -ga JB_WTYPES=()
-declare -g JB_WDEF="" JB_RANK=0
+declare -g JB_WDEF="" JB_RANK=0 JB_TYPE=""
+# jb_type_lane: the lane of the type jb_type_rank last found (JB_TYPE, set only by a type:X label on the ticket): "direct" (IT acts on it with
+# hands; the owner, 2026-12-19) or "" (through Worca). agents/routing.json "work_type_lanes"
+jb_type_lane() { [[ -n $JB_TYPE ]] && echo "${JB_WR["work_type_lanes"]["$JB_TYPE"]-}"; }
 jb_type_rank() {
 	local i
 	if (( ! ${#JB_WTYPES[@]} )); then
@@ -560,7 +563,8 @@ jb_type_rank() {
 		(( ${#JB_WTYPES[@]} )) || JB_WTYPES=(incident security bug release ktlo feature)
 		JB_WDEF=${JB_WR["work_type_default"]-feature}
 	fi
-	for ((i = 0; i < ${#JB_WTYPES[@]}; i++)); do [[ ${1-} == *" type:${JB_WTYPES[$i]} "* ]] && { JB_RANK=$i; return 0; }; done
+	JB_TYPE=""
+	for ((i = 0; i < ${#JB_WTYPES[@]}; i++)); do [[ ${1-} == *" type:${JB_WTYPES[$i]} "* ]] && { JB_RANK=$i JB_TYPE=${JB_WTYPES[$i]}; return 0; }; done
 	for ((i = 0; i < ${#JB_WTYPES[@]}; i++)); do [[ ${JB_WTYPES[$i]} == "$JB_WDEF" ]] && { JB_RANK=$i; return 0; }; done
 	JB_RANK=$(( ${#JB_WTYPES[@]} - 1 ))
 }
