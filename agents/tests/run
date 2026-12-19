@@ -1487,7 +1487,7 @@ check "408 the load line of dispatch gives wc_epoch and wc_age (web/time.lib) an
 # BASH_SOURCE expansion of the line itself finds web/core.lib) with SITE_WEB_LIB unset, run from a third directory: it brings core.lib and, through it, time.lib
 mkdir -p "$T/c416/agents" "$T/c416/web" "$T/c416/cwd"
 printf '%s\n' "$webload416" > "$T/c416/agents/load"
-for f416 in core.lib time.lib; do copy "$here/../web/$f416" "$T/c416/web/$f416"; done
+for f416 in core.lib time.lib since.lib; do copy "$here/../web/$f416" "$T/c416/web/$f416"; done
 # core.lib reads the board rule beside it (agents/dashboard.lib and agents/metrics.json, one rule with the dispatcher)
 for f416 in dashboard.lib metrics.json; do copy "$here/$f416" "$T/c416/agents/$f416"; done
 out416=$(unset SITE_WEB_LIB; "$HIBR" -c "cd \"$T/c416/cwd\"; need fetch; need bytes; . \"$T/c416/agents/load\""'; echo "$(type -t wc_search)"; echo "$(type -t wc_epoch)"; echo "$(type -t wc_age)"' 2>&1)
