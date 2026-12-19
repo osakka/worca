@@ -917,7 +917,7 @@ copy "$T/table.json" "$T/table.keep128"; copy "$T/jobs/org/organization.json" "$
 org=$(< "$here/../org/example.json")
 f='{ "name": "shell", "repos"'; r='{ "name": "site", "repos": ["acme/site"], "room": "#shell", "deploys": false, "worked_by": "maintainer" }, { "name": "shell", "repos"'
 org=${org/"$f"/"$r"}
-f='"members": ['; r='"members": [ { "handle": "odin", "name": "Odin", "role": "maintainer" },'
+f='"members": ['; r='"members": [ { "handle": "odin", "name": "Odin", "role": "maintainer", "skills": ["site"] },'
 printf '%s\n' "${org/"$f"/"$r"}" > "$T/jobs/org/organization.json"
 F=$T/forge/wiki
 mkdir -p "$F/acme_shell.files/docs" "$F/acme_site.files/runbooks"
@@ -1034,11 +1034,17 @@ printf '{"name":"main","commit":{"id":"bbbb2222"}}' > "$F/acme_shell.branch.json
 call19 search '{"query":"newword"}'
 check "525 a moved branch reads the documents again and finds the new text" '[[ $MCPC_ISERR == false && $t == *"\"count\":1,"* && $(raw525) -gt $first525 ]]' "${t:0:200}"
 check "525 the kept documents of the older commit are removed" '[[ ! -d $T/jobs/search/raw.acme%shell.aaaa1111 && -d $T/jobs/search/raw.acme%shell.bbbb2222 ]]'
-# 106: every role handbook names both tools (search and document_read)
+# 106: every role handbook names both tools (search and document_read). A handbook with a "Search before you ask: " line must carry the whole sentence on it;
+# a handbook without that line is checked on the names anywhere (assistant, maintainer, project-manager, #366)
+sentence='Search before you ask: the `search` tool finds documents, tickets, members and decisions, and `document_read` reads a document.'
 lacking=""
 for f in "$here"/../roles/*.md; do
 	v=$(< "$f")
-	[[ $v == *'`search`'* && $v == *'`document_read`'* ]] || lacking+=" ${f##*/}"
+	if [[ $v == *$'\n'"Search before you ask: "* ]]; then
+		[[ $v == *$'\n'"$sentence"* ]] || lacking+=" ${f##*/}"
+	else
+		[[ $v == *'`search`'* && $v == *'`document_read`'* ]] || lacking+=" ${f##*/}"
+	fi
 done
 check "106 every role handbook names the search and document_read tools" '[[ -z $lacking ]]' "lacking:$lacking"
 rm -f "$T/tokens/member.tomas~1700000000.sandbox.128"
