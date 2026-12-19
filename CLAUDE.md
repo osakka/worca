@@ -32,7 +32,7 @@ Every document has one row. A document with no row is not allowed, and a row nev
 
 There is no build step. Each component has its own suite; run it with `hibr`:
 
-- `hibr agents/tests/run` (dispatcher, runner, MCP tools)
+- `hibr agents/tests/run --part=K/10`, K from 1 to 10 (dispatcher, runner, MCP tools): the agents suite is ten parts, each one box run that prints `part K of 10 took S s`. `PLAN` at the top of `agents/tests/run` is the one list of which case is in which part. `hibr agents/tests/run` with no argument starts all ten parts at once, adds up their totals, and names every check of the file that no part ran.
 - `hibr chat/tests/run`
 - `hibr org/tests/run`
 - `hibr web/tests/run`

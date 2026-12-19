@@ -10,12 +10,116 @@ strict
 need sys
 need fetch
 need bytes
-declare -g nofilter nofilter_rc broken same i here T port quick=0 fails=0 passes=0 forge mcp_pid forge_pid A FETCH_STATUS r filter="" cur=whole ft found id="" l n out162 rs162 rest162 more162 body162 err162 u162
-declare -gA R I SEL SEL2 CASEP CASEF BLK
+declare -g nofilter nofilter_rc broken same i here T port quick=0 fails=0 passes=0 forge mcp_pid forge_pid A FETCH_STATUS r filter="" cur=whole ft found id="" l n out162 rs162 rest162 more162 body162 err162 u162 part="" t_start=${EPOCHREALTIME%.*}
+declare -gA R I SEL SEL2 CASEP CASEF BLK EMITS_BAD
 declare -ga PIDS FAILED=() FILTERS=() CASES=() ORDER=()
 declare -g RUN=""
-for a in "$@"; do if [[ $a == --quick ]]; then quick=1; else FILTERS+=("$a"); fi; done
+for a in "$@"; do if [[ $a == --quick ]]; then quick=1; elif [[ $a == --part=* ]]; then part=${a#--part=}; else FILTERS+=("$a"); fi; done
 (( ${#FILTERS[@]} > 0 )) && filter=1   # empty: no filter, everything runs
+
+# PLAN: the one list of which case runs in which part (one string of case ids per part, in the order they run). Every case is in exactly one part, and every
+# entry is a case: plan_gate checks that at the start of every run, whatever the part or filter. A part is one process with its own state, port and output;
+# no part reads another's. Cut the parts anywhere: a check reads only what its own case wrote (the series each case claims are the `emits` lines).
+PLAN=(
+	"1 2 3 4 5 6 7 8 9 12 13 14 15 15b 16 468"
+	"522 17 18 10 11 19 128 20 21 22 24 26 28 242 29 30 31 32"
+	"33 34 35"
+	"36 37 97"
+	"38"
+	"39 387 56 312 52 70"
+	"61"
+	"78 383 82"
+	"89 85 90 76 90b 162"
+	"244 245 253 250 252 298 272 299 436 552 547 100 54"
+)
+# plan_gate FILE PART...: 0 when every case of FILE ("if sect ID; then") has one id, is in exactly one PART (a string of ids) and every id of the PARTs is a case; says what differs
+plan_gate() {
+	local f=$1 l p s ok=0
+	local -a IDS
+	declare -A isc inplan
+	shift
+	while IFS= read -r l; do
+		[[ $l == "if sect "*"; then" ]] || continue
+		s=${l#"if sect "}; s=${s%%;*}
+		[[ -z ${isc[$s]-} ]] || { echo "case $s is defined twice"; ok=1; }
+		isc[$s]=1
+	done < "$f"
+	for p in "$@"; do
+		read -r -a IDS <<< "$p"
+		for s in "${IDS[@]}"; do
+			[[ -n ${isc[$s]-} ]] || { echo "the plan names $s, which is not a case"; ok=1; }
+			[[ -z ${inplan[$s]-} ]] || { echo "case $s is in more than one part"; ok=1; }
+			inplan[$s]=1
+		done
+	done
+	for s in "${!isc[@]}"; do [[ -n ${inplan[$s]-} ]] || { echo "case $s is in no part"; ok=1; }; done
+	return $ok
+}
+# unrun_checks FILE NAME...: says "no part ran the check: N" for every check line of a case of FILE whose name is not among the NAMEs (the names the parts ran); 0 when none is
+# missing. The name is read as plain text, so a check whose name holds $, a backtick or a backslash is never asked: it cannot be matched and is not counted as unrun. A count
+# of the lines does not do: a case that runs twice or a check in a loop runs its line more than once. uc_lines is the number of check lines read, uc_missing the number named.
+declare -g uc_lines=0 uc_missing=0
+unrun_checks() {
+	local f=$1 l n ok=0 ins=0
+	declare -A seen
+	shift
+	for n in "$@"; do seen[$n]=1; done
+	uc_lines=0 uc_missing=0
+	while IFS= read -r l; do
+		if [[ $l == "if sect "*"; then" ]]; then ins=1; fi
+		(( ins )) || continue   # the helpers before the first case run no check of their own
+		[[ $l == [[:space:]]*'check "'* || $l == 'check "'* ]] || continue
+		uc_lines=$((uc_lines + 1))
+		n=${l#*'check "'}; n=${n%%\"*}
+		[[ $n == *'$'* || $n == *'`'* || $n == *'\'* || -n ${seen[$n]-} ]] && continue
+		echo "no part ran the check: $n"; ok=1; uc_missing=$((uc_missing + 1))
+	done < "$f"
+	return $ok
+}
+nofilter=$(plan_gate "$0" "${PLAN[@]}") || { echo "PLAN is not the list of the cases:"; echo "$nofilter"; exit 1; }
+if [[ -n $part ]]; then
+	(( ${#FILTERS[@]} == 0 )) || { echo "--part takes no filter"; exit 1; }
+	[[ $part == [1-9]*/[1-9]* && ${part#*/} == "${#PLAN[@]}" && ${part%/*} -le ${#PLAN[@]} ]] || { echo "--part=K/N: N is ${#PLAN[@]} (the parts of PLAN), K from 1 to N; got $part"; exit 1; }
+	read -r -a IDS <<< "${PLAN[$((${part%/*} - 1))]}"
+	for id in "${IDS[@]}"; do SEL[$id]=1; ORDER+=("$id"); done
+	filter=1
+elif [[ -z $filter ]]; then
+	# no filter and no part: the wrapper. It starts every part as a process of its own (own state, own port, own output), waits for them, and adds up their
+	# "N passed, M failed" lines. It runs no case itself, and reads of a part only its exit code, its totals line, its FAIL lines and the names of the checks it ran.
+	declare -a WP=() WA=() WN=()
+	declare -A RAN=()
+	W=${TMPDIR:-/tmp}/agents-parts.$$
+	rm -rf "$W"; mkdir -p "$W"
+	(( quick )) && WA+=(--quick)
+	port=${TEST_PORT:-18600}
+	for ((i = 1; i <= ${#PLAN[@]}; i++)); do
+		TMPDIR=$W TEST_PORT=$((port + i * 100)) "$(command -v hibr)" "$0" "--part=$i/${#PLAN[@]}" "${WA[@]}" > "$W/part-$i.out" 2>&1 &
+		WP[$i]=$!
+	done
+	declare -g tp=0 tf=0 wrc=0 wn=0
+	for ((i = 1; i <= ${#PLAN[@]}; i++)); do
+		wait "${WP[$i]}" && n=0 || n=$?
+		[[ $n == 0 ]] || wrc=1
+		while IFS= read -r l; do
+			# the whole log of each part stays in $W; here only what says how it went
+			if [[ $l == "  FAIL "* || $l == "part "* || $l == *" passed, "*" failed"* ]]; then echo "$l"; fi
+			if [[ $l == *" passed, "*" failed ("* ]]; then tp=$((tp + ${l%% passed*})); n=${l#*passed, }; tf=$((tf + ${n%% failed*})); wn=$((wn + 1)); fi
+			# the name of every check the part ran, ok or failed
+			if [[ $l == "  ok   "* ]]; then RAN["${l#"  ok   "}"]=1; elif [[ $l == "  FAIL "* ]]; then RAN["${l#"  FAIL "}"]=1; fi
+		done < "$W/part-$i.out"
+	done
+	# no check of the file went unrun (unrun_checks). --quick leaves one case out, so it is not asked.
+	wl=0 wm=0
+	if (( ! quick )); then
+		unrun_checks "$0" "${!RAN[@]}" || true
+		wl=$uc_lines; wm=$uc_missing
+	fi
+	(( wn == ${#PLAN[@]} )) || { echo "only $wn of ${#PLAN[@]} parts gave their totals"; wrc=1; }
+	(( wm == 0 )) || wrc=1
+	echo "$tp passed, $tf failed (${#PLAN[@]} parts, $wl check lines, $wm never run, logs in $W)"
+	(( wrc == 0 && tf == 0 ))
+	exit
+fi
 # pick ID: the case is to run, after those picked before it (the order the filters were given)
 pick() { [[ ${SEL[$1]-} == 1 ]] || { SEL[$1]=1; ORDER+=("$1"); }; }
 # the filters: read this script once and mark the cases each one selects; a filter that selects nothing fails, named
@@ -370,14 +474,42 @@ read89() {
 # dashc CATALOGUE MODE...: agents/dashboard on another catalogue
 . "$here/dashboard.lib"
 dashc() { local c=$1; shift; WORCA_METRICS=$c "$HIBR" "$here/dashboard" "$@"; }
-# series_match CATALOGUE: 0 when the series the catalogue names are exactly the series the dispatcher pushed (the last body in the stand-in metrics store); says what differs
-series_match() {
-	local l s ok=0
+# The series Worca emits are exactly the catalogue's (agents/metrics.json): two halves, each needing one process only. "Emitted, so in the catalogue" is `emits`:
+# the last body this process pushed to the stand-in metrics store holds no series the catalogue lacks. "Named, so emitted" is one claim per series: the case that
+# writes a series ends with a check `emits NAME...` that says so, and claims_match (run at the start of every run) holds the claims to the catalogue both ways.
+# emits NAME...: 0 when every NAME is in the last body and the body holds no series that is not in the catalogue (EMITS_CAT, default agents/metrics.json); says what
+# differs. A series the catalogue lacks is said once per process, by the first case that sees it.
+emits() {
+	local l s ok=0 cat=${EMITS_CAT:-$here/metrics.json}
 	declare -A want got
-	while IFS= read -r l; do [[ -n $l ]] && want[$l]=1; done <<< "$(dashc "$1" series)"
+	while IFS= read -r l; do [[ -n $l ]] && want[$l]=1; done <<< "$(dashc "$cat" series)"
 	while IFS= read -r l; do [[ -n $l ]] && got[${l%%[\{ ]*}]=1; done < "$T/forge/vm.body"
-	for s in "${!want[@]}"; do [[ -n ${got[$s]-} ]] || { echo "named but not emitted: $s"; ok=1; }; done
-	for s in "${!got[@]}"; do [[ -n ${want[$s]-} ]] || { echo "emitted but not in the catalogue: $s"; ok=1; }; done
+	for s in "$@"; do [[ -n ${got[$s]-} ]] || { echo "named but not emitted: $s"; ok=1; }; done
+	for s in "${!got[@]}"; do
+		[[ -n ${want[$s]-} || -n ${EMITS_BAD[$s]-} ]] && continue
+		echo "emitted but not in the catalogue: $s"; ok=1
+		[[ -n ${EMITS_CAT-} ]] || EMITS_BAD[$s]=1
+	done
+	return $ok
+}
+# claims_match CATALOGUE [FILE]: 0 when every series of CATALOGUE is named by exactly one `check "..." 'emits NAME...'` line of FILE (default: this script) and every
+# name claimed is in CATALOGUE; says what differs
+claims_match() {
+	local l s e ok=0 f=${2:-$0}
+	local -a N
+	declare -A want claimed
+	while IFS= read -r s; do [[ -n $s ]] && want[$s]=1; done <<< "$(dashc "$1" series)"
+	while IFS= read -r l; do
+		[[ $l == 'check "'* && $l == *" 'emits "* ]] || continue
+		e=${l#*" 'emits "}; e=${e%%"'"*}
+		read -r -a N <<< "$e"
+		for s in "${N[@]}"; do
+			[[ -n ${want[$s]-} ]] || { echo "claimed but not in the catalogue: $s"; ok=1; }
+			[[ -z ${claimed[$s]-} ]] || { echo "claimed twice: $s"; ok=1; }
+			claimed[$s]=1
+		done
+	done < "$f"
+	for s in "${!want[@]}"; do [[ -n ${claimed[$s]-} ]] || { echo "no case claims it: $s"; ok=1; }; done
 	return $ok
 }
 # notes_match CATALOGUE [CUT]: 0 when every panel of every board of CATALOGUE whose metric has the label project and none of team, member, model and engine says in its
@@ -520,7 +652,8 @@ bare_views() {
 	echo "$c"
 }
 
-# run the cases in the order given: with a filter the blocks below do not run where they stand (sect is false there); each picked block is read from this
+nofilter=$(claims_match "$here/metrics.json") || { echo "the series claims are not the catalogue's:"; echo "$nofilter"; exit 1; }
+# run the cases in the order given: with a filter or a part the blocks below do not run where they stand (sect is false there); each picked block is read from this
 # script and run here, one after the other, in the order of ORDER (the order the filters were given)
 if [[ -n $filter ]]; then
 	id=
@@ -565,6 +698,11 @@ check "111 the work job was started with ada's model and effort, the review with
 check "111 the numbers carry the model that ran, for work and for review" 'contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"claude-opus-5-5\",effort=\"low\",engine=\"claude\"}" && contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"claude-haiku-5-5\",effort=\"max\",engine=\"claude\"}"'
 copy "$T/table.keep111" "$T/table.json"
 check "48 the four counters are counted for work and for review" 'contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"high\",engine=\"\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"high\",engine=\"\"} 400" && contains "$T/jobs/metrics.log" "agent_tokens_cache_read{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"medium\",engine=\"\"} 30" && contains "$T/jobs/metrics.log" "agent_tokens_cache_write{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"claude-sonnet-5-5\",effort=\"medium\",engine=\"\"} 400" && contains "$T/jobs/metrics.log" "agent_tokens_in{project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"} 1" && contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"sandbox\",kind=\"review\",member=\"greta\",role=\"qa\",team=\"\",model=\"\",effort=\"medium\",engine=\"\"} 2"'
+json parse CJ < "$here/metrics.json"
+allstates=1; for ((i = 0; i < $(json len CJ .states); i++)); do [[ $(tk "${CJ[states][$i][name]}") == none ]] && allstates=0; done
+check "54 the label rules give exactly the states of the catalogue, and dispatch pushes each of them" 'rules_match "$here/metrics.json" && [[ $allstates == 1 ]]'
+check "54 case 1 emits the series it claims, and the body holds none the catalogue lacks" 'emits worca_org_version_total worca_chat_read_failures_total worca_job_next_calls_total worca_job_taken_total agent_job_outcome_total agent_tokens_in_total agent_tokens_cache_read_total agent_tokens_cache_write_total agent_tokens_out_total agent_job_seconds_sum agent_job_seconds_count agent_busy_seconds_total agent_ticket_moves_total agent_tickets agent_owner_waiting agent_owner_waiting_oldest_seconds agent_queue_depth agent_running agent_capacity agent_dispatcher_last_pass_seconds worca_engine_window_used agent_staff agent_projects agent_teams'
+check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
 fi # sect 1
 if sect 2; then
 # ---- 2. ready set by someone untrusted: ignored ----
@@ -718,6 +856,7 @@ check "293 the lost-twice note carries the tooling mark and does not send the ti
 check "8 lost after two tooling failures: the wait grows from tooling_tries (240 seconds, not 120 from attempts)" '[[ $w8b -ge 220 && $w8b -le 240 ]]' "$w8b"
 done_with 8
 
+check "54 case 8 emits the series it claims, and the body holds none the catalogue lacks" 'emits worca_job_lost_total'
 fi # sect 8
 if sect 9; then
 # ---- 9. a work key cannot take review jobs ----
@@ -1265,6 +1404,7 @@ check "28 the owner's agent:approved lands it" '[[ $(state 28) == closed && $(co
 check "28 the job queued for it was dropped, and the log says why" '[[ ! -e "$T/jobs/queued/1700000001.sandbox.28.json" ]] && contains "$T/dispatch.log" "the owner approved it: 1 queued job(s) dropped"'
 copy "$T/projects.keep" "$T/projects.json"
 
+check "54 case 28 emits the series it claims, and the body holds none the catalogue lacks" 'emits worca_owner_touch_total'
 fi # sect 28
 if sect 242; then
 # ---- 242. a ticket that waits for the owner only to land is landed on the pass after its project stops needing the owner ----
@@ -1355,6 +1495,12 @@ check "177 tools_list for observer: the observer tools with description and role
 t := mcpc_text "$h" tools_list '{"role":"member"}'
 check "177 tools_list for member: ticket_read with its description and the role member, no observer tool" '[[ $t == *"\"name\":\"ticket_read\",\"description\":\"Read the ticket you are working on"*"\"roles\":[\"member\"]}"* && $t != *"\"name\":\"server_status\""* ]]' "${t:0:400}"
 mkdir -p "$T/jobs/done" "$T/jobs/taken"
+# member_jobs reads the whole done/ folder: a case run before this one in the same part (case 20) leaves a record of zed there, so the member starts with none
+for f177 in "$T"/jobs/done/*.json; do
+	[[ -e $f177 ]] || continue
+	rec177=$(< "$f177")
+	[[ $rec177 == *'"member":"zed"'* ]] && rm -f "$f177"
+done
 printf '{"member":"zed","kind":"work","project":"sandbox","repo":"o/r","number":7,"done_outcome":"committed","done_at":1700000100,"done_seconds":90,"done_in":10,"done_cache_read":20,"done_cache_write":30,"done_out":40}\n' > "$T/jobs/done/1700000000.sandbox.7.json"
 printf '{"member":"zed","kind":"work","project":"sandbox","repo":"o/r","number":8}\n' > "$T/jobs/done/1700000001.sandbox.8.json"
 printf '{"member":"other","kind":"work","project":"sandbox","repo":"o/r","number":9}\n' > "$T/jobs/done/1700000002.sandbox.9.json"
@@ -2050,6 +2196,12 @@ rm -f "$T/tokens/member.lena~1700000000.sandbox.330"
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 for v in 330 331 333; do done_with $v; done
 
+# #112: every job number says who. work (ada) and review (greta) are checked elsewhere (no project manager on that table: team empty); plan and decide are lena's,
+# who is the project manager of sandbox, so her handle is the team
+check "112 a plan job's series carry member, role, team, model and effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"plan\",outcome=\"planned\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\",engine=\"\"} 1"'
+check "112 the time numbers carry them too" 'contains "$T/jobs/metrics.log" "agent_job_seconds_count{project=\"sandbox\",kind=\"plan\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\",engine=\"\"}"'
+check "112 a work job and a review job on a project with a project manager carry the team and the member effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"lena\",model=\"\",effort=\"high\",engine=\"\"}" && contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"review\",outcome=\"approve\",member=\"greta\",role=\"qa\",team=\"lena\",model=\"\",effort=\"medium\",engine=\"\"}"'
+check "54 case 33 emits the series it claims, and the body holds none the catalogue lacks" 'emits worca_tickets_cut_total worca_tool_refused_total'
 fi # sect 33
 if sect 34; then
 # ---- 34. ready again after a block: the work goes on from the last patch with the review, and gets fresh review rounds ----
@@ -2193,6 +2345,7 @@ pl=$(< "$T/prompts.log")
 check "437 the engineer prompt holds the room messages as data" '[[ $pl == *"THE LAST MESSAGES OF THE PRODUCT"*"Juno, which file holds the room reader?"* ]]' "$pl"
 done_with 355
 
+check "54 case 35 emits the series it claims, and the body holds none the catalogue lacks" 'emits worca_chat_events_total'
 fi # sect 35
 if sect 36; then
 # ---- 36. delegation (docs/delegation.md): a question goes to the manager who decides it, and one level up when they cannot; the owner last ----
@@ -2663,6 +2816,8 @@ if [[ $quick == 0 ]]; then
 fi
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
+check "112 a decide job's series carry member, role, team, model and effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"decide\",outcome=\"decided\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\",engine=\"\"} 1"'
+check "54 case 36 emits the series it claims, and the body holds none the catalogue lacks" 'emits agent_rounds_capped_total'
 fi # sect 36
 if sect 37; then
 # ---- 37. a product worked by a maintainer (the site's own repository): the maintainer builds, QA reviews; its jobs run only on a
@@ -2787,6 +2942,7 @@ check "37 a product runner still does" '[[ $(state 371) == closed && $(author_of
 check "312 a landing of an engineer change queues no apply job" '[[ ! -e $T/jobs/apply/sandbox.371 && -z $(qfile 371) ]]' "$(qfile 371)"
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
+check "54 case 37 emits the series it claims, and the body holds none the catalogue lacks" 'emits agent_apply_jobs_total'
 fi # sect 37
 if sect 97; then
 # ---- 97. a bundle and a prompt of 300 KB each reach the job whole: the prompt on standard input, no limit on the guides ----
@@ -4055,6 +4211,12 @@ check "77 4 the old calls are gone: neither the pass nor the main loop calls tal
 done_with 381
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
+# a chat job counts for a product, never for a project called chat (the chat jobs of cases 78, 82 and 89 are written by hand, without metric_project: they keep the project they carry)
+check "112 a chat job counts for the product of its room, with its member and the team of that product (none on this table)" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"chat\",outcome=\"answered\",member=\"mira\",role=\"assistant\",team=\"\",model=\"\",effort=\"\",engine=\"\"} 1"'
+check "112 a chat job in the room of a product with a project manager: that product and that team" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"moon\",kind=\"chat\",outcome=\"answered\",member=\"leif\",role=\"project-manager\",team=\"leif\",model=\"\",effort=\"high\",engine=\"\"} 1"'
+check "112 the tokens of a chat job carry the same labels" 'contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"moon\",kind=\"chat\",member=\"leif\",role=\"project-manager\",team=\"leif\",model=\"\",effort=\"high\",engine=\"\"} 2"'
+check "112 a chat job of a room with no product counts for no project, not for one called chat" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"\",kind=\"chat\",outcome=\"failed\",member=\"mira\""'
+check "54 case 38 emits the series it claims, and the body holds none the catalogue lacks" 'emits worca_chat_cannot_speak_total'
 fi # sect 38
 if sect 39; then
 # ---- 39. the test box (#27): with test_box on, a work job and its review each run a command on a sealed copy of the change; off, no run tool ----
@@ -4103,7 +4265,7 @@ while [[ $rest294 == *"===END==="* ]]; do
 	[[ $seg294 == *"Run exactly these suites"* && $seg294 == *"TICKET #393:"* ]] && rp393=$seg294
 done
 check "294 a review of a patch touching only chat runs the chat suite only, and the prompt says why" '[[ $rp393 == *"chat (hibr chat/tests/run): touched chat/standin-note.txt"* && $rp393 != *"hibr agents/tests/run"* && $rp393 != *"hibr org/tests/run"* && $rp393 != *"hibr web/tests/run"* ]]' "$rp393"
-check "294 a review of a patch touching an unmapped path runs all four suites, and the prompt names the path" '[[ $rp391 == *"agents (hibr agents/tests/run): all suites run, because of: test.txt (not in the map)"* && $rp391 == *"chat (hibr chat/tests/run): all suites"* && $rp391 == *"org (hibr org/tests/run): all suites"* && $rp391 == *"web (hibr web/tests/run): all suites"* ]]' "$rp391"
+check "294 a review of a patch touching an unmapped path runs all four suites, and the prompt names the path" '[[ $rp391 == *"agents-1 (hibr agents/tests/run --part=1/${#PLAN[@]}): all suites run, because of: test.txt (not in the map)"* && $rp391 == *"agents-${#PLAN[@]} (hibr agents/tests/run --part=${#PLAN[@]}/${#PLAN[@]}): all suites"* && $rp391 == *"chat (hibr chat/tests/run): all suites"* && $rp391 == *"org (hibr org/tests/run): all suites"* && $rp391 == *"web (hibr web/tests/run): all suites"* ]]' "$rp391"
 check "294 the reviewer is told to name the suites it ran and why, and the work prompt points the engineer at the same map" '[[ $rp393 == *"name each suite you ran and why"* && $(< "$T/prompts.log") == *"hibr agents/suites PATH..."* ]]'
 # (#73) QA blocks only on behaviour, tests, security and broken behaviour; the rest is a note and one follow-up ticket; the review job may open it
 check "73 the reviewer handbook blocks only on behaviour, tests, security and broken behaviour, and sends the rest to Notes and one follow-up" '[[ $(< "$T/prompts.log") == *"You block (VERDICT: CHANGES) only for these four things"* && $(< "$T/prompts.log") == *"Everything else is a note, never a block"* && $(< "$T/prompts.log") == *"open ONE follow-up ticket"* ]]'
@@ -4399,6 +4561,10 @@ printf '%s\n' "hibr 192.0.2.1:8080 1000 2048 $(( ${EPOCHREALTIME%.*} - 7200 ))" 
 mcpc_close "$h"
 copy "$T/projects.keep" "$T/projects.json"
 
+check "187 the dispatcher pushed each box's free memory and limit as gauges (box one: 100 of 2048 MiB held)" '[[ $(vmval "agent_test_box_memory_free_mib{pool=\"hibr\",box=\"127.0.0.1:$((port + 9))\"}") == 1948 && $(vmval "agent_test_box_memory_limit_mib{pool=\"hibr\",box=\"127.0.0.1:$((port + 9))\"}") == 2048 ]]'
+check "193 a box whose last number is over an hour old has no gauge (no free, no limit)" '[[ -e $T/jobs/testbox-memory/hibr@192.0.2.1:8080 && $(vmval "agent_test_box_memory_free_mib{pool=\"hibr\",box=\"192.0.2.1:8080\"}") == none && $(vmval "agent_test_box_memory_limit_mib{pool=\"hibr\",box=\"192.0.2.1:8080\"}") == none ]]'
+dispatch   # the busy and the failed-drop counts of the checks above are in metrics.log; one more pass pushes them
+check "54 case 39 emits the series it claims, and the body holds none the catalogue lacks" 'emits agent_test_busy_total agent_test_drop_failed_total'
 fi # sect 39
 if sect 387; then
 # ---- 387. the review wait for the test box carries the team (#341): a project with a project manager (lena), a work job and its review run in the box; the wait series says team lena ----
@@ -4419,6 +4585,8 @@ while IFS= read -r l; do
 done < "$T/jobs/metrics.log"
 check "387 every box wait line has a plain number as its value (not --0)" '(( n387 > 0 && bad387 == 0 ))' "lines=$n387 not-a-number=$bad387"
 copy "$T/table.keep387" "$T/table.json"; copy "$T/projects.keep387" "$T/projects.json"
+check "112 the test numbers carry them too" 'contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"review\",member=\"greta\""'
+check "54 case 387 emits the series it claims, and the body holds none the catalogue lacks" 'emits agent_test_runs_total agent_test_calls_total agent_test_wait_seconds_total agent_test_box_memory_free_mib agent_test_box_memory_limit_mib'
 fi # sect 387
 if sect 56; then
 # ---- 56. the platform's read-only tools (#38): a maintainer's work job calls an allow-listed read tool of the gateway through site-tools, which holds the login;
@@ -4562,6 +4730,8 @@ rm -f "$T/forge/logs.jsonl"
 rm -f "$T/jobs/taken/1700000000.sandbox.56@1.json" "$T/jobs/taken/1700000000.sandbox.57@1.json" "$T"/k56.*
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 
+dispatch   # the platform calls counted above are in metrics.log; one more pass pushes them
+check "54 case 56 emits the series it claims, and the body holds none the catalogue lacks" 'emits agent_platform_calls_total'
 fi # sect 56
 if sect 312; then
 # ---- 312. the apply job (#39 part A): a landed maintainer change gives exactly one apply job; only that job calls change tools, from projects.json platform_change_tools, and
@@ -4760,6 +4930,8 @@ done
 copy "$T/table.keep" "$T/table.json"; copy "$T/projects.keep" "$T/projects.json"
 rm -rf "$T/forge/raw" "$T/projects.good"
 
+dispatch   # the platform changes counted above are in metrics.log; one more pass pushes them
+check "54 case 312 emits the series it claims, and the body holds none the catalogue lacks" 'emits agent_platform_changes_total'
 fi # sect 312
 if sect 61; then
 # ---- 61. the release: each landing of a project with a release entry writes the next package recipe (docs/design.md, "Releasing Worca") ----
@@ -5179,6 +5351,7 @@ issue 614 '[[change]]' agent:ready owner
 rounds 1
 check "61 a project without a release entry gets no recipe" '[[ $(state 614) == closed && $(comments 614) == *"Landed on main"* && $(comments 614) != *"Released as"* && $(comments 614) != *"release recipe"* && $(rcount) == "$r0" && $(released) == "$n0" ]]'
 
+check "54 case 61 emits the series it claims, and the body holds none the catalogue lacks" 'emits agent_releases_total'
 fi # sect 61
 if sect 52; then
 # ---- 52. the board in numbers: agent_tickets by state, moves, owner-waiting (the stand-in forge keeps the last body pushed to the metrics store) ----
@@ -5666,6 +5839,7 @@ rm -f "$(tfile 789)" "$T/tokens/member.ada~$w"
 copy "$T/projects.keep78" "$T/projects.json"
 copy "$T/table.keep78" "$T/table.json"
 
+check "54 case 78 emits the series it claims, and the body holds none the catalogue lacks" 'emits agent_test_errors_total'
 fi # sect 78
 if sect 383; then
 # ---- 383 (#434). a story runs beside others unless it is tagged serial (docs/delegation.md, Parallel stories): untagged stories start together up to per_project; a serial one runs alone; the tag counts only from the owner or the project manager ----
@@ -5922,6 +6096,7 @@ free82; for g in "$T"/jobs/queued/*.json; do rm -f "$g"; done
 rm -f "$T/tokens/reviewer.v2"; copy "$T/projects.keep82" "$T/projects.json"
 copy "$T/table.keep82" "$T/table.json"
 
+check "54 case 82 emits the series it claims, and the body holds none the catalogue lacks" 'emits worca_chat_waited_total'
 fi # sect 82
 if sect 89; then
 # ---- 89. one Claude session per member and room (docs/design.md, "One Claude session per member and room") ----
@@ -6341,8 +6516,9 @@ check "76 answered and the seconds are kept as metrics, the steps are all 0, and
 rm -f "$T"/jobs/chat-in/*.json
 if [[ -n $room76 ]]; then printf '%s\n' "$room76" > "$T/mx/room-agents"; fi
 copy "$T/table.keep76" "$T/table.json"; copy "$T/projects.keep76" "$T/projects.json"
+check "54 case 76 emits the series it claims, and the body holds none the catalogue lacks" 'emits worca_chat_probe_answered worca_chat_probe_seconds worca_chat_probe_stopped_at worca_chat_probe_last_run_seconds'
 fi # sect 76
-if sect 90; then
+if sect 90b; then
 # ---- 90. one live organisation file (#80): the table is made from the owner's file on the site's repository; a landing never gives a right ----
 # the owner-applied table (SITE_TABLE): ada may only read, greta is not in it. The live table is made from the example organisation file at the site's branch head.
 copy "$T/projects.json" "$T/projects.keep90"
@@ -6597,7 +6773,8 @@ printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 dispatch
 copy "$T/projects.keep90" "$T/projects.json"
 
-fi # sect 90
+check "54 case 90b emits the series it claims, and the body holds none the catalogue lacks" 'emits worca_org_rejected_total worca_org_unreachable_total worca_org_differs_total'
+fi # sect 90b
 
 if sect 162; then
 # ---- 162. jb_issues (agents/jobs.lib) when the page 2 check of a full first page fails (worca#159): page 1 is kept, said on stderr; a full read still fails ----
@@ -6716,6 +6893,7 @@ runner work
 check "244 a weekly limit notice is the 7d window" 'contains "$T/jobs/engine-limits/claude@7d" "claude 7d 4102444800"'
 done_with 2441
 copy "$T/table.keep244" "$T/table.json"
+check "54 case 244 emits the series it claims, and the body holds none the catalogue lacks" 'emits worca_job_handback_total worca_engine_limit worca_engine_quota worca_engine_unlimited worca_engine_limit_hit_total worca_engine_money_usd worca_engine_days_left'
 fi # sect 244
 if sect 245; then
 # ---- 245. the Codex adapter: its command line, its output and the time limit, with a stand-in codex program ----
@@ -6867,24 +7045,10 @@ issue 2531 '[[refused]]' agent:ready owner
 dispatch; runner work openrouter; dispatch
 check "253 a run that finished no step gives the end of the engine's error output on the ticket, and no key" '[[ $(comments 2531) == *"its error output ends:"*"402 Payment Required"* && $(comments 2531) == *"[key]"* && $(comments 2531) != *standinkey* ]]' "$(comments 2531)"
 check "253 the runner log has the engine's error output with the key cut out" 'contains "$T/runner.log" "This request requires more credits. key [key]" && ! contains "$T/runner.log" standinkey'
+done_with 2531
 copy "$T/table.keep253" "$T/table.json"
+check "54 case 253 emits the series it claims, and the body holds none the catalogue lacks" 'emits agent_cost_micro_usd_total'
 fi # sect 253
-
-# ---- whole run: what the cases above did together (the numbers they pushed), so only a run without a filter checks it ----
-if [[ -z $filter ]]; then
-# #112: every job number says who. work (ada) and review (greta) are checked above (no project manager on that table: team empty); plan and decide are lena's,
-# who is the project manager of sandbox, so her handle is the team; a chat job counts for a product, never for a project called chat
-# (the chat jobs of cases 78, 82 and 89 are written by hand, without metric_project: they keep the project they carry)
-check "112 a plan job's series carry member, role, team, model and effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"plan\",outcome=\"planned\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\",engine=\"\"} 1"'
-check "112 a decide job's series carry member, role, team, model and effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"decide\",outcome=\"decided\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\",engine=\"\"} 1"'
-check "112 a chat job counts for the product of its room, with its member and the team of that product (none on this table)" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"chat\",outcome=\"answered\",member=\"mira\",role=\"assistant\",team=\"\",model=\"\",effort=\"\",engine=\"\"} 1"'
-check "112 a chat job in the room of a product with a project manager: that product and that team" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"moon\",kind=\"chat\",outcome=\"answered\",member=\"leif\",role=\"project-manager\",team=\"leif\",model=\"\",effort=\"high\",engine=\"\"} 1"'
-check "112 the tokens of a chat job carry the same labels" 'contains "$T/jobs/metrics.log" "agent_tokens_out{project=\"moon\",kind=\"chat\",member=\"leif\",role=\"project-manager\",team=\"leif\",model=\"\",effort=\"high\",engine=\"\"} 2"'
-check "112 a chat job of a room with no product counts for no project, not for one called chat" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"\",kind=\"chat\",outcome=\"failed\",member=\"mira\""'
-check "112 the time and test numbers carry them too" 'contains "$T/jobs/metrics.log" "agent_job_seconds_count{project=\"sandbox\",kind=\"plan\",member=\"lena\",role=\"project-manager\",team=\"lena\",model=\"\",effort=\"low\",engine=\"\"}" && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"review\",member=\"greta\""'
-check "112 a work job and a review job on a project with a project manager carry the team and the member effort" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"lena\",model=\"\",effort=\"high\",engine=\"\"}" && contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"review\",outcome=\"approve\",member=\"greta\",role=\"qa\",team=\"lena\",model=\"\",effort=\"medium\",engine=\"\"}"'
-check "metrics: work, review and land outcomes" 'contains "$T/jobs/metrics.log" "agent_job_outcome{project=\"sandbox\",kind=\"work\",outcome=\"committed\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"} 1" && contains "$T/jobs/metrics.log" "kind=\"review\",outcome=\"approve\"" && contains "$T/jobs/metrics.log" "kind=\"land\",outcome=\"landed\"" && contains "$T/jobs/metrics.log" agent_job_seconds_count'
-fi
 
 if sect 54; then
 # ---- 54. Worca owns its dashboard: agents/metrics.json is the one catalogue; the dashboard (agents/dashboard json) and the metric list of docs/design.md are made from it ----
@@ -6999,6 +7163,25 @@ check "485 a scale that is not a whole number above 0 is refused" '! dashc "$T/m
 check "331 a click on a number goes where the metric field link says; no metric has one before #62 gives the pages" '[[ $linked331 == *"\"links\":[{\"title\":\"Open in Worca\",\"url\":\"https://example.org/worca/tokens\"}]"* && $tokens331 != *"Open in Worca"* && $cat54 != *"\"link\""* ]]'
 check "388 a panel whose metric has only the project label says which choices do not change it: every such panel on every board carries the note" 'notes_match "$here/metrics.json"'
 check "388 the gate for the note fails when a note is removed" '! notes_match "$here/metrics.json" "do not change it"'
+# the series Worca emits are exactly the catalogue's: claimed in the cases (emits), held to the catalogue at the start of every run (claims_match). Both halves must
+# fail, naming the series, on a catalogue where one series has another name; this case dispatches once so that it has a body of its own
+dispatch
+ren_out54=$(EMITS_CAT=$T/metrics-renamed.json emits agent_capacity 2>&1) && ren_rc54=0 || ren_rc54=$?
+ren_claims54=$(claims_match "$T/metrics-renamed.json") && ren_claims_rc54=0 || ren_claims_rc54=$?
+check "54 on a catalogue with a renamed series the helper names the series in the body that it lacks, and the claims gate names the old name claimed and the new one unclaimed" '[[ $ren_rc54 != 0 && $ren_out54 == *"emitted but not in the catalogue: agent_capacity"* && $ren_claims_rc54 != 0 && $ren_claims54 == *"claimed but not in the catalogue: agent_capacity"* && $ren_claims54 == *"no case claims it: agent_slots"* ]]' "$ren_out54 | $ren_claims54"
+miss_out54=$(emits agent_not_a_series 2>&1) && miss_rc54=0 || miss_rc54=$?
+check "54 the helper names a series that is claimed but not in the body" '[[ $miss_rc54 != 0 && $miss_out54 == *"named but not emitted: agent_not_a_series"* ]]' "$miss_out54"
+printf 'check "x" %semits agent_capacity agent_capacity agent_nope%s\n' "'" "'" > "$T/claims54.txt"
+bro_out54=$(claims_match "$here/metrics.json" "$T/claims54.txt") && bro_rc54=0 || bro_rc54=$?
+check "54 the claims gate names a series claimed twice, a claim the catalogue lacks and a series nobody claims" '[[ $bro_rc54 != 0 && $bro_out54 == *"claimed twice: agent_capacity"* && $bro_out54 == *"claimed but not in the catalogue: agent_nope"* && $bro_out54 == *"no case claims it: agent_tickets"* ]]' "$bro_out54"
+printf 'if sect 1; then\nfi # sect 1\nif sect 1; then\nfi # sect 1\nif sect 2; then\nfi # sect 2\n' > "$T/plan54.txt"
+pg_out54=$(plan_gate "$T/plan54.txt" "1 7" "1") && pg_rc54=0 || pg_rc54=$?
+check "54 the plan gate names a case defined twice, a plan entry that is no case, a case in two parts and a case in no part" '[[ $pg_rc54 != 0 && $pg_out54 == *"case 1 is defined twice"* && $pg_out54 == *"the plan names 7, which is not a case"* && $pg_out54 == *"case 1 is in more than one part"* && $pg_out54 == *"case 2 is in no part"* ]]' "$pg_out54"
+printf 'check "before the cases" true\nif sect 1; then\ncheck "alpha one" true\n\tcheck "beta two" true\ncheck "gamma ${x}" true\nfi # sect 1\n' > "$T/unrun54.txt"
+ur_out54=$(unrun_checks "$T/unrun54.txt" "alpha one") && ur_rc54=0 || ur_rc54=$?
+ur_ok54=$(unrun_checks "$T/unrun54.txt" "alpha one" "beta two") && ur_ok_rc54=0 || ur_ok_rc54=$?
+check "54 the balance gate names a check that no part ran, not one before the first case or one with an expansion in its name, and passes when every name was run" '[[ $ur_rc54 != 0 && $ur_out54 == "no part ran the check: beta two" && $ur_ok_rc54 == 0 && -z $ur_ok54 ]]' "$ur_out54"
+check "54 the plan of this script holds the cases of this script, each in one part" 'plan_gate "$0" "${PLAN[@]}"'
 fi # sect 54
 if sect 250; then
 # ---- 250. landing: a three-way merge, and CHANGELOG.md written by the dispatcher (docs/design.md, "Landing and the changelog") ----
@@ -7285,18 +7468,22 @@ if sect 299; then
 # ---- 299. the map from paths to suites (#294): agents/suites.json read by agents/suites.lib ----
 . "$here/suites.lib"
 sr299() { suites_for "$here/suites.json" "$@"; echo "${SUITES_RUN[*]}"; }
+# the agents suite is one suite per part of PLAN: agents-1 to agents-N, each the command that runs that part
+ag299="" want299=""
+for ((i = 1; i <= ${#PLAN[@]}; i++)); do ag299+="${ag299:+ }agents-$i"; done
 check "294 a patch touching only chat runs the chat suite only" '[[ $(sr299 chat/listen chat/tests/run) == chat ]]'
-check "294 agents and chat paths run those two suites, in the map order" '[[ $(sr299 chat/listen agents/runner) == "agents chat" ]]'
+check "294 agents and chat paths run the parts of the agents suite and the chat suite, in the map order" '[[ $(sr299 chat/listen agents/runner) == "$ag299 chat" ]]'
 check "294 org, roles and recipes paths run the org suite" '[[ $(sr299 roles/qa.md recipes/package/x.cbs org/check) == org ]]'
 check "294 a web path runs the web suite only" '[[ $(sr299 web/tests/run) == web ]]'
 check "294 a docs-only change runs the org suite" '[[ $(sr299 docs/design.md CLAUDE.md README.md) == org ]]'
-check "294 a path the map does not name runs all four suites" '[[ $(sr299 chat/listen tests/run) == "agents chat org web" && $(sr299 notes.txt) == "agents chat org web" ]]'
-check "294 a change to the map itself runs all four suites" '[[ $(sr299 agents/suites.json) == "agents chat org web" ]]'
-check "294 a change with no path runs all four suites" '[[ $(sr299) == "agents chat org web" ]]'
+check "294 a path the map does not name runs all four suites" '[[ $(sr299 chat/listen tests/run) == "$ag299 chat org web" && $(sr299 notes.txt) == "$ag299 chat org web" ]]'
+check "294 a change to the map itself runs all four suites" '[[ $(sr299 agents/suites.json) == "$ag299 chat org web" ]]'
+check "294 a change with no path runs all four suites" '[[ $(sr299) == "$ag299 chat org web" ]]'
 suites_for "$here/suites.json" chat/listen tests/run
 check "294 the reason names the path that is not in the map" '[[ $SUITES_WHY == *"chat (hibr chat/tests/run): all suites run, because of: tests/run (not in the map)"* ]]' "$SUITES_WHY"
 suites_for "$here/suites.json" agents/runner agents/dispatch chat/say
-want299=$'agents (hibr agents/tests/run): touched agents/runner agents/dispatch\nchat (hibr chat/tests/run): touched chat/say'
+for ((i = 1; i <= ${#PLAN[@]}; i++)); do want299+="agents-$i (hibr agents/tests/run --part=$i/${#PLAN[@]}): touched agents/runner agents/dispatch"$'\n'; done
+want299+=$'chat (hibr chat/tests/run): touched chat/say'
 check "294 the reason names the paths that touched each suite" '[[ $SUITES_WHY == "$want299" ]]' "$SUITES_WHY"
 printf '%s\n' 'diff --git a/chat/say b/chat/say' '--- a/chat/say' '+++ b/chat/say' '@@ -1 +1 @@' '-old' '+diff --git a/web/x b/web/x' 'diff --git a/org/old b/roles/new' 'similarity index 90%' > "$T/p299.patch"
 suites_patch_paths "$T/p299.patch"
@@ -7304,21 +7491,24 @@ check "294 the paths of a patch are the diff header paths, both sides of a renam
 printf '%s\n' 'diff --git a/chat/say b/chat/say' 'diff --git "a/agents/caf\303\251" "b/agents/caf\303\251"' > "$T/p299q.patch"
 suites_patch_paths "$T/p299q.patch"
 suites_for "$here/suites.json" "${SUITES_PATHS[@]}"
-check "294 a quoted diff header beside a chat path runs all four suites" '[[ ${SUITES_RUN[*]} == "agents chat org web" ]]' "${SUITES_RUN[*]}"
+check "294 a quoted diff header beside a chat path runs all four suites" '[[ ${SUITES_RUN[*]} == "$ag299 chat org web" ]]' "${SUITES_RUN[*]}"
 # the map holds both ways: every suite has a command that exists and a path, and every entry names a suite that exists
 json parse MJ299 < "$here/suites.json"
 read -r -a SN299 <<< "$(json keys MJ299 .suites)"
 bad299="" used299=" "
-for s299 in "${SN299[@]}"; do [[ -r $here/../${MJ299[suites][$s299]} ]] || bad299+=" $s299:no-command"; done
+for s299 in "${SN299[@]}"; do c299=${MJ299[suites][$s299]}; [[ -r $here/../${c299%% *} ]] || bad299+=" $s299:no-command"; done
+# the parts of the map are the parts of PLAN, both ways: agents-K runs part K of N, and no other agents-* suite exists
+for ((i = 1; i <= ${#PLAN[@]}; i++)); do [[ $(json get MJ299 ".suites.agents-$i" 2> /dev/null) == "agents/tests/run --part=$i/${#PLAN[@]}" ]] || bad299+=" agents-$i:not-part-$i-of-${#PLAN[@]}"; done
+for s299 in "${SN299[@]}"; do [[ $s299 != agents-* || " $ag299 " == *" $s299 "* ]] || bad299+=" $s299:not-a-part"; done
 for ((i = 0; i < $(json len MJ299 .map); i++)); do
 	for ((j = 0; j < $(json len MJ299 ".map.$i.suites"); j++)); do
 		n299=${MJ299[map][$i][suites][$j]}
-		[[ -n ${MJ299[suites][$n299]-} ]] || bad299+=" $n299:no-such-suite"
+		[[ " ${SN299[*]} " == *" $n299 "* ]] || bad299+=" $n299:no-such-suite"
 		used299+="$n299 "
 	done
 done
 for s299 in "${SN299[@]}"; do [[ $used299 == *" $s299 "* ]] || bad299+=" $s299:no-path"; done
-check "294 every suite of the map has a command that exists and a path, and every entry names a suite" '[[ -z $bad299 && ${#SN299[@]} == 4 ]]' "$bad299 ${SN299[*]}"
+check "294 every suite of the map has a command that exists and a path, and every entry names a suite" '[[ -z $bad299 && ${#SN299[@]} == $((${#PLAN[@]} + 3)) ]]' "$bad299 ${SN299[*]}"
 out299=$("$HIBR" "$here/suites" chat/say) all299=$("$HIBR" "$here/suites" nowhere/x)
 check "294 agents/suites prints the suites for the given paths and all four for an unmapped one" '[[ $out299 == "chat (hibr chat/tests/run): touched chat/say" && $all299 == *"web (hibr web/tests/run): all suites run, because of: nowhere/x (not in the map)" ]]' "$out299 | $all299"
 fi # sect 299
@@ -7431,15 +7621,8 @@ nofilter=$(TMPDIR=$T TEST_PORT=$((port + 60)) "$HIBR" "$0" 3 2 2>&1) && nofilter
 check "547 two cases given as 3 2 run in one process, 3 first, and the last lines count each" '[[ $nofilter == *"case 3: "*" passed, 0 failed"*"case 2: "*" passed, 0 failed"* && $nofilter != *"case 2: "*"case 3: "* ]]' "$nofilter_rc ${nofilter: -300}"
 fi # sect 547
 
-# ---- whole run, second part: the metrics the whole run pushed, and the filter itself (#100) ----
-if [[ -z $filter ]]; then
-json parse CJ < "$here/metrics.json"
-allstates=1; for ((i = 0; i < $(json len CJ .states); i++)); do [[ $(tk "${CJ[states][$i][name]}") == none ]] && allstates=0; done
-check "187 the dispatcher pushed each box's free memory and limit as gauges (box one: 100 of 2048 MiB held)" '[[ $(vmval "agent_test_box_memory_free_mib{pool=\"hibr\",box=\"127.0.0.1:$((port + 9))\"}") == 1948 && $(vmval "agent_test_box_memory_limit_mib{pool=\"hibr\",box=\"127.0.0.1:$((port + 9))\"}") == 2048 ]]'
-check "193 a box whose last number is over an hour old has no gauge (no free, no limit)" '[[ -e $T/jobs/testbox-memory/hibr@192.0.2.1:8080 && $(vmval "agent_test_box_memory_free_mib{pool=\"hibr\",box=\"192.0.2.1:8080\"}") == none && $(vmval "agent_test_box_memory_limit_mib{pool=\"hibr\",box=\"192.0.2.1:8080\"}") == none ]]'
-check "54 the series Worca emits are exactly the series the catalogue names (every emitted metric has a panel)" 'series_match "$here/metrics.json"'
-check "54 the test sees a metric the catalogue names but Worca does not emit" '! series_match "$T/metrics-renamed.json" > /dev/null'
-check "54 the label rules give exactly the states of the catalogue, and dispatch pushes each of them" 'rules_match "$here/metrics.json" && [[ $allstates == 1 ]]'
+if sect 100; then
+# ---- 100. the filter itself (#100, #547): a filter that matches nothing, and a broken check showing what it tested ----
 nofilter=$(TMPDIR=$T "$HIBR" "$0" nonsense-xyz 2>&1) && nofilter_rc=0 || nofilter_rc=$?
 check "100 a filter that matches nothing exits 1 and says so" '[[ $nofilter_rc == 1 && $nofilter == "no case or check matches nonsense-xyz" ]]' "$nofilter_rc $nofilter"
 nofilter=$(TMPDIR=$T "$HIBR" "$0" nonsense-xyz 61 2>&1) && nofilter_rc=0 || nofilter_rc=$?
@@ -7447,10 +7630,11 @@ check "547 with several filters, one that matches nothing exits 1 and is named (
 printf 'LOG-MARK-100\n' >> "$T/dispatch.log"
 broken=$(bad "broken on purpose" "[[ 1 == 2 ]]" "compared-value-100")
 check "100 a broken check shows its expression, its compared value and the end of its logs" '[[ $broken == *"FAIL broken on purpose"*"expression: [[ 1 == 2 ]]"*"compared:   compared-value-100"*"dispatch.log (last lines)"*"LOG-MARK-100"* ]]' "$broken"
-fi
+fi # sect 100
 
 # the failed names last, so a cut of the first part of the output (the box keeps ~500 KB) cannot hide them
 if (( fails > 0 )); then echo "failed cases:"; for f in "${FAILED[@]}"; do echo "  FAIL $f"; done; fi
-if (( ${#FILTERS[@]} > 1 )); then for id in "${CASES[@]}"; do echo "case $id: ${CASEP[$id]} passed, ${CASEF[$id]} failed"; done; fi
+if (( ${#FILTERS[@]} > 1 )) || [[ -n $part ]]; then for id in "${CASES[@]}"; do echo "case $id: ${CASEP[$id]} passed, ${CASEF[$id]} failed"; done; fi
+[[ -z $part ]] || echo "part ${part%/*} of ${part#*/} took $(( ${EPOCHREALTIME%.*} - t_start )) s"
 echo "$passes passed, $fails failed (logs in $T)"
 (( fails == 0 ))
