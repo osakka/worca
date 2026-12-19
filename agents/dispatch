@@ -698,7 +698,8 @@ queue_job() {
 	json set JB_O .member "$member" -s
 	json set JB_O .project "$proj" -s
 	# the work-type rank (jb_type_rank) of the ticket being passed: job_next takes the lowest rank first
-	json set JB_O .rank "$(jb_type_rank "${lbls-}")" -n
+	jb_type_rank "${lbls-}"
+	json set JB_O .rank "$JB_RANK" -n
 	json set JB_O .repo "$repo" -s
 	json set JB_O .number "$num" -n
 	json set JB_O .title "$title" -s
@@ -2261,7 +2262,8 @@ pass() {
 		for ((i = 0; i < n; i++)); do
 			lbls=" "; nl := json len C .[$i].labels
 			for ((k = 0; k < nl; k++)); do lbls="$lbls${C[$i]["labels"][$k]["name"]} "; done
-			RK+=("$(jb_type_rank "$lbls") $(printf '%09d' "${C[$i]["number"]}") $i")
+			jb_type_rank "$lbls"
+			RK+=("$JB_RANK $(printf '%09d' "${C[$i]["number"]}") $i")
 		done
 		arr sort RK
 		for i in "${RK[@]}"; do ORD+=("${i##* }"); done

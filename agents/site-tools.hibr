@@ -1698,10 +1698,12 @@ st_job_take() {
 	# the queued jobs by work-type rank (the dispatcher's jb_type_rank, in the job as rank; none: the default type's), then by name (the oldest first):
 	# an incident's job is taken before a feature's queued earlier, also for the same member
 	local -a QF=() QR=()
+	jb_type_rank " "
+	local qdef=$JB_RANK
 	for f in "$SITE_JOBS"/queued/*.json; do
 		[[ -e $f ]] || continue
 		JB_QR=(); json parse JB_QR < "$f" 2> /dev/null || continue
-		QR+=("$(printf '%03d' "${JB_QR["rank"]-$(jb_type_rank " ")}") ${f##*/}")
+		QR+=("$(printf '%03d' "${JB_QR["rank"]-$qdef}") ${f##*/}")
 	done
 	arr sort QR
 	for f in "${QR[@]}"; do QF+=("$SITE_JOBS/queued/${f#* }"); done

@@ -641,6 +641,13 @@ l65=$(grep -n 'sandbox #65: queued' "$T/dispatch.log" | tail -1 | cut -d: -f1); 
 r65=""; [[ -n $q65 ]] && { json parse I < "$q65"; r65=${I["rank"]-}; }
 r64=""; [[ -n $q64 ]] && { json parse I < "$q64"; r64=${I["rank"]-}; }
 check "6 work types: the newer incident is queued first, with rank 0; a queued feature has rank 5" '[[ -n $q65 && $r65 == 0 ]] && { [[ -z $q64 ]] || { [[ $r64 == 5 ]] && (( l65 < l64 )); }; }' "q65=$q65 r65=$r65 q64=$q64 r64=$r64 l65=$l65 l64=$l64"
+# runners take by rank too: an older feature job (rank 5, its name sorts first) and the incident's (rank 0) for the same member: job_next gives the incident
+if [[ -n $q65 ]]; then
+	json parse I < "$q65"; json set I .number 66 -n; json set I .rank 5 -n; json emit I > "$T/jobs/queued/1000.sandbox.66.json"
+	take
+	check "6 work types: job_next takes the incident's job before an older feature job of the same member" '[[ ${JOB["number"]-} == 65 ]]' "took ${JOB["number"]-none}: $t"
+	mcpc_close "$h"; rm -f "$T"/jobs/taken/*.sandbox.6[56]@*.json "$T/jobs/queued/1000.sandbox.66.json"
+fi
 done_with 64; done_with 65
 # a review that is no verdict (the engine failed, or no VERDICT line) never sends the work back: the review is queued again, no round counted (2026-12-18)
 for m in noanswer noverdict; do
