@@ -5856,7 +5856,9 @@ read89
 check "89 3 turn 2 continues turn 1 session (--resume) and adds only the new turn" '[[ ${#SL[@]} == 2 && ${SL[1]} == "session=$s89 resumed=$s89 "* && ${PL[1]} == *"second question"* && ${PL[1]} == *"eve: hello again"* && ${PL[1]} == *"TICKETS-8902"* && ${PL[1]} == *"THE TIME NOW"* && ${PL[1]} != *"first question"* && ${PL[1]} != *"HISTORY-LINES"* && ${PL[1]} != *"ROOM-INFO"* && ${PL[1]} != *"TICKETS-8901"* && ${PL[1]} != *"YOU ARE ANSWERING"* && ${PL[1]} != *"HOW THIS ORGANISATION WORKS"* ]]' "${SL[1]-} ${PL[1]-}"
 check "89 4 the handbook and the rules are the system prompt, the same at every turn" '[[ ${SL[1]##*sys=} == "$h89" && -n $h89 ]]' "${SL[*]}"
 check "89 5 the session is kept in the fixed folder of the member and room, with its id, model and time" '[[ -d $T/home/chat/mira/_r89_chat.test && -r $st89 ]] && { read -r a89; read -r b89; } < "$st89" && [[ $a89 == "$s89" ]]' "$a89"
-# another model: a new session, with a summary
+# another model: a new session, with a summary. job_next gives a job the model of the member's table entry as it is now (site-tools, "the engine settings come from the member's entry"), so the member is moved to the other model
+v=$(< "$T/table.json") f='"mira":{"role":"assistant",' r='"mira":{"model":"claude-test-b","role":"assistant",'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
 mk89 8903 "third question" "claude-test-b" ""
 runner work
 read89
@@ -7332,6 +7334,12 @@ rm -f "$T"/tokens/member.lena~1700000000.sandbox.55* "$T/members/lena.forge.toke
 copy "$T/table.keep552" "$T/table.json"
 fi # sect 552
 
+if sect 547; then
+# ---- 547. several filters run their cases in one process, in the order given (a nested run of cases 3 and 2, so a filter reaches it) ----
+nofilter=$(TMPDIR=$T TEST_PORT=$((port + 60)) "$HIBR" "$0" 3 2 2>&1) && nofilter_rc=0 || nofilter_rc=$?
+check "547 two cases given as 3 2 run in one process, 3 first, and the last lines count each" '[[ $nofilter == *"case 3: "*" passed, 0 failed"*"case 2: "*" passed, 0 failed"* && $nofilter != *"case 2: "*"case 3: "* ]]' "$nofilter_rc ${nofilter: -300}"
+fi # sect 547
+
 # ---- whole run, second part: the metrics the whole run pushed, and the filter itself (#100) ----
 if [[ -z $filter ]]; then
 json parse CJ < "$here/metrics.json"
@@ -7345,8 +7353,6 @@ nofilter=$(TMPDIR=$T "$HIBR" "$0" nonsense-xyz 2>&1) && nofilter_rc=0 || nofilte
 check "100 a filter that matches nothing exits 1 and says so" '[[ $nofilter_rc == 1 && $nofilter == "no case or check matches nonsense-xyz" ]]' "$nofilter_rc $nofilter"
 nofilter=$(TMPDIR=$T "$HIBR" "$0" nonsense-xyz 61 2>&1) && nofilter_rc=0 || nofilter_rc=$?
 check "547 with several filters, one that matches nothing exits 1 and is named (the first filter is not the only one read)" '[[ $nofilter_rc == 1 && $nofilter == "no case or check matches nonsense-xyz" ]]' "$nofilter_rc $nofilter"
-nofilter=$(TMPDIR=$T TEST_PORT=$((port + 60)) "$HIBR" "$0" 3 2 2>&1) && nofilter_rc=0 || nofilter_rc=$?
-check "547 two cases given as 3 2 run in one process, 3 first, and the last lines count each" '[[ $nofilter == *"case 3: "*" passed, 0 failed"*"case 2: "*" passed, 0 failed"* && $nofilter != *"case 2: "*"case 3: "* ]]' "$nofilter_rc ${nofilter: -300}"
 printf 'LOG-MARK-100\n' >> "$T/dispatch.log"
 broken=$(bad "broken on purpose" "[[ 1 == 2 ]]" "compared-value-100")
 check "100 a broken check shows its expression, its compared value and the end of its logs" '[[ $broken == *"FAIL broken on purpose"*"expression: [[ 1 == 2 ]]"*"compared:   compared-value-100"*"dispatch.log (last lines)"*"LOG-MARK-100"* ]]' "$broken"
