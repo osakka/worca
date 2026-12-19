@@ -4599,6 +4599,9 @@ rm -rf "$T/forge/raw" "$T/projects.good"
 fi # sect 312
 if sect 61; then
 # ---- 61. the release: each landing of a project with a release entry writes the next package recipe (docs/design.md, "Releasing Worca") ----
+# The platform's refusal has two wordings: the release gate says "answered 401", the gateway says "refused the login (HTTP 401)". The checks below match these, never a bare 401, which a comment id or a sha can carry (#546).
+# SEED_401=1 makes the next comment id 20401, 30401 and so on (never going back) before each such ticket, so a bare 401 is in its comments: the checks must pass then too (the stand-in forge reads next-id when it is there).
+seed401() { local cur=10000; [[ -z ${SEED_401-} ]] && return 0; [[ -e $T/forge/next-id ]] && cur=$(< "$T/forge/next-id"); echo $(((cur / 10000 + 1) * 10000 + 400)) > "$T/forge/next-id"; }
 # (before case 52 and 54: the catalogue test needs agent_releases to have been pushed). main already holds the last recipe (the template, as IT
 # published it by hand); the project gets a release entry in projects.json
 rb=$T/forge/o/r.git
@@ -4830,6 +4833,7 @@ r0=$(rcount); n0=$(released)
 b64login := bytes b64 "$(< "$T/platform.login")"
 printf '%s' "$b64login" > "$T/forge/pkg-basic"
 : > "$T/forge/nopkg-hibr-mcpc"
+seed401
 issue 626 '[[change]]' agent:ready owner
 rounds 1
 check "238 a recipe naming a runtime package the platform answers 404 for is refused, naming the package" '[[ $(state 626) == closed && $(comments 626) == *"nothing is published"* && $(comments 626) == *"hibr-mcpc"* && $(comments 626) == *"which the platform does not know"* && $(rcount) == "$r0" && $(released) == "$n0" ]]' "$(comments 626)"
@@ -4843,21 +4847,23 @@ r0=$(rcount); n0=$(released)
 issue 628 '[[change]]' agent:ready owner
 rounds 1
 check "238 once the recipe lists the package and the platform knows it, the release goes on, and the portal warning lines are relayed on the ticket" '[[ $(state 628) == closed && $(comments 628) == *"Warning: stand-in portal says mind the keep folder"* && $(comments 628) == *"Released as worca"* && $(comments 628) != *"nothing is published"* && $(comments 628) != *"platform login"* && $(released) == $((n0 + 1)) ]]' "$(comments 628)"
-check "269 the login is sent as Basic and never said: the stand-in answers 401 to anything else, and neither the login nor its base64 is on the ticket or in the log" '[[ $(comments 628) != *"platform-login-s3cret"* && $(comments 628) != *"$b64login"* && $(comments 626) != *"401"* ]] && ! contains "$T/dispatch.log" "platform-login-s3cret" && ! contains "$T/dispatch.log" "$b64login"' "$(comments 626)"
+check "269 the login is sent as Basic and never said: the stand-in answers 401 to anything else, and neither the login nor its base64 is on the ticket or in the log" '[[ $(comments 628) != *"platform-login-s3cret"* && $(comments 628) != *"$b64login"* && $(comments 626) != *"answered 401"* && $(comments 626) != *"refused the login (HTTP 401)"* ]] && ! contains "$T/dispatch.log" "platform-login-s3cret" && ! contains "$T/dispatch.log" "$b64login"' "$(comments 626)"
 # #278: a login file that ends in CRLF and a blank line is still the login: the stand-in answers 401 to a wrong base64, so a release that goes on proves it was trimmed
 r0=$(rcount); n0=$(released)
 umask 077; printf 'odin:platform-login-s3cret\r\n\n' > "$T/platform.login"; umask 022
+seed401
 issue 631 '[[change]]' agent:ready owner
 rounds 1
 umask 077; printf 'odin:platform-login-s3cret\n' > "$T/platform.login"; umask 022
-check "278 a login file with CRLF and a blank line at its end is trimmed whole: the platform accepts it and the release goes on" '[[ $(state 631) == closed && $(comments 631) == *"Released as worca"* && $(comments 631) != *"nothing is published"* && $(comments 631) != *"401"* && $(released) == $((n0 + 1)) ]]' "$(comments 631)"
+check "278 a login file with CRLF and a blank line at its end is trimmed whole: the platform accepts it and the release goes on" '[[ $(state 631) == closed && $(comments 631) == *"Released as worca"* && $(comments 631) != *"nothing is published"* && $(comments 631) != *"answered 401"* && $(comments 631) != *"refused the login (HTTP 401)"* && $(released) == $((n0 + 1)) ]]' "$(comments 631)"
 # #362: a login file with trailing spaces and tabs is trimmed whole too
 r0=$(rcount); n0=$(released)
 umask 077; printf 'odin:platform-login-s3cret  \t \n' > "$T/platform.login"; umask 022
+seed401
 issue 691 '[[change]]' agent:ready owner
 rounds 1
 umask 077; printf 'odin:platform-login-s3cret\n' > "$T/platform.login"; umask 022
-check "362 a login file with trailing spaces and a tab is trimmed whole: the platform accepts it and the release goes on" '[[ $(state 691) == closed && $(comments 691) == *"Released as worca"* && $(comments 691) != *"nothing is published"* && $(comments 691) != *"401"* && $(released) == $((n0 + 1)) ]]' "$(comments 691)"
+check "362 a login file with trailing spaces and a tab is trimmed whole: the platform accepts it and the release goes on" '[[ $(state 691) == closed && $(comments 691) == *"Released as worca"* && $(comments 691) != *"nothing is published"* && $(comments 691) != *"answered 401"* && $(comments 691) != *"refused the login (HTTP 401)"* && $(released) == $((n0 + 1)) ]]' "$(comments 691)"
 # #382: a login file of only whitespace is an empty login, not the whole file sent as the password: the stand-in answers 401, so the release is refused and nothing is published
 r0=$(rcount); n0=$(released)
 umask 077; printf '  \t \r\n\n' > "$T/platform.login"; umask 022
@@ -4867,7 +4873,7 @@ issue 692 '[[change]]' agent:ready owner
 rounds 1
 umask 077; printf 'odin:platform-login-s3cret\n' > "$T/platform.login"; umask 022
 printf '%s' "$b64login" > "$T/forge/pkg-basic"
-check "382 a login file of only whitespace is an empty login: the platform answers 401, the release is refused and nothing is published" '[[ $(state 692) == closed && $(comments 692) == *"401"* && $(comments 692) != *"Released as worca"* && $(rcount) == "$r0" && $(released) == "$n0" ]]' "$(comments 692)"
+check "382 a login file of only whitespace is an empty login: the platform answers 401, the release is refused and nothing is published" '[[ $(state 692) == closed && ($(comments 692) == *"answered 401"* || $(comments 692) == *"refused the login (HTTP 401)"*) && $(comments 692) != *"Released as worca"* && $(rcount) == "$r0" && $(released) == "$n0" ]]' "$(comments 692)"
 # #278: with no platform_api (the login is set) the warning names platform_api and not the login
 r0=$(rcount); n0=$(released)
 v=$(< "$T/projects.json") f="\"platform_api\":\"$forge\"" r='"platform_api":""'
