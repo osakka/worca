@@ -2,6 +2,10 @@
 
 Newest first. One entry per meaningful change, with the ticket.
 
+## 2026-12-19
+
+- #287: Name the cause of the ~9,000 failed runner calls from site-tools evidence (#273 split). I reworked the #287 cause paragraph in `docs/design.md` so it says what was and wasn't established, and this addresses reviewer notes 1–5. `hibr org/tests/run` is the only suite `docs/*` maps to, and it passed (224 passed, 0 failed). I did not run the agents, chat or web suites, because no code changed.  - **Cause line:** it now opens with "not established for every call". The likely cause of the 6006 `job_next` failures is the runner-box restart. That reading stays unproven, and the paragraph s [cut]
+
 ## 2026-12-18
 
 - #485: Worca boards 3: board "Money and quota": usage, spend and limits per provider and model. I made no new edits this round. The reviewer's feedback was "the engine gave no answer", which is a tooling failure, so it holds no review points to address. I re-checked the change from the earlier round instead.  The change is the "Money and quota" board and its series. It adds the run-cost counter and the OpenRouter key and credits gauges (read by `engine_quota`). It also adds the plan-window panels (using the existing `worca_engine_quota`), the generator and lint coverage, a test that no key [cut]
