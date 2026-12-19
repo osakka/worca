@@ -96,6 +96,7 @@ call_one() {
 	[[ $MCPC_ISERR == false ]]
 	echo $? > "$4.rc"
 }
+# A call_through call stays on one line: the gate in agents/tests/run reads line by line.
 # call_through TOOL ARRAY WAIT SEND BOUND (SEND and BOUND are each one of the names below, never a bare 0 or 1): call TOOL with the arguments in ARRAY (docs/design.md, "A job survives a site-tools restart"), and ask again while site-tools does not answer
 # (no session, or a call that did not complete: it is restarting), RUNNER_HANDIN_PAUSE seconds apart (default 2, doubled, at most RUNNER_HANDIN_PAUSE_MAX, default 60). The seconds waited
 # are in WAITED. SEND is SEND_OUTAGE or NO_OUTAGE: whether WAITED goes to site-tools as outage with the call that gets through, so the dispatcher's lost-job clock leaves it out.

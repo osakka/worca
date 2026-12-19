@@ -5484,14 +5484,25 @@ for ((i = 0; i < 100; i++)); do contains "$T/runner.log" "sandbox #794)" && brea
 sleepms 1000
 json parse I < "$(tfile 794)"
 # the gate for the rule in agents/runner above call_through: SEND and BOUND are the named variables, never a bare 0 or 1
+# It reads line by line, so a call stays on one line: a call that continues on the next line (a trailing backslash) fails the gate by name.
 t369re='call_through [a-z_]+ [A-Za-z]+ .+ \$(SEND_OUTAGE|NO_OUTAGE) \$(BOUND_BY_OUTAGE|UNBOUNDED)([;[:space:]}]|$)'
-t369calls=0 t369bad=""
-while IFS= read -r t369l; do
-	[[ $t369l == *call_through* && $t369l != "call_through()"* && ! $t369l =~ ^[[:space:]]*# ]] || continue
-	t369calls=$((t369calls + 1))
-	[[ $t369l =~ $t369re ]] || t369bad+="$t369l"$'\n'
-done < "$here/runner"
-check "369 every call_through call in agents/runner names its SEND and BOUND variables, none passes a bare 0 or 1" '[[ $t369calls -ge 3 && -z $t369bad ]]' "calls=$t369calls bad=$t369bad"
+# t369scan FILE: sets t369calls (the call_through calls in FILE) and t369bad (the calls that are split over lines or lack the named variables)
+t369scan() {
+	local t369l
+	declare -g t369calls=0 t369bad=""
+	while IFS= read -r t369l; do
+		[[ $t369l == *call_through* && $t369l != "call_through()"* && ! $t369l =~ ^[[:space:]]*# ]] || continue
+		t369calls=$((t369calls + 1))
+		if [[ $t369l == *'\' ]]; then t369bad+="split over lines: $t369l"$'\n'
+		elif [[ ! $t369l =~ $t369re ]]; then t369bad+="$t369l"$'\n'; fi
+	done < "$1"
+}
+t369scan "$here/runner"
+t369ok=$(( t369calls >= 3 )) t369seen=$t369bad
+printf '%s\n' 'if call_through job_done A 5 $SEND_OUTAGE \' '	$UNBOUNDED; then' 'call_through job_done A 5 0 1' 'call_through job_done A 5 $NO_OUTAGE $UNBOUNDED' > "$T/t369.sh"
+t369scan "$T/t369.sh"
+check "369 the gate flags a split call and a bare 0 or 1, and passes a call with the named variables" '[[ $t369calls -eq 3 && $t369bad == "split over lines: if call_through job_done A 5 \$SEND_OUTAGE \\"*"call_through job_done A 5 0 1"* && $t369bad != *NO_OUTAGE* ]]' "calls=$t369calls bad=$t369bad"
+check "369 every call_through call in agents/runner names its SEND and BOUND variables, none passes a bare 0 or 1" '[[ $t369ok == 1 && -z $t369seen ]]' "bad=$t369seen"
 check "296 job_next puts site_tools_outage_seconds on the job it hands out, though the queued file has none" '[[ ${I["site_tools_outage_seconds"]} == 5 ]]'
 kill "$S78"; wait "$S78" 2> /dev/null
 for ((i = 0; i < 150; i++)); do contains "$T/runner.log" "site-tools did not answer for" && break; sleepms 200; done
