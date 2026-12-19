@@ -122,6 +122,17 @@ park the ticket on what it waits for, or close it as done: **ticket** #426.
   department (Astrid, QA for IT's site changes). **Status: the one-job rule is live in the code (site-tools `job_next`, `projects.json "one_job_per_member"`, default true; docs/design.md,
   "How runners are shared"), on from the release that carries it; the hires wait for the owner's chat step.**
 
+## 6c. Stabilise first (the owner, 2026-12-19: "Yes")
+
+Before milestones A-E go on, one milestone S, approved: **S - Stable.** Its exits, all seen live and holding for 24 hours:
+- The IT terminal session is for outages only; every feature goes through Worca's own teams and QA, never straight to main.
+- Alarms fire (to IT and the owner's room) on: no landing for 4 hours while work is ready, every review "changes" for an hour, a missed nightly backup, memory kills in a container.
+- Worca's agents suite is green on main (no baseline failures for reviewers to discount).
+- Odin (IT) makes one real site change end to end: ticket, QA, land, apply.
+- One nightly backup runs by itself and is proven by its snapshot.
+Worca keeps its multi-box test pool until the owner decides otherwise with this data: even with 6 boxes its tests found every box busy 1,045 times in 7 days.
+**Status: approved, in progress.**
+
 ## 7. Milestones, in order (the owner, 2026-12-17: "clear milestones")
 
 Built directly, shipped as soon as tested; each is done only when its exit is seen working live. One at a time, in this order.
