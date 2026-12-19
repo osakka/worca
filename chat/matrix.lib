@@ -325,6 +325,11 @@ mx_first_name() {
 mx_send_request() {
 	local c
 	c="{\"msgtype\":\"m.text\",\"body\":$(mx_js "$2")"
+	# the text is Markdown: its HTML goes beside it, as a Matrix client sends it (2026-12-19: agents' replies showed as raw Markdown), so
+	# clients draw headings, lists, bold and links; the plain body stays for clients without HTML. hibr's md renders GitHub-flavoured Markdown.
+	local h=""
+	if mod load md 2> /dev/null; then h := md html -t "$2" 2> /dev/null || h=""; fi
+	[[ -z $h ]] || c+=",\"format\":\"org.matrix.custom.html\",\"formatted_body\":$(mx_js "$h")"
 	[[ -n ${3-} ]] && c+=",\"m.relates_to\":{\"rel_type\":\"m.thread\",\"event_id\":$(mx_js "$3"),\"is_falling_back\":true,\"m.in_reply_to\":{\"event_id\":$(mx_js "$3")}}"
 	c+="}"
 	MX_TXN=$((MX_TXN + 1))

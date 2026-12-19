@@ -63,7 +63,7 @@ check "2 --all prints every message in the rooms" '[[ $out == *"\$m7: anyone the
 l0=$(< "$L/logins")
 ev=$(say '#ops:chat.test' 'on it' '$m1')
 ev2=$(say '#ops:chat.test' 'done: the DNS answers again')
-check "3 say posts plain text, the first in the asker's thread" '[[ -n $ev && -n $ev2 ]] && contains "$L/by-room" "\"body\":\"on it\",\"m.relates_to\":{\"rel_type\":\"m.thread\",\"event_id\":\"\$m1\"" && contains "$L/by-room" "\"body\":\"done: the DNS answers again\"}"'
+check "3 say posts the text with its Markdown as HTML beside it, the first in the asker's thread" '[[ -n $ev && -n $ev2 ]] && contains "$L/by-room" "\"body\":\"on it\",\"format\":\"org.matrix.custom.html\",\"formatted_body\":\"<p>on it</p>\",\"m.relates_to\":{\"rel_type\":\"m.thread\",\"event_id\":\"\$m1\"" && contains "$L/by-room" "\"body\":\"done: the DNS answers again\",\"format\":\"org.matrix.custom.html\""'
 check "3 listen and say share one kept login (no new login per say), kept private" '[[ $(< "$L/logins") == $l0 && $(fmode "$T/lab.token") == 600 ]]'
 out=$(listen)
 check "4 the session's own replies do not wake it" '[[ -z $out ]]'
