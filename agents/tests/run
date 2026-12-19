@@ -1366,7 +1366,7 @@ fi # sect 32
 if sect 33; then
 # ---- 33. the project manager (projects.json "pm"): started on edges only, marks one ticket ready as itself, and that starts the engineer ----
 # lena's role may mark tickets ready on o/r; ticket 330 is the backlog. Earlier cases' tickets are closed first (some are still labelled).
-for v in "$T"/forge/issue-*.json; do v=${v##*issue-}; done_with "${v%.json}"; done
+for v in "$T"/forge/issue-*.json; do [[ -e $v ]] || continue; v=${v##*issue-}; done_with "${v%.json}"; done
 rm -f "$T"/jobs/queued/*.json "$T"/jobs/taken/*.json
 copy "$T/table.json" "$T/table.keep"; copy "$T/projects.json" "$T/projects.keep"
 v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","effort":"low","products":["sandbox","web"],"repos":["o/r","o/web"],"may":["ticket_read","ticket_comment","backlog_list","ticket_view","repo_view","org_get","ticket_ready","ticket_close","milestone_list","milestone_create","ticket_milestone","release_list","ticket_open"]},"pia":{"role":"product-manager","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_comment","ticket_open"]},"quin":{"role":"product-manager","products":["other"],"repos":["o/other"],"may":["ticket_read","ticket_comment","ticket_open"]},'
