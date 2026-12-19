@@ -497,21 +497,22 @@ handed back within its time limit plus 10 minutes, `requeue_stale` in the dispat
 - **Metric for hand-backs** (#273, #276): every hand-back is `worca_job_handback{reason}` (stopped, limit, tooling, restart), jobs taken `worca_job_taken` (listed with the
   other job metrics). Tooling is under 5% of taken and finished over 90% of taken (what finished means: the `worca_job_handback` entry in the metrics list below). IT reads each as a ratio of series, no third series carries it. Hand-backs by reason with production evidence (#276 items 1 and 2) wait for data from the running metric; until then the cause of a hand-back stays "not established".
 - **Cause of the ~9,000 failed runner calls** (#287). Cause: not established for every call; the likely cause of the 6006 `job_next` failures is a restart of the runner box. Evidence: IT's query of VictoriaLogs, the source of the Grafana panel, over the 48 hours to 2026-12-16 15:30Z
-  (the original ~9,000 was a 30 hour window, so the counts below are not the same population): 404,813 site-tools `mcp: call` lines, of them these with `result` not `ok`
+  (the original ~9,000 was a 30 hour window; the 30 h and 48 h counts are different populations and are not reconciled, as the 30 h query is not on #287): 404,813 site-tools `mcp: call` lines, of them these with `result` not `ok`
   (`_time:48h hostname:"site-tools" "mcp: call" -"result=ok"`, by tool and result): `job_next` 6006, `test_run` 1152, `ticket_view` 129, `ticket_comment` 127,
-  `job_snapshot` 46, `ticket_open` 28, `memory_read` and `job_done` 12 each, every other tool under 10. "site-tools 2.45.4" below is the release IT named from the platform's package list; this repository does not carry it (`ST_VERSION` in `agents/site-tools.hibr` is its own).
-  - `job_next`, 6006: all in one second, 2026-12-14 18:59:26Z, from every runner and reviewer key at once, none since. IT reads them as refusals while the runner box
-    restarted at that moment. The log line does not carry the reason, so that reading is not proven; missing is the refusal text or the box's restart time. It is not ongoing.
-  - `test_run`, 1152 non-`ok` calls. A second count, not reconciled with it: all `test_run` calls in the window by the box's answer, a different query and population: exit 0 1475 calls, exit 1 (tests failed) 917, exit 127 (command not found) 469, killed at the job's time limit 200 (124 at 900 s,
-    the agents suite, #292), others 58. The 127s are programs the boxes lacked: no `openssl` or `xz` on the C and Python boxes until test-c 1.0.2 (hibr#681, hibr#715),
+  `job_snapshot` 46, `ticket_open` 28, `memory_read` and `job_done` 12 each, every other tool under 10. That window is past log retention: `logs_query` reads 24 hours, so these counts cannot be re-run and the lines they came from cannot be read again.
+  "site-tools 2.45.4" below is the release IT named in its report on #287, from the platform's package list; this repository does not carry it (`ST_VERSION` in `agents/site-tools.hibr` is its own).
+  - `job_next`, 6006: all in one second, 2026-12-14 18:59:26Z, from every runner and reviewer key at once, none since. Cause: not established. The log line does not carry the reason; missing is the refusal text or the box's restart time.
+    IT's reading, a guess: refusals while the runner box restarted at that moment. It is not ongoing.
+  - `test_run`, 1152 non-`ok` calls: the first population, by the query above. A second population, a different query (all `test_run` calls in the same 48 h, by the box's answer), is not the 1152: exit 0 1475 calls, exit 1 (tests failed) 917, exit 127 (command not found) 469, killed at the job's time limit 200 (124 at 900 s,
+    the agents suite, #292), others 58. It sums to 1475 + 917 + 469 + 200 + 58 = 3119 calls; its non-zero part is 917 + 469 + 200 + 58 = 1644. Neither equals 1152, and no count here joins the two. The 127s are programs the boxes lacked: no `openssl` or `xz` on the C and Python boxes until test-c 1.0.2 (hibr#681, hibr#715),
     and `hostname` is on no box. These are not runner-to-site-tools failures.
   - `memory_read` and `org_view` errors until 2026-12-16 10:59Z: the tools were granted to no role; granted in site-tools 2.45.4.
-  - `ticket_view` 129, `ticket_comment` 127 and `ticket_open` 28: the evidence has no reason for them, so their cause is not established.
+  - `ticket_view` 129, `ticket_comment` 127 and `ticket_open` 28 (284 calls): cause not established. The evidence has no `result=` text for them, and the window is past what `logs_query` reads.
   - The 46 `job_snapshot` and 12 `job_done` failures are the calls a restart of site-tools at hand-in affects; their reason is not in the evidence given, so it is not established
     that all were restarts. They are under 0.02% of the calls.
-  The defects with a known cause already have their ticket or fix (#292, hibr#681, hibr#715, site-tools 2.45.4), so none is opened here; no cause is guessed for the rest.
-  - `repo_get` keeps 4 tries (about 65 s of pauses). The evidence shows 46 failed `job_snapshot` calls in 48 hours and does not show any job handed back for tooling,
-    so there is no measured need. The `worca_job_handback{reason="tooling"}` share (under 5% of taken, above) is the check that would show one.
+  The defects with a known cause already have their ticket or fix (#292, hibr#681, hibr#715, site-tools 2.45.4), so none is opened here; no cause is written for the rest.
+  - `repo_get` keeps 4 tries (about 65 s of pauses). The log shows 46 failed `job_snapshot` calls in 48 hours. Whether any job was handed back for tooling is not established: hand-backs by reason have no production data yet (above).
+    The `worca_job_handback{reason="tooling"}` share (under 5% of taken, above) is the check that would show it.
 - **SIGKILL, or a runner that could not hand back**: the job stays taken. When a runner starts, before it takes any job, it calls `job_release` with no job named,
   which hands back every job its own key still holds. A runner key is one runner, so this is only ever its own earlier job.
 - A job that is not held (it was already handed in, or lost and queued again) is not an error for `job_release`: the answer says "nothing to release".
