@@ -3966,7 +3966,8 @@ check "39 the work and review jobs had the run tool and the box server; the runn
 check "70 a work job got the delete and replace tools and their server, with its own folder (case 70 below tests the tools themselves)" 'contains "$T/calls.log" "mcp__files__file_delete" && contains "$T/calls.log" "mcp__files__file_replace" && contains "$T/calls.log" "file-tool.hibr" && contains "$T/calls.log" "FILES_DIR"'
 check "39 the review quotes what the box returned" '[[ $(comments 391) == *"Ran in the box: exit: 0"* ]]'
 check "39 the box holds nothing after a run, and site-tools counted the runs" '[[ -z $(ls -A "$T/box" 2> /dev/null) ]] && contains "$T/jobs/metrics.log" "agent_test_runs{pool=\"hibr\",project=\"sandbox\",kind=\"work\",member=\"ada\",role=\"engineer\",team=\"\",model=\"\",effort=\"high\",engine=\"\"}"'
-check "39 a finished job counted its busy seconds for its member and runner, and the review wait carries member, role and team (#341)" 'contains "$T/jobs/metrics.log" "agent_busy_seconds{member=\"ada\",runner=\"runner." && contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\",member=\"greta\",role=\"qa\",team=\"\"}"'
+# (#341) the review wait carries member, role and team; with lena the project manager of sandbox it is a non-empty team (case 387), without one it is empty (here)
+check "39 the review wait for the box carries member, role and an empty team (#341)" 'contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\",member=\"greta\",role=\"qa\",team=\"\"}"'
 # (#428) the owner's rule: a review that ran no test is no landing approval. An approval with a passing run (391 above) landed; one on a read only goes back as rework; a box failure is a tooling block
 check "428 an approval with a test run landed and carries no read-only note" '[[ $(state 391) == closed && $(comments 391) != *"approved by reading only"* ]]'
 issue 481 '[[box-read]] [[change]]' agent:ready owner
@@ -4294,6 +4295,26 @@ mcpc_close "$h"
 copy "$T/projects.keep" "$T/projects.json"
 
 fi # sect 39
+if sect 387; then
+# ---- 387. the review wait for the test box carries the team (#341): a project with a project manager (lena), a work job and its review run in the box; the wait series says team lena ----
+copy "$T/table.json" "$T/table.keep387"; copy "$T/projects.json" "$T/projects.keep387"
+v=$(< "$T/table.json") f='{"members":{' r='{"members":{"lena":{"role":"project-manager","effort":"low","reports_to":"owner","products":["sandbox"],"repos":["o/r"],"may":["ticket_read","ticket_view","ticket_comment","question_answer","question_escalate"]},'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/table.json"
+(umask 077; printf 'member-token-lena\n' > "$T/members/lena.forge.token")
+v=$(< "$T/projects.json") f='{"forge":' r='{"test_box":["sandbox"],"test_pools":{"hibr":{"boxes":["127.0.0.1:'$((port + 9))'"]}},"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+issue 3871 '[[box]]' agent:ready owner
+rounds 2
+check "387 a finished job counted its busy seconds for its member and runner (#341; run it alone: hibr agents/tests/run 387)" 'contains "$T/jobs/metrics.log" "agent_busy_seconds{member=\"ada\",runner=\"runner."' "$(< "$T/jobs/metrics.log")"
+check "387 the review wait for the box carries member, role and the team of the project manager" 'contains "$T/jobs/metrics.log" "agent_test_wait_seconds{pool=\"hibr\",member=\"greta\",role=\"qa\",team=\"lena\"}"' "$(< "$T/jobs/metrics.log")"
+bad387=0 n387=0
+while IFS= read -r l; do
+	[[ $l == agent_test_wait_seconds* ]] || continue
+	n387=$((n387 + 1)); [[ ${l##* } =~ ^[0-9]+$ ]] || bad387=$((bad387 + 1))
+done < "$T/jobs/metrics.log"
+check "387 every box wait line has a plain number as its value (not --0)" '(( n387 > 0 && bad387 == 0 ))' "lines=$n387 not-a-number=$bad387"
+copy "$T/table.keep387" "$T/table.json"; copy "$T/projects.keep387" "$T/projects.json"
+fi # sect 387
 if sect 56; then
 # ---- 56. the platform's read-only tools (#38): a maintainer's work job calls an allow-listed read tool of the gateway through site-tools, which holds the login;
 # a tool off the list, a change tool, any other member or kind of job: refused; the login is in no answer, log or metric ----
