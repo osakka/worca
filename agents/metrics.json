@@ -180,7 +180,7 @@
          {"title": "Tokens out per hour, by project", "show": "per hour", "by": "project"},
          {"title": "Tokens out in all, by project", "show": "total", "by": "project"}]},
       {"name": "worca_model_price", "type": "gauge", "labels": ["model", "token"], "unit": "currencyUSD",
-       "from_setting": "the price setting of #111 (cost per engine and model, docs/design.md)",
+       "from_setting": "the price setting (cost per engine and model), which does not exist yet: #111 owns it, and until it does this metric has no value",
        "meaning": "the price in US dollars of a million tokens of a model, by kind of token (in, out, cache_read, cache_write), as the price setting names it; the dispatcher does not emit it, and the Tokens board prices the tokens of a model (tokens of each kind times this price) only where the setting names a price for all four, and says nothing yet where it names none",
        "prices": [
          {"token": "in", "metric": "agent_tokens_in"},

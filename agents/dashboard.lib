@@ -291,6 +291,18 @@ db_emit() {
 }
 # db_bp FIELD: the field of the panel at DB_PP (a catalogue path) or nothing
 db_bp() { json get DB_M "$DB_PP.$1" 2> /dev/null || true; }
+# db_ignored: 0 and sets DB_IGN when the metric last found has some of the shared choices as labels and not all: the text that names the choices that do not change its panel
+#   (a metric with none of them, such as a gauge of the whole company, has no note: no choice was ever meant to change it)
+db_ignored() {
+	local c nc lacks="" n=0 has=0
+	nc=$(json len DB_M .dashboard.choices)
+	for ((c = 0; c < nc; c++)); do
+		if [[ ",$DB_LBL," == *",${DB_M[dashboard][choices][$c][label]},"* ]]; then has=1
+		else lacks+="${lacks:+, }${DB_M[dashboard][choices][$c][title],,}" n=$((n + 1)); fi
+	done
+	(( has && n )) || return 1
+	DB_IGN="the choices of $lacks do not change it: its metric has no such label"
+}
 # db_board_panel PATH WHERE: one panel of a board (PATH: its place in the catalogue; WHERE: headline or row). A panel names a catalogue metric (metric),
 #   what to show of it (show, by, where, in_flow as for a summary) and its type: stat (only in the headline), timeseries, table or piechart; and optionally
 #   unit, about (its one-line description; default the metric's meaning), stack (true: the parts add up to a whole, drawn as stacked areas), of (a gauge
@@ -357,6 +369,7 @@ db_board_panel() {
 		e2="sum(last_over_time($of[15m]))" l2=$of
 	fi
 	ab=${ab:-$DB_meaning}
+	db_ignored && ab+=" ($DB_IGN)"
 	case $ty in
 		stat)
 			if [[ -n $red ]]; then

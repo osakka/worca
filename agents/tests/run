@@ -380,6 +380,43 @@ series_match() {
 	for s in "${!got[@]}"; do [[ -n ${want[$s]-} ]] || { echo "emitted but not in the catalogue: $s"; ok=1; }; done
 	return $ok
 }
+# notes_match CATALOGUE [CUT]: 0 when every panel of every board of CATALOGUE whose metric has the label project and none of team, member, model and engine says in its
+# description that the choices do not change it; with CUT, that text is first removed from the boards (to show the gate fails without it)
+notes_match() {
+	local i n e w u d r m l nl ref ok=0 lbl
+	local -a W
+	declare -A only
+	json parse CJ < "$1"
+	ref=$(dashc "$1" boards)
+	ref=${ref%%$'\n'*}
+	for ((r = 0; r < $(json len CJ .rows); r++)); do
+		for ((m = 0; m < $(json len CJ ".rows[$r].metrics"); m++)); do
+			lbl=","
+			nl=$(json len CJ ".rows[$r].metrics[$m].labels")
+			for ((l = 0; l < nl; l++)); do lbl+="${CJ[rows][$r][metrics][$m][labels][$l]},"; done
+			[[ $lbl == *,project,* && $lbl != *,team,* && $lbl != *,member,* && $lbl != *,model,* && $lbl != *,engine,* ]] && only[${CJ[rows][$r][metrics][$m][name]}]=1
+		done
+	done
+	while IFS= read -r u; do
+		[[ $u != "$ref" ]] || continue # the first board is the generator's reference, not served (docs/design.md)
+		json parse DJ "$(dashc "$1" json "$u")"
+		n=$(json len DJ .panels)
+		for ((i = 0; i < n; i++)); do
+			e=$(json get DJ ".panels[$i].targets[0].expr" 2> /dev/null) || continue
+			d=$(json get DJ ".panels[$i].description")
+			[[ -z ${2-} ]] || d=${d//"$2"/}
+			IFS=$' (){}[],=~"|' read -r -a W <<< "$e"
+			for w in "${W[@]}"; do
+				[[ $w == agent_* || $w == worca_* ]] || continue
+				w=${w%_total} w=${w%_sum} w=${w%_count}
+				[[ -n ${only[$w]-} ]] || break
+				[[ $d == *"do not change it"* ]] || { echo "a project-only panel has no note: $u $i $w"; ok=1; }
+				break
+			done
+		done
+	done <<< "$(dashc "$1" boards)"
+	return $ok
+}
 # panels_match CATALOGUE: 0 when every metric and state a generated panel names is in the catalogue, and every series of the catalogue has a panel
 panels_match() {
 	local i n e w st s u ok=0
@@ -389,22 +426,22 @@ panels_match() {
 	for ((i = 0; i < $(json len CJ .states); i++)); do states[${CJ[states][$i][name]}]=1; done
 	while IFS= read -r s; do [[ -n $s ]] && want[$s]=1; done <<< "$(dashc "$1" series)"$'\n'"$(dashc "$1" series setting)"
 	while IFS= read -r u; do
-	json parse DJ "$(dashc "$1" json "$u")"
-	n=$(json len DJ .panels)
-	for ((i = 0; i < n; i++)); do
-		e=$(json get DJ ".panels[$i].targets[0].expr" 2> /dev/null) || continue
-		IFS=$' (){}[],=~"|' read -r -a W <<< "$e"
-		for w in "${W[@]}"; do
-			[[ $w == agent_* || $w == worca_* ]] || continue
-			seen[$w]=1
-			[[ -n ${want[$w]-} ]] || { echo "a panel names a metric that is not in the catalogue: $w"; ok=1; }
+		json parse DJ "$(dashc "$1" json "$u")"
+		n=$(json len DJ .panels)
+		for ((i = 0; i < n; i++)); do
+			e=$(json get DJ ".panels[$i].targets[0].expr" 2> /dev/null) || continue
+			IFS=$' (){}[],=~"|' read -r -a W <<< "$e"
+			for w in "${W[@]}"; do
+				[[ $w == agent_* || $w == worca_* ]] || continue
+				seen[$w]=1
+				[[ -n ${want[$w]-} ]] || { echo "a panel names a metric that is not in the catalogue: $w"; ok=1; }
+			done
+			if [[ $e == *'state=~"'* ]]; then
+				st=${e#*'state=~"'}; st=${st%%'"'*}
+				IFS='|' read -r -a SA <<< "$st"
+				for w in "${SA[@]}"; do [[ -n ${states[$w]-} ]] || { echo "a panel names a state that is not in the catalogue: $w"; ok=1; }; done
+			fi
 		done
-		if [[ $e == *'state=~"'* ]]; then
-			st=${e#*'state=~"'}; st=${st%%'"'*}
-			IFS='|' read -r -a SA <<< "$st"
-			for w in "${SA[@]}"; do [[ -n ${states[$w]-} ]] || { echo "a panel names a state that is not in the catalogue: $w"; ok=1; }; done
-		fi
-	done
 	done <<< "$(dashc "$1" boards)"
 	for s in "${!want[@]}"; do [[ -n ${seen[$s]-} ]] || { echo "no panel for $s"; ok=1; }; done
 	return $ok
@@ -6820,6 +6857,8 @@ check "331 a series panel keeps one colour per engine on every board" '[[ $money
 badscale485=${cat54/'"by": "model", "scale": 1000000'/'"by": "model", "scale": 0.5'}; printf '%s\n' "$badscale485" > "$T/metrics-badscale.json"
 check "485 a scale that is not a whole number above 0 is refused" '! dashc "$T/metrics-badscale.json" json worca-money > /dev/null 2>&1'
 check "331 a click on a number goes where the metric field link says; no metric has one before #62 gives the pages" '[[ $linked331 == *"\"links\":[{\"title\":\"Open in Worca\",\"url\":\"https://example.org/worca/tokens\"}]"* && $tokens331 != *"Open in Worca"* && $cat54 != *"\"link\""* ]]'
+check "388 a panel whose metric has only the project label says which choices do not change it: every such panel on every board carries the note" 'notes_match "$here/metrics.json"'
+check "388 the gate for the note fails when a note is removed" '! notes_match "$here/metrics.json" "do not change it"'
 fi # sect 54
 if sect 250; then
 # ---- 250. landing: a three-way merge, and CHANGELOG.md written by the dispatcher (docs/design.md, "Landing and the changelog") ----
