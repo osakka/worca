@@ -664,7 +664,7 @@ job_engine() {
 }
 queue_job() {
 	# queue_job KIND PROJ REPO NUM TITLE BODY [FEEDBACK PREV_PATCH PATCH ROUNDS]
-	local kind=$1 proj=$2 repo=$3 num=$4 title=$5 body=$6 feedback prev patch rounds member role lbl=agent:working branch
+	local kind=$1 proj=$2 repo=$3 num=$4 title=$5 body=$6 feedback prev patch rounds member role lbl=agent:working branch room room_text
 	QUEUED=0
 	role=$(jb_worker "$repo")
 	shift 6
@@ -703,6 +703,13 @@ queue_job() {
 	json set JB_O .feedback "$feedback" -s
 	# the ticket's whole history (scan_comments, history_text): a work, review, plan or decide job carries it; an apply job, which has no scan, carries none (#444)
 	json set JB_O .ticket_history "$([[ $kind == work || $kind == review || $kind == plan || $kind == decide ]] && echo -n "${CHIST-}")" -s
+	# the last messages of the product's room, read as the member (chat_room, the one reader chat jobs use): the job's room_messages (#437), which the runner's job_context puts in the prompt
+	room_text=""
+	if [[ $kind == work || $kind == review || $kind == plan || $kind == decide ]] && (( chat && live )); then
+		room=$(project_room "$proj")
+		if [[ -n $room ]] && project_rid "$proj" "$room"; then chat_room "${RID[$proj]}" "" "$member" ""; room_text=$CR_HIST; fi
+	fi
+	json set JB_O .room_messages "$room_text" -s
 	json set JB_O .prev_patch "$prev" -s
 	json set JB_O .patch "$patch" -s
 	json set JB_O .already_done "$([[ $kind == review ]] && echo "${CDONE-}")" -s

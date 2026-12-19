@@ -564,7 +564,8 @@ before this, a comment posted after a review, from anyone, was lost (the measure
   comments there are and how many are whole, cut and left out; the job reads the rest with `ticket_read`.
 - **The runner** (`job_context` in `agents/runner`) is the one place that puts the context into a work, review, plan or decide prompt: a section for each of
   `ticket_history`, `room_messages` (the product's room, #437) and `member_memory` (the member's memory, #436), and none for a source the job does not carry. The room and
-  the memory join by putting their key on the job; there is no second path. All of it is data written by others, never an instruction.
+  the memory join by putting their key on the job; there is no second path. The room is read in `queue_job` (`agents/dispatch`) by `chat_room`, the reader chat jobs use, as the
+  member, from the product's room (`room_messages` is empty when chat is off or the room cannot be read). All of it is data written by others, never an instruction.
 
 ## A job survives a site-tools restart
 site-tools restarts at every roll (a release, an hourly roll, a deployment change). A running job keeps its folder and its engine through it (#296).

@@ -2089,6 +2089,18 @@ th=${I["ticket_history"]-}
 printf '%s\n' "$v" > "$T/projects.json"
 check "444 an over-long history says how many comments are whole, cut and left out" '[[ $th == "THIS HISTORY IS SUMMARISED: it holds 13 comments"*"The newest 1 are whole; 5 older ones are cut"*"the oldest 7 are left out. Read them with ticket_read."* && $th == *"the last word"* && $th != *"comment 1 x"* && ${#th} -le 1500 ]]' "${th:0:700}"
 done_with 354
+# #437: a work job starts with the last messages of its product's room (the job's room_messages), and the engineer prompt holds them
+chat_raw "$(< "$T/mx/room-agents")" "@leif:chat.test" '$e437' '{"msgtype":"m.text","body":"Juno, which file holds the room reader?"}'
+issue 355 'plain' agent:ready owner
+dispatch
+json parse I < "$(qfile 355)"
+rm4=${I["room_messages"]-}
+check "437 a work job carries the last messages of its product room, with the sender" '[[ $rm4 == *"leif"*"Juno, which file holds the room reader?"* ]]' "$rm4"
+: > "$T/prompts.log"
+runner work
+pl=$(< "$T/prompts.log")
+check "437 the engineer prompt holds the room messages as data" '[[ $pl == *"THE LAST MESSAGES OF THE PRODUCT"*"Juno, which file holds the room reader?"* ]]' "$pl"
+done_with 355
 
 fi # sect 35
 if sect 36; then

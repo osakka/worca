@@ -81,8 +81,8 @@ refuses "a bad tier" "$(with '"tier": "assistant"' '"tier": "boss"')" "role assi
 refuses "a tool the server does not offer" "$(with '{ "name": "qa", "may": []' '{ "name": "qa", "may": ["land_anything"]')" "role qa: may names 'land_anything'"
 refuses "may that is not a list" "$(with '{ "name": "qa", "may": []' '{ "name": "qa", "may": "ticket_read"')" "role qa: may must be a list"
 refuses "a default may that names a tool the server does not offer" "$(with '"may": ["ticket_read", "ticket_comment", "ticket_view"' '"may": ["land_anything", "ticket_comment", "ticket_view"')" "may: names 'land_anything'"
-refuses "a default may that is not a list" "$(with '"may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "ticket_close", "room_say", "milestone_list", "git_log", "git_show", "git_branches", "git_file"]' '"may": "ticket_read"')" "may must be a list of MCP tools"
-refuses "a default may that is null" "$(with '"may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "ticket_close", "room_say", "milestone_list", "git_log", "git_show", "git_branches", "git_file"]' '"may": null')" "may must be a list of MCP tools"
+refuses "a default may that is not a list" "$(with '"may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "ticket_close", "room_read", "room_say", "milestone_list", "git_log", "git_show", "git_branches", "git_file"]' '"may": "ticket_read"')" "may must be a list of MCP tools"
+refuses "a default may that is null" "$(with '"may": ["ticket_read", "ticket_comment", "ticket_view", "ticket_open", "ticket_close", "room_read", "room_say", "milestone_list", "git_log", "git_show", "git_branches", "git_file"]' '"may": null')" "may must be a list of MCP tools"
 refuses "441 a git tool that no may grants" "$(with ', "git_file"]' ']')" "git tool git_file: no may grants it"
 g441=${ex/'"engineer", "may": []'/'"engineer", "may": ["git_file"]'}
 run "${g441/', "git_file"]'/']'}"
@@ -267,10 +267,10 @@ if (( nmay > 0 && nmay == nboth )); then ok "table: every member may use search,
 nr=0 nc=0 rest=$tout
 while [[ $rest == *'"may":['* ]]; do
 	rest=${rest#*'"may":['} lst=${rest%%']'*}
-	[[ $lst == *'"room_say"'* && $lst == *'"ticket_close"'* && $lst == *'"ticket_open"'* && $lst == *'"ticket_comment"'* ]] && nr=$((nr + 1))
+	[[ $lst == *'"room_read"'* && $lst == *'"room_say"'* && $lst == *'"ticket_close"'* && $lst == *'"ticket_open"'* && $lst == *'"ticket_comment"'* ]] && nr=$((nr + 1))
 	[[ $lst == *'"ticket_ready"'* ]] && nc=$((nc + 1))
 done
-if (( nr == 6 && nc == 1 )); then ok "247 table: every member has the broad default (comment, open, close, room_say), only the project manager adds ticket_ready"; else bad "247 broad default" "$nr members with the default, $nc with ticket_ready: $tout"; fi
+if (( nr == 6 && nc == 1 )); then ok "247 table: every member has the broad default (comment, open, close, room_read, room_say), only the project manager adds ticket_ready"; else bad "247 broad default" "$nr members with the default, $nc with ticket_ready: $tout"; fi
 f='"room": "#shell", "deploys": false' r='"room": "#shell", "deploys": false, "lands": "qa"'
 printf '%s\n' "${ex/"$f"/"$r"}" > "$T/qa.json"
 TP=(); json parse TP "$(PATH=/nonexistent "$HIBR" "$here/org/table" "$T/qa.json")"
@@ -470,7 +470,8 @@ done < "$here/agents/site-tools.hibr"
 printf '{"chat":{}}\n' > "$T/projects.json"
 # talks_run TEXT: org/check on the example with TEXT as the tool file
 gitgrants=', "git_log", "git_show", "git_branches", "git_file"'
-talks_run() { printf '%s\n' "${ex/"$gitgrants"/}" > "$T/org.json"; printf '%s' "$1" > "$T/tools.hibr"; out=$(WORCA_TOOLS=$T/tools.hibr PATH=/nonexistent "$HIBR" "$here/org/check" "$T/org.json" 2>&1); rc=$?; }
+chatgrant='"room_read", '  # the chat server's tool: this cut-down tool file has no separate servers, like git's
+talks_run() { local tg=${ex/"$gitgrants"/}; printf '%s\n' "${tg/"$chatgrant"/}" > "$T/org.json"; printf '%s' "$1" > "$T/tools.hibr"; out=$(WORCA_TOOLS=$T/tools.hibr PATH=/nonexistent "$HIBR" "$here/org/check" "$T/org.json" 2>&1); rc=$?; }
 talks_refuses() { talks_run "$2"; if [[ $rc != 0 && $out == *"$3"* ]]; then ok "$1"; else bad "$1" "rc=$rc $out"; fi; }
 talks_run "$tl"
 if [[ $rc == 0 ]]; then ok "every mcp_tool has one st_talks line and every st_talks line has an mcp_tool"; else bad "the tool lists agree" "rc=$rc $out"; fi

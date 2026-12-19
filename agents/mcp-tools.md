@@ -57,7 +57,7 @@ Beside site-tools in its container, each on its own port with the same tokens fo
 
 | Server (port) | Tools | What |
 |---|---|---|
-| `chat` (4431) | `room_read(room, limit)`, `room_say(room, text)` | read the room of one of the member's products as the member, and speak there from any job (the dispatcher posts it) |
+| `chat` (4431) | `room_read(room, limit)`, `room_say(room, text)` | read the room of one of the member's products as the member, and speak there from any job (the dispatcher posts it). A work, review, plan or decide job also starts with the room's last messages (`room_messages`, docs/design.md, "A job starts with the whole context") |
 | `drive` (4432) | `file_list`, `file_read`, `file_write`, `file_remove` (area `mine` or `shared`) | the member's own folder and a shared folder, `$SITE_JOBS/drive/` |
 | `git` (4433) | `git_log`, `git_show`, `git_branches`, `git_file` | read-only git on the member's repositories through the forge; changes go in through a ticket's job |
 | `vault` (4434) | `secret_list`, `secret_get`, `secret_put` | the member's own secrets and its products' team vaults (`SITE_VAULT/HANDLE`, `SITE_VAULT/team-PRODUCT`); IT fills them from Vaultwarden |
@@ -74,7 +74,7 @@ repo, and the forge should give the account no more than the right to open issue
 The milestone tools take the repository (`repo`, OWNER/NAME) and refuse any other than the key's, so a key cannot reach another repo. Only the first 50 open
 milestones are read.
 
-What a role's `may` holds is the broad default of the organisation file (top-level `may`: read tickets, comment, open, close, `room_say`, `milestone_list`; WOW, "Freedom and its limits") plus what the role adds (org/table). The default only grants the tool: the limits in the table above (a job of the right kind, the member's own products, the refusals of each tool) stay the server's.
+What a role's `may` holds is the broad default of the organisation file (top-level `may`: read tickets, comment, open, close, `room_read`, `room_say` (the chat server's, in every job kind), `milestone_list`; WOW, "Freedom and its limits") plus what the role adds (org/table). The default only grants the tool: the limits in the table above (a job of the right kind, the member's own products, the refusals of each tool) stay the server's.
 
 The member tools take no ticket number: the member, the project and the number come from the key's name, so a member reaches its one
 ticket only. Every call is checked against the table (SITE_TABLE, made by the generator from the organisation file): the member must be
