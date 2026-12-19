@@ -697,6 +697,8 @@ queue_job() {
 	json set JB_O .branch "$branch" -s
 	json set JB_O .member "$member" -s
 	json set JB_O .project "$proj" -s
+	# the work-type rank (jb_type_rank) of the ticket being passed: job_next takes the lowest rank first
+	json set JB_O .rank "$(jb_type_rank "${lbls-}")" -n
 	json set JB_O .repo "$repo" -s
 	json set JB_O .number "$num" -n
 	json set JB_O .title "$title" -s
@@ -2253,7 +2255,17 @@ pass() {
 		bl=$(jb_pm "$proj") || bl=""
 		top=0 PL=() flow="" hw=${PMS["$proj.num"]-} got=()
 		for ((bi = 0; bi < DB_nst; bi++)); do SC["$proj|${DB_M[states][$bi][name]}"]=0; done
+		# the tickets in priority order: work type first (jb_type_rank: incident before bug before feature), then the oldest (the lowest number) first.
+		# The forge lists the newest first; a free engineer goes to the most urgent ticket, and jobs are queued (and taken) in this order
+		local -a ORD=() RK=()
 		for ((i = 0; i < n; i++)); do
+			lbls=" "; nl := json len C .[$i].labels
+			for ((k = 0; k < nl; k++)); do lbls="$lbls${C[$i]["labels"][$k]["name"]} "; done
+			RK+=("$(jb_type_rank "$lbls") $(printf '%09d' "${C[$i]["number"]}") $i")
+		done
+		arr sort RK
+		for i in "${RK[@]}"; do ORD+=("${i##* }"); done
+		for i in "${ORD[@]}"; do
 			num=${C[$i]["number"]} title=${C[$i]["title"]} body=${C[$i]["body"]-} ASSIGNEE=${C[$i]["assignees"][0]["login"]-}
 			[[ -z ${got[$num]-} ]] || continue   # listed by both reads
 			got[$num]=1 PARALLEL=0

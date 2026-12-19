@@ -9,5 +9,11 @@
   "agent:blocked":  { "color": "#b60205", "description": "Needs the owner's input, or something failed." },
   "needs:owner":    { "color": "#e99695", "description": "The project manager says the owner must say yes before this lands: after QA approves it waits as agent:owner." },
   "serial":         { "color": "#006b75", "description": "The story runs alone: nothing else of its product is worked beside it. Only the owner or the project manager may set it; without it the story runs beside others (#434)." },
+  "type:incident":  { "color": "#b60205", "description": "Work type 1 of 6: something is down or degrading now. Taken before every other type (agents/routing.json, work_types)." },
+  "type:security":  { "color": "#d93f0b", "description": "Work type 2 of 6: a secret or an access is exposed." },
+  "type:bug":       { "color": "#e4794c", "description": "Work type 3 of 6: live behaviour is wrong." },
+  "type:release":   { "color": "#5319e7", "description": "Work type 4 of 6: ship what has landed." },
+  "type:ktlo":      { "color": "#006b75", "description": "Work type 5 of 6: keep the lights on: upgrades, backups, capacity, hires, clean-up." },
+  "type:feature":   { "color": "#0e8a16", "description": "Work type 6 of 6: new capability in an approved milestone. A ticket with no type counts as this." },
   "release:now":    { "color": "#b60205", "description": "Release this landing at once, not at the next batch. Only the owner or IT may set it, for an outage fix." }
 }

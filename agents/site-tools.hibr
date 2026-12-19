@@ -559,10 +559,10 @@ fn st_wiki_write() {
 	mcp_text "wrote $pg in the wiki of $r as $ST_WHO (${#t} characters)"
 }
 # labels: a label of org/labels.json that is not a flow label (agent:*): serial, needs:owner, release:now. Who may is the role's grant.
-mcp_tool ticket_label st_ticket_label --description "Put a label on a ticket of your products, or take it off: serial (the story runs alone), needs:owner (the owner must say yes before it lands), release:now (release this landing at once; IT, for an outage fix). The flow's agent:* labels are the dispatcher's and are refused. Say why on the ticket." --role member
+mcp_tool ticket_label st_ticket_label --description "Put a label on a ticket of your products, or take it off: a work type (type:incident, type:security, type:bug, type:release, type:ktlo, type:feature: the order work is taken in), serial (the story runs alone), needs:owner (the owner must say yes before it lands), release:now (release this landing at once; IT, for an outage fix). The flow's agent:* labels are the dispatcher's and are refused. Say why on the ticket." --role member
 mcp_arg ticket_label repo string --required --pattern '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' --description "OWNER/NAME"
 mcp_arg ticket_label number integer --required --min 1 --description "The ticket"
-mcp_arg ticket_label label string --required --enum serial,needs:owner,release:now --description "The label"
+mcp_arg ticket_label label string --required --enum serial,needs:owner,release:now,type:incident,type:security,type:bug,type:release,type:ktlo,type:feature --description "The label; a type:X label replaces the ticket's other type"
 mcp_arg ticket_label action string --default add --enum add,remove --description "add (default) or remove"
 fn st_ticket_label() {
 	local r=${MCP_ARGS["repo"]-} n=${MCP_ARGS["number"]-} l=${MCP_ARGS["label"]-} id c
@@ -576,7 +576,17 @@ fn st_ticket_label() {
 		id=$(jb_labelid "$r" "$l") || { mcp_error "$r has no label $l and it could not be made (the forge answered $JB_RS)"; return 0; }
 	fi
 	if [[ ${MCP_ARGS["action"]-add} == remove ]]; then jb_api DELETE "/repos/$r/issues/$n/labels/$id"
-	else jb_api POST "/repos/$r/issues/$n/labels" "{\"labels\":[$id]}"; fi
+	else
+		# a ticket has one work type: adding one takes the others off
+		if [[ $l == type:* ]]; then
+			local t oid
+			for t in incident security bug release ktlo feature; do
+				[[ type:$t == "$l" ]] && continue
+				oid=$(jb_labelid "$r" "type:$t") && jb_api DELETE "/repos/$r/issues/$n/labels/$oid"
+			done
+		fi
+		jb_api POST "/repos/$r/issues/$n/labels" "{\"labels\":[$id]}"
+	fi
 	[[ $JB_RS == 200 || $JB_RS == 201 || $JB_RS == 204 ]] || { mcp_error "the forge answered $JB_RS"; return 0; }
 	mcp_text "${MCP_ARGS["action"]-add} $l on $r#$n: done. Say why on the ticket."
 }
@@ -1685,8 +1695,18 @@ st_job_take() {
 	fi
 	# tooling failures in a row (st_tooling_failed): work and review jobs wait for the cooldown; plan, decide, chat and apply jobs need no repository and go on (an apply job runs no command and reads no snapshot: only the forge and the platform gateway; held back it would only delay a change that has landed)
 	st_tooling_stopped && tstop=1
-	for pass in chat rest; do
+	# the queued jobs by work-type rank (the dispatcher's jb_type_rank, in the job as rank; none: the default type's), then by name (the oldest first):
+	# an incident's job is taken before a feature's queued earlier, also for the same member
+	local -a QF=() QR=()
 	for f in "$SITE_JOBS"/queued/*.json; do
+		[[ -e $f ]] || continue
+		JB_QR=(); json parse JB_QR < "$f" 2> /dev/null || continue
+		QR+=("$(printf '%03d' "${JB_QR["rank"]-$(jb_type_rank " ")}") ${f##*/}")
+	done
+	arr sort QR
+	for f in "${QR[@]}"; do QF+=("$SITE_JOBS/queued/${f#* }"); done
+	for pass in chat rest; do
+	for f in "${QF[@]}"; do
 		[[ -e $f ]] || continue
 		json parse ST_JOB < "$f"
 		[[ ${ST_JOB["kind"]} == "$want" || ( $want == work && ( ${ST_JOB["kind"]} == plan || ${ST_JOB["kind"]} == decide || ${ST_JOB["kind"]} == chat || ${ST_JOB["kind"]} == apply ) ) ]] || continue

@@ -628,6 +628,20 @@ check "6 labels refused: no job queued, the ticket still ready, an IT alert writ
 dispatch
 check "6 labels refused: a second pass queues nothing either" '[[ -z $(qfile 63) ]]' "$(ls "$T"/jobs/queued)"
 rm -f "$T/forge/labels-refused-63" "$T"/jobs/org/alerts/chat.label.*; done_with 63
+# work types (agents/routing.json work_types, 2026-12-19): an older feature and a newer incident, both ready: the incident is passed and queued first,
+# and each queued job carries its rank (incident 0, feature 5)
+issue 64 '[[change]]' agent:ready owner
+issue 65 '[[change]]' agent:ready owner
+printf '{"number":64,"title":"case 64","body":"[[change]]","state":"open","labels":[{"name":"agent:ready"},{"name":"type:feature"}]}' > "$T/forge/issue-64.json"
+printf '{"number":65,"title":"case 65","body":"[[change]]","state":"open","labels":[{"name":"agent:ready"},{"name":"type:incident"}]}' > "$T/forge/issue-65.json"
+: > "$T/dispatch.log.mark"; wc0=$(grep -c . "$T/dispatch.log" 2>/dev/null || echo 0)
+dispatch
+q65=$(qfile 65); q64=$(qfile 64)
+l65=$(grep -n 'sandbox #65: queued' "$T/dispatch.log" | tail -1 | cut -d: -f1); l64=$(grep -n 'sandbox #64: queued' "$T/dispatch.log" | tail -1 | cut -d: -f1)
+r65=""; [[ -n $q65 ]] && { json parse I < "$q65"; r65=${I["rank"]-}; }
+r64=""; [[ -n $q64 ]] && { json parse I < "$q64"; r64=${I["rank"]-}; }
+check "6 work types: the newer incident is queued first, with rank 0; a queued feature has rank 5" '[[ -n $q65 && $r65 == 0 ]] && { [[ -z $q64 ]] || { [[ $r64 == 5 ]] && (( l65 < l64 )); }; }' "q65=$q65 r65=$r65 q64=$q64 r64=$r64 l65=$l65 l64=$l64"
+done_with 64; done_with 65
 # a review that is no verdict (the engine failed, or no VERDICT line) never sends the work back: the review is queued again, no round counted (2026-12-18)
 for m in noanswer noverdict; do
 	n6=$([[ $m == noanswer ]] && echo 61 || echo 62)

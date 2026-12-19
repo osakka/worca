@@ -547,6 +547,23 @@ jb_setlabel() {
 	if [[ $add == agent:owner ]] && proj=$(jb_project_of "$repo"); then jb_metric worca_owner_touch "project=$proj" "reason=$reason"; fi
 	return 0
 }
+# jb_type_rank LABELS: the ticket's work-type rank, 0 the most urgent (agents/routing.json "work_types", in priority order; the owner, 2026-12-19:
+# incident, security, bug, release, ktlo, feature). LABELS is " name name "; the first type:X label that is on the list counts, and a ticket with none
+# (or an unknown one) has the rank of work_type_default. Read once per process.
+declare -ga JB_WTYPES=()
+declare -g JB_WDEF=""
+jb_type_rank() {
+	local i
+	if (( ! ${#JB_WTYPES[@]} )); then
+		JB_WR=(); json parse JB_WR < "${SITE_ROUTING:?SITE_ROUTING is not set}" 2> /dev/null || true
+		read -r -a JB_WTYPES <<< "${JB_WR["work_types"][*]-}"
+		(( ${#JB_WTYPES[@]} )) || JB_WTYPES=(incident security bug release ktlo feature)
+		JB_WDEF=${JB_WR["work_type_default"]-feature}
+	fi
+	for ((i = 0; i < ${#JB_WTYPES[@]}; i++)); do [[ ${1-} == *" type:${JB_WTYPES[$i]} "* ]] && { echo "$i"; return 0; }; done
+	for ((i = 0; i < ${#JB_WTYPES[@]}; i++)); do [[ ${JB_WTYPES[$i]} == "$JB_WDEF" ]] && { echo "$i"; return 0; }; done
+	echo "$(( ${#JB_WTYPES[@]} - 1 ))"
+}
 # the labels that put a ticket in the flow, the one list (dispatch counts with it, ticket_ready and ticket_close read it; JB_FLOW_TEXT is the same list as text)
 JB_FLOW_LABELS=(agent:ready agent:working agent:review agent:changes agent:approved)
 JB_FLOW_TEXT=${JB_FLOW_LABELS[0]}

@@ -7,6 +7,8 @@
     "stuck_review": "project-manager"
   },
   "max_decide_failures": 3,
+  "work_types": ["incident", "security", "bug", "release", "ktlo", "feature"],
+  "work_type_default": "feature",
   "owner_reasons": ["access", "money", "publishing", "irreversible", "organisation", "milestone", "manager_limit"],
   "fresh_rounds_words": ["fresh rounds", "more rounds"],
   "goal": {
