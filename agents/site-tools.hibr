@@ -17,7 +17,7 @@ SITE_JOBS=${SITE_JOBS:-/var/lib/site-tools/jobs}
 SITE_TOKENS=${SITE_TOKENS:-/var/lib/site-tools/tokens}
 SITE_ROUTING=${SITE_ROUTING:-${BASH_SOURCE[0]%/*}/routing.json}
 . "${SITE_JOBS_LIB:-${BASH_SOURCE[0]%/*}/jobs.lib}"
-[[ -n $SITE_FORGE ]] || SITE_FORGE=${JB_CFG["forge"]}
+# SITE_FORGE: set (and exported) by jb_table in jobs.lib, the one place
 JB_TOKEN=$(< "${SITE_FORGE_TOKEN_FILE:?SITE_FORGE_TOKEN_FILE is not set}")
 # the apply job's allow-list (projects.json platform_change_tools): a delete, detach, remove or create-by-hand name stops this server's start, naming it
 jb_change_tools_check || exit 1

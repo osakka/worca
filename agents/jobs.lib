@@ -21,6 +21,10 @@ jb_table() {
 	# Reading is for every part that shares $SITE_JOBS (the receiver too); only the dispatcher's pass fetches (jb_org_refresh, from org_step in agents/dispatch); site-tools and the receiver read what it left
 	if [[ -n ${JB_CFG["organization"]["repo"]-} && -s ${SITE_JOBS:-/var/lib/site-tools/jobs}/org/table.json ]]; then JB_TB=(); json parse JB_TB < "${SITE_JOBS:-/var/lib/site-tools/jobs}/org/table.json"; fi
 	[[ $(json type JB_TB .projects 2> /dev/null) == object ]] && json parse JB_CFG["projects"] "$(json get JB_TB .projects)"
+	# the forge's address, set here once for every program and exported to the processes they start (2026-12-19: the dispatcher set it for
+	# itself only, so the search warmer it starts read an empty address and every read failed at once)
+	[[ -n ${SITE_FORGE-} ]] || SITE_FORGE=${JB_CFG["forge"]-}
+	export SITE_FORGE
 	return 0
 }
 # jb_org_live: the ONE place that picks the source of the organisation (org_get, search, document_read and the search warmer all ask it). Live (the record kept under $SITE_JOBS/org)
