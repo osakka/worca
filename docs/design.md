@@ -1018,7 +1018,7 @@ The rule for its `base` argument is in the handbooks (roles/qa.md, roles/enginee
 
 **An approval needs a test run (#428, the owner's rule).** A change that QA approved without running its tests never reaches the owner and never lands. The runner counts, in one place
 (`box_serve` in `agents/runner`), the review job's `test_run` answers that ended with an exit code, and sends the count as `tests_ran` on `job_done`. An answer that is an error, or a box that could not set the
-run up (exit 125 or 126 with a `testbox:` line), is a box failure, not a test run. In `st_job_done` (`agents/site-tools.hibr`), a review/approve for a job with the test box and `tests_ran` 0 is changed to
+run up (exit 125 or 126 with a `testbox:` line), is a box failure, not a test run; any other exit code (1, 127, ...) counts. The runner's `review -> approve (tests_ran N)` log line shows the count it sent (#494). In `st_job_done` (`agents/site-tools.hibr`), a review/approve for a job with the test box and `tests_ran` 0 is changed to
 review/changes with the note "approved by reading only; run the tests" (`JB_READ_ONLY_APPROVAL`, `agents/jobs.lib`): rework, no `agent:owner`, no landing. A review that ends `VERDICT: TOOLING`, or approves
 after a box failure with no test run, is handed in as `failed`; site-tools blocks the ticket with the tooling mark (IT releases it) and asks nobody. A project without the test box has no run tool, so its reviews are not held to this.
 The rule the reviewer follows is in roles/qa.md ("Run the tests").

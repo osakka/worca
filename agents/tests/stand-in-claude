@@ -86,6 +86,9 @@ if [[ $prompt == *"VERDICT: APPROVE"* && $prompt == *"or"*"VERDICT: CHANGES"* ]]
 		ra=$(box_run '[[ $(< test.txt) == *stand-in* ]] && echo patched || echo plain; exit 1'); rb=$(box_run '[[ $(< test.txt) == *stand-in* ]] && echo patched || echo plain; exit 1' 1)
 		if [[ $ra == *"exit: 1"*patched* && $rb == *"exit: 1"*plain* ]]; then res=$'The suite fails with the change and on the base too: already failing on main.\n\nVERDICT: APPROVE'; else res=$'The suite fails.\n\nVERDICT: CHANGES'; fi
 	elif [[ $prompt == *"[[box-read]]"* ]]; then res=$'I read the patch; it looks right.\n\nVERDICT: APPROVE'
+	elif [[ $prompt == *"[[box-exit127]]"* ]]; then
+		# a run ending in the shell's command-not-found (exit 127), then an approval (#494): the run counts
+		res="Ran: $(box_run 'exit 127')"$'\nThe suite did not start here; the same on the base.\n\nVERDICT: APPROVE'
 	elif [[ $prompt == *"[[box-ran-tooling]]"* ]]; then res="Ran: $(box_run 'echo cannot build here; exit 2')"$'\nThe box lacks a header; the change was not tested.\n\nVERDICT: TOOLING'
 	elif [[ $prompt == *"[[review-site-q]]"* ]]; then res=$'The box has no archive.h, so make cannot build; this is not the change.\nQUESTION: SITE: The box lacks archive.h; make test needs it.'
 	elif [[ $prompt == *"[[box-down]]"* ]]; then res=$'The test box failed; no test could run.\n\nVERDICT: TOOLING'

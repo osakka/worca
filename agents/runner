@@ -440,7 +440,8 @@ hand_back() {
 	# the job stays held, and a stop or the next start hands it back.
 	# call_through, not bound by site_tools_outage_seconds, on purpose: the job is done, and only the hub's answer ends the wait
 	if call_through job_done A "$hbwait" $SEND_OUTAGE $UNBOUNDED; then held=""; else echo "runner: job_done for $id: $out"; fi
-	echo "runner: $id $kind -> $1"
+	# an approval says how many test runs it sent (tests_ran): the count job_done carries cannot be read back from site-tools (#494)
+	echo "runner: $id $kind -> $1$([[ $1 == approve ]] && printf ' (tests_ran %s)' "$TESTS_RAN")"
 }
 # job_context: the context every work, review, plan and decide job starts with (#444), as text to put after the ticket: one section for each source the dispatcher put on the job,
 # in this order, and none for a source it left out. The one place that knows the sources: the ticket's whole history (ticket_history), the last messages of the product's room

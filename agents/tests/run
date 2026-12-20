@@ -4293,6 +4293,11 @@ done_with 483; rm -f "$T"/jobs/queued/*.sandbox.483.json
 issue 392 '[[box-base]] [[change]]' agent:ready owner
 rounds 2
 check "39 a suite failing on the base too: the review ran it on the base, noted it, and gave no CHANGES" '[[ $(comments 392) == *"already failing on main"* && $(comments 392) != *"VERDICT: CHANGES"* && $(git -C "$T/forge/o/r.git" show main:test.txt) == *"made by the stand-in"* ]]'
+# (#494) a run that ended with a non-zero test exit (127, command not found) is a test run: the approval after it stands, and the runner logs the count it sent
+issue 484 '[[box-exit127]] [[change]]' agent:ready owner
+rounds 1
+check "494 an approval after a run that ended with exit 127 stays an approval, and the runner sent tests_ran 1" '[[ $(comments 484) != *"approved by reading only"* && $(comments 484) != *"VERDICT: CHANGES"* ]] && contains "$T/runner.log" "review -> approve (tests_ran 1)"' "$(comments 484)"
+done_with 484
 check "39 the prompts and the reviewer handbook tell it to run the base first" '[[ $(< "$T/prompts.log") == *"run the same suite on the base without the patch"* && $(< "$T/prompts.log") == *"already failing on main\", is never a reason for CHANGES"* && $(< "$T/prompts.log") == *"base set to 1"* ]]'
 # (#294) the review prompt lists the suites the patch's paths map to: a patch touching only chat/ gets the chat suite only; a patch touching an unmapped path (test.txt) gets all four
 issue 393 '[[chat-change]]' agent:ready owner
