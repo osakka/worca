@@ -210,7 +210,8 @@ handle() {
 			git -C "$ST/o/r.git" rev-parse -q --verify "refs/heads/$n" > /dev/null 2>&1 || { reply 404 "{\"message\":\"unrecognized repository reference: $n\"}"; return 0; }
 			# the file bundle-broken makes the forge answer 404 for the bundle (case 252)
 			[[ ! -e $ST/bundle-broken ]] || { reply 404 '{"message":"bundle broken on purpose"}'; return 0; }
-			# the file bundle-hold keeps the forge waiting, so that a test can restart site-tools while job_snapshot is in flight (case 273)
+			# the file bundle-hold keeps the forge waiting, so that a test can restart site-tools while job_snapshot is in flight (case 273); the file bundle-held says it is waiting
+			[[ ! -e $ST/bundle-hold ]] || : > "$ST/bundle-held"
 			while [[ -e $ST/bundle-hold ]]; do sleepms 100; done
 			# like the real forge: the bundle's one branch is named "bundle"
 			git -C "$ST/o/r.git" branch -f bundle "$n" 2> /dev/null

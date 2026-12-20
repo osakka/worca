@@ -104,10 +104,11 @@ else
 			fi
 			if [[ $prompt == *"[[boxwarn]]"* ]]; then printf 'box: %s\n' "$(box_run 'echo hi')" >> test.txt; fi ;;
 		*"[[boxride]]"*) printf 'partial\n' >> test.txt; box_run 'sleepms 5000' > /dev/null; printf 'made by the stand-in\n' >> test.txt ;;
-		*"[[boxsleep]]"*) printf 'partial\n' >> test.txt; box_run 'sleepms 20000' > /dev/null ;;
-		*"[[hold]]"*) printf 'made by the stand-in\n' >> test.txt; while [[ ! -e $TEST_DIR/hold-over ]]; do sleepms 100; done ;;
-		*"[[sleepwrite]]"*) printf 'partial\n' >> test.txt; sleepms 600000 ;;
-		*"[[sleep]]"*) sleepms 600000 ;;
+		# wrote.log (in [[boxsleep]], [[hold]], [[sleepwrite]] and [[sleep]]): one line, the job's directory name, when the stand-in has started and is about to wait, so that a test waits for that and not for a fixed time (#603)
+		*"[[boxsleep]]"*) printf 'partial\n' >> test.txt; printf '%s\n' "${PWD##*/}" >> "$TEST_DIR/wrote.log"; box_run 'sleepms 20000' > /dev/null ;;
+		*"[[hold]]"*) printf 'made by the stand-in\n' >> test.txt; printf '%s\n' "${PWD##*/}" >> "$TEST_DIR/wrote.log"; while [[ ! -e $TEST_DIR/hold-over ]]; do sleepms 100; done ;;
+		*"[[sleepwrite]]"*) printf 'partial\n' >> test.txt; printf '%s\n' "${PWD##*/}" >> "$TEST_DIR/wrote.log"; sleepms 600000 ;;
+		*"[[sleep]]"*) printf '%s\n' "${PWD##*/}" >> "$TEST_DIR/wrote.log"; sleepms 600000 ;;
 		*"[[crash]]"*) echo "stand-in: crashed on purpose" >&2; exit 3 ;;
 		*"[[notlogged]]"*) echo "Not logged in · Please run /login" >&2; exit 127 ;;
 		*"[[kill]]"*) printf '%s\n' '{"type":"system","subtype":"init","session_id":"killed-session"}'; kill -KILL $$ ;;

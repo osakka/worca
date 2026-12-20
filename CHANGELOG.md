@@ -2,6 +2,10 @@
 
 Newest first. One entry per meaningful change, with the ticket.
 
+## 2026-12-20
+
+- #603: Agents suite: case 78 check 273 and case 82 check r11 fail under load only. I replaced the remaining fixed sleeps in case 78 and the r11 race in case 82, and part 8 alone now passes: 74 passed, 0 failed (case 78 46/0, case 82 19/0). I did not re-run the wrapper (all ten parts) with the final files, so the "two wrapper runs" in the ticket's done-when are still owed.  - **Wrapper evidence:** I ran the wrapper once, before the last two fixes. Case 82 was 19/0 but case 78 was 34 passed, 12 failed, so there is no clean wrapper run for case 78. The 784-block wait and the r11  [cut]
+
 ## 2026-12-19
 
 - #537: Release gate warnings: assistant handbook names org_get, maintainer handbook names tell_member, neither in that role's may (from #477). I added `owner_word` to the project-manager role's `may` in `org/example.json`. The warning came from the example file, not from the check. `org/check` was reading the right source, and the example's project-manager `may` simply lacked the tool its handbook tells it to use.  - **Cause:** `org/check` and `org/table` both build a role's tools from the file's default `may`, the role's `may` and the three tools every member holds. There is no other route, and the check has no second list. Running `o [cut]

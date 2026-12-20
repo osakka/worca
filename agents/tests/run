@@ -451,11 +451,18 @@ srv78() {
 	up78=0
 	for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + P78))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && { up78=1; break; }; sleepms 200; done
 }
+# wrote78 N: sets REPLY to how often the stand-in claude has written its file for ticket N (its line in wrote.log, see stand-in-claude)
+wrote78() { local l; REPLY=0; [[ -e $T/wrote.log ]] || return 0; while IFS= read -r l; do [[ $l == *".sandbox.$1.files" ]] && REPLY=$((REPLY + 1)); done < "$T/wrote.log"; }
+# wait78 N W: waits (up to 60 s) until the stand-in claude of the job for ticket N has written its file one more time than the W it had (wrote78 before the runner starts); a fixed sleep after "took" ends before that on a loaded box (#603)
+wait78() { local i; for ((i = 0; i < 300; i++)); do wrote78 $1; (( REPLY > $2 )) && return 0; sleepms 200; done; return 1; }
+# gone78 BASE: waits (up to 60 s) until the runner, stopped while site-tools is away, has used up its stop time and asks to give the job back (after its "stopped: handing back" line it logs "job_release:" every 2 s then); BASE is the runner log from before the run (#603)
+gone78() { local i x; for ((i = 0; i < 300; i++)); do x=$(< "$T/runner.log"); x=${x#"$1"}; [[ $x == *"runner: stopped: handing back"* ]] && x=${x#*"runner: stopped: handing back"} && [[ $x == *"runner: job_release: "* ]] && return 0; sleepms 200; done; return 1; }
+# term78 N: starts the runner on the job of ticket N, waits until its stand-in claude has written its file, and stops it with SIGTERM
 term78() {
-	n0=$(wc_lines "$T/calls.log")
+	local w0
+	wrote78 $1; w0=$REPLY
 	runner_bg
-	for ((i = 0; i < 100; i++)); do (( $(wc_lines "$T/calls.log") > n0 )) && break; sleepms 200; done
-	sleepms 1500
+	wait78 $1 $w0
 	kill -TERM "$RP"
 	for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
 }
@@ -5559,6 +5566,7 @@ P78=15   # the port offset of the second site-tools (srv78); until here runner_b
 issue 784 '[[sleep]]' agent:ready owner
 dispatch
 rl0=$(< "$T/runner.log")
+wrote78 784; w0=$REPLY
 runner_bg
 asked78=0
 for ((i = 0; i < 100; i++)); do
@@ -5573,9 +5581,11 @@ srv78
 took78=0
 for ((i = 0; i < 100; i++)); do [[ -n $(tfile 784) ]] && { took78=1; break; }; sleepms 200; done
 check "78 site-tools back: the runner then takes the job" '[[ $up78 == 1 && $took78 == 1 ]]' "$(< "$T/runner.log")"
+wait78 784 $w0
+rl0=$(< "$T/runner.log")
 kill "$S78"; wait "$S78" 2> /dev/null
 kill -TERM "$RP"
-sleepms 5000
+gone78 "$rl0"
 alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
 check "78 SIGTERM while site-tools is away: the runner is still alive and the job is still taken" '[[ $alive78 == 1 && -n $(tfile 784) ]]'
 srv78
@@ -5601,18 +5611,18 @@ done
 alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
 check "316 site-tools has no guides: the runner's start waits, says why, asks again, and takes no job" '[[ $asked316 == 1 && $alive78 == 1 && $rl316 == *"no guides yet"* && $rl316 != *"runner: guides from commit"* && $rl316 != *"runner: took"* ]]' "$rl316"
 copy "$T/guides.keep316" "$T/jobs/org/guides.json"
-for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+for ((i = 0; i < 300; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
 alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
 rl316=$(< "$T/runner.log"); rl316=${rl316#"$rl0"}
 check "316 site-tools gives the guides again: the runner goes on from them and ends its pass" '[[ $alive78 == 0 && $rl316 == *"runner: guides from commit"* ]]' "$rl316"
 # 5. (#114) SIGTERM in a work job with changed files: the files go back as an unfinished patch (the same job_done path), then the job; it is not a stop at the limit, so two in a row are no stuck question
 issue 785 '[[sleepwrite]]' agent:ready owner
 dispatch
-term78
+term78 785
 check "114 SIGTERM with changed files: the files are on the ticket as unfinished work, the runner was restarted, not blocked" '[[ $(comments 785) == *"agent-unfinished"*"the runner was restarted"*"+partial"* && $(comments 785) != *"agent-patch"* ]] && has_label 785 agent:working && ! has_label 785 agent:blocked && [[ -z $(tfile 785) ]]' "$(comments 785)"
 check "114 it was not a try" '[[ $(comments 785) != *"could not hand in"* ]] && contains "$T/runner.log" "runner: stopped: handing back"'
 dispatch
-term78
+term78 785
 dispatch
 json parse I < "$(qfile 785)"
 check "114 two restarts in a row are no stop at the limit: no stuck question, the next job starts from the files and is told the runner was restarted" '[[ $(comments 785) != *"agent-stuck"* && ${I["unfinished"]} == 1 && ${I["attempts"]} == 0 && ${I["feedback"]} == *"the runner was restarted"* && -n ${I["prev_patch"]-} ]] && ! has_label 785 agent:question' "$(comments 785)"
@@ -5623,12 +5633,13 @@ issue 786 '[[sleepwrite]]' agent:ready owner
 dispatch
 P78=15 STOP78=3
 srv78
+rl0=$(< "$T/runner.log")
+wrote78 786; w0=$REPLY
 runner_bg
-for ((i = 0; i < 100; i++)); do [[ -n $(tfile 786) ]] && break; sleepms 200; done
-sleepms 1500
+wait78 786 $w0
 kill "$S78"; wait "$S78" 2> /dev/null
 kill -TERM "$RP"
-sleepms 6000
+gone78 "$rl0"
 srv78
 for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
 alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
@@ -5637,12 +5648,13 @@ check "114 site-tools away past the stop time: the job is back, the files are ke
 keep117() {
 	issue $1 '[[sleepwrite]]' agent:ready owner
 	dispatch
+	rl0=$(< "$T/runner.log")
+	wrote78 $1; w0=$REPLY
 	runner_bg
-	for ((i = 0; i < 100; i++)); do [[ -n $(tfile $1) ]] && break; sleepms 200; done
-	sleepms 1500
+	wait78 $1 $w0
 	kill "$S78"; wait "$S78" 2> /dev/null
 	kill -TERM "$RP"
-	sleepms 6000
+	gone78 "$rl0"
 	srv78
 	for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
 }
@@ -5665,9 +5677,9 @@ v=$(< "$T/projects.json") f='{"forge":' r='{"test_box":["sandbox"],"test_pools":
 printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
 issue 790 '[[boxsleep]]' agent:ready owner
 dispatch
+wrote78 790; w0=$REPLY
 runner_bg
-for ((i = 0; i < 100; i++)); do contains "$T/runner.log" "test box: sleepms 20000" && break; sleepms 200; done
-sleepms 1000
+wait78 790 $w0
 t0=${EPOCHREALTIME%.*}
 kill -TERM "$RP"
 for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
@@ -5680,11 +5692,12 @@ issue 791 '[[hold]]' agent:ready owner
 dispatch
 P78=15   # the port offset of the second site-tools (srv78), as in case 78; P78=1 below puts it back to the first
 srv78
+wrote78 791; w0=$REPLY
 runner_bg
-for ((i = 0; i < 100; i++)); do [[ -n $(tfile 791) ]] && break; sleepms 200; done
+wait78 791 $w0
 kill "$S78"; wait "$S78" 2> /dev/null
 : > "$T/hold-over"
-for ((i = 0; i < 100; i++)); do contains "$T/runner.log" "runner: job_done for" && break; sleepms 200; done
+for ((i = 0; i < 300; i++)); do contains "$T/runner.log" "runner: job_done for" && break; sleepms 200; done
 alive78=0; kill -0 "$RP" 2> /dev/null && alive78=1
 took78=0; [[ -n $(tfile 791) ]] && took78=1
 check "273 site-tools away when the job finishes: the runner stays, keeps the job and tries the hand-in again" '[[ $alive78 == 1 && $took78 == 1 ]] && contains "$T/runner.log" "runner: job_done for"' "$(< "$T/runner.log")"
@@ -5701,10 +5714,9 @@ issue 792 '[[change]]' agent:ready owner
 dispatch
 P78=15
 srv78
-: > "$T/forge/bundle-hold"
+: > "$T/forge/bundle-hold"; rm -f "$T/forge/bundle-held"
 runner_bg
-for ((i = 0; i < 100; i++)); do contains "$T/runner.log" "runner: took" && break; sleepms 200; done
-sleepms 1000
+for ((i = 0; i < 300; i++)); do [[ -e $T/forge/bundle-held ]] && break; sleepms 200; done
 kill "$S78"; wait "$S78" 2> /dev/null
 sleepms 3000
 srv78
@@ -6045,10 +6057,15 @@ wait "$HB"
 rm -f "$T/held82"
 # an idle runner makes at most a few calls a minute: in 6 seconds on an empty queue the runner asks twice (the first answers at once and makes it ready, the second is held; it asked every 2 seconds before: 3 or more)
 c0=$(nextcalls)
+# r1jn: how many job_next calls of the runner key r1 the server has finished (it logs a call when it ends)
+r1jn() { local l c=0; while IFS= read -r l; do [[ $l == *"role=runner token=r1 "*"tool=job_next "* ]] && c=$((c + 1)); done < "$T/mcp.log"; echo "$c"; }
+j0=$(r1jn)
 runner_bg keep
 sleepms 6000
 kill -TERM "$RP"
 for ((i = 0; i < 100; i++)); do kill -0 "$RP" 2> /dev/null || break; sleepms 200; done
+# the call the runner held when it was stopped stays held on the server until its wait ends, and would take the next job for a client that is gone (r11 below): wait until it has ended (#603)
+for ((i = 0; i < 300; i++)); do (( $(r1jn) >= j0 + $(nextcalls) - c0 )) && break; sleepms 200; done
 check "82 10 an idle runner asks for work twice in 6 seconds, not every 2 seconds" '[[ $(( $(nextcalls) - c0 )) == 2 ]]' "$(( $(nextcalls) - c0 ))"
 copy "$T/projects.keep82" "$T/projects.json"
 # ---- round 11 (the owner, 2026-12-18; docs/direction.md 6b): one person, one job at a time. Two reviews for greta and two free reviewers: one is taken, the second
