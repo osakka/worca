@@ -306,7 +306,7 @@ echo "agents tests in $T"
 . "$T/home/.config/hibr/lib/mcpc.hibr"
 declare -gA JOB SS PR TA DJ CJ
 declare -ga SL PL
-declare -g h t w old f snap a1 a2 a3 a4 a5 a8 a9 r1 r2 r3 pools lastwait fh ft fe RP n0 t0 t1 ok78 w78 now82 k1 k2 k3 m82 l82 t82 s89 h89 a89 b89 now89
+declare -g h t e w old f snap a1 a2 a3 a4 a5 a8 a9 r1 r2 r3 pools lastwait fh ft fe RP n0 t0 t1 ok78 w78 now82 k1 k2 k3 m82 l82 t82 s89 h89 a89 b89 now89
 declare -g out85="" rc85=0 pid85="" keep85="" URL85=""
 declare -g PS=0 PB="" PN=0 rf="" NM="" NQ="" an=0 S78 P78=1 up78 took78 alive78 room89='!r89:chat.test'
 R7='!r7:chat.test' R8='!r8:chat.test'
@@ -7602,9 +7602,9 @@ fi # sect 299
 
 # ---- 436-441: the member's own tools on Worca's server (org_view, memory, grants) and the separate servers (drive, vault) ----
 if sect 436; then
-# k436 MEMBER: a member key for MEMBER on sandbox; c436 MEMBER PORT TOOL ARGS: call TOOL as that member on the server at PORT, the answer in t, MCPC_ISERR in e (global on purpose: the checks after the call read both)
+# k436 MEMBER: a member key for MEMBER on sandbox; c436 MEMBER PORT TOOL ARGS: call TOOL as that member on the server at PORT, the answer in t, MCPC_ISERR in e (both declared global with the case globals at the top of the case list; the checks after the call read them)
 k436() { printf 'k436-%s\n' "$1" > "$T/k436.$1"; fmode -s 600 "$T/k436.$1"; printf 'k436-%s\n' "$1" > "$T/tokens/member.$1~1700000000.sandbox.436"; fmode -s 600 "$T/tokens/member.$1~1700000000.sandbox.436"; }
-c436() { declare -g e; t="" e=""; w := mcpc_open "http://127.0.0.1:$2/mcp" -t "$T/k436.$1" -n test && { t := mcpc_text "$w" "$3" "$4"; e=$MCPC_ISERR; mcpc_close "$w"; }; }
+c436() { t="" e=""; w := mcpc_open "http://127.0.0.1:$2/mcp" -t "$T/k436.$1" -n test && { t := mcpc_text "$w" "$3" "$4"; e=$MCPC_ISERR; mcpc_close "$w"; }; }
 for m in ada eve otto; do k436 "$m"; done
 G436=$T/jobs/org/grants.json
 mkdir -p "$T/jobs/org"
