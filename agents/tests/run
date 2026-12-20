@@ -2643,9 +2643,9 @@ qf366=$(qfile 366); json parse I < "$qf366"; json set I .tooling_tries 2 -n; jso
 json parse IS < "$T/forge/issue-366.json"; json set IS .body "[[review-site-q]] [[change]] edited by IT: the platform build is IT's proof after landing" -s; json set IS .updated_at "2026-12-20T06:30:00Z" -s; json emit IS > "$T/forge/issue-366.json"
 dispatch
 json parse I < "$(qfile 366)"
-check "366 the waiting review is rebuilt from the edited ticket, keeping its tries, its wait and its engine count" '[[ ${I["body"]} == *"edited by IT"* && ${I["tooling_tries"]} == 2 && ${I["not_before"]} == 4102444800 && ${I["engine_failures"]} == 1 && ${I["ticket_updated"]} == "2026-12-20T06:30:00Z" ]]' "$(json emit I)"
+check "366 the waiting review reads the edited ticket: its copy refreshed in place, keeping its tries, its wait and its engine count" '[[ $(qfile 366) == "$qf366" && ${I["body"]} == *"edited by IT"* && ${I["tooling_tries"]} == 2 && ${I["not_before"]} == 4102444800 && ${I["engine_failures"]} == 1 && ${I["ticket_updated"]} == "2026-12-20T06:30:00Z" ]]' "$(json emit I)"
 dispatch
-check "366 an unchanged ticket does not rebuild it again: still one queued review" '(( $(n=0; for f in "$T"/jobs/queued/*.sandbox.366.json; do [[ -e $f ]] && n=$((n+1)); done; echo $n) == 1 ))'
+check "366 an unchanged ticket does not refresh it again, and it stays one queued review" '(( $(n=0; for f in "$T"/jobs/queued/*.sandbox.366.json; do [[ -e $f ]] && n=$((n+1)); done; echo $n) == 1 ))'
 done_with 366; rm -f "$T"/jobs/queued/*.sandbox.366.json
 # a comment by anyone else is not the answer
 issue 367 'plain' agent:question claude-worker
@@ -4290,7 +4290,9 @@ done_with 482
 # the reviewer's own TOOLING verdict after a command ran on the box (2026-12-18, cix#807): no verdict on the change, never sent to the engineer
 issue 483 '[[box-ran-tooling]] [[change]]' agent:ready owner
 rounds 1
-check "428 a TOOLING verdict after a command ran: no CHANGES, the work not sent back, the review queued again" '[[ $(comments 483) != *"VERDICT: CHANGES"* ]] && has_label 483 agent:review && ! has_label 483 agent:working && [[ -n $(qfile 483) ]]' "$(labels 483) $(comments 483)"
+# A box that ran commands works: the reviewer's TOOLING there means the box lacks something (roles/qa.md), so it is one site question to IT whatever the
+# words, never a retry (2026-12-20: three such reviews were retried all night)
+check "428 a TOOLING verdict after a command ran: no CHANGES, not sent to the engineer, not queued again: one question (in this project without delegation, for the owner; case 366 shows IT asked)" '[[ $(comments 483) != *"VERDICT: CHANGES"* && $(comments 483) == *"<!-- agent-question -->"*"lacks a header"* ]] && has_label 483 agent:question && ! has_label 483 agent:review && ! has_label 483 agent:working && [[ -z $(qfile 483) ]]' "$(labels 483) $(comments 483)"
 done_with 483; rm -f "$T"/jobs/queued/*.sandbox.483.json
 # a suite that fails on the base too (#50): the review ran it with the change and on the base (an empty patch), said "already failing on main" and gave no CHANGES
 issue 392 '[[box-base]] [[change]]' agent:ready owner

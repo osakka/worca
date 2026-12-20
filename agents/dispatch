@@ -773,16 +773,8 @@ queue_job() {
 	job_engine "$member"
 	if [[ $kind == plan || $kind == decide ]]; then json set JB_O .job_minutes "${JB_CFG["plan_minutes"]-15}" -n; else json set JB_O .job_minutes "${JB_CFG["job_minutes"]-45}" -n; fi
 	json set JB_O .attempts 0 -n
-	# the ticket as the job was built from it (the rebuild above compares it); a rebuilt job keeps its platform-failure counts and its wait
+	# the ticket as the job was built from it: a waiting retried job's copies are refreshed when it changes (the act loop)
 	json set JB_O .ticket_updated "${TUPD-}" -s
-	if [[ -n ${CARRY-} ]]; then
-		local ct cn ce
-		read -r ct cn ce <<< "$CARRY"
-		json set JB_O .tooling_tries "$ct" -n
-		json set JB_O .not_before "$cn" -n
-		json set JB_O .engine_failures "$ce" -n
-		CARRY=""
-	fi
 	jb_enqueue "${EPOCHREALTIME%.*}.$proj.$num" "$proj"
 	QUEUED=1
 	echo "  $proj #$num: queued a $kind job${STAGE:+ ($STAGE step of a goal)}"
@@ -790,7 +782,7 @@ queue_job() {
 # ---- delegation (docs/delegation.md): an unanswered question goes to the manager who decides it (agents/routing.json), then one level up
 # (the table's reports_to) each time a manager passes it up, and to the owner only at the top, by a rule (owner_reasons in agents/routing.json, jb_owner_reason_ok).
 # A manager asked who ended with no decision is asked again (max_decide_failures), never sent to the owner for it. Each member is asked once per question (<!-- agent-asked:HANDLE -->, the dispatcher's own note).
-declare -g DECIDER="" CARRY="" TUPD=""
+declare -g DECIDER="" TUPD=""
 declare -gA RQ=()
 route_question() {
 	local proj=$1 repo=$2 num=$3 title=$4 body=$5 who max why="" reason=""
@@ -2421,20 +2413,24 @@ pass() {
 					(( dropped )) && { JB_BUSY["$proj.$num"]=""; echo "  $proj #$num: the owner approved it: $dropped queued job(s) dropped, it lands now"; }
 				fi
 			fi
-			# a work or review job the platform failed (tooling_tries > 0) waits in the queue with the ticket as it was when the job was built: its text, history and
-			# feedback are copies. When the ticket changed since (an answer, an edited description), the waiting job is dropped and built again from the live
-			# ticket below, keeping its wait and its counts (2026-12-20: IT's corrected description of cix-recipes#7 never reached its review, retried all night)
-			CARRY=""
-			if [[ -n ${JB_BUSY["$proj.$num"]-} ]] && (( live )); then
+			# a work or review job the platform failed (tooling_tries > 0) waits in the queue with copies of the ticket as it was when the job was built (its
+			# text, history and feedback). When the ticket changed since (an answer, an edited description), the copies are refreshed in place: the job keeps
+			# its wait and its counts, and nothing is dropped (2026-12-20: IT's corrected description of cix-recipes#7 never reached its review, retried all night)
+			if [[ -n ${JB_BUSY["$proj.$num"]-} && -n $TUPD ]] && (( live )); then
 				local rqf
 				for rqf in "$SITE_JOBS"/queued/*."$proj.$num".json; do
 					[[ -e $rqf ]] || continue
 					json parse RQ < "$rqf" 2> /dev/null || continue
 					[[ ${RQ["kind"]-} == work || ${RQ["kind"]-} == review ]] || continue
-					(( ${RQ["tooling_tries"]-0} > 0 )) && [[ -n $TUPD && ${RQ["ticket_updated"]-} != "$TUPD" ]] || continue
-					CARRY="${RQ["tooling_tries"]-0} ${RQ["not_before"]-0} ${RQ["engine_failures"]-0}"
-					rm -f "$rqf"; JB_BUSY["$proj.$num"]=""
-					echo "  $proj #$num: the ticket changed while its ${RQ["kind"]} job waited after a platform failure: built again from the ticket"
+					(( ${RQ["tooling_tries"]-0} > 0 )) && [[ ${RQ["ticket_updated"]-} != "$TUPD" ]] || continue
+					scan_comments "$repo" "$num"
+					json set RQ .title "$title" -s
+					json set RQ .body "$(spec "$body")" -s
+					json set RQ .ticket_history "${CHIST-}" -s
+					[[ ${RQ["kind"]} != work ]] || json set RQ .feedback "$CFEED" -s
+					json set RQ .ticket_updated "$TUPD" -s
+					json emit RQ > "$rqf.tmp" && mv "$rqf.tmp" "$rqf"
+					echo "  $proj #$num: the ticket changed while its ${RQ["kind"]} job waited after a platform failure: its copy of the ticket refreshed"
 				done
 			fi
 			[[ -n ${JB_BUSY["$proj.$num"]-} ]] && continue

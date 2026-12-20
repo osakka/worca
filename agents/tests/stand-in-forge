@@ -173,6 +173,8 @@ handle() {
 			json set M .[$k].user.login "$user" -s
 			json set M .[$k].created_at "t$k" -s
 			json emit M > "$ST/comments-$n.json"
+			# like the forge: every comment moves the ticket's updated_at (the dispatcher's own notes too)
+			if [[ -s $ST/issue-$n.json ]] && json parse IU < "$ST/issue-$n.json" 2> /dev/null; then json set IU .updated_at "c$id" -s; json emit IU > "$ST/issue-$n.json.tmp" && mv "$ST/issue-$n.json.tmp" "$ST/issue-$n.json"; fi
 			reply 201 "{\"id\":$id}" ;;
 		"GET /issues/comments/"*)
 			id=${p##*/}
