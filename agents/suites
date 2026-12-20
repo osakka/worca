@@ -1,11 +1,17 @@
 #!/usr/bin/hibr
-# suites: the test suites a change must run, from the paths it changes (the map is agents/suites.json; docs/design.md, "Which suites a change runs").
-# usage: hibr agents/suites PATH...   prints one line per suite to run: its name, its command, and the paths that put it there.
-# No path, or a path the map does not name, prints every suite.
+# suites: the test suites a change must run, from the repository and the paths it changes (the map is agents/suites.json; docs/design.md, "Which suites a change runs").
+# usage: hibr agents/suites --repo=OWNER/NAME PATH...   prints one line per suite to run: its name, its command, and the paths that put it there.
+# No path, or a path the repository's map does not name, prints that repository's default suites. A repository the map does not name prints that and fails.
 strict
 need sys
 here=${0%/*}
 [[ $here == "$0" ]] && here=.
 . "$here/suites.lib"
-suites_for "$here/suites.json" "$@" || { echo "suites: cannot read $here/suites.json" >&2; exit 1; }
+repo=""
+[[ ${1-} == --repo=* ]] && { repo=${1#--repo=}; shift; }
+[[ -n $repo ]] || { echo "usage: hibr agents/suites --repo=OWNER/NAME PATH..." >&2; exit 2; }
+rc=0
+suites_for "$here/suites.json" "$repo" "$@" || rc=$?
+(( rc == 1 )) && { echo "suites: cannot read $here/suites.json" >&2; exit 1; }
 printf '%s\n' "$SUITES_WHY"
+exit "$rc"

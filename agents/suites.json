@@ -1,33 +1,53 @@
 {
-	"about": "The one map from changed paths to test suites (ticket #294). A review and an engineer's hand-in run the suites the change's paths map to (agents/suites.lib). The first entry whose path pattern matches a path names the suites. A path no entry matches, a change to this file, and a change with no path run every suite.",
-	"suites": {
-		"agents-1": "agents/tests/run --part=1/10",
-		"agents-2": "agents/tests/run --part=2/10",
-		"agents-3": "agents/tests/run --part=3/10",
-		"agents-4": "agents/tests/run --part=4/10",
-		"agents-5": "agents/tests/run --part=5/10",
-		"agents-6": "agents/tests/run --part=6/10",
-		"agents-7": "agents/tests/run --part=7/10",
-		"agents-8": "agents/tests/run --part=8/10",
-		"agents-9": "agents/tests/run --part=9/10",
-		"agents-10": "agents/tests/run --part=10/10",
-		"chat": "chat/tests/run",
-		"org": "org/tests/run",
-		"web": "web/tests/run"
-	},
-	"map": [
-		{ "path": "agents/suites.json", "suites": ["agents-1", "agents-2", "agents-3", "agents-4", "agents-5", "agents-6", "agents-7", "agents-8", "agents-9", "agents-10", "chat", "org", "web"] },
-		{ "path": "agents/*", "suites": ["agents-1", "agents-2", "agents-3", "agents-4", "agents-5", "agents-6", "agents-7", "agents-8", "agents-9", "agents-10"] },
-		{ "path": "chat/*", "suites": ["chat"] },
-		{ "path": "org/*", "suites": ["org"] },
-		{ "path": "roles/*", "suites": ["org"] },
-		{ "path": "recipes/*", "suites": ["org"] },
-		{ "path": "web/*", "suites": ["web"] },
-		{ "path": "docs/*", "suites": ["org"] },
-		{ "path": "README.md", "suites": ["org"] },
-		{ "path": "CLAUDE.md", "suites": ["org"] },
-		{ "path": "WOW.md", "suites": ["org"] },
-		{ "path": "PRODUCT.md", "suites": ["org"] },
-		{ "path": "CHANGELOG.md", "suites": ["org"] }
-	]
+	"about": "The one map from a repository and its changed paths to test suites (tickets #294, #551). A review and an engineer's hand-in run the suites the change's paths map to (agents/suites.lib). Each repository has its own suites (name: command) and its own map. The first map entry whose path pattern matches a path names the suites. A path no entry matches, and a change with no path, run that repository's default suites. A repository with no entry here has no map: nothing runs by guess, and the TESTS note says so.",
+	"repos": {
+		"itdlabs/worca": {
+			"suites": {
+				"agents-1": "hibr agents/tests/run --part=1/10",
+				"agents-2": "hibr agents/tests/run --part=2/10",
+				"agents-3": "hibr agents/tests/run --part=3/10",
+				"agents-4": "hibr agents/tests/run --part=4/10",
+				"agents-5": "hibr agents/tests/run --part=5/10",
+				"agents-6": "hibr agents/tests/run --part=6/10",
+				"agents-7": "hibr agents/tests/run --part=7/10",
+				"agents-8": "hibr agents/tests/run --part=8/10",
+				"agents-9": "hibr agents/tests/run --part=9/10",
+				"agents-10": "hibr agents/tests/run --part=10/10",
+				"chat": "hibr chat/tests/run",
+				"org": "hibr org/tests/run",
+				"web": "hibr web/tests/run"
+			},
+			"default": ["agents-1", "agents-2", "agents-3", "agents-4", "agents-5", "agents-6", "agents-7", "agents-8", "agents-9", "agents-10", "chat", "org", "web"],
+			"map": [
+				{ "path": "agents/suites.json", "suites": ["agents-1", "agents-2", "agents-3", "agents-4", "agents-5", "agents-6", "agents-7", "agents-8", "agents-9", "agents-10", "chat", "org", "web"] },
+				{ "path": "agents/*", "suites": ["agents-1", "agents-2", "agents-3", "agents-4", "agents-5", "agents-6", "agents-7", "agents-8", "agents-9", "agents-10"] },
+				{ "path": "chat/*", "suites": ["chat"] },
+				{ "path": "org/*", "suites": ["org"] },
+				{ "path": "roles/*", "suites": ["org"] },
+				{ "path": "recipes/*", "suites": ["org"] },
+				{ "path": "web/*", "suites": ["web"] },
+				{ "path": "docs/*", "suites": ["org"] },
+				{ "path": "README.md", "suites": ["org"] },
+				{ "path": "CLAUDE.md", "suites": ["org"] },
+				{ "path": "WOW.md", "suites": ["org"] },
+				{ "path": "PRODUCT.md", "suites": ["org"] },
+				{ "path": "CHANGELOG.md", "suites": ["org"] }
+			]
+		},
+		"itdlabs/hibr-intelligence": {
+			"suites": {
+				"check-prototype": "make -C ../hibr && make HIBR_TREE=../hibr check-prototype",
+				"check-engine": "make check-engine",
+				"check-hui": "make check-hui"
+			},
+			"default": ["check-prototype"],
+			"map": [
+				{ "path": "tests/engine_*", "suites": ["check-engine"] },
+				{ "path": "engine/*", "suites": ["check-engine"] },
+				{ "path": "examples/*", "suites": ["check-engine"] },
+				{ "path": "hui/*", "suites": ["check-hui"] },
+				{ "path": "prototype/*", "suites": ["check-prototype"] }
+			]
+		}
+	}
 }

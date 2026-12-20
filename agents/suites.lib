@@ -25,45 +25,55 @@ suites_patch_paths() {
 	done < "$1"
 }
 
-# suites_for MAPFILE [PATH...]: SUITES_RUN = the suite names to run, in the map's order; SUITES_WHY = one line per suite saying which paths put it there
-# and the command, for a reviewer's note. The first map entry whose path pattern matches a path names its suites. A path no entry matches, or no path
-# at all, runs every suite.
+# suites_for MAPFILE REPO [PATH...]: SUITES_RUN = the suite names to run, in the repository's suite order; SUITES_WHY = one line per suite saying which
+# paths put it there and the command, for a reviewer's note. The map is the repository's own: the first entry whose path pattern matches a path names
+# its suites. A path no entry matches, or no path at all, runs that repository's default suites, never another repository's. Returns 1 when the map
+# cannot be read and 2 when it has no entry for REPO (nothing runs by guess; SUITES_WHY says so).
 suites_for() {
-	local mapf=$1 f i j k n m p s all="" shown more
+	local mapf=$1 repo=$2 f i j k n m p s all="" shown more r
 	local -a NAMES
-	shift
+	local -A DEF=()
+	shift 2
 	SUITES_M=(); SUITES_HIT=(); SUITES_RUN=(); SUITES_WHY=""
 	json parse SUITES_M < "$mapf" || return 1
-	read -r -a NAMES <<< "$(json keys SUITES_M .suites)"
-	n=$(json len SUITES_M .map)
+	read -r -a NAMES <<< "$(json keys SUITES_M .repos)"
+	[[ " ${NAMES[*]} " == *" $repo "* ]] || { SUITES_WHY="no suite map for $repo in agents/suites.json"; return 2; }
+	r=".repos.$repo"
+	read -r -a NAMES <<< "$(json keys SUITES_M "$r.suites")"
+	n=$(json len SUITES_M "$r.map")
 	(( $# == 0 )) && all="no path"
 	for f in "$@"; do
 		k=0
 		for ((i = 0; i < n; i++)); do
-			p=${SUITES_M[map][$i][path]}
+			p=${SUITES_M[repos][$repo][map][$i][path]}
 			# shellcheck disable=SC2053
 			[[ $f == $p ]] || continue
 			k=1
-			m=$(json len SUITES_M ".map.$i.suites")
+			m=$(json len SUITES_M "$r.map.$i.suites")
 			for ((j = 0; j < m; j++)); do
-				s=${SUITES_M[map][$i][suites][$j]}
+				s=${SUITES_M[repos][$repo][map][$i][suites][$j]}
 				SUITES_HIT[$s]+="${SUITES_HIT[$s]:+ }$f"
 			done
 			break
 		done
 		(( k )) || all+="${all:+ }$f (not in the map)"
 	done
+	# the default suites run for a path no entry names and for no path; each says why
+	if [[ -n $all ]]; then
+		m=$(json len SUITES_M "$r.default")
+		for ((j = 0; j < m; j++)); do DEF[${SUITES_M[repos][$repo][default][$j]}]=1; done
+	fi
 	for s in "${NAMES[@]}"; do
-		if [[ -n $all ]]; then
-			SUITES_RUN+=("$s")
-			SUITES_WHY+="${SUITES_WHY:+$'\n'}$s (hibr ${SUITES_M[suites][$s]}): all suites run, because of: $all"
-		elif [[ -n ${SUITES_HIT[$s]-} ]]; then
-			SUITES_RUN+=("$s")
-			read -r -a shown <<< "${SUITES_HIT[$s]}"
-			more=""
-			(( ${#shown[@]} > 5 )) && more=" and $((${#shown[@]} - 5)) more" && shown=("${shown[@]:0:5}")
-			SUITES_WHY+="${SUITES_WHY:+$'\n'}$s (hibr ${SUITES_M[suites][$s]}): touched ${shown[*]}$more"
+		[[ -n ${SUITES_HIT[$s]-} || -n ${DEF[$s]-} ]] || continue
+		SUITES_RUN+=("$s")
+		if [[ -n ${DEF[$s]-} ]]; then
+			SUITES_WHY+="${SUITES_WHY:+$'\n'}$s (${SUITES_M[repos][$repo][suites][$s]}): default suite, because of: $all"
+			continue
 		fi
+		read -r -a shown <<< "${SUITES_HIT[$s]}"
+		more=""
+		(( ${#shown[@]} > 5 )) && more=" and $((${#shown[@]} - 5)) more" && shown=("${shown[@]:0:5}")
+		SUITES_WHY+="${SUITES_WHY:+$'\n'}$s (${SUITES_M[repos][$repo][suites][$s]}): touched ${shown[*]}$more"
 	done
 	return 0
 }

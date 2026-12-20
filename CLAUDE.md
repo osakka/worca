@@ -37,4 +37,4 @@ There is no build step. Each component has its own suite; run it with `hibr`:
 - `hibr org/tests/run`
 - `hibr web/tests/run`
 
-A filter runs only matching cases: `hibr agents/tests/run 205`. Run the suites the change touches before handing in a change. The one map from paths to suites is `agents/suites.json`; `hibr agents/suites PATH...` prints the suites for the paths you changed. A path the map does not name, or a change to the map, runs all four; a docs-only change runs the org suite. The reviewer runs the same set and names it in the review.
+A filter runs only matching cases: `hibr agents/tests/run 205`. Run the suites the change touches before handing in a change. The one map from a repository and its paths to suites is `agents/suites.json`; `hibr agents/suites --repo=OWNER/NAME PATH...` prints the suites for the paths you changed in that repository (Worca is `itdlabs/worca`). In Worca a path the map does not name, or a change to the map, runs all four; a docs-only change runs the org suite. Another repository gets its own commands and never Worca's suites. The reviewer runs the same set and names it in the review.

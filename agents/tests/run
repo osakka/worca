@@ -210,8 +210,10 @@ rounds() { local i; for ((i = 0; i < $1; i++)); do round; done; }
 git init -q --bare -b main "$T/forge/o/r.git"
 git clone -q "$T/forge/o/r.git" "$T/seed" 2> /dev/null
 printf '# toy\n' > "$T/seed/README.md"
-# the repository's own suite map (the reviewer is told the suites of the repository under review, 2026-12-18): the toy repo carries Worca's
-mkdir -p "$T/seed/agents"; copy "$here/suites.json" "$T/seed/agents/suites.json"
+# the suite map of the toy repository o/r: Worca's own entry of agents/suites.json under the toy's name, so its reviews are told Worca's suites (#551)
+IFS= read -r -d "" m551 < "$here/suites.json"
+new551='"o/r"'
+printf "%s" "${m551/\"itdlabs\/worca\"/"$new551"}" > "$T/suites-o-r.json"
 git -C "$T/seed" add .
 git -C "$T/seed" -c user.name=t -c user.email=t@t commit -q -m seed
 git -C "$T/seed" push -q origin HEAD:main
@@ -292,7 +294,7 @@ runner() {
 	# runner work|review [ENGINE: claude when none]
 	local key=runner.r1 w=$T/work-r
 	[[ $1 == review ]] && { key=reviewer.v1; w=$T/work-v; }
-	RUNNER_ENGINE=${2-claude} RUNNER_TOOLING_PAUSE=0 RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/$key RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$w CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin RUNNER_EVERY_TOOLS=${RUNNER_EVERY_TOOLS-off} "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1
+	RUNNER_SUITES_MAP=$T/suites-o-r.json RUNNER_ENGINE=${2-claude} RUNNER_TOOLING_PAUSE=0 RUNNER_MCP_BIN=$MCPBIN RUNNER_KEY_FILE=$T/tokens/$key RUNNER_MCP_URL=http://127.0.0.1:$((port + 1))/mcp RUNNER_WORK=$w CLAUDE_BIN=$here/tests/stand-in-claude TEST_DIR=$T HOME=$T/home PATH=$T/bin RUNNER_EVERY_TOOLS=${RUNNER_EVERY_TOOLS-off} "$HIBR" "$here/runner" --once >> "$T/runner.log" 2>&1
 }
 for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 1))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && break; sleepms 200; done
 (( i < 50 )) || { echo "site-tools did not start: $(< "$T/mcp.log")"; exit 1; }
@@ -4286,8 +4288,8 @@ while [[ $rest294 == *"===END==="* ]]; do
 	[[ $seg294 == *"Run exactly these suites"* && $seg294 == *"TICKET #393:"* ]] && rp393=$seg294
 done
 check "294 a review of a patch touching only chat runs the chat suite only, and the prompt says why" '[[ $rp393 == *"chat (hibr chat/tests/run): touched chat/standin-note.txt"* && $rp393 != *"hibr agents/tests/run"* && $rp393 != *"hibr org/tests/run"* && $rp393 != *"hibr web/tests/run"* ]]' "$rp393"
-check "294 a review of a patch touching an unmapped path runs all four suites, and the prompt names the path" '[[ $rp391 == *"agents-1 (hibr agents/tests/run --part=1/${#PLAN[@]}): all suites run, because of: test.txt (not in the map)"* && $rp391 == *"agents-${#PLAN[@]} (hibr agents/tests/run --part=${#PLAN[@]}/${#PLAN[@]}): all suites"* && $rp391 == *"chat (hibr chat/tests/run): all suites"* && $rp391 == *"org (hibr org/tests/run): all suites"* && $rp391 == *"web (hibr web/tests/run): all suites"* ]]' "$rp391"
-check "294 the reviewer is told to name the suites it ran and why, and the work prompt points the engineer at the same map" '[[ $rp393 == *"name each suite you ran and why"* && $(< "$T/prompts.log") == *"hibr agents/suites PATH..."* ]]'
+check "294 a review of a patch touching an unmapped path runs all four suites, and the prompt names the path" '[[ $rp391 == *"agents-1 (hibr agents/tests/run --part=1/${#PLAN[@]}): default suite, because of: test.txt (not in the map)"* && $rp391 == *"agents-${#PLAN[@]} (hibr agents/tests/run --part=${#PLAN[@]}/${#PLAN[@]}): default suite"* && $rp391 == *"chat (hibr chat/tests/run): default suite"* && $rp391 == *"org (hibr org/tests/run): default suite"* && $rp391 == *"web (hibr web/tests/run): default suite"* ]]' "$rp391"
+check "294 the reviewer is told to name the suites it ran and why, and the work prompt points the engineer at the same map" '[[ $rp393 == *"name each suite you ran and why"* && $(< "$T/prompts.log") == *"hibr agents/suites --repo=o/r PATH..."* ]]'
 # (#73) QA blocks only on behaviour, tests, security and broken behaviour; the rest is a note and one follow-up ticket; the review job may open it
 check "73 the reviewer handbook blocks only on behaviour, tests, security and broken behaviour, and sends the rest to Notes and one follow-up" '[[ $(< "$T/prompts.log") == *"You block (VERDICT: CHANGES) only for these four things"* && $(< "$T/prompts.log") == *"Everything else is a note, never a block"* && $(< "$T/prompts.log") == *"open ONE follow-up ticket"* ]]'
 check "73 the review job was given ticket_open" 'contains "$T/calls.log" "mcp__site-tools__ticket_open"'
@@ -7501,23 +7503,24 @@ check "293 a ticket already released and blocked by an old note again is not rel
 for v in 2931 2932 2933; do done_with $v; done
 fi # sect 272
 if sect 299; then
-# ---- 299. the map from paths to suites (#294): agents/suites.json read by agents/suites.lib ----
+# ---- 299. the map from a repository and its paths to suites (#294, #551): agents/suites.json read by agents/suites.lib ----
 . "$here/suites.lib"
+W299=itdlabs/worca H299=itdlabs/hibr-intelligence
 sr299() { suites_for "$here/suites.json" "$@"; echo "${SUITES_RUN[*]}"; }
 # the agents suite is one suite per part of PLAN: agents-1 to agents-N, each the command that runs that part
 ag299="" want299=""
 for ((i = 1; i <= ${#PLAN[@]}; i++)); do ag299+="${ag299:+ }agents-$i"; done
-check "294 a patch touching only chat runs the chat suite only" '[[ $(sr299 chat/listen chat/tests/run) == chat ]]'
-check "294 agents and chat paths run the parts of the agents suite and the chat suite, in the map order" '[[ $(sr299 chat/listen agents/runner) == "$ag299 chat" ]]'
-check "294 org, roles and recipes paths run the org suite" '[[ $(sr299 roles/qa.md recipes/package/x.cbs org/check) == org ]]'
-check "294 a web path runs the web suite only" '[[ $(sr299 web/tests/run) == web ]]'
-check "294 a docs-only change runs the org suite" '[[ $(sr299 docs/design.md CLAUDE.md README.md) == org ]]'
-check "294 a path the map does not name runs all four suites" '[[ $(sr299 chat/listen tests/run) == "$ag299 chat org web" && $(sr299 notes.txt) == "$ag299 chat org web" ]]'
-check "294 a change to the map itself runs all four suites" '[[ $(sr299 agents/suites.json) == "$ag299 chat org web" ]]'
-check "294 a change with no path runs all four suites" '[[ $(sr299) == "$ag299 chat org web" ]]'
-suites_for "$here/suites.json" chat/listen tests/run
-check "294 the reason names the path that is not in the map" '[[ $SUITES_WHY == *"chat (hibr chat/tests/run): all suites run, because of: tests/run (not in the map)"* ]]' "$SUITES_WHY"
-suites_for "$here/suites.json" agents/runner agents/dispatch chat/say
+check "294 a patch touching only chat runs the chat suite only" '[[ $(sr299 $W299 chat/listen chat/tests/run) == chat ]]'
+check "294 agents and chat paths run the parts of the agents suite and the chat suite, in the map order" '[[ $(sr299 $W299 chat/listen agents/runner) == "$ag299 chat" ]]'
+check "294 org, roles and recipes paths run the org suite" '[[ $(sr299 $W299 roles/qa.md recipes/package/x.cbs org/check) == org ]]'
+check "294 a web path runs the web suite only" '[[ $(sr299 $W299 web/tests/run) == web ]]'
+check "294 a docs-only change runs the org suite" '[[ $(sr299 $W299 docs/design.md CLAUDE.md README.md) == org ]]'
+check "294 a Worca path the map does not name runs Worca's default suites, all four" '[[ $(sr299 $W299 chat/listen tests/run) == "$ag299 chat org web" && $(sr299 $W299 notes.txt) == "$ag299 chat org web" ]]'
+check "294 a change to the map itself runs all four suites" '[[ $(sr299 $W299 agents/suites.json) == "$ag299 chat org web" ]]'
+check "294 a change with no path runs Worca's default suites" '[[ $(sr299 $W299) == "$ag299 chat org web" ]]'
+suites_for "$here/suites.json" $W299 chat/listen tests/run
+check "294 the reason names the path that is not in the map" '[[ $SUITES_WHY == *"chat (hibr chat/tests/run): default suite, because of: tests/run (not in the map)"* ]]' "$SUITES_WHY"
+suites_for "$here/suites.json" $W299 agents/runner agents/dispatch chat/say
 for ((i = 1; i <= ${#PLAN[@]}; i++)); do want299+="agents-$i (hibr agents/tests/run --part=$i/${#PLAN[@]}): touched agents/runner agents/dispatch"$'\n'; done
 want299+=$'chat (hibr chat/tests/run): touched chat/say'
 check "294 the reason names the paths that touched each suite" '[[ $SUITES_WHY == "$want299" ]]' "$SUITES_WHY"
@@ -7526,27 +7529,54 @@ suites_patch_paths "$T/p299.patch"
 check "294 the paths of a patch are the diff header paths, both sides of a rename, and never a line of file content" '[[ ${SUITES_PATHS[*]} == "chat/say org/old roles/new" ]]' "${SUITES_PATHS[*]}"
 printf '%s\n' 'diff --git a/chat/say b/chat/say' 'diff --git "a/agents/caf\303\251" "b/agents/caf\303\251"' > "$T/p299q.patch"
 suites_patch_paths "$T/p299q.patch"
-suites_for "$here/suites.json" "${SUITES_PATHS[@]}"
+suites_for "$here/suites.json" $W299 "${SUITES_PATHS[@]}"
 check "294 a quoted diff header beside a chat path runs all four suites" '[[ ${SUITES_RUN[*]} == "$ag299 chat org web" ]]' "${SUITES_RUN[*]}"
-# the map holds both ways: every suite has a command that exists and a path, and every entry names a suite that exists
+# a product repository has its own suites and never gets Worca's (#551): both ways
+okh299=$(sr299 $H299 tests/endpoint_usefulness_tasks.py)
+check "551 a hibr-intelligence test path runs its check-prototype target and no Worca suite" '[[ $okh299 == check-prototype ]]' "$okh299"
+check "551 hibr-intelligence paths go to the target that names them" '[[ $(sr299 $H299 engine/x examples/y tests/engine_z.py) == check-engine && $(sr299 $H299 hui/a) == check-hui && $(sr299 $H299 prototype/b docs/evaluation/c.md) == "check-prototype" ]]'
+check "551 a hibr-intelligence change with no path runs its default and no Worca suite" '[[ $(sr299 $H299) == check-prototype ]]'
+suites_for "$here/suites.json" $H299 tests/endpoint_usefulness_tasks.py
+check "551 the reason names the command of the target and the path" '[[ $SUITES_WHY == "check-prototype (make -C ../hibr && make HIBR_TREE=../hibr check-prototype): default suite, because of: tests/endpoint_usefulness_tasks.py (not in the map)" ]]' "$SUITES_WHY"
+rc299=0; suites_for "$here/suites.json" nobody/nothing chat/say || rc299=$?
+check "551 a repository with no entry in the map runs nothing, says so, and never gets Worca's suites" '[[ $rc299 == 2 && ${#SUITES_RUN[@]} == 0 && $SUITES_WHY == "no suite map for nobody/nothing in agents/suites.json" ]]' "$rc299 $SUITES_WHY"
+# the map holds both ways, repository by repository: every suite has a path or is a default, every entry and default names a suite of its own repository
+declare -A MJ299=()
 json parse MJ299 < "$here/suites.json"
-read -r -a SN299 <<< "$(json keys MJ299 .suites)"
-bad299="" used299=" "
-for s299 in "${SN299[@]}"; do c299=${MJ299[suites][$s299]}; [[ -r $here/../${c299%% *} ]] || bad299+=" $s299:no-command"; done
-# the parts of the map are the parts of PLAN, both ways: agents-K runs part K of N, and no other agents-* suite exists
-for ((i = 1; i <= ${#PLAN[@]}; i++)); do [[ $(json get MJ299 ".suites.agents-$i" 2> /dev/null) == "agents/tests/run --part=$i/${#PLAN[@]}" ]] || bad299+=" agents-$i:not-part-$i-of-${#PLAN[@]}"; done
-for s299 in "${SN299[@]}"; do [[ $s299 != agents-* || " $ag299 " == *" $s299 "* ]] || bad299+=" $s299:not-a-part"; done
-for ((i = 0; i < $(json len MJ299 .map); i++)); do
-	for ((j = 0; j < $(json len MJ299 ".map.$i.suites"); j++)); do
-		n299=${MJ299[map][$i][suites][$j]}
-		[[ " ${SN299[*]} " == *" $n299 "* ]] || bad299+=" $n299:no-such-suite"
+bad299=""
+read -r -a RN299 <<< "$(json keys MJ299 .repos)"
+for r299 in "${RN299[@]}"; do
+	read -r -a SN299 <<< "$(json keys MJ299 ".repos.$r299.suites")"
+	used299=" "
+	for ((i = 0; i < $(json len MJ299 ".repos.$r299.map"); i++)); do
+		for ((j = 0; j < $(json len MJ299 ".repos.$r299.map.$i.suites"); j++)); do
+			n299=${MJ299[repos][$r299][map][$i][suites][$j]}
+			[[ " ${SN299[*]} " == *" $n299 "* ]] || bad299+=" $r299:$n299:no-such-suite"
+			used299+="$n299 "
+		done
+	done
+	for ((j = 0; j < $(json len MJ299 ".repos.$r299.default"); j++)); do
+		n299=${MJ299[repos][$r299][default][$j]}
+		[[ " ${SN299[*]} " == *" $n299 "* ]] || bad299+=" $r299:$n299:no-such-default"
 		used299+="$n299 "
 	done
+	(( $(json len MJ299 ".repos.$r299.default") > 0 )) || bad299+=" $r299:no-default"
+	for s299 in "${SN299[@]}"; do [[ $used299 == *" $s299 "* ]] || bad299+=" $r299:$s299:no-path"; done
 done
-for s299 in "${SN299[@]}"; do [[ $used299 == *" $s299 "* ]] || bad299+=" $s299:no-path"; done
-check "294 every suite of the map has a command that exists and a path, and every entry names a suite" '[[ -z $bad299 && ${#SN299[@]} == $((${#PLAN[@]} + 3)) ]]' "$bad299 ${SN299[*]}"
-out299=$("$HIBR" "$here/suites" chat/say) all299=$("$HIBR" "$here/suites" nowhere/x)
-check "294 agents/suites prints the suites for the given paths and all four for an unmapped one" '[[ $out299 == "chat (hibr chat/tests/run): touched chat/say" && $all299 == *"web (hibr web/tests/run): all suites run, because of: nowhere/x (not in the map)" ]]' "$out299 | $all299"
+# Worca's own suites: the command exists in this repository, and the parts are the parts of PLAN, both ways (agents-K runs part K of N, no other agents-* suite exists)
+read -r -a SN299 <<< "$(json keys MJ299 ".repos.$W299.suites")"
+for s299 in "${SN299[@]}"; do c299=${MJ299[repos][$W299][suites][$s299]}; c299=${c299#hibr }; [[ -r $here/../${c299%% *} ]] || bad299+=" $s299:no-command"; done
+for ((i = 1; i <= ${#PLAN[@]}; i++)); do s299=agents-$i; [[ "${MJ299[repos][$W299][suites][$s299]}" == "hibr agents/tests/run --part=$i/${#PLAN[@]}" ]] || bad299+=" agents-$i:not-part-$i-of-${#PLAN[@]}"; done
+for s299 in "${SN299[@]}"; do [[ $s299 != agents-* || " $ag299 " == *" $s299 "* ]] || bad299+=" $s299:not-a-part"; done
+# a product repository's commands are its own make targets: not Worca's, and not readable here, so they are named in the map and nowhere else
+read -r -a HN299 <<< "$(json keys MJ299 ".repos.$H299.suites")"
+for s299 in "${HN299[@]}"; do [[ "${MJ299[repos][$H299][suites][$s299]}" == *"make "* && "${MJ299[repos][$H299][suites][$s299]}" != "hibr "* ]] || bad299+=" $H299:$s299:not-a-make-target"; done
+check "294 every suite of the map has a command and a path, every entry names a suite of its repository, Worca's commands exist" '[[ -z $bad299 && ${#SN299[@]} == $((${#PLAN[@]} + 3)) && ${#RN299[@]} == 2 ]]' "$bad299 ${SN299[*]} ${RN299[*]}"
+out299=$("$HIBR" "$here/suites" --repo=$W299 chat/say) all299=$("$HIBR" "$here/suites" --repo=$W299 nowhere/x)
+hib299=$("$HIBR" "$here/suites" --repo=$H299 tests/endpoint_usefulness_tasks.py) rc299=0
+none299=$("$HIBR" "$here/suites" --repo=nobody/nothing x 2>&1) || rc299=$?
+check "294 agents/suites prints the suites for the given repository and paths, and the default suites for an unmapped one" '[[ $out299 == "chat (hibr chat/tests/run): touched chat/say" && $all299 == *"web (hibr web/tests/run): default suite, because of: nowhere/x (not in the map)" ]]' "$out299 | $all299"
+check "551 agents/suites for hibr-intelligence prints its target and no Worca suite, and for a repository with no map says so and fails" '[[ $hib299 == "check-prototype (make -C ../hibr && make HIBR_TREE=../hibr check-prototype): default suite, because of: tests/endpoint_usefulness_tasks.py (not in the map)" && $rc299 == 2 && $none299 == "no suite map for nobody/nothing in agents/suites.json" ]]' "$hib299 | $rc299 $none299"
 fi # sect 299
 
 # ---- 436-441: the member's own tools on Worca's server (org_view, memory, grants) and the separate servers (drive, vault) ----
