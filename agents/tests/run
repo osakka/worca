@@ -401,12 +401,14 @@ cin_file() { local f; for f in "$T"/jobs/chat-in/*."$1".json; do [[ -e $f ]] && 
 # wait up to 10 s until file $1 holds $2
 wait_for() { local i; for ((i = 0; i < 40; i++)); do [[ -e $1 ]] && contains "$1" "$2" && return 0; sleepms 250; done; return 1; }
 now_ms() { local t=${EPOCHREALTIME/./}; echo $((t / 1000)); }
-# runin SECONDS FILE: test_run with a command that says which box it is in and holds it SECONDS; the answer goes in FILE, whether it was an error in FILE.err
+# mkjob ID [MINUTES]: a second taken job like JOB (same member, key and secret), under ID, with job_minutes MINUTES when given: a run of its own in the line for a box
+mkjob() { local g f FJ; for g in "$T"/jobs/taken/"${JOB["id"]}"@*.json; do f=$g; done; json parse FJ < "$f"; json set FJ .id "$1" -s; [[ -z ${2-} ]] || json set FJ .job_minutes "$2" -n; json emit FJ > "$T/jobs/taken/$1@${f##*@}"; }
+# runin SECONDS FILE [COMMAND TIMEOUT PATCH ID]: test_run (for job ID, default JOB) with a command that says which box it is in and holds it SECONDS; the answer goes in FILE, whether it was an error in FILE.err
 runin() {
 	local a p k c cmd
 	p=$T/box k=$T/box2 c=$T/box3
 	json parse TA '{}'
-	json set TA .id "${JOB["id"]}" -s
+	json set TA .id "${6:-${JOB["id"]}}" -s
 	json set TA .secret "${JOB["secret"]}" -s
 	json set TA .bundle "$snap" -s
 	cmd="[[ -d $p/lock ]] && echo on-box1; [[ -d $k/lock ]] && echo on-box2; [[ -d $c/lock ]] && echo on-box3; sleepms $(( $1 * 1000 ))"
@@ -4440,7 +4442,10 @@ r1=$!
 runin 3 "$T/p2" &
 r2=$!
 sleepms 1500
-runin 1 "$T/p3" &
+# the third run is a job of its own (a job has one place in the line), arriving while the first two hold the boxes
+j3=${JOB["id"]%.*}.9903
+mkjob "$j3"
+runin 1 "$T/p3" "" 5 "" "$j3" &
 r3=$!
 wait "$r1" "$r2" "$r3"
 a1=$(< "$T/p1") a2=$(< "$T/p2") a3=$(< "$T/p3")
@@ -4474,11 +4479,59 @@ r1=$!
 runin 4 "$T/p7" &
 r2=$!
 sleepms 1500
-runin 1 "$T/p8"
+# a job with no time left in it to wait and run (job_minutes 0; the other jobs here ask for a timeout of 5 s, which their time holds): the one case that ends as an error
+j8=${JOB["id"]%.*}.9908
+mkjob "$j8" 0
+runin 1 "$T/p8" "" 60 "" "$j8"
 a8=$(< "$T/p8")
 check "40 all boxes busy and the wait over: it says all 2 boxes of hibr are busy" '[[ $(< "$T/p8.err") == true && $a8 == "all 2 boxes of hibr are busy" ]]' "$a8"
 wait "$r1" "$r2"
 check "275 the tool errors are counted by cause (all busy, a pool without boxes) and each started run is counted as a call" 'contains "$T/jobs/metrics.log" "agent_test_errors{pool=\"hibr\",cause=\"all_busy\"} 1" && contains "$T/jobs/metrics.log" "agent_test_calls{pool=\"hibr\"} 1" && ! contains "$T/jobs/metrics.log" "agent_test_errors{pool=\"hibr\",cause=\"box_setup\"}"'
+# (#542) (the wait of a call is 4 s here, and a job that has not called for twice that is dropped from the line, so the second job's stamp is renewed before the third job's second call. Without that,
+# the second job aged out during the third job's wait on a slow test box, and the third took the box: the rule worked, the test's timing did not)
+# the line for a box: one box, held by the job; a second and a third job wait in the order they came, and the box goes to them in that order, not to whoever calls first.
+# A call that waits its time ends as the text "queued: ...", never as an error. The run the box took is aged here (its call to the box older than ST_ASK_GRACE) instead of waiting for it.
+one='"test_pools":{"hibr":{"boxes":["127.0.0.1:'$((port + 9))'"]}}'
+v=$(< "$T/projects.keep") f='{"forge":' r='{"test_box":["sandbox"],'$one',"test_wait_seconds":4,"forge":'
+printf '%s\n' "${v/"$f"/"$r"}" > "$T/projects.json"
+q2=${JOB["id"]%.*}.9942 q3=${JOB["id"]%.*}.9943
+mkjob "$q2"
+mkjob "$q3"
+age542() { local w=$T/jobs/testbox-wait/hibr/${JOB["id"]} qa qb qc; read -r qa qb qc < "$w"; printf '%s %s %s\n' "$qa" "$qb" "$(( ${EPOCHREALTIME%.*} - 100 ))" > "$w"; }
+runin 9 "$T/q1" &
+r1=$!
+sleepms 1000
+age542
+runin 1 "$T/q2a" "" 5 "" "$q2"
+runin 1 "$T/q3a" "" 5 "" "$q3"
+a2=$(< "$T/q2a") a3=$(< "$T/q3a")
+check "542 one box held: the second job waits as queued position 1 of 1, not as an error" '[[ $(< "$T/q2a.err") == false && $a2 == "queued: position 1 of 1 for hibr, waited "*" s; call test_run again with the same arguments to keep your place" ]]' "$a2"
+check "542 the third job is queued behind the second: position 2 of 2, not all_busy" '[[ $(< "$T/q3a.err") == false && $a3 == "queued: position 2 of 2 for hibr, waited "*" s; "* ]]' "$a3"
+wait "$r1"
+# the second job's agent calls again within the life of its place (twice the wait): its stamp is renewed here, as its call would, so the test does not depend on how fast the box is
+read -r qa _ < "$T/jobs/testbox-wait/hibr/$q2"
+printf '%s %s 0\n' "$qa" "${EPOCHREALTIME%.*}" > "$T/jobs/testbox-wait/hibr/$q2"
+runin 0 "$T/q3b" "" 5 "" "$q3"
+a3b=$(< "$T/q3b")
+check "542 the box is free and the third job calls first: it stays queued behind the second and does not take the box" '[[ $a3b == "queued: position 2 of 2 for hibr"* && $a3b != *"exit:"* ]]' "$a3b"
+runin 0 "$T/q2b" "" 5 "" "$q2"
+a2b=$(< "$T/q2b")
+runin 0 "$T/q3c" "" 5 "" "$q3"
+a3c=$(< "$T/q3c")
+check "542 the second job gets the box first, then the third" '[[ $a2b == *"exit: 0"* && $a2b == *on-box1* && $a3c == *"exit: 0"* && $a3c == *on-box1* ]]' "$a2b / $a3c"
+# a queued job that ended is dropped, and the next one gets the box
+runin 9 "$T/q1" &
+r1=$!
+sleepms 1000
+age542
+runin 1 "$T/q2a" "" 5 "" "$q2"
+runin 1 "$T/q3a" "" 5 "" "$q3"
+rm -f "$T/jobs/taken/$q2"@*.json
+wait "$r1"
+runin 0 "$T/q3b" "" 5 "" "$q3"
+a3b=$(< "$T/q3b")
+check "542 the second job ended while queued: its place is dropped and the third job runs" '[[ $a3b == *"exit: 0"* && $a3b == *on-box1* && ! -e $T/jobs/testbox-wait/hibr/$q2 ]]' "$a3b"
+rm -f "$T/jobs/taken/$q3"@*.json "$T/jobs/taken/$j3"@*.json "$T/jobs/taken/$j8"@*.json
 # no box of the pool answers at all (nothing listens on the port): an error that says so, counted as cause box_unreachable
 dead='"test_pools":{"hibr":{"boxes":["127.0.0.1:'$((port + 40))'"]}}'
 v=$(< "$T/projects.keep") f='{"forge":' r='{"test_box":["sandbox"],'$dead',"test_wait_seconds":1,"forge":'

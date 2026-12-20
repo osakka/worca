@@ -1029,10 +1029,15 @@ boxes the owner sets. The site writes them in projects.json: `"test_pools": {"hi
 holds the right to create containers (the owner's decision, 2026-12-09). A product names its pool in the organisation file
 (`"test_pool": "c-python"`; default `hibr`); org/check refuses a pool the site does not declare (it reads projects.json through
 `SITE_PROJECTS`), and org/table carries the name to the project. `test_run` tries the boxes of the job's own pool in order and goes on
-to the next when one answers busy, so a run never goes to another pool. When every box is busy it waits and tries again, up to
-projects.json `test_wait_seconds` (default 120, at most 170: the runner waits 180 seconds beyond the command's own limit), then answers
-"all N boxes of POOL are busy" (with the error of any box that could not be reached). Each round sends the full bundle to every box, so the cost
-while waiting is bundle size × boxes × once a second, for up to the limit. A box that cannot be reached is skipped like a busy one; if none can be reached the answer says so. `test_pools` replaces the old
+to the next when one answers busy, so a run never goes to another pool. **The line (#542).** Runs that find no free box wait in one line per pool, in the order they came:
+`$SITE_JOBS/testbox-wait/POOL/JOBID`, one file per job (arrival in microseconds, last call, and when its call to a box began), made by `st_test_run` in `agents/site-tools.hibr`. A job keeps its
+place over all its calls. The line holds order only: whether a box is free is the box's own `busy:` answer. Only the first of the line asks the boxes (sending the bundle, once a second);
+the others wait without sending one, and a run that arrives while others wait goes to the end, even when a box is free at that moment. A run whose call to a box has lasted over
+`ST_ASK_GRACE` seconds (a refusal comes back at once) is a run the box took, and no longer holds the others back, so a pool of several boxes goes on filling. An entry is dropped when its job is
+no longer taken (the job queue) or has not called for twice `test_wait_seconds`. One call waits up to projects.json `test_wait_seconds` (default 120, at most 170: the runner waits 180 seconds beyond
+the command's own limit). When that ends first, the answer is the text `queued: position N of M for POOL, waited S s; call test_run again with the same arguments to keep your place`: not an error,
+and not counted in `agent_test_errors`; the rule to call again is in the tool's description (the contract), and the runner has no retry loop. The one error left is "all N boxes of POOL are busy" (with the error
+of any box that could not be reached), for a job with no time left (its `job_minutes` from when it was taken, and its outage) to wait and run the command's timeout. A box that cannot be reached is skipped like a busy one; if none can be reached the answer says so. `test_pools` replaces the old
 `SITE_TESTBOX_URL`: a site with `test_box` on and no `test_pools` (or none for the product's pool, `hibr` by default) has no test box. A job is
 offered the run tool only when its project has `test_box` on and its pool has at least one box. Its metrics are in the list under "Metrics" below.
 
@@ -1175,10 +1180,10 @@ The queue:
 The test box:
 
 - `agent_test_runs{pool,project,kind,member,role,team,model,effort,engine}` (counter; series `agent_test_runs_total`): each test run that reached a box
-- `agent_test_calls{pool}` (counter; series `agent_test_calls_total`): each test run started for a job whose pool has boxes: the denominator of the tool-error rate (agent_test_errors / agent_test_calls). A pool without boxes (a missing site setting) is neither a call nor an error
-- `agent_test_errors{pool,cause}` (counter; series `agent_test_errors_total`): each test run that ended in the tool, not in the tests, by cause: forge_bundle, box_unreachable, all_busy, box_no_answer, box_refused (out of memory, bad bundle), box_setup (the box could not unpack the base or apply the change). A box_setup run is still answered as normal text (exit 125 or 126 and a line testbox: ..., not as an error) and also counted in agent_test_runs, so agent_test_runs minus agent_test_errors is not the number of runs that reached the tests
-- `agent_test_wait_seconds{pool,member,role,team}` (counter; series `agent_test_wait_seconds_total`): the seconds runs spent finding a box (not the time the command then ran)
-- `agent_test_busy{pool}` (counter; series `agent_test_busy_total`): once for each run that found every box busy (to alert on waiting and to resize a pool)
+- `agent_test_calls{pool}` (counter; series `agent_test_calls_total`): each test run started for a job whose pool has boxes, once however many calls its wait takes (a call that is answered queued and the call after it are one run): the denominator of the tool-error rate (agent_test_errors / agent_test_calls). A pool without boxes (a missing site setting) is neither a call nor an error
+- `agent_test_errors{pool,cause}` (counter; series `agent_test_errors_total`): each test run that ended in the tool, not in the tests, by cause: forge_bundle, box_unreachable, all_busy (every box busy and the job has no time left to wait and run; a run that waits its call out is answered queued, as normal text, and is not counted here), box_no_answer, box_refused (out of memory, bad bundle), box_setup (the box could not unpack the base or apply the change). A box_setup run is still answered as normal text (exit 125 or 126 and a line testbox: ..., not as an error) and also counted in agent_test_runs, so agent_test_runs minus agent_test_errors is not the number of runs that reached the tests
+- `agent_test_wait_seconds{pool,member,role,team}` (counter; series `agent_test_wait_seconds_total`): the seconds runs spent finding a box (not the time the command then ran), added up over the calls of one run
+- `agent_test_busy{pool}` (counter; series `agent_test_busy_total`): once for each run that had to wait, because every box was busy or other runs were ahead of it in the line (to alert on waiting and to resize a pool)
 - `agent_test_drop_failed{box}` (counter; series `agent_test_drop_failed_total`): each drop of a job's workspace that a box did not answer or refused at the job's end: the workspace stays until that box's next run sweeps it (#351)
 - `agent_test_box_memory_free_mib{pool,box}` (gauge; series `agent_test_box_memory_free_mib`): the memory (in MiB) a box had free when site-tools last ran something on it (its limit minus what it holds; files under /tmp count as memory): alert before it reaches 0, because a full box refuses every run (#187)
 - `agent_test_box_memory_limit_mib{pool,box}` (gauge; series `agent_test_box_memory_limit_mib`): the memory limit (in MiB) of that box, as it said it when site-tools last ran something on it

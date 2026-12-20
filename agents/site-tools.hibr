@@ -1842,7 +1842,7 @@ st_box_memory() {
 	fi
 	MCPC_ISERR=$keep_err MCPC_ERR=$keep_msg
 }
-mcp_tool test_run st_test_run --description "Run a command for a job you took in the sealed test box: the base bundle with the job's change applied. Returns the exit code and the output." --role runner --role reviewer
+mcp_tool test_run st_test_run --description "Run a command for a job you took in the sealed test box: the base bundle with the job's change applied. Returns the exit code and the output. When every box is busy the run waits in a line, in the order the jobs came, and one call waits at most about 2 minutes: an answer that starts with 'queued:' is not an error and not a result; call test_run again with the same arguments to keep your place (a job that does not call again within twice that time loses it)." --role runner --role reviewer
 mcp_arg test_run id string --required --pattern '^[0-9]+[.][a-z0-9-]+[.][0-9]+$' --description "The job id"
 mcp_arg test_run secret string --required --pattern '^[0-9a-f]{32}$' --description "The job's secret, from job_next"
 mcp_arg test_run bundle string --required --description "The job's base: the snapshot bundle, base64"
@@ -1898,8 +1898,32 @@ st_test_fail() {
 }
 # the most job ids test_run sends the box as `live` (one argument, space separated); the list is one argument of one request, so it is bounded, and a site with more running jobs is told (see the check in st_test_run)
 declare -gri ST_LIVE_MAX=200
+# The line of runs waiting for a box (#542): $SITE_JOBS/testbox-wait/POOL/JOBID, one file per job, "ARRIVAL LAST ASKING" (ARRIVAL in microseconds since 1970: the order;
+# LAST: the seconds of the job's last call; ASKING: the seconds when it began its call to a box, 0 when none). The line holds order only: whether a box is free is the box's own
+# `busy:` answer. Only the first of the line asks the boxes. A run whose call to a box has lasted over ST_ASK_GRACE seconds is a run the box took (a refusal comes back at once; case 542 in agents/tests/run ages a taken run's entry to check the skip, and a slow `busy:` answer is not driven there),
+# so it no longer holds the others back; a pool of several boxes goes on filling.
+declare -gri ST_ASK_GRACE=20
+declare -gi ST_WPOS=1 ST_WN=0
+# st_wait_scan POOL ID ARRIVAL LIFE: drops the entries of jobs that are not running (no taken file) or that have not called for LIFE seconds, then sets ST_WN (the runs in the line)
+# and ST_WPOS (the place of ID, 1 is the first). Entries of runs the box took are not counted.
+st_wait_scan() {
+	local e j g alive arr last ask now=${EPOCHREALTIME%.*}
+	ST_WPOS=1 ST_WN=0
+	for e in "$SITE_JOBS/testbox-wait/$1"/*; do
+		[[ -e $e ]] || continue
+		j=${e##*/}
+		alive=0
+		for g in "$SITE_JOBS/taken/$j"@*.json; do [[ -e $g ]] && alive=1; done
+		read -r arr last ask < "$e" || continue
+		if (( ! alive || now - last > $4 )); then rm -f "$e"; continue; fi
+		(( ask > 0 && now - ask > ST_ASK_GRACE )) && continue
+		ST_WN=$(( ST_WN + 1 ))
+		if (( arr < $3 )); then ST_WPOS=$(( ST_WPOS + 1 ))
+		elif (( arr == $3 )) && [[ $j < $2 ]]; then ST_WPOS=$(( ST_WPOS + 1 )); fi
+	done
+}
 fn st_test_run() {
-	local id=${MCP_ARGS["id"]} f h t b pool rc=1 n busy used=0 first=1 err="" limit now at
+	local id=${MCP_ARGS["id"]} f h t b pool rc=1 n busy used=0 first=1 err="" limit now at fresh=0 ent wd arrive took dl
 	local -a BOXES LV
 	local ms=$(( ${EPOCHREALTIME%.*} ))
 	f=$(st_taken "$id")
@@ -1916,10 +1940,16 @@ fn st_test_run() {
 	n=${#BOXES[@]}
 	# a pool without boxes is a site setting that is missing, not a run that failed: not counted as a call or an error
 	(( n > 0 )) || { mcp_error "the site declares no boxes for test pool $pool (projects.json test_pools)"; return 0; }
-	jb_metric agent_test_calls "pool=$pool"
-	# how long a run waits for a free box (projects.json test_wait_seconds): the runner waits 180 seconds beyond the command's limit, so never more than 170
+	# a run is one entry of the line of its pool, whatever the number of calls it takes ("queued" answers call again): counted once, when its entry is made
+	wd=$SITE_JOBS/testbox-wait/$pool ent=$SITE_JOBS/testbox-wait/$pool/$id
+	[[ -r $ent ]] || fresh=1
+	(( ! fresh )) || jb_metric agent_test_calls "pool=$pool"
+	# how long one call waits for a free box (projects.json test_wait_seconds): the runner waits 180 seconds beyond the command's limit, so never more than 170
 	limit=${JB_CFG["test_wait_seconds"]-120}
 	(( limit <= 170 )) || limit=170
+	# the job's own end (its record: taken at, job_minutes, and the outage the runner reported): a run that cannot wait and still run before it is told all_busy
+	took=${f##*@}; took=${took%.json}
+	dl=$(( took + ${ST_JOB["job_minutes"]-45} * 60 + ${ST_JOB["outage"]-0} ))
 	json parse TBA '{}'
 	json set TBA .bundle "${MCP_ARGS["bundle"]}" -s
 	json set TBA .patch "${MCP_ARGS["patch"]-}" -s
@@ -1961,34 +1991,52 @@ fn st_test_run() {
 	# who the run is for (member, role, team, from the job file): JB_JL is the labels of agent_test_runs; its first three (member, role, team) are those of
 	# agent_test_wait_seconds, and agent_test_runs is counted in the same call, below
 	jb_jl "$f"
-	# the first free box in the pool's order; a box that says "busy" has a run going: the next one. All busy: wait a second and go round again.
+	# the run takes its place in the line of its pool (the same place on every later call of the job, #542), and only the first of the line asks the boxes: one that arrives
+	# while others wait goes to the end, even when a box is free at that moment. In the first of the line: the first free box in the pool's order; a box that says "busy"
+	# has a run going: the next one. All busy: wait a second and go round again, up to the limit of one call.
+	mkdir -p "$wd"
+	if [[ -r $ent ]]; then read -r arrive _ < "$ent"; else arrive=${EPOCHREALTIME/./}; fi
 	while :; do
+		now=${EPOCHREALTIME%.*}
+		printf '%s %s 0\n' "$arrive" "$now" > "$ent"
+		st_wait_scan "$pool" "$id" "$arrive" $(( limit * 2 ))
 		busy=0
-		for b in "${BOXES[@]}"; do
-			at=${EPOCHREALTIME%.*}
-			h := mcpc_open "http://$b/mcp" -t "${SITE_TESTBOX_KEY_FILE:?}" -n site-tools -w $(( ${MCP_ARGS["timeout"]} + 120 )) || { err=$MCPC_ERR; continue; }
-			t := mcpc_text "$h" run "$(json emit TBA)"
-			rc=$?
-			st_box_memory "$h" "$pool" "$b"
-			mcpc_close "$h"
-			if (( rc == 0 )) && [[ $MCPC_ISERR == true && $t == "busy:"* ]]; then busy=$(( busy + 1 )); continue; fi
-			used=1
-			break
-		done
-		(( used )) && break
-		(( busy )) || { st_test_fail "$pool" box_unreachable "no box of test pool $pool can be reached: $err"; return 0; }
-		# every box busy: counted once per run, then wait up to the limit
-		(( first )) && jb_metric agent_test_busy "pool=$pool"
+		if (( ST_WPOS == 1 )); then
+			for b in "${BOXES[@]}"; do
+				at=${EPOCHREALTIME%.*}
+				printf '%s %s %s\n' "$arrive" "$at" "$at" > "$ent"
+				h := mcpc_open "http://$b/mcp" -t "${SITE_TESTBOX_KEY_FILE:?}" -n site-tools -w $(( ${MCP_ARGS["timeout"]} + 120 )) || { err=$MCPC_ERR; continue; }
+				t := mcpc_text "$h" run "$(json emit TBA)"
+				rc=$?
+				st_box_memory "$h" "$pool" "$b"
+				mcpc_close "$h"
+				if (( rc == 0 )) && [[ $MCPC_ISERR == true && $t == "busy:"* ]]; then busy=$(( busy + 1 )); continue; fi
+				used=1
+				break
+			done
+			(( ! used )) || break
+			(( busy )) || { rm -f "$ent"; st_test_fail "$pool" box_unreachable "no box of test pool $pool can be reached: $err"; return 0; }
+		fi
+		# every box busy, or others ahead: counted once per run, then wait up to the limit
+		(( ! fresh || ! first )) || jb_metric agent_test_busy "pool=$pool"
 		first=0
 		now=${EPOCHREALTIME%.*}
-		if (( now - ms >= limit )); then
+		# no time left in the job to wait and run: the one case that is an error
+		if (( dl - now < ${MCP_ARGS["timeout"]} )); then
 			jb_metric agent_test_wait_seconds "pool=$pool" "${JB_JL[@]:0:3}" -- "$(( now - ms ))"
+			rm -f "$ent"
 			[[ -z $err ]] || err=", the others could not be reached: $err"
 			st_test_fail "$pool" all_busy "all $n boxes of $pool are busy$err"
 			return 0
 		fi
+		if (( now - ms >= limit )); then
+			jb_metric agent_test_wait_seconds "pool=$pool" "${JB_JL[@]:0:3}" -- "$(( now - ms ))"
+			mcp_text "queued: position $ST_WPOS of $ST_WN for $pool, waited $(( now - ms )) s; call test_run again with the same arguments to keep your place"
+			return 0
+		fi
 		sleepms 1000
 	done
+	rm -f "$ent"
 	# the wait is the time until the accepting box was asked, not the time the command then ran
 	jb_metric agent_test_wait_seconds "pool=$pool" "${JB_JL[@]:0:3}" -- "$(( at - ms ))"
 	echo "site-tools: test_run $id (${ST_JOB["kind"]}): pool $pool, box $b, waited $(( at - ms ))s, ${t%%$'\n'*}" >&2
