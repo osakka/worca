@@ -246,6 +246,17 @@ jb_works_on() {
 	for ((i = 0; i < $(json len JB_TB ".members.$h.repos"); i++)); do [[ ${JB_TB[members][$h][repos][$i]} == "$repo" ]] && return 0; done
 	return 1
 }
+# jb_walk DIR PREFIX: every file under DIR into JB_WALK, one path a line, each starting with PREFIX (folders are walked; it stops at 400000 characters).
+# The one reader of a folder of files (the drive server, agents/tools/drive.hibr).
+declare -g JB_WALK=""
+jb_walk() {
+	local f
+	for f in "$1"/*; do
+		[[ -e $f ]] || continue
+		if [[ -d $f ]]; then jb_walk "$f" "$2${f##*/}/"; elif [[ -f $f ]]; then JB_WALK+="$2${f##*/}"$'\n'; fi
+		(( ${#JB_WALK} < 400000 )) || return 0
+	done
+}
 # whether PROJECT lands only with the owner's approval (projects.json: "owner_lands": true; for a repo whose main publishes or deploys):
 # QA's approval then only says the change is ready for the owner, and agent:approved counts only when the owner set it
 # (unset means the owner lands: only an explicit false lets QA's approval land)

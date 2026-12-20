@@ -58,7 +58,7 @@ Beside site-tools in its container, each on its own port with the same tokens fo
 | Server (port) | Tools | What |
 |---|---|---|
 | `chat` (4431) | `room_read(room, limit)`, `room_say(room, text)` | read the room of one of the member's products as the member, and speak there from any job (the dispatcher posts it). A work, review, plan or decide job also starts with the room's last messages (`room_messages`, docs/design.md, "A job starts with the whole context") |
-| `drive` (4432) | `file_list`, `file_read`, `file_write`, `file_remove` (area `mine` or `shared`) | the member's own folder and a shared folder, `$SITE_JOBS/drive/` |
+| `drive` (4432) | `file_list`, `file_read`, `file_write`, `file_delete` (area `mine`, or a product the member works on) | a folder for each member and for each team, `$SITE_JOBS/drive/HANDLE` and `$SITE_JOBS/drive/team-PRODUCT`; at most 1048576 characters a file and 200 files a folder, a write over a limit is refused. The default `may` and `EVERY_JOB_TOOLS` hold all four |
 | `git` (4433) | `git_log`, `git_show`, `git_branches`, `git_file` | read-only git on the member's repositories through the forge; changes go in through a ticket's job |
 | `vault` (4434) | `secret_list`, `secret_get`, `secret_put` | the member's own secrets and its products' team vaults (`SITE_VAULT/HANDLE`, `SITE_VAULT/team-PRODUCT`); IT fills them from Vaultwarden |
 | `advisor` (the runner, stdio) | `ask(question)` | a second opinion from a stronger model (agents/advisor-tool.hibr), a few asks a job |

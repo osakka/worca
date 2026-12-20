@@ -194,7 +194,7 @@ box_call_seconds() { echo $(( ${JOB["test_max"]:-1000} + 300 )); }
 # Worca's server, and the separate servers (chat, drive, git, vault, the advisor). Each server refuses a tool the member's role or IT's grants do not give it (jobs.lib, jb_may).
 declare -ga EVERY_JOB_TOOLS=(mcp__site-tools__org_view mcp__site-tools__memory_read mcp__site-tools__memory_write mcp__site-tools__wiki_read mcp__site-tools__wiki_write mcp__site-tools__document_write
 	mcp__site-tools__ticket_label mcp__site-tools__tool_grant mcp__site-tools__tool_revoke mcp__site-tools__tool_grants
-	mcp__chat__room_read mcp__chat__room_say mcp__drive__file_list mcp__drive__file_read mcp__drive__file_write mcp__drive__file_remove
+	mcp__chat__room_read mcp__chat__room_say mcp__drive__file_list mcp__drive__file_read mcp__drive__file_write mcp__drive__file_delete
 	mcp__git__git_log mcp__git__git_show mcp__git__git_branches mcp__git__git_file mcp__vault__secret_list mcp__vault__secret_get mcp__vault__secret_put mcp__advisor__ask)
 # RUNNER_EVERY_TOOLS=off: none of them (the test suite's older cases, which hold each job's exact list)
 [[ ${RUNNER_EVERY_TOOLS-on} != off ]] || EVERY_JOB_TOOLS=()

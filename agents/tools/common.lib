@@ -18,6 +18,16 @@ tl_own() {
 	[[ $(json type JB_TB ".members.$TL_WHO" 2> /dev/null) == object ]] || { TL_ERR="$TL_WHO is not in the organisation"; return 1; }
 	jb_may "$TL_WHO" "$1" || { TL_ERR="$TL_WHO may not use $1: IT grants tools (tool_grant)"; return 1; }
 }
+# tl_teams: the products the caller works on, into TL_TEAMS (each is a team: the drive folder and the team vault are team-PRODUCT)
+declare -ga TL_TEAMS=()
+tl_teams() {
+	local i p
+	TL_TEAMS=()
+	for ((i = 0; i < $(json len JB_TB ".members.$TL_WHO.products" 2> /dev/null || echo 0); i++)); do
+		p=${JB_TB[members][$TL_WHO][products][$i]}
+		[[ $p =~ ^[a-z0-9-]+$ ]] && TL_TEAMS+=("$p")
+	done
+}
 # tl_js TEXT: TEXT as a JSON string
 tl_js() { local s=$1; s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}; printf '"%s"' "$s"; }
 # tl_repo REPO: REPO is OWNER/NAME of a product the member works on

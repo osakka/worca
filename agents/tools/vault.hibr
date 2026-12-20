@@ -7,12 +7,10 @@ SITE_VAULT=${SITE_VAULT:-/var/lib/site-tools/vault}
 declare -ga VT_PLACES=()
 # vt_places: the places the member reads: its own, and the team vault of each product it works on (VT_PLACES, names under SITE_VAULT)
 vt_places() {
-	local i p
+	local p
 	VT_PLACES=("$TL_WHO")
-	for ((i = 0; i < $(json len JB_TB ".members.$TL_WHO.products" 2> /dev/null || echo 0); i++)); do
-		p=${JB_TB[members][$TL_WHO][products][$i]}
-		[[ $p =~ ^[a-z0-9-]+$ ]] && VT_PLACES+=("team-$p")
-	done
+	tl_teams
+	for p in "${TL_TEAMS[@]}"; do VT_PLACES+=("team-$p"); done
 }
 # vt_name NAME: a plain secret name
 vt_name() { [[ $1 =~ ^[A-Za-z0-9._-]{1,80}$ && $1 != .* ]]; }

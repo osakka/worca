@@ -25,7 +25,7 @@ PLAN=(
 	"522 17 18 10 11 19 128 20 21 22 24 26 28 242 29 30 31 32"
 	"33 34 35"
 	"36 37 97"
-	"38"
+	"38 481"
 	"39 387 56 312 52 70"
 	"61"
 	"78 383 82"
@@ -7680,6 +7680,63 @@ for v in 5520 5521 5523 5525 5526 5527; do done_with "$v"; done
 rm -f "$T"/tokens/member.lena~1700000000.sandbox.55* "$T/members/lena.forge.token"
 copy "$T/table.keep552" "$T/table.json"
 fi # sect 552
+
+# ---- 481: the drive folders of members and teams, its limits, and the gate that every drive tool is granted by default and in the runner's list ----
+if sect 481; then
+k481() { printf 'k481-%s\n' "$1" > "$T/k481.$1"; fmode -s 600 "$T/k481.$1"; printf 'k481-%s\n' "$1" > "$T/tokens/member.$1~1700000000.sandbox.4810"; fmode -s 600 "$T/tokens/member.$1~1700000000.sandbox.4810"; }
+# c481 MEMBER TOOL ARGS: call TOOL on the drive server as that member (a new session, as a new job would), the answer in t
+c481() { t="" e=""; w := mcpc_open "http://127.0.0.1:$((port + 42))/mcp" -t "$T/k481.$1" -n test && { t := mcpc_text "$w" "$2" "$3"; e=$MCPC_ISERR; mcpc_close "$w"; }; }
+declare -g e=""
+for m in ada eve otto; do k481 "$m"; done
+mkdir -p "$T/jobs/org"
+printf '{"ada":{"add":["file_write","file_read","file_list","file_delete"],"remove":[]},"eve":{"add":["file_write","file_read","file_list","file_delete"],"remove":[]},"otto":{"add":["file_write","file_read","file_list","file_delete"],"remove":[]}}\n' > "$T/jobs/org/grants.json"
+SITE_FORGE=$forge SITE_FORGE_TOKEN_FILE=$T/forge.token SITE_PROJECTS=$T/projects.json SITE_JOBS=$T/jobs SITE_TABLE=$T/table.json SITE_MEMBERS=$T/members SITE_VAULT=$T/vault \
+	PATH=$T/bin "$MCPBIN" serve http --tools "$here/tools/drive.hibr" --listen 127.0.0.1:$((port + 42)) --tokens "$T/tokens" --call-timeout 30 --state "${XDG_RUNTIME_DIR:-/tmp}/drive481$$" > "$T/drive481.log" 2>&1 &
+PIDS+=($!)
+for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 42))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && break; sleepms 200; done
+c481 ada file_write '{"area":"sandbox","path":"notes/plan.md","text":"for the team"}'
+check "481 member A writes a file to the team folder, which is drive/team-sandbox" '[[ $e == false && -f $T/jobs/drive/team-sandbox/notes/plan.md ]]' "$e $t"
+c481 eve file_read '{"area":"sandbox","path":"notes/plan.md"}'
+check "481 member B of the same team reads it in another job" '[[ $t == "for the team" ]]' "$e $t"
+c481 eve file_list '{"area":"sandbox"}'
+check "481 the team folder lists the file" '[[ $t == *"notes/plan.md"* ]]' "$e $t"
+c481 otto file_read '{"area":"sandbox","path":"notes/plan.md"}'
+check "481 a member of another team is refused the team folder" '[[ $e == true && $t == *"does not work on sandbox"* ]]' "$e $t"
+c481 otto file_write '{"area":"sandbox","path":"x","text":"no"}'
+check "481 a member of another team cannot write to it either, and nothing is written" '[[ $e == true && ! -e $T/jobs/drive/team-sandbox/x ]]' "$e $t"
+c481 ada file_read '{"area":"shared","path":"notes/plan.md"}'
+check "481 the shared area is gone: shared is a product nobody works on" '[[ $e == true && $t == *"does not work on shared"* && ! -e $T/jobs/drive/shared ]]' "$e $t"
+c481 ada file_write '{"path":"mine.md","text":"own"}'
+c481 eve file_read '{"path":"mine.md"}'
+check "481 mine is the member's own folder: a teammate does not see it there" '[[ $e == true && -f $T/jobs/drive/ada/mine.md ]]' "$e $t"
+c481 eve file_delete '{"area":"sandbox","path":"notes/plan.md"}'
+check "481 file_delete deletes a file of the team folder" '[[ $e == false && $t == "deleted notes/plan.md" && ! -e $T/jobs/drive/team-sandbox/notes/plan.md ]]' "$e $t"
+printf -v big481 '%*s' 1048577 ''
+c481 ada file_write "{\"path\":\"big\",\"text\":\"$big481\"}"
+check "481 a file over 1048576 characters is refused, names the limit, and nothing is written" '[[ $e == true && $t == *"at most 1048576 characters a file"* && ! -e $T/jobs/drive/ada/big ]]' "$e ${t:0:200}"
+mkdir -p "$T/jobs/drive/team-sandbox/full"
+for ((i = 0; i < 200; i++)); do printf 'x' > "$T/jobs/drive/team-sandbox/full/f$i"; done
+c481 ada file_write '{"area":"sandbox","path":"one-more","text":"x"}'
+check "481 the 201st file of a folder is refused, names the limit, and nothing is written" '[[ $e == true && $t == *"at most 200 files a folder"* && ! -e $T/jobs/drive/team-sandbox/one-more ]]' "$e $t"
+c481 ada file_write '{"area":"sandbox","path":"full/f7","text":"changed"}'
+check "481 a file of a full folder can still be overwritten" '[[ $e == false && $(< "$T/jobs/drive/team-sandbox/full/f7") == changed ]]' "$e $t"
+c481 ada file_delete '{"area":"sandbox","path":"full/f1"}'
+c481 ada file_write '{"area":"sandbox","path":"one-more","text":"x"}'
+check "481 after a delete there is room again" '[[ $e == false && -f $T/jobs/drive/team-sandbox/one-more ]]' "$e $t"
+# the gate: every drive tool is in the default may (org/example.json) and in the runner's EVERY_JOB_TOOLS, and the old name is in neither
+gate481=""; may481=""; run481=$(< "$here/runner"); dv481=$(< "$here/tools/drive.hibr")
+while IFS= read -r l; do [[ $l == '  "may": ['* ]] && { may481=$l; break; }; done < "$here/../org/example.json"
+while IFS= read -r l; do
+	[[ $l == "mcp_tool "* ]] || continue
+	l=${l#mcp_tool }; l=${l%% *}
+	[[ $may481 == *"\"$l\""* ]] || gate481+=" $l: not in the default may"
+	[[ $run481 == *"mcp__drive__$l "* || $run481 == *"mcp__drive__$l"$'\n'* || $run481 == *"mcp__drive__$l)"* ]] || gate481+=" $l: not in EVERY_JOB_TOOLS"
+done <<< "$dv481"
+[[ $dv481 == *"mcp_tool file_"* && $may481 == *'"file_list"'* ]] || gate481+=" the drive tools or the default may were not read"
+[[ $run481 != *file_remove* && $may481 != *file_remove* && $dv481 != *"mcp_tool file_remove"* ]] || gate481+=" file_remove is still named"
+check "481 gate: every drive tool is in the default may and in the runner list" '[[ -z $gate481 ]]' "$gate481"
+rm -rf "$T/jobs/org/grants.json" "$T/jobs/drive" "$T"/tokens/member.*~1700000000.sandbox.4810
+fi # sect 481
 
 if sect 547; then
 # ---- 547. several filters run their cases in one process, in the order given (a nested run of cases 3 and 2, so a filter reaches it) ----

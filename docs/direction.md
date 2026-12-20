@@ -48,7 +48,7 @@ it is reachable through MCP, and all of it is configurable in the organisation f
   - a product's documents: read (`search`, `document_read`) **live**; write (`document_write`, a Markdown document of the member's own
     products, as a commit by the member on the default branch, granted through `may`, never code): **built** #438.
   - the vault: own secrets and a team vault per product (`secret_list`, `secret_get`, `secret_put`), filled by IT from Vaultwarden.
-  - file management: an own folder and a shared one (`file_list`, `file_read`, `file_write`, `file_remove`).
+  - file management: an own folder and one per team (`file_list`, `file_read`, `file_write`, `file_delete`).
   - git: read only, history, a commit's diff, branches, files (`git_log`, `git_show`, `git_branches`, `git_file`), granted to every
     member in the organisation file's default `may` and checked by `org/check` (#441); changes go in through a ticket and land after
     QA. More than read (`document_commit`, `release_tag`, a diff of two refs): **ticket** #441, waiting for the architect's note.
