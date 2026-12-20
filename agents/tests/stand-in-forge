@@ -125,6 +125,16 @@ handle() {
 			if [[ -f $ST/raw/$k/$f ]]; then reply 200 "$(< "$ST/raw/$k/$f")" text/plain; else reply 404 '{"message":"not found"}'; fi ;;
 		"GET /milestones?"*) if [[ -e $ST/milestones-broken ]]; then reply 500 "{}"
 			elif [[ -e $ST/milestones.json ]]; then reply 200 "$(< "$ST/milestones.json")"; else reply 200 "[]"; fi ;;
+		# a milestone edited (the dispatcher marks the approved one): its description is changed in $ST/milestones.json; the body is kept in $ST/milestone-patched-ID.json; the file milestone-patch-refused makes the forge refuse
+		"PATCH /milestones/"*) n=${p#/milestones/}; printf '%s' "$body" > "$ST/milestone-patched-$n.json"
+			if [[ -e $ST/milestone-patch-refused ]]; then reply 403 '{"message":"refused on purpose"}'
+			else
+				json parse Q "$body"; json parse M < "$ST/milestones.json"
+				cnt := json len M .
+				for ((k = 0; k < cnt; k++)); do [[ ${M[$k]["id"]} == "$n" ]] && json set M .[$k].description "${Q["description"]}" -s; done
+				json emit M > "$ST/milestones.json"
+				reply 200 "{}"
+			fi ;;
 		"POST /api/v1/import/prometheus") printf '%s' "$body" > "$ST/vm.body"; reply 204 "" ;;
 		# the site's logs store (round 9, logs_query): the lines of $ST/logs.jsonl, at most limit of them; each query string asked is kept in $ST/logs.q
 		"GET /select/logsql/query?"*)

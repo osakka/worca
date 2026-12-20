@@ -132,6 +132,7 @@ A rule written only in prose drifts. If a rule matters, a test fails when it is 
 - **Tickets are the work.** If it is not on a ticket, it is not work yet. Chat is for talking; a decision that matters is written down. <!-- ADDED #97 (kept from the old rulebook) -->
 - **A question goes to the product or project manager first.** When they cannot decide or disagree, it goes one level up with both positions written out: the owner is the last level, not the first. <!-- ADDED #97 (kept from the old rulebook) -->
 - **Never break what others depend on.** If a change could stop a running system, the owner approves it first. <!-- ADDED #97 (kept from the old rulebook) -->
+- **One approved milestone at a time per product.** The managers propose a milestone, the owner approves it, and the team delivers it to the end before the next one is approved. Only its tickets start, except a fix for something broken on main or an outage, which the ticket says so. Sprints, roadmap alignment, support, on-call, KTLO and tech debt come later, one step at a time (`docs/delegation.md`).
 
 ### Freedom and its limits
 

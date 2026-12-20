@@ -14,6 +14,19 @@ so the dispatcher, the handbooks and the workflow page (#8) all read the same ru
 
 A ticket outside any approved milestone is not made ready by anyone but the owner.
 
+## One approved milestone at a time
+A product has at most one approved open milestone (the owner, 2026-12-13: a single milestone at a time keeps the team focused).
+- **The marker.** A milestone is approved when its forge description starts with `<!-- agent-approved -->`. Only the dispatcher
+  writes it: when the owner approves a shaped goal, the first of the goal's milestones (the lowest id made after the goal came) gets
+  it. Members make milestones without it (`milestone_create` neutralises the marker), so a made milestone is a proposal until
+  approved. The milestone's open and closed tickets are the one source of "done": no counter is kept.
+- **A second approval is refused.** While an approved milestone is open, the owner's approval of a goal marks nothing: the
+  dispatcher says so on the backlog ticket and the goal keeps waiting. The owner approves again once the milestone is closed.
+- **`ticket_ready`** starts only a ticket of the approved milestone, and one whose body has a line that starts with `broken-main:`
+  (a fix for something broken on main) or `outage:`. A product with no approved open milestone starts any ticket, as before.
+- Not here: the proposal of the next milestone and the done report when all tickets are closed (#562). Sprints, support, on-call,
+  KTLO and tech debt come later.
+
 ## Products first
 Worca's own backlog serves the products. A Worca ticket is started only if it is one of these:
 - an outage;

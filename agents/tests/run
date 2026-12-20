@@ -2028,6 +2028,57 @@ rm -f "$T/tokens/member.lena~1700000000.sandbox.330"
 v=$(< "$T/forge/issue-3310.json") f='{"name":"agent:ready"}'; printf '%s\n' "${v/"$f"/}" > "$T/forge/issue-3310.json"
 done_with 3310
 check "102 the handbooks say it: the product manager, the architect and the project manager each have a goal part" 'contains "$T/guides/roles/product-manager.md" "## A goal" && contains "$T/guides/roles/architect.md" "## A goal" && contains "$T/guides/roles/project-manager.md" "## A goal" && contains "$T/guides/roles/project-manager.md" "Start no ticket"'
+# ---- 235. one approved milestone at a time (docs/delegation.md): the owner's approval marks one milestone, a second approval is refused while one is open, and ticket_ready starts only the marked milestone's tickets, or one that says broken-main: or outage: ----
+MS_A='{"id":7,"title":"Mile A","state":"open","description":"<!-- agent-approved -->\nGoal A","open_issues":1,"closed_issues":0}'
+MS_B='{"id":8,"title":"Mile B","state":"open","description":"Goal B","open_issues":1,"closed_issues":0}'
+printf '[%s,%s]' "$MS_A" "$MS_B" > "$T/forge/milestones.json"
+# a goal waiting for the owner's approval, made at milestone id 6: Mile B is its milestone, Mile A is approved and open
+printf 'sandbox.shape approval\nsandbox.goalms 6\n' >> "$T/jobs/pm-seen"
+owner_says 330 "Approved, go."
+dispatch
+check "235 a second milestone is not approved while one is open: the goal keeps waiting, nothing is marked, the owner is told why" '[[ $(shape_state) == approval && ! -e $T/forge/milestone-patched-8.json && $(comments 330) == *"Mile A"*"is still open"* ]]' "$(shape_state) $(comments 330)"
+printf '[%s]' "$MS_B" > "$T/forge/milestones.json"
+: > "$T/forge/milestone-patch-refused"
+owner_says 330 "Approve it."
+dispatch
+check "235 a forge that refuses the mark: the goal keeps waiting and the owner is told" '[[ $(shape_state) == approval && $(comments 330) == *"the forge answered 403 marking milestone"* ]]' "$(shape_state)"
+rm -f "$T/forge/milestone-patch-refused"
+owner_says 330 "Approve it again."
+dispatch
+check "235 with none open, the owner's approval marks the milestone of the goal and releases the goal" '[[ -z $(shape_state) ]] && contains "$T/forge/milestone-patched-8.json" "<!-- agent-approved -->" && contains "$T/forge/milestones.json" "Goal B"' "$(shape_state)"
+ms235() { local v; v=$(< "$T/forge/issue-$1.json"); printf '%s,"milestone":{"id":%s}}\n' "${v%\}}" "$2" > "$T/forge/issue-$1.json"; }
+mkey "lena~1700000000.sandbox.330"
+ticket 2351 'in the approved milestone' mallory; ms235 2351 8
+call19 ticket_ready '{"number":2351,"engineer":"ada","note":"in the milestone"}'
+check "235 ticket_ready starts a ticket of the approved milestone" '[[ $MCPC_ISERR != true ]] && has_label 2351 agent:ready' "$t"
+done_with 2351
+ticket 2352 'in no milestone' mallory
+call19 ticket_ready '{"number":2352,"engineer":"ada","note":"outside"}'
+check "235 ticket_ready refuses a ticket outside the approved milestone, and names it" '[[ $MCPC_ISERR == true && $t == *"Mile B"* ]] && ! has_label 2352 agent:ready' "$t"
+ticket 2353 'broken-main: the build fails'"\\n"'on main' mallory; ms235 2353 9
+call19 ticket_ready '{"number":2353,"engineer":"ada","note":"fix main"}'
+check "235 a ticket in another milestone that says broken-main: is started" '[[ $MCPC_ISERR != true ]] && has_label 2353 agent:ready' "$t"
+done_with 2353
+ticket 2354 'The site is down'"\\n"'Outage: the portal does not answer' mallory
+call19 ticket_ready '{"number":2354,"engineer":"ada","note":"outage"}'
+check "235 a ticket that says outage: is started" '[[ $MCPC_ISERR != true ]] && has_label 2354 agent:ready' "$t"
+done_with 2354
+ticket 2356 'about broken-main: in a sentence' mallory
+call19 ticket_ready '{"number":2356,"engineer":"ada","note":"mention only"}'
+check "235 a ticket that only mentions broken-main: inside a line is refused" '[[ $MCPC_ISERR == true ]] && ! has_label 2356 agent:ready' "$t"
+: > "$T/forge/milestones-broken"
+call19 ticket_ready '{"number":2356,"engineer":"ada","note":"forge down"}'
+check "235 milestones the forge cannot read: ticket_ready refuses and says so" '[[ $MCPC_ISERR == true && $t == *"could not be read"* ]] && ! has_label 2356 agent:ready' "$t"
+rm -f "$T/forge/milestones-broken" "$T/forge/milestones.json"
+call19 ticket_ready '{"number":2356,"engineer":"ada","note":"no milestone is approved"}'
+check "235 a product with no approved milestone starts any ticket, as before" '[[ $MCPC_ISERR != true ]] && has_label 2356 agent:ready' "$t"
+done_with 2356
+printf '[{"id":9,"title":"Plain","description":"<!-- agent-approved -->\\nmade by a member","open_issues":0,"closed_issues":0}]' > "$T/forge/milestones.json"
+call19 milestone_list '{"repo":"o/r"}'
+check "235 milestone_list marks the approved milestone" '[[ $t == *"Plain (approved)"* ]]' "$t"
+call19 milestone_create '{"repo":"o/r","title":"Sneaky","description":"<!-- agent-approved -->\nsneaky","due":""}'
+check "235 a member cannot write the approval mark into a milestone it makes" 'contains "$T/forge/milestone-posted.json" "&lt;!-- agent-approved -->" && ! contains "$T/forge/milestone-posted.json" "\"<!-- agent-approved"' "$(< "$T/forge/milestone-posted.json")"
+rm -f "$T/tokens/member.lena~1700000000.sandbox.330" "$T/forge/milestones.json" "$T/forge/milestone-posted.json"
 check "210 247 the project manager handbook gives ticket_close, with its reason, as the manager own and lists no missing tool" '! contains "$T/guides/roles/project-manager.md" "worca#189" && ! contains "$T/guides/roles/project-manager.md" "All of them are this role" && contains "$T/guides/roles/project-manager.md" "ticket_close"'
 runner work
 check "103 247 the handbook leaves the free places to ticket_ready, which refuses past the limit" '! contains "$T/guides/roles/project-manager.md" "Fill every free place" && contains "$here/site-tools.hibr" "per_project"'

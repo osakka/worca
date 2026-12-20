@@ -596,6 +596,28 @@ jb_comment() {
 	json set JB_O .body "$text" -s
 	jb_api POST "/repos/$repo/issues/$num/comments" "$(json emit JB_O)"
 }
+# ---- the approved milestone (docs/delegation.md, "One approved milestone at a time"). A product has at most one approved open milestone: an open forge milestone whose
+# description starts with JB_MS_MARK. Only the dispatcher writes the mark, when the owner approves a shaped goal (dispatch ms_approve); site-tools' note tools neutralise
+# it in any other text (st_defang). The milestone's own open and closed tickets are the one source of "done": no counter is kept.
+JB_MS_MARK="<!-- agent-approved -->"
+declare -gA JB_MS
+declare -g JB_MS_ID="" JB_MS_TITLE=""
+# jb_ms_approved REPO: the open milestones of REPO parsed into JB_MS (the first 50), and the approved one in JB_MS_ID and JB_MS_TITLE.
+# Returns 0 when there is one, 1 when there is none, 2 when the forge cannot be read (JB_RS is its answer)
+jb_ms_approved() {
+	local n i
+	JB_MS_ID="" JB_MS_TITLE=""
+	jb_api GET "/repos/$1/milestones?state=open&limit=50"
+	[[ $JB_RS == 200 ]] || return 2
+	json parse JB_MS "$JB_RB" 2> /dev/null || return 2
+	n := json len JB_MS .
+	for ((i = 0; i < n; i++)); do
+		[[ ${JB_MS[$i]["description"]-} == "$JB_MS_MARK"* ]] || continue
+		JB_MS_ID=${JB_MS[$i]["id"]} JB_MS_TITLE=${JB_MS[$i]["title"]-}
+		return 0
+	done
+	return 1
+}
 # patch text from a comment that carries the marker
 jb_patch_of() { local s=${1#*\`\`\`\`diff$'\n'}; echo "${s%$'\n'\`\`\`\`*}"; }
 # the one line a redone patch carries (site-tools writes it before the diff; dispatch reads it back, scan_comments: a second stale rework in a row blocks)

@@ -270,6 +270,43 @@ goal_ms() {
 	PMS["$1.goalms"]=$max
 	echo "  $1: the goal holds only the milestones made after id $max; the others go on"
 }
+# ms_approve PROJ: the owner approved the shaped goal: the first of its milestones (the lowest id made after the goal came, open, not yet approved) gets JB_MS_MARK
+# at the start of its description, so a product has one approved open milestone and ticket_ready starts only its tickets (docs/delegation.md, "One approved milestone
+# at a time"). Returns 1, and says why on the backlog ticket, when it is refused: an approved milestone is still open, or the forge could not be read. The goal stays
+# waiting for approval then, and the owner approves again. A goal with no milestone of its own approves none and goes on as before.
+ms_approve() {
+	local proj=$1 repo=${PI[$1]-} bl n i id first="" gm=${PMS["$1.goalms"]-0} rc=0
+	[[ -n $repo ]] || return 0
+	bl=$(jb_pm "$proj") || return 0
+	jb_ms_approved "$repo" || rc=$?
+	if (( rc == 2 )); then
+		jb_comment "$repo" "$bl" "The goal is not approved yet: the milestones of $repo could not be read (the forge answered $JB_RS). The owner approves again."
+		echo "  $proj: the approval waits: the milestones could not be read (HTTP $JB_RS)"
+		return 1
+	fi
+	n := json len JB_MS .
+	for ((i = 0; i < n; i++)); do
+		id=${JB_MS[$i]["id"]}
+		[[ ${JB_MS[$i]["description"]-} != "$JB_MS_MARK"* ]] && (( id > ${gm:-0} )) || continue
+		if [[ -z $first ]] || (( id < first )); then first=$id; fi
+	done
+	[[ -n $first ]] || return 0
+	if (( rc == 0 )); then
+		jb_comment "$repo" "$bl" "The goal is not approved yet: milestone '$JB_MS_TITLE' is still open, and a product has one approved milestone at a time. When it is done and closed, the owner approves again."
+		echo "  $proj: a second milestone is not approved while '$JB_MS_TITLE' is open"
+		return 1
+	fi
+	for ((i = 0; i < n; i++)); do [[ ${JB_MS[$i]["id"]} == "$first" ]] && break; done
+	json parse JB_O '{}'
+	json set JB_O .description "$JB_MS_MARK"$'\n'"${JB_MS[$i]["description"]-}" -s
+	jb_api PATCH "/repos/$repo/milestones/$first" "$(json emit JB_O)"
+	if [[ $JB_RS != 200 && $JB_RS != 201 ]]; then
+		jb_comment "$repo" "$bl" "The goal is not approved yet: the forge answered $JB_RS marking milestone '${JB_MS[$i]["title"]-}'. The owner approves again."
+		echo "  $proj: milestone $first was not marked (HTTP $JB_RS)"
+		return 1
+	fi
+	echo "  $proj: milestone '${JB_MS[$i]["title"]-}' is the approved milestone"
+}
 # shape_owner PROJ BODY ID: the owner's comment on the backlog ticket. Returns 0 when the goal chain took it (a goal, its approval, or a word while it runs): nothing else is woken.
 shape_owner() {
 	local proj=$1 st=${PMS["$1.shape"]-}
@@ -282,6 +319,7 @@ shape_owner() {
 			return 0 ;;
 		approval)
 			shape_approves "$2" || return 1
+			ms_approve "$proj" || return 0
 			PMS["$proj.shape"]="" PMS["$proj.goalms"]=""; save_pm
 			pm_wake "$proj" "the owner approved the shaped goal: start its tickets in the order written on the backlog ticket"
 			return 0 ;;
