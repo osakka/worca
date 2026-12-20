@@ -1258,7 +1258,7 @@ check "525 a moved branch reads the documents again and finds the new text" '[[ 
 check "525 the kept documents of the older commit are removed" '[[ ! -d $T/jobs/search/raw.acme%shell.aaaa1111 && -d $T/jobs/search/raw.acme%shell.bbbb2222 ]]'
 # 549: a search read the tickets (up to 500 a repository) and the comments from the forge on every call (43 s warm on the live site), and the first search after a landing read every
 # document. Now a search reads only what the warmer (agents/search-warm) kept; the warmer asks the forge only for what changed since its mark. The stand-in forge answers each
-# read after a delay (delay-ms), so a bound on time means something: a search that went to the forge for tickets or comments would pay the delay for each read.
+# read of tickets and comments is counted (req549), so the check does not depend on how fast the box is: a search that went to the forge would add reads.
 issue549() { printf '%s' "$1" > "$F/acme_shell.all.json"; }
 req549() { local line n=0 all; all=$(< "$T/forge/requests.log"); while IFS= read -r line; do [[ $line == "GET /api/v1/repos/acme/"*"/issues"* ]] && n=$((n + 1)); done <<< "$all"; echo "$n"; }
 O549=(); json parse O549 < "$T/jobs/org/organization.json"; owner549=${O549[owner]}
@@ -1303,15 +1303,10 @@ warm549 > "$T/warm.out" 2>&1
 raw0=$(raw525)
 call19 search '{"query":"movedword"}'
 check "549 a moved branch is read by the warmer: the next search finds the new text and reads no document from the forge" '[[ $MCPC_ISERR == false && $t == *"\"count\":1,"* && $(raw525) == "$raw0" ]]' "raw reads: $raw0 then $(raw525) | ${t:0:200}"
-# with every forge read slow, a search that reads no ticket or comment from the forge stays fast
-printf '300' > "$T/forge/delay-ms"
+# a search after a warm run reads no ticket and no comment from the forge (documents: the check above and case 525)
 n0=$(req549)
-t0=${EPOCHREALTIME/./}
 call19 search '{"query":"movedword"}'
-t1=${EPOCHREALTIME/./}
 check "549 a search after a warm run makes no read of tickets or comments from the forge" '[[ $(req549) == "$n0" && $t == *"\"count\":1,"* ]]' "issue reads: $n0 then $(req549)"
-check "549 with every forge read taking 300 ms a search answers in under 4 seconds (reading tickets and comments from the forge adds 2 reads for each of 4 repositories)" '(( t1 - t0 < 4000000 ))' "microseconds: $((t1 - t0)), forge reads of the search: $(( $(req549) - n0 ))"
-rm -f "$T/forge/delay-ms"
 # 106: every role handbook names both tools (search and document_read). A handbook with a "Search before you ask: " line must carry the whole sentence on it;
 # a handbook without that line is checked on the names anywhere (assistant, maintainer, project-manager, #366)
 sentence='Search before you ask: the `search` tool finds documents, tickets, members and decisions, and `document_read` reads a document.'

@@ -282,8 +282,6 @@ handle() {
 			# the reads of web/core.lib (the wiki and the search; case 128) for the repositories of an organisation file, as web/tests/stand-in-forge answers them:
 			# state in $ST/wiki/ORG_REPO.repo.json (the repository), .branch.json (the default branch with its commit id, for the kept documents), .tree.json, .files/PATH (a document), .files/PATH.commits.json, .all.json (issues), .comments.json and .tags.json (the tags, release_list case 42) and .tags.status (an HTTP status the tags answer with instead)
 			q=""; [[ $p == *\?* ]] && q=${p#*\?}; p=${p%%\?*}
-			# $ST/delay-ms: every one of these reads takes that long, as a read of the real forge does (#549: a bound on time proves nothing over an instant forge)
-			[[ -s $ST/delay-ms ]] && sleepms "$(< "$ST/delay-ms")"
 			b='{}' n=404
 			if [[ $p =~ ^/api/v1/repos/([^/]+)/([^/]+)(/.*)?$ ]]; then
 				f=$ST/wiki/${BASH_REMATCH[1]}_${BASH_REMATCH[2]} rest=${BASH_REMATCH[3]}
