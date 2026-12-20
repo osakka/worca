@@ -1,0 +1,27 @@
+#!/usr/bin/hibr
+# tests/serve: Worca's web page, on the stand-in forge and the stand-in site-tools of web/tests/run, for a person or a browser to look at.
+# usage: hibr tests/serve PORT   env: MCP_CMD (the hibr mcp program, default `mcp` on PATH)
+# Starts web/serve --test from this checkout on 127.0.0.1:PORT (the stand-in forge on PORT+1, the stand-in site-tools on PORT+2), in the foreground until it is
+# killed (TERM or INT; a kill -9 cannot be caught and leaves the stand-ins running); the stand-ins stop with it. The set-up is web/tests/stand-ins.lib, the same one web/tests/run uses.
+strict
+need sys
+need fetch
+need bytes
+declare -g here port=${1:?usage: tests/serve PORT} T HIBR MCPBIN STPID WPID
+declare -gA R
+declare -ga PIDS
+[[ $port =~ ^[0-9]+$ ]] && (( port >= 1024 && port <= 65533 )) || { echo "tests/serve: PORT must be a number from 1024 to 65533 (it uses PORT, PORT+1 and PORT+2)" >&2; exit 1; }
+here=$0; [[ $here == /* ]] || here=$PWD/$here
+here=${here%/*}/../web
+T=${TMPDIR:-/tmp}/worca-serve.$$
+rm -rf "$T"; mkdir -p "$T"
+HIBR=$(command -v hibr)
+. "$here/tests/stand-ins.lib"
+stop() { local p; for p in "${PIDS[@]}"; do kill -TERM "$p" 2> /dev/null; done; PIDS=(); sleepms 300; }
+trap stop EXIT
+trap 'exit 143' TERM INT
+stand_ins_up "$T" "$port" "$here"
+PATH=/nonexistent "$HIBR" "$here/serve" "$T/conf.json" --test >> "$T/web.log" 2>&1 & WPID=$!; PIDS+=("$WPID")
+up "http://127.0.0.1:$port/static/worca.css" || { echo "web/serve did not start: $(< "$T/web.log")" >&2; exit 1; }
+echo "tests/serve: http://127.0.0.1:$port/ (logs in $T)"
+wait "$WPID"

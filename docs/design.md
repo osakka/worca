@@ -974,6 +974,10 @@ none and says so, and the job narrows the glob. It scans the whole checkout and 
 holds these bounds.
 
 ## Running tests: the test box
+**A page to look at (#558).** `hibr tests/serve PORT` (run through `hibr`, so the file's mode does not matter) starts the portal (`web/serve --test`) from the checkout on `127.0.0.1:PORT`, in the foreground until it is killed,
+against the stand-in forge (PORT+1) and the stand-in site-tools (PORT+2); they stop with it. The set-up of those stand-ins and the page's config is one file,
+`web/tests/stand-ins.lib`, used by `web/tests/run` and `tests/serve` alike. Case 558 of `web/tests/run` starts `hibr tests/serve`, reads `/`, kills it and checks that no port still answers.
+
 A job has no shell: the runner's container holds the runner keys and the model login, and a shell there would hand both to whatever a
 ticket says. Commands run in the test box instead (#27): a container on the `testing` network that holds no credential, reaches no
 address, runs as nobody and is wiped by a restart. Where projects.json `test_box` includes the project, a work or review job gets one

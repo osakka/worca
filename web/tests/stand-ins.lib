@@ -1,0 +1,39 @@
+# web/tests/stand-ins.lib: the stand-in forge and the stand-in site-tools that the web page is run against, and the page's config. This is the one place
+# that sets them up; web/tests/run and tests/serve (a page a person or a browser can look at) both source it. Sourced, never run.
+# The caller has run `need sys`, `need fetch` and `need bytes`, and declares: HIBR (the hibr program), PIDS (an array: every process started here is added to it),
+# STPID and MCPBIN (set to the stand-in site-tools' process and to the mcp program that serves it) and R (an associative array, used by up).
+# stand_ins_up ends the caller (exit 1) when the mcp program is missing; both callers want that.
+# up URL: waits until URL answers with any status; 0 when it does, 1 when it does not.
+up() { local i; for ((i = 0; i < 50; i++)); do R=(); R := fetch get "$1" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && return 0; sleepms 100; done; return 1; }
+# the stand-in forge answers 500 for any state file or raw file whose whole content is BROKEN (web/tests/stand-in-forge): this is the one place that writes it
+forge_fails() { printf 'BROKEN' > "$1"; }
+# stand_ins_up TMP PORT WEBDIR: writes the fixtures, org.json, table.json and conf.json (the page listens on PORT) in TMP, starts the stand-in forge on PORT+1 and
+# the stand-in site-tools on PORT+2, and waits for site-tools. The page itself is for the caller to start with TMP/conf.json. WEBDIR is the web folder of the checkout.
+stand_ins_up() {
+	local T=$1 port=$2 here=$3 i b s q1 fresh
+	mkdir -p "$T/forge"
+	# the product "recipes" releases Worca here (its "release" entry): the footer finds the recipe folder and the repository that holds WOW.md from it (#233)
+	b=$(< "$here/../org/example.json"); s='"deploys": true }'; q1='"deploys": true, "release": {"recipes": "recipes/package", "package": "worca"} }'
+	printf '%s\n' "${b/"$s"/"$q1"}" > "$T/org.json"
+	PATH=/nonexistent "$HIBR" "$here/../org/table" "$T/org.json" > "$T/table.json"
+	printf 'read-token\n' > "$T/read.token"
+	# a hostile title on an open ticket of acme/shell, an unlabelled ticket that must not show, a ready one, two closed ones (the newer one with a
+	# hostile title; the older one still carries a label and must not show in the queue), and a project whose forge fails
+	fresh=$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' "${EPOCHREALTIME%.*}")
+	printf '[{"number":9,"title":"job failed here","state":"open","updated_at":"%s","labels":[{"name":"agent:blocked"}],"assignee":{"login":"ada"}},{"number":10,"title":"ready but forgotten","state":"open","updated_at":"2020-01-01T00:00:00Z","labels":[{"name":"agent:ready"}],"assignee":null},{"number":4,"title":"<script>alert(1)</script> & \\"quotes\\"","state":"open","updated_at":"2020-01-01T00:00:00Z","labels":[{"name":"bug"},{"name":"agent:review"}],"assignee":{"login":"ada"}},{"number":5,"title":"not ours","labels":[{"name":"bug"}],"assignee":null},{"number":6,"title":"next up","state":"open","updated_at":"2020-01-01T00:00:00Z","labels":[{"name":"needs:owner"},{"name":"agent:ready"}],"assignee":null},{"number":8,"title":"<i>cooking</i> now","state":"open","labels":[{"name":"agent:working"}],"assignee":{"login":"ada"}},{"number":7,"title":"your call","state":"open","labels":[{"name":"agent:question"},{"name":"agent:owner"}],"assignee":null}]' "$fresh" > "$T/forge/acme_shell.open.json"
+	printf '[{"number":3,"title":"<b>landed</b> & \\"done\\"","state":"closed","closed_at":"2026-12-01T10:00:00Z","labels":[]},{"number":2,"title":"landed long ago","state":"closed","closed_at":"2026-11-20T09:00:00Z","labels":[{"name":"agent:ready"}]}]' > "$T/forge/acme_shell.closed.json"
+	forge_fails "$T/forge/acme_shell-apps.json"
+	printf '{"pm":{"shell":{"backlog":7}},"organization":{"repo":"acme/site","notes":"notes","branch":"main"},"wiki":{"guidance_repo":"acme/recipes"}}\n' > "$T/projects.json"
+	mkdir -p "$T/forge/acme_site.files/notes"
+	printf '%s\n' "Quote tests plainly. <script>alert(1)</script> & \"q\"" > "$T/forge/acme_site.files/notes/ada.md"
+	printf '\n' > "$T/forge/acme_site.files/notes/greta.md"
+	# the organisation comes from site-tools (org_get, part=web): a stand-in of it (web/tests/stand-in-site-tools) on port+2, reading org.json and table.json at each call
+	MCPBIN=$(command -v "${MCP_CMD:-mcp}") || { echo "the mcp command is not installed"; exit 1; }
+	mkdir -p "$T/tokens"; umask 077; bytes rand 16 > "$T/tokens/observer.web"; umask 022
+	mkdir -p "$T/keep"
+	printf '{"site_tools":{"url":"http://127.0.0.1:%s/mcp","key_file":"%s"},"keep":"%s","forge":{"url":"http://127.0.0.1:%s","token_file":"%s"},"listen":"127.0.0.1:%s","projects":"%s"}\n' $((port + 2)) "$T/tokens/observer.web" "$T/keep" $((port + 1)) "$T/read.token" "$port" "$T/projects.json" > "$T/conf.json"
+	FORGE_STATE=$T/forge PATH=/nonexistent "$HIBR" "$here/tests/stand-in-forge" $((port + 1)) >> "$T/forge.log" 2>&1 & PIDS+=($!)
+	mkdir -p "$T/mj"
+	ST_JOBS=$T/mj ST_ORG=$T/org.json ST_TABLE=$T/table.json ST_CALLS=$T/st.calls PATH=/nonexistent "$MCPBIN" serve http --tools "$here/tests/stand-in-site-tools" --listen 127.0.0.1:$((port + 2)) --tokens "$T/tokens" --call-timeout 30 --state "${XDG_RUNTIME_DIR:-/tmp}/web-st$$" >> "$T/st.log" 2>&1 & STPID=$!; PIDS+=("$STPID")
+	for ((i = 0; i < 50; i++)); do R=(); R := fetch get "http://127.0.0.1:$((port + 2))/mcp" -t 2 2> /dev/null; (( ${R["status"]-0} > 0 )) && break; sleepms 200; done
+}
