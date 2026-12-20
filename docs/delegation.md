@@ -35,8 +35,9 @@ This is the first step of `refine` in docs/workflows.md, built in the dispatcher
 3. The dispatcher moves on only when the step's result is on the ticket. A step that gives no result stops the goal, said on the
    ticket; the owner may give it again. A member with no role on the repo skips its step.
 4. Then the goal waits for the owner's approval: a comment of the owner's with one of the approve words (`approve_words`). Until then
-   `ticket_ready` is refused for the whole project (a goal in hand holds every start, not only its own tickets: the owner may
-   still start a ticket with `agent:ready`). After the approval the owner is not asked again.
+   `ticket_ready` is refused for the tickets of the goal's own milestones (those made after the goal came) and for tickets in no
+   milestone. A ticket in a milestone made before the goal, one the owner already approved, starts as usual: a goal waiting
+   never holds approved work (worca#604). After the approval the owner is not asked again.
 5. A goal is shaped once: while a goal is in hand no other goal starts, and each comment counts once.
 
 ## Parallel stories

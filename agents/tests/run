@@ -2005,6 +2005,11 @@ v=$(< "$T/forge/issue-3312.json"); printf '%s,"milestone":{"id":5,"title":"S. St
 call19 ticket_ready '{"number":3312,"engineer":"ada","note":"milestone S goes on"}'
 check "102 a ticket of a milestone made before the goal starts while the goal is shaped (worca#604)" '[[ $MCPC_ISERR != true ]] && has_label 3312 agent:ready' "$t $(< "$T/jobs/pm-seen")"
 done_with 3312; rm -f "$T/forge/milestones.json"
+ticket 3313 '[[change]]' owner
+v=$(< "$T/forge/issue-3313.json"); printf '%s,"milestone":{"id":6,"title":"9. The goal"}}\n' "${v%\}}" > "$T/forge/issue-3313.json"
+call19 ticket_ready '{"number":3313,"engineer":"ada","note":"the goal own milestone"}'
+check "102 a ticket of a milestone made after the goal is refused while the goal is shaped (worca#604)" '[[ $MCPC_ISERR == true && $t == *"goal"*"approves"* ]] && ! has_label 3313 agent:ready' "$t $(< "$T/jobs/pm-seen")"
+done_with 3313
 runner work; dispatch
 check "102 the product manager's result is on the backlog ticket as pia, then the architect is next" '[[ $(author_of 330 "<!-- agent-shaped:product -->") == pia && $(shape_state) == architect:run && $(plans) == 1 ]] && contains "$(queued_job)" "\"member\":\"ava\"" && contains "$(queued_job)" "\"stage\":\"architect\""' "$(shape_state) $(queued_job)"
 runner work; dispatch
