@@ -628,7 +628,7 @@ scan_comments() {
 		if [[ $login == "$worker" && $cb == "<!-- agent-capped -->"* ]]; then CCAP=1; continue; fi
 		if [[ $login == "$worker" && $cb == "The owner gave this ticket fresh rounds"* ]]; then CCAP=0; continue; fi
 		if [[ $login == "$worker" && $cb == "<!-- agent-stuck -->"* ]]; then CANSWERED=0 CQABOUT=stuck_review CQTEXT=${cb#<!-- agent-stuck -->} CESC="" CESCTEXT="" CASKED=" "; continue; fi
-		if [[ $cb == "<!-- agent-answer -->"* ]] && jb_may "$login" question_answer && jb_works_on "$login" "$repo"; then
+		if [[ $cb == "<!-- agent-answer -->"* ]] && jb_may "$login" question_answer && jb_acts_on "$login" "$repo"; then
 			CANSWERED=1 CBASE=$CTOTAL CUNFN=0
 			CFEED="$CFEED
 --- $login ($(jb_role "$login")) decided:
@@ -636,7 +636,7 @@ ${cb#*<!-- agent-answer -->}
 "
 			continue
 		fi
-		if [[ $cb == "<!-- agent-escalate -->"* ]] && jb_may "$login" question_escalate && jb_works_on "$login" "$repo"; then
+		if [[ $cb == "<!-- agent-escalate -->"* ]] && jb_may "$login" question_escalate && jb_acts_on "$login" "$repo"; then
 			# the reason of the rule that sends it to the owner, on the line after the marker (st_post): one of owner_reasons in agents/routing.json
 			CESCREASON=""
 			[[ $cb == "<!-- agent-escalate -->"$'\n<!-- reason:'*' -->'* ]] && { CESCREASON=${cb#"<!-- agent-escalate -->"$'\n<!-- reason:'}; CESCREASON=${CESCREASON%%' -->'*}; }
@@ -834,8 +834,9 @@ The decide job of the manager ended with no decision $CDFAIL times. That is the 
 		echo "  $proj #$num: the decide job failed $CDFAIL times: blocked as tooling"
 		return 0
 	fi
-	if [[ ${JB_K["questions"][$CQABOUT]-} == feedback_from ]]; then
-		# a question about the site goes to IT (feedback_from), once, on the ticket: no decide job, and no manager asked first. IT's comment on the ticket is the
+	if [[ ${JB_K["questions"][$CQABOUT]-} == feedback_from ]] && ! who=$(jb_decider "$CQABOUT" "$repo"); then
+		# a question about the site goes to IT (feedback_from). When an IT login is a member whose role may answer (the maintainer), a decide job asks it, as it asks a
+		# manager, below. When none is, IT is asked once on the ticket: no decide job, and no manager asked first. IT's comment on the ticket is the
 		# answer (scan_comments); IT passes up to the owner only what is the owner's (access outside the site, money, publishing).
 		[[ $CASKED == *" IT "* ]] && return 0
 		who=${JB_CFG["feedback_from"][*]-}

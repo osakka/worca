@@ -390,13 +390,21 @@ jb_up() {
 	[[ -n $u ]] && [[ $(json type JB_TB ".members.$u" 2> /dev/null) == object ]] && { echo "$u"; return 0; }
 	echo owner
 }
-# jb_decider KIND REPO: who decides first (agents/routing.json "questions": the role for KIND; "feedback_from" is IT, not a member: return 1), a member of that role on REPO whose role may answer; return 1 for none
+# jb_acts_on HANDLE REPO: HANDLE may act on a question of REPO: it works on REPO, or it is IT (feedback_from) and a member of the table, whose repository is the whole site
+jb_acts_on() { jb_works_on "$1" "$2" || { jb_it "$1" && [[ $(json type JB_TB ".members.$1" 2> /dev/null) == object ]]; }; }
+# jb_decider KIND REPO: who decides first (agents/routing.json "questions": the role for KIND; "feedback_from" is IT: the first of its logins, in the order of
+# projects.json, that is a member of the table), a member of that role on REPO whose role may answer; return 1 for none
 jb_decider() {
-	local role h
+	local role h="" l
 	json parse JB_K < "${SITE_ROUTING:?SITE_ROUTING is not set}" 2> /dev/null || return 1
 	role=${JB_K[questions][$1]-}
-	[[ -n $role && $role != feedback_from ]] || return 1
-	h=$(jb_pick "$role" "$2") || return 1
+	[[ -n $role ]] || return 1
+	if [[ $role == feedback_from ]]; then
+		for l in ${JB_CFG["feedback_from"][*]-}; do
+			[[ $(json type JB_TB ".members.$l" 2> /dev/null) == object ]] && jb_may "$l" question_answer && { h=$l; break; }
+		done
+		[[ -n $h ]] || return 1
+	else h=$(jb_pick "$role" "$2") || return 1; fi
 	jb_may "$h" question_answer || return 1
 	echo "$h"
 }

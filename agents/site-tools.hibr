@@ -62,7 +62,7 @@ fn st_own(str tool) {
 	fi
 	ST_REPO=${JB_CFG["projects"][$p]["repo"]-}
 	[[ -n $ST_REPO ]] || { ST_ERR="your key names no project here"; return 1; }
-	jb_works_on "$ST_WHO" "$ST_REPO" || { ST_ERR="$ST_WHO does not work on $ST_REPO"; return 1; }
+	jb_acts_on "$ST_WHO" "$ST_REPO" || { ST_ERR="$ST_WHO does not work on $ST_REPO"; return 1; }
 }
 # st_member TOOL: the caller from its key (HANDLE~EPOCH.PROJECT.NUMBER) sets ST_WHO, ST_PROJ and ST_NUM; it must be in the table and its role may call TOOL. It checks nothing
 # about the key's own project: a tool that takes a repository argument checks that argument itself (document_write).
@@ -1645,7 +1645,7 @@ st_fits() {
 	if [[ ${ST_JOB["kind"]} == plan && ( ${ST_JOB["stage"]-} == product || ${ST_JOB["stage"]-} == architect ) ]]; then jb_works_on "${ST_JOB["member"]-}" "${ST_JOB["repo"]}" "${ST_JOB["role"]-}"
 	elif [[ ${ST_JOB["kind"]} == plan ]]; then jb_may "${ST_JOB["member"]-}" ticket_ready && jb_works_on "${ST_JOB["member"]-}" "${ST_JOB["repo"]}"
 	elif [[ ${ST_JOB["kind"]} == chat ]]; then [[ $(json type JB_TB ".members.${ST_JOB["member"]-}" 2> /dev/null) == object ]]
-	elif [[ ${ST_JOB["kind"]} == decide ]]; then jb_may "${ST_JOB["member"]-}" question_answer && jb_works_on "${ST_JOB["member"]-}" "${ST_JOB["repo"]}"
+	elif [[ ${ST_JOB["kind"]} == decide ]]; then jb_may "${ST_JOB["member"]-}" question_answer && jb_acts_on "${ST_JOB["member"]-}" "${ST_JOB["repo"]}"
 	else jb_works_on "${ST_JOB["member"]-}" "${ST_JOB["repo"]}" "$([[ ${ST_JOB["kind"]} == review ]] && echo qa || jb_worker "${ST_JOB["repo"]}")"; fi
 }
 # a taken job is this caller's: its key took it and the secret matches

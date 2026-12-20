@@ -2699,6 +2699,41 @@ printf '[{"id":9301,"body":"<!-- agent-question -->\\n<!-- about:site -->\\nNo p
 dispatch
 check "255 a member who is not IT does not answer a site question: IT is asked" '[[ -z $(qfile 367) && $(comments 367) == *"agent-asked:IT"* ]]' "$(comments 367)"
 done_with 367
+# #321: when an IT login is a member whose role may answer (the maintainer), a site question is a decide job for it, as a manager's is; what it decides reaches
+# the engineer as feedback, and what it passes up goes to the owner
+copy "$T/table.json" "$T/table.keep321"
+v=$(< "$T/table.json")
+r='{"members":{"odin":{"role":"maintainer","reports_to":"owner","products":["site"],"repos":["o/site"],"may":["ticket_read","ticket_view","ticket_comment","question_answer","question_escalate"]},'
+v=${v/'{"members":{'/"$r"}
+printf '%s\n' "$v" > "$T/table.json"
+printf 'member-token-odin\n' > "$T/members/odin.forge.token"
+check "321 the test table makes odin a maintainer who may answer" 'contains "$T/table.json" "\"role\":\"maintainer\""' "$(< "$T/table.json")"
+issue 3210 '[[question-site]]' agent:ready owner
+dispatch; runner work; dispatch
+check "321 a site question queues a decide job for odin, who is asked by name, and IT is not asked on the ticket" '[[ $(djob 3210) == odin && $(comments 3210) == *"agent-asked:odin"* && $(comments 3210) != *"agent-asked:IT"* ]]' "$(comments 3210)"
+dispatch
+check "321 the next pass asks odin no second time" '[[ $(comments 3210) != *"agent-asked:odin"*"agent-asked:odin"* ]]' "$(comments 3210)"
+dkey 3210 odin
+call19 question_answer '{"text":"The box has python3 now."}'
+check "321 odin answers with question_answer on a repository that is not his" '[[ $MCPC_ISERR != true && $(comments 3210) == *"agent-answer"*"The box has python3 now."* ]]' "$t $(comments 3210)"
+rm -f "$T"/jobs/queued/*.sandbox.3210.json
+dispatch
+json parse I < "$(qfile 3210)"
+check "321 the answer reaches the engineer as feedback, and the owner was never asked" '[[ ${I["kind"]} == work && ${I["feedback"]} == *"odin (maintainer) decided:"*"The box has python3 now."* && $(comments 3210) != *"agent-asked:owner"* ]]' "${I["feedback"]-}"
+done_with 3210
+issue 3211 '[[question-site]]' agent:ready owner
+dispatch; runner work; dispatch
+dkey 3211 odin
+call19 question_escalate '{"text":"This needs a login outside the site.","reason":"access"}'
+check "321 odin passes it up with question_escalate" '[[ $MCPC_ISERR != true && $(comments 3211) == *"agent-escalate"*"This needs a login outside the site."* ]]' "$t $(comments 3211)"
+rm -f "$T"/jobs/queued/*.sandbox.3211.json
+dispatch
+check "321 an escalation goes to the owner, once, with what odin said and its reason" '[[ $(comments 3211) == *"This needs the owner (access): odin passed it up"*"This needs a login outside the site."* && -z $(qfile 3211) ]]' "$(comments 3211)"
+dispatch
+check "321 the owner is asked only once" '[[ $(comments 3211) != *"agent-asked:owner"*"agent-asked:owner"* ]]' "$(comments 3211)"
+done_with 3211
+rm -f "$T/members/odin.forge.token"
+copy "$T/table.keep321" "$T/table.json"
 # #265: IT's comment on a stuck review (the project manager's question) is feedback, not the answer: the project manager is still asked
 issue 2650 'plain' agent:question claude-worker
 # odin is the IT login in these tests (the same as in the #255 cases above)
