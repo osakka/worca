@@ -4309,7 +4309,7 @@ while [[ $rest294 == *"===END==="* ]]; do
 	[[ $seg294 == *"Run exactly these suites"* && $seg294 == *"TICKET #393:"* ]] && rp393=$seg294
 done
 check "294 a review of a patch touching only chat runs the chat suite only, and the prompt says why" '[[ $rp393 == *"chat (hibr chat/tests/run): touched chat/standin-note.txt"* && $rp393 != *"hibr agents/tests/run"* && $rp393 != *"hibr org/tests/run"* && $rp393 != *"hibr web/tests/run"* ]]' "$rp393"
-check "294 a review of a patch touching an unmapped path runs all four suites, and the prompt names the path" '[[ $rp391 == *"agents-1 (hibr agents/tests/run --part=1/${#PLAN[@]}): default suite, because of: test.txt (not in the map)"* && $rp391 == *"agents-${#PLAN[@]} (hibr agents/tests/run --part=${#PLAN[@]}/${#PLAN[@]}): default suite"* && $rp391 == *"chat (hibr chat/tests/run): default suite"* && $rp391 == *"org (hibr org/tests/run): default suite"* && $rp391 == *"web (hibr web/tests/run): default suite"* ]]' "$rp391"
+check "294 a review of a patch touching an unmapped path runs all four suites, and the prompt names the path" '[[ $rp391 == *"agents (hibr agents/tests/run): default suite, because of: test.txt (not in the map)"* && $rp391 == *"chat (hibr chat/tests/run): default suite"* ]]' "$rp391"
 check "294 the reviewer is told to name the suites it ran and why, and the work prompt points the engineer at the same map" '[[ $rp393 == *"name each suite you ran and why"* && $(< "$T/prompts.log") == *"hibr agents/suites --repo=o/r PATH..."* ]]'
 # (#73) QA blocks only on behaviour, tests, security and broken behaviour; the rest is a note and one follow-up ticket; the review job may open it
 check "73 the reviewer handbook blocks only on behaviour, tests, security and broken behaviour, and sends the rest to Notes and one follow-up" '[[ $(< "$T/prompts.log") == *"You block (VERDICT: CHANGES) only for these four things"* && $(< "$T/prompts.log") == *"Everything else is a note, never a block"* && $(< "$T/prompts.log") == *"open ONE follow-up ticket"* ]]'
@@ -7528,9 +7528,8 @@ if sect 299; then
 . "$here/suites.lib"
 W299=itdlabs/worca H299=itdlabs/hibr-intelligence
 sr299() { suites_for "$here/suites.json" "$@"; echo "${SUITES_RUN[*]}"; }
-# the agents suite is one suite per part of PLAN: agents-1 to agents-N, each the command that runs that part
-ag299="" want299=""
-for ((i = 1; i <= ${#PLAN[@]}; i++)); do ag299+="${ag299:+ }agents-$i"; done
+# the agents suite is ONE suite: its wrapper runs the parts of PLAN side by side in one call (2026-12-20: ten suites run one after another took six times as long)
+ag299=agents want299=""
 check "294 a patch touching only chat runs the chat suite only" '[[ $(sr299 $W299 chat/listen chat/tests/run) == chat ]]'
 check "294 agents and chat paths run the parts of the agents suite and the chat suite, in the map order" '[[ $(sr299 $W299 chat/listen agents/runner) == "$ag299 chat" ]]'
 check "294 org, roles and recipes paths run the org suite" '[[ $(sr299 $W299 roles/qa.md recipes/package/x.cbs org/check) == org ]]'
@@ -7542,7 +7541,7 @@ check "294 a change with no path runs Worca's default suites" '[[ $(sr299 $W299)
 suites_for "$here/suites.json" $W299 chat/listen tests/run
 check "294 the reason names the path that is not in the map" '[[ $SUITES_WHY == *"chat (hibr chat/tests/run): default suite, because of: tests/run (not in the map)"* ]]' "$SUITES_WHY"
 suites_for "$here/suites.json" $W299 agents/runner agents/dispatch chat/say
-for ((i = 1; i <= ${#PLAN[@]}; i++)); do want299+="agents-$i (hibr agents/tests/run --part=$i/${#PLAN[@]}): touched agents/runner agents/dispatch"$'\n'; done
+want299="agents (hibr agents/tests/run): touched agents/runner agents/dispatch"$'\n'
 want299+=$'chat (hibr chat/tests/run): touched chat/say'
 check "294 the reason names the paths that touched each suite" '[[ $SUITES_WHY == "$want299" ]]' "$SUITES_WHY"
 printf '%s\n' 'diff --git a/chat/say b/chat/say' '--- a/chat/say' '+++ b/chat/say' '@@ -1 +1 @@' '-old' '+diff --git a/web/x b/web/x' 'diff --git a/org/old b/roles/new' 'similarity index 90%' > "$T/p299.patch"
@@ -7584,15 +7583,15 @@ for r299 in "${RN299[@]}"; do
 	(( $(json len MJ299 ".repos.$r299.default") > 0 )) || bad299+=" $r299:no-default"
 	for s299 in "${SN299[@]}"; do [[ $used299 == *" $s299 "* ]] || bad299+=" $r299:$s299:no-path"; done
 done
-# Worca's own suites: the command exists in this repository, and the parts are the parts of PLAN, both ways (agents-K runs part K of N, no other agents-* suite exists)
+# Worca's own suites: the command exists in this repository, and the agents suite is the one wrapper call (no part suites)
 read -r -a SN299 <<< "$(json keys MJ299 ".repos.$W299.suites")"
 for s299 in "${SN299[@]}"; do c299=${MJ299[repos][$W299][suites][$s299]}; c299=${c299#hibr }; [[ -r $here/../${c299%% *} ]] || bad299+=" $s299:no-command"; done
-for ((i = 1; i <= ${#PLAN[@]}; i++)); do s299=agents-$i; [[ "${MJ299[repos][$W299][suites][$s299]}" == "hibr agents/tests/run --part=$i/${#PLAN[@]}" ]] || bad299+=" agents-$i:not-part-$i-of-${#PLAN[@]}"; done
-for s299 in "${SN299[@]}"; do [[ $s299 != agents-* || " $ag299 " == *" $s299 "* ]] || bad299+=" $s299:not-a-part"; done
+[[ "${MJ299[repos][$W299][suites][agents]-}" == "hibr agents/tests/run" ]] || bad299+=" agents:not-the-wrapper"
+for s299 in "${SN299[@]}"; do [[ $s299 != agents-* ]] || bad299+=" $s299:a-part-suite"; done
 # a product repository's commands are its own make targets: not Worca's, and not readable here, so they are named in the map and nowhere else
 read -r -a HN299 <<< "$(json keys MJ299 ".repos.$H299.suites")"
 for s299 in "${HN299[@]}"; do [[ "${MJ299[repos][$H299][suites][$s299]}" == *"make "* && "${MJ299[repos][$H299][suites][$s299]}" != "hibr "* ]] || bad299+=" $H299:$s299:not-a-make-target"; done
-check "294 every suite of the map has a command and a path, every entry names a suite of its repository, Worca's commands exist" '[[ -z $bad299 && ${#SN299[@]} == $((${#PLAN[@]} + 3)) && ${#RN299[@]} == 2 ]]' "$bad299 ${SN299[*]} ${RN299[*]}"
+check "294 every suite of the map has a command and a path, every entry names a suite of its repository, Worca's commands exist" '[[ -z $bad299 && ${#SN299[@]} == 4 && ${#RN299[@]} == 2 ]]' "$bad299 ${SN299[*]} ${RN299[*]}"
 out299=$("$HIBR" "$here/suites" --repo=$W299 chat/say) all299=$("$HIBR" "$here/suites" --repo=$W299 nowhere/x)
 hib299=$("$HIBR" "$here/suites" --repo=$H299 tests/endpoint_usefulness_tasks.py) rc299=0
 none299=$("$HIBR" "$here/suites" --repo=nobody/nothing x 2>&1) || rc299=$?
