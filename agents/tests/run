@@ -2628,6 +2628,25 @@ dispatch
 json parse I < "$(qfile 365)"
 check "255 IT's comment is the answer: the work job starts again with it as feedback, and the owner never wrote" '[[ ${I["kind"]} == work && ${I["feedback"]} == *"IT (odin) wrote:"*"The box has python3 now."* && $(comments 365) != *"agent-asked:owner"* ]]' "${I["feedback"]-}"
 done_with 365
+# 2026-12-20: a reviewer whose box lacks what the tests need asks IT once (roles/qa.md, QUESTION: SITE), on the engineers' path; IT's answer starts the REVIEW again
+issue 366 '[[review-site-q]] [[change]]' agent:ready owner
+dispatch; runner work; dispatch; runner review
+check "366 the reviewer's missing-header line is one site question for IT, not a TOOLING retry: the ticket is a question, no job queued" 'has_label 366 agent:question && ! has_label 366 agent:review && [[ $(comments 366) == *"<!-- about:site -->"*"IT answers it"*"archive.h"* && -z $(qfile 366) ]]' "$(labels 366) $(comments 366)"
+dispatch
+check "366 IT is asked once, on the ticket" '[[ $(comments 366) == *"agent-asked:IT"* && $(comments 366) != *"agent-asked:IT"*"agent-asked:IT"* ]]' "$(comments 366)"
+member_says odin 366 "archive.h is on the boxes now."
+dispatch
+json parse I < "$(qfile 366)"
+check "366 IT's answer starts the review again (a review job, on the same patch, the answer in its history), not a work job" 'has_label 366 agent:review && [[ ${I["kind"]} == review && -n ${I["patch"]} && ${I["ticket_history"]} == *"archive.h is on the boxes now."* ]]' "$(labels 366) ${I["kind"]-}"
+# a review the platform failed waits in the queue as it was built; when the ticket changes meanwhile it is built again from the live ticket, keeping its wait and counts
+qf366=$(qfile 366); json parse I < "$qf366"; json set I .tooling_tries 2 -n; json set I .not_before 4102444800 -n; json set I .engine_failures 1 -n; json set I .ticket_updated "2026-12-19T20:40:00Z" -s; json emit I > "$qf366"
+json parse IS < "$T/forge/issue-366.json"; json set IS .body "[[review-site-q]] [[change]] edited by IT: the platform build is IT's proof after landing" -s; json set IS .updated_at "2026-12-20T06:30:00Z" -s; json emit IS > "$T/forge/issue-366.json"
+dispatch
+json parse I < "$(qfile 366)"
+check "366 the waiting review is rebuilt from the edited ticket, keeping its tries, its wait and its engine count" '[[ ${I["body"]} == *"edited by IT"* && ${I["tooling_tries"]} == 2 && ${I["not_before"]} == 4102444800 && ${I["engine_failures"]} == 1 && ${I["ticket_updated"]} == "2026-12-20T06:30:00Z" ]]' "$(json emit I)"
+dispatch
+check "366 an unchanged ticket does not rebuild it again: still one queued review" '(( $(n=0; for f in "$T"/jobs/queued/*.sandbox.366.json; do [[ -e $f ]] && n=$((n+1)); done; echo $n) == 1 ))'
+done_with 366; rm -f "$T"/jobs/queued/*.sandbox.366.json
 # a comment by anyone else is not the answer
 issue 367 'plain' agent:question claude-worker
 printf '[{"id":9301,"body":"<!-- agent-question -->\\n<!-- about:site -->\\nNo python?","user":{"login":"ada"}},{"id":9302,"body":"Try again.","user":{"login":"tomas"}}]' > "$T/forge/comments-367.json"

@@ -618,6 +618,14 @@ before, and it never stops the pickup of work and review jobs.
   is not the runner's) still fails the job.
 - **Then it hands the job back** with `job_release` reason `tooling` and `why`. Site-tools queues it again after `tooling_backoff` seconds (`not_before`, as for an
   engine limit; default 60), counts no try, leaves the ticket's labels as they are and says on the ticket that the platform failed (`st_tooling_failed`).
+- **A waiting retry is built again from the live ticket.** A queued work or review job carries copies (the ticket's text, history and feedback) and
+  `ticket_updated`, the ticket's `updated_at` when it was built. When a job the platform failed (`tooling_tries` > 0) still waits and the ticket has changed since
+  (an answer, an edited description), the dispatcher drops it and builds it again from the ticket, keeping `tooling_tries`, `not_before` and `engine_failures`.
+  Before (2026-12-20), IT's corrected description of cix-recipes#7 never reached its review, which was retried all night on the old text.
+- **A box that lacks something is a question, not a tooling failure.** `VERDICT: TOOLING` is only for a box that broke (it is retried). A reviewer whose box works but
+  lacks what the tests need (a header, root, a device, the platform's own build) ends with `QUESTION: SITE: ...` (roles/qa.md): the runner's one `ask`, the same
+  `st_ask` and `route_question` as an engineer's question, so IT is asked once on the ticket. On IT's answer the dispatcher starts the review again (`CQFROM`
+  review: `agent:review`, the same patch), not a work job.
 - **The wait grows** (#272). The wait is `tooling_backoff`, doubled for each earlier tooling failure of the same job, at most `tooling_backoff_max` (default 3600);
   `jb_tooling_wait` in `agents/jobs.lib` is the one calculation, and the job's `tooling_tries` the one counter: a hand-back and a loss both count in it.
 - **A lost job is a tooling failure too.** A work or review job taken and not handed back within its limit plus 10 minutes (the runner or its call was cut)

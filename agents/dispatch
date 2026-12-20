@@ -416,7 +416,7 @@ setter() {
 # CCAP: 0 the ticket never stopped at the total cap (<!-- agent-capped -->), or its fresh rounds are used, 1 its last stop has no owner word since, 2 the owner gave it fresh rounds
 # ("fresh rounds" or "more rounds", routing.json fresh_rounds_words) after its last stop and nothing has used them yet: CTOTAL and CBASE start again from that word.
 # The dispatcher's note that it sent the ticket back, a later patch or a later review uses them up (CCAP back to 0): a ticket that ends at the owner again is not sent back again
-declare -g CCAP CDONE CUNF CUNFN CSTALE CTOTAL CBASE CTIN CTOUT CPATCH CREDONE CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CESCREASON CDFAIL CCLOSE CCLOSEBY CHIST=""
+declare -g CQFROM=work CCAP CDONE CUNF CUNFN CSTALE CTOTAL CBASE CTIN CTOUT CPATCH CREDONE CFEED CROUNDS CANSWERED CSPEC CQABOUT CQTEXT CESC CESCTEXT CASKED CESCREASON CDFAIL CCLOSE CCLOSEBY CHIST=""
 declare -ga CHE=()
 # CHE and CHIST: the ticket's whole history in one entry per comment (every one, oldest first, whoever wrote it) and the text built from them (history_text).
 # Every work, review, plan and decide job carries CHIST as ticket_history, so a comment posted after a review (an answer, a note of anyone) is never lost (#444).
@@ -574,7 +574,7 @@ scan_comments() {
 	jb_api GET "/repos/$repo/issues/$num/comments?limit=100"
 	json parse CM "$JB_RB"
 	n := json len CM .
-	CDONE="" CUNF=0 CUNFN=0 CSTALE=0 CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CREDONE=0 CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CESCREASON="" CDFAIL=0 CCAP=0 CCLOSE=0 CCLOSEBY="" CHE=()
+	CQFROM=work CDONE="" CUNF=0 CUNFN=0 CSTALE=0 CTOTAL=0 CBASE=0 CTIN=0 CTOUT=0 CPATCH="" CREDONE=0 CFEED="" CROUNDS=0 CANSWERED=0 CSPEC="" CQABOUT=other CQTEXT="" CESC="" CESCTEXT="" CASKED=" " CESCREASON="" CDFAIL=0 CCAP=0 CCLOSE=0 CCLOSEBY="" CHE=()
 	for ((i = 0; i < n; i++)); do
 		cb=${CM[$i]["body"]}
 		login=${CM[$i]["user"]["login"]-}
@@ -646,8 +646,11 @@ $cb
 			add_tokens "$cb"
 			continue
 		fi
-		if [[ $cb == "<!-- agent-question -->"* ]] && jb_works_on "$login" "$repo" "$(jb_worker "$repo")"; then
-			# a new question: nobody has been asked or has passed it up yet; its kind (<!-- about:what --> on the next line) says who decides first
+		if [[ $cb == "<!-- agent-question -->"* ]] && { jb_works_on "$login" "$repo" "$(jb_worker "$repo")" || jb_works_on "$login" "$repo" qa; }; then
+			# a new question: nobody has been asked or has passed it up yet; its kind (<!-- about:what --> on the next line) says who decides first.
+			# A reviewer asks the same way (roles/qa.md: the box lacks what the tests need); CQFROM says which job starts again on the answer
+			CQFROM=work
+			jb_works_on "$login" "$repo" qa && ! jb_works_on "$login" "$repo" "$(jb_worker "$repo")" && CQFROM=review
 			CANSWERED=0 CCLOSE=0 CQABOUT=other CQTEXT=${cb#<!-- agent-question -->} CESC="" CESCTEXT="" CASKED=" " CESCREASON="" CDFAIL=0
 			# the kinds are the keys of "questions" in agents/routing.json (stuck_review is the dispatcher's own, never an engineer's)
 			if [[ $CQTEXT == $'\n<!-- about:'*' -->'* ]]; then
@@ -770,6 +773,16 @@ queue_job() {
 	job_engine "$member"
 	if [[ $kind == plan || $kind == decide ]]; then json set JB_O .job_minutes "${JB_CFG["plan_minutes"]-15}" -n; else json set JB_O .job_minutes "${JB_CFG["job_minutes"]-45}" -n; fi
 	json set JB_O .attempts 0 -n
+	# the ticket as the job was built from it (the rebuild above compares it); a rebuilt job keeps its platform-failure counts and its wait
+	json set JB_O .ticket_updated "${TUPD-}" -s
+	if [[ -n ${CARRY-} ]]; then
+		local ct cn ce
+		read -r ct cn ce <<< "$CARRY"
+		json set JB_O .tooling_tries "$ct" -n
+		json set JB_O .not_before "$cn" -n
+		json set JB_O .engine_failures "$ce" -n
+		CARRY=""
+	fi
 	jb_enqueue "${EPOCHREALTIME%.*}.$proj.$num" "$proj"
 	QUEUED=1
 	echo "  $proj #$num: queued a $kind job${STAGE:+ ($STAGE step of a goal)}"
@@ -777,7 +790,8 @@ queue_job() {
 # ---- delegation (docs/delegation.md): an unanswered question goes to the manager who decides it (agents/routing.json), then one level up
 # (the table's reports_to) each time a manager passes it up, and to the owner only at the top, by a rule (owner_reasons in agents/routing.json, jb_owner_reason_ok).
 # A manager asked who ended with no decision is asked again (max_decide_failures), never sent to the owner for it. Each member is asked once per question (<!-- agent-asked:HANDLE -->, the dispatcher's own note).
-declare -g DECIDER=""
+declare -g DECIDER="" CARRY="" TUPD=""
+declare -gA RQ=()
 route_question() {
 	local proj=$1 repo=$2 num=$3 title=$4 body=$5 who max why="" reason=""
 	json parse JB_K < "$SITE_ROUTING" 2> /dev/null
@@ -2306,7 +2320,7 @@ pass() {
 		arr sort RK
 		for i in "${RK[@]}"; do ORD+=("${i##* }"); done
 		for i in "${ORD[@]}"; do
-			num=${C[$i]["number"]} title=${C[$i]["title"]} body=${C[$i]["body"]-} ASSIGNEE=${C[$i]["assignees"][0]["login"]-}
+			num=${C[$i]["number"]} title=${C[$i]["title"]} body=${C[$i]["body"]-} ASSIGNEE=${C[$i]["assignees"][0]["login"]-} TUPD=${C[$i]["updated_at"]-}
 			[[ -z ${got[$num]-} ]] || continue   # listed by both reads
 			got[$num]=1 PARALLEL=0
 			lbls=" "
@@ -2407,6 +2421,22 @@ pass() {
 					(( dropped )) && { JB_BUSY["$proj.$num"]=""; echo "  $proj #$num: the owner approved it: $dropped queued job(s) dropped, it lands now"; }
 				fi
 			fi
+			# a work or review job the platform failed (tooling_tries > 0) waits in the queue with the ticket as it was when the job was built: its text, history and
+			# feedback are copies. When the ticket changed since (an answer, an edited description), the waiting job is dropped and built again from the live
+			# ticket below, keeping its wait and its counts (2026-12-20: IT's corrected description of cix-recipes#7 never reached its review, retried all night)
+			CARRY=""
+			if [[ -n ${JB_BUSY["$proj.$num"]-} ]] && (( live )); then
+				local rqf
+				for rqf in "$SITE_JOBS"/queued/*."$proj.$num".json; do
+					[[ -e $rqf ]] || continue
+					json parse RQ < "$rqf" 2> /dev/null || continue
+					[[ ${RQ["kind"]-} == work || ${RQ["kind"]-} == review ]] || continue
+					(( ${RQ["tooling_tries"]-0} > 0 )) && [[ -n $TUPD && ${RQ["ticket_updated"]-} != "$TUPD" ]] || continue
+					CARRY="${RQ["tooling_tries"]-0} ${RQ["not_before"]-0} ${RQ["engine_failures"]-0}"
+					rm -f "$rqf"; JB_BUSY["$proj.$num"]=""
+					echo "  $proj #$num: the ticket changed while its ${RQ["kind"]} job waited after a platform failure: built again from the ticket"
+				done
+			fi
 			[[ -n ${JB_BUSY["$proj.$num"]-} ]] && continue
 			if [[ $live == 0 ]]; then echo "  $proj #$num \"$title\": $act -> WOULD act"; continue; fi
 			parallel_tag "$proj" "$repo" "$num" "$lbls"
@@ -2418,7 +2448,10 @@ pass() {
 				agent:changes) scan_comments "$repo" "$num"; jb_project_busy "$proj" "$PARALLEL" && continue; jb_setlabel "$repo" "$num" agent:changes agent:working || { echo "  $proj #$num: the forge refused its labels: no job queued (IT alerted)"; continue; }; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
 				# a question on a ticket marked needs:owner waits for the owner: no manager is asked to decide it (worca#108 asked leif every
 				# 15 minutes, and he rightly gave no decision)
-				agent:question) scan_comments "$repo" "$num"; [[ $CCLOSE == 0 ]] || { close_by_word "$repo" "$num"; continue; }; [[ $CANSWERED == 1 ]] || { [[ $lbls == *" needs:owner "* ]] && continue; jb_delegates "$proj" && route_question "$proj" "$repo" "$num" "$title" "$body"; continue; }; jb_project_busy "$proj" "$PARALLEL" && continue; jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS" ;;
+				agent:question) scan_comments "$repo" "$num"; [[ $CCLOSE == 0 ]] || { close_by_word "$repo" "$num"; continue; }; [[ $CANSWERED == 1 ]] || { [[ $lbls == *" needs:owner "* ]] && continue; jb_delegates "$proj" && route_question "$proj" "$repo" "$num" "$title" "$body"; continue; }; jb_project_busy "$proj" "$PARALLEL" && continue
+				   # a reviewer's question: the review starts again on the answer (the history carries it), on the same patch; an engineer's: the work goes on
+				   if [[ $CQFROM == review ]]; then jb_setlabel "$repo" "$num" agent:question agent:review && queue_job review "$proj" "$repo" "$num" "$title" "$(spec "$body")" "" "" "$CPATCH" "$CROUNDS"
+				   else jb_setlabel "$repo" "$num" agent:question agent:working; queue_job work "$proj" "$repo" "$num" "$title" "$(spec "$body")" "$CFEED" "$CPATCH" "" "$CROUNDS"; fi ;;
 				# working but no job queued or taken (a restart lost it): rebuild the work job from the ticket
 				# (the first stop of a job at its limit starts the next job by itself, from the unfinished patch; the second in a row goes to the project manager, as a stuck review does)
 				agent:working) scan_comments "$repo" "$num"; jb_project_busy "$proj" "$PARALLEL" && continue

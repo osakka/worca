@@ -418,6 +418,19 @@ build_done() {
 	# a work job handed in by a stopping runner (on_term): not a stop at the limit
 	[[ $1 == unfinished && $stopping == 1 ]] && json set A .restarted 1 -n
 }
+# ask TEXT: the job's one question (its line "QUESTION: [WHAT:|DESIGN:|SITE:] ..."), handed back for the one asking path (site-tools st_ask, the dispatcher's
+# route_question): the same for an engineer and a reviewer. A question that names the site's own tools is about the site, whatever prefix it has
+# (docs/delegation.md): IT answers it. Not a design question: where a part runs (in the box, in site-tools) is the architect's to decide, even when it names them
+ask() {
+	local q=${1#*QUESTION: } lq
+	q=${q%%$'\n'*}; ABOUT=other
+	[[ $q == "WHAT: "* ]] && { ABOUT=what; q=${q#WHAT: }; }
+	[[ $q == "DESIGN: "* ]] && { ABOUT=design; q=${q#DESIGN: }; }
+	[[ $q == "SITE: "* ]] && { ABOUT=site; q=${q#SITE: }; }
+	lq=${q,,}
+	[[ $ABOUT != design && $lq =~ (site-tools|snapshot|(^|[^a-z])box([^a-z]|$)|(^|[^a-z])(a|the|my|your|ssh|api) key([^a-z]|$)) ]] && ABOUT=site
+	hand_back question "$q"
+}
 hand_back() {
 	# hand_back OUTCOME TEXT PATCH
 	build_done "$@"
@@ -496,6 +509,8 @@ $(< "$work/$id.patch")"; fi
 	(( er == 2 )) && { unreadable; return; }
 	text=${J["result"]-}
 	if [[ ${J["failed"]-false} == true ]]; then unreadable; return; fi
+	# the box works but lacks what the tests need (roles/qa.md): one question, the engineers' asking path; IT's answer starts the review again
+	if [[ $'\n'$text == *$'\n'"QUESTION: "* ]]; then ask "${text#*$'\n'QUESTION: }"; return; fi
 	if [[ $text != *"VERDICT: APPROVE"* && $text != *"VERDICT: CHANGES"* && $text != *"VERDICT: TOOLING"* ]]; then
 		TOOLING_WHY="the review ended with no VERDICT line: ${text:0:300}"; tooling_release engine; return
 	fi
@@ -773,17 +788,7 @@ ${JOB["body"]-}$CONTEXT$tb"
 	# an engine that failed (a refused model, an error before any answer) gave no outcome: the job fails with the error, never "done" (worca #332)
 	[[ ${J["failed"]-false} != true ]] || { hand_back failed "${J["result"]:-the engine failed}"; return; }
 	[[ ${J["stop"]-} == turns ]] && { stopped "stopped at the turn limit of ${JOB["max_turns"]-30} turns"; return; }
-	if [[ ${J["result"]-} == *"QUESTION: "* ]]; then
-		q=${J["result"]#*QUESTION: }; q=${q%%$'\n'*}; ABOUT=other
-		[[ $q == "WHAT: "* ]] && { ABOUT=what; q=${q#WHAT: }; }
-		[[ $q == "DESIGN: "* ]] && { ABOUT=design; q=${q#DESIGN: }; }
-		[[ $q == "SITE: "* ]] && { ABOUT=site; q=${q#SITE: }; }
-		# a question that names the site's own tools is about the site, whatever prefix it has (docs/delegation.md): IT answers it. Not a design
-		# question: where a part runs (in the box, in site-tools) is the architect's to decide, even when it names them
-		lq=${q,,}
-		[[ $ABOUT != design && $lq =~ (site-tools|snapshot|(^|[^a-z])box([^a-z]|$)|(^|[^a-z])(a|the|my|your|ssh|api) key([^a-z]|$)) ]] && ABOUT=site
-		hand_back question "$q"; return
-	fi
+	if [[ ${J["result"]-} == *"QUESTION: "* ]]; then ask "${J["result"]}"; return; fi
 	# the engineer's last reply is the summary asked for in the prompt: one line, cut at 500 characters
 	sum=${J["result"]-}; sum=${sum//$'\r'/}; sum=${sum//$'\n'/ }
 	while [[ $sum == " "* ]]; do sum=${sum# }; done

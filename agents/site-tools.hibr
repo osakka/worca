@@ -2111,8 +2111,10 @@ st_loop_block() {
 }
 # st_ask ABOUT TEXT: the worker's question on the ticket, for whoever decides first (ABOUT: what, site, other); a project with no delegation is answered by the owner
 # on the ticket. Labels the ticket agent:question; returns 1 (and blocks it, st_unsaid) when the note could not be posted
+# st_ask ABOUT TEXT [FROM]: the job's question on its ticket, marked for the dispatcher (scan_comments); FROM is the label it leaves (agent:working for an
+# engineer, agent:review for a reviewer: the dispatcher starts the same kind of job again on the answer)
 st_ask() {
-	local who c
+	local who c from=${3:-agent:working}
 	if jb_delegates "$proj"; then
 		if [[ $1 == what ]]; then who="The product manager decides it, and passes it up when they cannot:"
 		elif [[ $1 == site ]]; then who="IT answers it (it is about the site), and passes up only what is the owner's:"
@@ -2125,8 +2127,8 @@ The worker has a question and cannot go on without an answer. Reply here and it 
 	st_say "$repo" "$num" "$c
 
 **$2**"
-	if [[ $JB_RS == 201 ]]; then jb_setlabel "$repo" "$num" agent:working agent:question
-	else st_unsaid agent:working; return 1; fi
+	if [[ $JB_RS == 201 ]]; then jb_setlabel "$repo" "$num" "$from" agent:question
+	else st_unsaid "$from"; return 1; fi
 }
 fn st_job_done() {
 	local c redo id=${MCP_ARGS["id"]} f repo num kind out=${MCP_ARGS["outcome"]} text=${MCP_ARGS["text"]-} patch=${MCP_ARGS["patch"]-} proj rounds maxr took total kept=0 lb k nl who
@@ -2206,6 +2208,9 @@ The change posted above does not read back exactly as the worker made it (damage
 			fi ;;
 		work:question)
 			st_ask "${MCP_ARGS["about"]-other}" "$text" || out=not-posted ;;
+		# the reviewer's box works but lacks what the tests need (roles/qa.md): the same asking path; the review starts again on the answer
+		review:question)
+			st_ask "${MCP_ARGS["about"]-other}" "$text" agent:review || out=not-posted ;;
 		work:no-change)
 			# nothing to change, or a decision is needed: the project manager is asked (a decide job, as for a question); a project without delegation blocks
 			# the third time in a row it is blocked, not asked again (#426): the project manager closes it as done, parks it on what it waits for, or rewrites it
